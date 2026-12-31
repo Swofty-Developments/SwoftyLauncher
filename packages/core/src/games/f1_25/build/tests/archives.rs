@@ -55,6 +55,12 @@ fn warns_about_stock_archives_that_still_carry_a_resized_resource() {
             "erp: {scene} is resized, but {ui}/flow_team_hq.erp also carries it and keeps the stock copy; replace it there too, or the game may show either one"
         )]
     );
+    let twice = [resized("flow_career_hub.erp"), resized("flow_career_hub.erp")];
+    assert_eq!(
+        stock_holders(&dir, &twice),
+        stock_holders(&dir, &twice[..1]),
+        "an archive given twice"
+    );
     let both = |erp: &str| Resized {
         erp: format!("{ui}/{erp}"),
         resources: [scene, "eaid://ui_package/x.idf"]
@@ -1357,5 +1363,35 @@ fn an_overlay_with_an_incomplete_texture_goes_in_resource_by_resource() {
     )
     .unwrap();
     assert_eq!(found, Err("it holds an incomplete texture".to_owned()));
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn turning_resized_resources_off_or_on_asks_for_a_new_build() {
+    let _pin = crate::addons::builtin::LoaderPin::none();
+    let (root, game, store, _, stock) = missing_resource_game("resized-switch");
+    let op = format!(
+        r#"{{"op":"erp.replace-resource","erp":"{stock}","resource":"eaid://s/texture.bin","source":"a.bin"}}"#
+    );
+    std::fs::write(
+        game.dir.join(&stock),
+        archive_of("Data", &["eaid://s/texture.bin"], 0),
+    )
+    .unwrap();
+    install_ops(&store, &root, "t.a", "A", &op, &[("a.bin", vec![4, 2])]);
+    let reused = |value: Option<&str>| {
+        let mut config = store.config();
+        config.launch.env = value
+            .map(|v| ("SWOFTY_RUNTIME_RESIZED".to_owned(), v.to_owned()))
+            .into_iter()
+            .collect();
+        store.save_config(&config).unwrap();
+        build(&store, "default", &game).unwrap().reused
+    };
+    assert!(!reused(None));
+    assert!(reused(None));
+    assert!(!reused(Some("0")), "turned off");
+    assert!(reused(Some("0")));
+    assert!(!reused(Some("1")), "turned on again");
     std::fs::remove_dir_all(&root).ok();
 }

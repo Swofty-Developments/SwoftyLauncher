@@ -306,6 +306,8 @@ erp: 2025_asset_groups/animation_package/scenes/pitstops/f1/pitstop_26.erp built
 
 The rest of the build's archives stay on the overlay. `swofty restore` puts a rewritten archive back like any other replaced game file. A resource copied from an archive with a different argument size is still left out, and the build warns.
 
+To have every archive with a replacement of another size rewritten too, set `SWOFTY_RUNTIME_RESIZED` to `0` under `"env"` in `"launch"` in `$DATA/config.json`, then build again. The build then takes longer and uses more disk space. `SWOFTY_RUNTIME_RESIZED=0` in the launcher's own environment does the same when `config.json` doesn't set it.
+
 For menu changes, see [UI patches](/reference/ops/ui-patches). For the archive format, see [ERP archives](/reference/erp).
 
 ## Scenes

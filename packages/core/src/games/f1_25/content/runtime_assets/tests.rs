@@ -25,6 +25,18 @@ fn op(addon: &str, json: &str) -> Op {
     }
 }
 
+fn res(name: &str, fragments: Vec<ErpFragment>) -> Resource {
+    let mut kind = [0; 16];
+    kind[..13].copy_from_slice(b"GfxSurfaceRes");
+    Resource {
+        name: name.into(),
+        kind,
+        unk: 1u32.to_le_bytes().to_vec(),
+        fragments,
+        hash: [0; 16],
+    }
+}
+
 fn fragment(name: &[u8; 4], flags: u32, data: &[u8]) -> ErpFragment {
     ErpFragment::new(*name, data.len() as u64, flags, STORED, data.to_vec())
 }
@@ -87,15 +99,6 @@ fn writes_assets_json_in_the_core_schema() {
     ] {
         rt.push(op(id, json), &resolve).unwrap();
     }
-    let mut kind = [0; 16];
-    kind[..13].copy_from_slice(b"GfxSurfaceRes");
-    let res = |name: &str, fragments: Vec<ErpFragment>| Resource {
-        name: name.into(),
-        kind,
-        unk: 1u32.to_le_bytes().to_vec(),
-        fragments,
-        hash: [0; 16],
-    };
     let x = "eaid://ui_package/x.tif.image";
     let y = "eaid://ui_package/y.tif.image";
     let z = "eaid://ui_package/z.tif.image";
@@ -608,4 +611,41 @@ fn database_edits_keep_empty_colours_and_refuse_text_the_core_ignores() {
         why.contains("swofty_core.dll would ignore record") && why.contains("\"1.5E+07\""),
         "{why}"
     );
+}
+
+#[test]
+fn resized_resources_are_built_in_only_when_the_switch_is_0() {
+    let env = |v: &str| BTreeMap::from([("SWOFTY_RUNTIME_RESIZED".to_owned(), v.to_owned())]);
+    let none = BTreeMap::new();
+    assert_eq!(Sizes::asked(&none, None), Sizes::Any);
+    assert_eq!(Sizes::asked(&none, Some("0")), Sizes::Stock);
+    assert_eq!(Sizes::asked(&env("0"), Some("1")), Sizes::Stock);
+    assert_eq!(Sizes::asked(&env("1"), Some("0")), Sizes::Any);
+}
+
+#[test]
+fn a_resized_resource_goes_into_the_overlay_unless_only_stock_sizes_may() {
+    let dir = std::env::temp_dir().join(format!("swofty-runtime-sizes-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    let mut header = [0; 0x30];
+    header[..4].copy_from_slice(b"ERPK");
+    header[4] = 3;
+    let name = "eaid://ui_package/y.tif.image";
+    let stock = Erp {
+        header,
+        version: 3,
+        resources: vec![res(name, vec![fragment(b"temp", 16, b"ABCD")])],
+    };
+    let resized = res(name, vec![fragment(b"temp", 16, b"ABCDE")]);
+    let boot = "2025_asset_groups/ui_package/boot.erp";
+    for (sizes, overlays) in [(Sizes::Any, 1), (Sizes::Stock, 0)] {
+        let mut rt = Runtime::new(Vec::new());
+        rt.sizes = sizes;
+        let left_out = rt
+            .resources([(boot, &resized, &stock, "")], &[], &[], &dir)
+            .unwrap();
+        assert_eq!(rt.assets.resource_erps.len(), overlays, "{sizes:?}");
+        assert_eq!(left_out.len(), 1 - overlays, "{left_out:?}");
+    }
+    std::fs::remove_dir_all(&dir).ok();
 }

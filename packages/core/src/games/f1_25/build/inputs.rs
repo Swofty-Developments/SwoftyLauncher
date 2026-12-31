@@ -18,7 +18,7 @@ use crate::addons::builtin::{CORE_ID, loader_dir};
 use crate::addons::registry::Registry;
 use crate::addons::settings::{SessionMod, SessionSettings};
 use crate::asset::{AssetOp, ItemOp};
-use crate::content::runtime_assets::Runtime;
+use crate::content::runtime_assets::{Runtime, Sizes};
 use crate::content::shaders::BuildFiles;
 use crate::game_folder::baseline::sha256_file;
 use crate::manifest::{HudMfdRow, MfdRowIcon, MfdRowPage};
@@ -304,6 +304,9 @@ impl Inputs {
         let order = run.manifests();
         hash.unread(store, game, &order, planner.erp_ops(), &resolve)?;
         super::archives::stamp_shaders(&mut hash, run, &planner);
+        if Sizes::wanted(&store.config().launch.env) == Sizes::Stock {
+            hash.update("resized resources|built in;");
+        }
         let mut std_index = loader_dir()
             .is_some()
             .then(|| crate::stdlib::index::Index::plan(profile, run.order, run.addons, std16, addon_dir))

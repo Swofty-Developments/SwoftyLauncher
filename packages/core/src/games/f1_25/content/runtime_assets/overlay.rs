@@ -8,6 +8,32 @@ use swofty_formats::erp::{Erp, ErpFile, Resource};
 use crate::erp::Resized;
 use crate::{Error, Result};
 
+const SWITCH: &str = "SWOFTY_RUNTIME_RESIZED";
+
+/// Which sizes a resource an overlay archive replaces may have.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Sizes {
+    #[default]
+    Any,
+    /// Only the size of the stock entry; the archive of any other is rewritten whole.
+    Stock,
+}
+
+impl Sizes {
+    /// Any size, unless `SWOFTY_RUNTIME_RESIZED` is `0` in the game's environment, where `launch.env` in config.json
+    /// overrides the launcher's own environment.
+    pub fn wanted(launch_env: &BTreeMap<String, String>) -> Self {
+        Self::asked(launch_env, std::env::var(SWITCH).ok().as_deref())
+    }
+
+    pub(super) fn asked(launch_env: &BTreeMap<String, String>, own: Option<&str>) -> Self {
+        match launch_env.get(SWITCH).map(String::as_str).or(own) {
+            Some(v) if v.trim() == "0" => Self::Stock,
+            _ => Self::Any,
+        }
+    }
+}
+
 /// What an overlay archive that loads as it is holds.
 #[derive(Debug, PartialEq)]
 pub struct Fits {
@@ -23,6 +49,7 @@ pub fn overlay_fits(
     path: &Path,
     targets: &[String],
     base: &dyn Fn(&str) -> PathBuf,
+    sizes: Sizes,
 ) -> Result<std::result::Result<Fits, String>> {
     let open = |p: &Path| ErpFile::open(p).map_err(Error::Formats);
     let overlay = open(path)?;
@@ -30,7 +57,7 @@ pub fn overlay_fits(
     for target in targets {
         let stock = open(&base(target))?;
         for res in &overlay.erp.resources {
-            if let Some(why) = layout_change(target, res, &stock.erp) {
+            if let Some(why) = layout_change(target, res, &stock.erp, sizes) {
                 return Ok(Err(format!("{} in {target}: {why}", res.name)));
             }
         }
@@ -131,9 +158,9 @@ fn sizes_stay(rel: &str) -> bool {
 }
 
 /// Why `res` cannot replace the entry of its name in the stock archive `rel`, `erp`, from an overlay archive. Its size
-/// may differ: the game takes a resource's fragments from the first archive that has its name, finds it by that name
+/// may differ unless `sizes` is [`Sizes::Stock`]: the game takes a resource's fragments from the first archive that has its name, finds it by that name
 /// in the archives after it, and steps over their copies.
-pub(crate) fn layout_change(rel: &str, res: &Resource, erp: &Erp) -> Option<String> {
+pub(crate) fn layout_change(rel: &str, res: &Resource, erp: &Erp, sizes: Sizes) -> Option<String> {
     let arg = argument_len(erp);
     if res.unk.len() != arg {
         return Some(format!(
@@ -171,10 +198,12 @@ pub(crate) fn layout_change(rel: &str, res: &Resource, erp: &Erp) -> Option<Stri
             ));
         }
     }
-    if !sizes_stay(rel) {
-        return None;
-    }
-    size_change(res, erp).map(|why| format!("{why}; a pit stop scene keeps its stock sizes in game"))
+    let rule = match sizes {
+        _ if sizes_stay(rel) => "a pit stop scene keeps its stock sizes in game",
+        Sizes::Stock => "SWOFTY_RUNTIME_RESIZED=0 builds resized resources into the game files",
+        Sizes::Any => return None,
+    };
+    size_change(res, erp).map(|why| format!("{why}; {rule}"))
 }
 
 /// The first fragment of `res` that has another size than in the entry of its name in the stock archive `erp`.

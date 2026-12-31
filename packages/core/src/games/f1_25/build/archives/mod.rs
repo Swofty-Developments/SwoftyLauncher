@@ -28,7 +28,7 @@ use crate::activation::place::ai_file_of;
 use crate::activation::ui::Kept;
 use crate::asset::Kind;
 use crate::asset::{AssetOp, Op, Source};
-use crate::content::runtime_assets::{Fits, Prebuilt, overlay_fits};
+use crate::content::runtime_assets::{Fits, Prebuilt, Sizes, overlay_fits};
 use crate::erp::{ErpBuild, Held, Resized, is_checked, reads};
 use crate::manifest::relative_inside;
 use crate::ops::ErpOp;
@@ -192,7 +192,8 @@ impl Pipeline<'_, '_> {
         let resolve = |rel: &str| run.original(rel);
         let mut erps = ErpBuild::new(&base)
             .with_baseline(&resolve)
-            .with_packer(self.run.packer.clone());
+            .with_packer(self.run.packer.clone())
+            .with_sizes(Sizes::wanted(&run.store.config().launch.env));
         for rel in puts.keys() {
             erps.load(rel)?;
         }
@@ -684,6 +685,7 @@ impl Pipeline<'_, '_> {
                 .and_then(|t| ai_file_of(&t.code, &t.files, &resource.name));
             (team.unwrap_or(erp), resource, stock, origin)
         });
+        runtime.sizes = erps.sizes();
         let notes = runtime.resources(resources, &ranks, &prebuilt, &built.overlay)?;
         built.warnings.extend(notes);
         stage_erps(built, staged, built_in)?;
@@ -753,7 +755,7 @@ pub(super) fn overlay_loads_whole(
         None if file.erp.resources.iter().any(crate::erp::is_programme) => {
             Err("it carries a practice programme, which the game reads from the game file".to_owned())
         }
-        None => overlay_fits(path, targets, base)?.and_then(|fits| {
+        None => overlay_fits(path, targets, base, erps.sizes())?.and_then(|fits| {
             let unchecked = fits.resized.iter().find_map(|r| {
                 let checked = |name: &str| file.erp.resources.iter().any(|x| x.name == name && is_checked(x));
                 let (name, _) = r.resources.iter().find(|(name, _)| checked(name))?;

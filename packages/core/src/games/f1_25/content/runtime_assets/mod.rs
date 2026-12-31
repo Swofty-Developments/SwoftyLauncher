@@ -26,7 +26,7 @@ pub use db::{
     RUNTIME_RECORD_MARGIN, STOCK_LOADED_RECORDS, db_edits, runtime_loaded_estimate, runtime_record_room,
     runtime_text,
 };
-pub use overlay::{Fits, overlay_fits};
+pub use overlay::{Fits, Sizes, overlay_fits};
 pub(crate) use overlay::{foreign_argument, layout_change, size_change};
 
 pub const ASSETS_FILE: &str = "swofty/assets.json";
@@ -65,6 +65,8 @@ pub struct Runtime {
     look: Option<Vec<u8>>,
     passes: Vec<Vec<u8>>,
     images: Vec<Vec<u8>>,
+    /// Which sizes the replaced resources may have.
+    pub sizes: Sizes,
 }
 
 fn lang_file(language: &str) -> String {
@@ -242,7 +244,7 @@ impl Runtime {
         let rank = |origin: &str| origins.iter().position(|o| o == origin).unwrap_or(origins.len());
         let mut written = Vec::new();
         for (erp, res, stock, origin) in resources {
-            if let Some(why) = layout_change(erp, res, stock) {
+            if let Some(why) = layout_change(erp, res, stock, self.sizes) {
                 warnings.push(format!("runtime: {} in {erp} is left out: {why}", res.name));
                 continue;
             }

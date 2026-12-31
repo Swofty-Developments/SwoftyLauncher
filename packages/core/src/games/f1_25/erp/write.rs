@@ -205,7 +205,7 @@ impl ErpBuild<'_> {
     // and leaves the runtime set.
     pub fn resized(&self) -> Vec<Resized> {
         self.written_with(|rel, r, stock| {
-            layout_change(rel, r, stock).or_else(|| game_file_why(r).map(str::to_owned))
+            layout_change(rel, r, stock, self.sizes).or_else(|| game_file_why(r).map(str::to_owned))
         })
     }
 
@@ -213,7 +213,7 @@ impl ErpBuild<'_> {
     /// reach the game: another stock archive that has one too keeps a copy the game may show instead.
     pub fn unlike_stock(&self) -> Vec<Resized> {
         self.written_with(|rel, r, stock| {
-            layout_change(rel, r, stock)
+            layout_change(rel, r, stock, self.sizes)
                 .or_else(|| game_file_why(r).map(str::to_owned))
                 .or_else(|| size_change(r, stock))
         })

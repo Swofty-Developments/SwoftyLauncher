@@ -496,6 +496,10 @@ fn a_resized_scene_goes_in_game_except_in_a_pit_stop_archive() {
     };
     // Both are named for the warning about other archives that keep their own copy.
     assert_eq!(b.unlike_stock(), [expected[0].clone(), grown]);
+    let mut b = b.with_sizes(Sizes::Stock);
+    let both: Vec<String> = b.resized().into_iter().map(|r| r.erp).collect();
+    assert_eq!(both, ["scenes/pitstops/hub.erp", "ui/hq.erp"], "switched off");
+    b = b.with_sizes(Sizes::Any);
     let out = root.join("out");
     assert_eq!(b.take_resized(&out, None).unwrap(), (expected, 0));
     let left: Vec<(&str, &str)> = b.resources().map(|(e, r, _, _)| (e, r.name.as_str())).collect();
