@@ -204,8 +204,7 @@ private:
     using Ms = std::chrono::milliseconds;
 
     struct Ticket {
-        // abandoned: nobody waits for it. timed_out: its caller gave up on it, and the log said so.
-        bool done = false, abandoned = false, timed_out = false;
+        bool done = false, abandoned = false;
         Result result;
     };
 
@@ -220,7 +219,8 @@ private:
 
     struct Stream {
         std::deque<Op> ops;
-        bool running = false, parked = false, stalled = false, said = false;
+        // reported: the log has said that the front job is stuck.
+        bool running = false, parked = false, stalled = false, said = false, reported = false;
         unsigned failures = 0, pause = 0;
         uint64_t order = 0, stamp = 0;
         size_t bytes = 0;
@@ -274,6 +274,23 @@ private:
             threads++;
         }
 
+        // The one line a stuck job gets, whether its caller gave up on it or had no time left to wait for it.
+        std::string report(const std::string &owner, Stream &s, size_t bytes, Clock::duration after)
+        {
+            s.stalled = s.reported = true;
+            return "[write] " + owner + ": a write of " + std::to_string(bytes) + " byte(s) is still not done after " +
+                   seconds(after) + "; the game goes on and reads it from memory";
+        }
+
+        std::vector<std::string> overdue()
+        {
+            std::vector<std::string> lines;
+            for (auto &[owner, s] : streams)
+                if (s.running && !s.reported && Clock::now() - s.since >= Ms(limits.wait_ms))
+                    lines.push_back(report(owner, s, s.ops.front().bytes, Clock::now() - s.since));
+            return lines;
+        }
+
         Outcome submit(const std::shared_ptr<Shared> &self, const std::string &owner, std::vector<Change> changes,
                        std::function<Result()> job, bool on_caller)
         {
@@ -282,6 +299,12 @@ private:
                 bytes += c.data ? c.data->size() : 0;
 
             std::unique_lock<std::mutex> g(lock);
+            if (std::vector<std::string> late = overdue(); !late.empty()) {
+                g.unlock();
+                for (auto &line : late)
+                    io.log(line);
+                g.lock();
+            }
             auto found = streams.find(owner);
             if ((on_caller || closed) && (found == streams.end() || found->second.ops.empty())) {
                 g.unlock();
@@ -340,11 +363,14 @@ private:
             charge(from);
             if (ran)
                 return {Outcome::finished, std::move(ticket->result)};
-            ticket->abandoned = ticket->timed_out = true;
-            streams[owner].stalled = true;
-            std::string line = "[write] " + owner + ": a write of " + std::to_string(bytes) +
-                               " byte(s) is still not done after " + seconds(Clock::now() - from) +
-                               "; the game goes on and reads it from memory";
+            ticket->abandoned = true;
+            Stream &late = streams[owner];
+            late.stalled = true;
+            if (late.reported)
+                return {Outcome::pending, {}};
+            bool running = late.running;
+            std::string line =
+                report(owner, late, running ? late.ops.front().bytes : bytes, Clock::now() - (running ? late.since : from));
             g.unlock();
             io.log(line);
             return {Outcome::pending, {}};
@@ -476,6 +502,7 @@ private:
             // behind it.
             Op &op = s.ops.front();
             s.running = true;
+            s.reported = false;
             s.since = Clock::now();
             std::string line;
             bool changed = false;
@@ -523,7 +550,7 @@ private:
                     else
                         s.due = Clock::now() + Ms(limits.retry_ms[s.pause++]);
                 } else {
-                    if (op.ticket->timed_out)
+                    if (s.reported)
                         line = "[write] " + owner + ": a write of " + std::to_string(op.bytes) +
                                " byte(s) that was waited for ended " +
                                (result.code ? "in an error (" + result.why + ")" : std::string("well")) + " after " +
