@@ -107,6 +107,8 @@ pub struct Built {
     pub track_limit: Option<crate::tracks::TrackLimit>,
     /// The build restored a saved build with the same hash instead of building again.
     pub reused: bool,
+    /// The archives this build linked from the cache.
+    pub linked: crate::erp::Links,
 }
 
 impl Built {

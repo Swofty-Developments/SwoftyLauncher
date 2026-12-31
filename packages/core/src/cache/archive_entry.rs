@@ -38,6 +38,21 @@ impl StoodIn {
     }
 }
 
+/// A file linked to an archive of the cache, which had the size and checksum it was kept with then.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Linked {
+    /// Names the archive's bytes: the key it is kept under, which says what it was made from, its size and its checksum.
+    pub(crate) bytes: String,
+    times: Option<Times>,
+}
+
+impl Linked {
+    /// Whether the file still has the times it was linked with, given those it has now: no write or link touched it since.
+    pub(crate) fn untouched(&self, now: Option<Times>) -> bool {
+        now.is_some() && self.times == now
+    }
+}
+
 impl ArchiveEntry {
     pub fn at(dir: &Path, key: &str) -> Self {
         Self {
@@ -57,6 +72,21 @@ impl ArchiveEntry {
     /// kept with; false when there is none, its bytes changed or it cannot link.
     pub fn link_to(&self, out: &Path) -> bool {
         self.link_summed(out, sum)
+    }
+
+    /// [`ArchiveEntry::link_to`], saying what it linked.
+    pub(crate) fn link(&self, out: &Path) -> Option<Linked> {
+        let mut had = None;
+        let linked = self.link_summed(out, |path| {
+            had = sum(path);
+            had
+        });
+        let Sum { len, crc } = had.filter(|_| linked)?;
+        let key = self.path.file_stem()?.to_str()?;
+        Some(Linked {
+            bytes: format!("{key}|{len}|{crc}"),
+            times: times_of(out),
+        })
     }
 
     /// [`ArchiveEntry::link_to`] with the size and checksum the archive has now from `sum`, which a caller that

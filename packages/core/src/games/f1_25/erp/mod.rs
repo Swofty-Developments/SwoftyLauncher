@@ -42,7 +42,7 @@ pub use self::stats::{
     ArchiveRepair, StatsRepair, repair_stats_in, repaired_note, stale_stats_in, unrepairable_message,
 };
 pub use self::ui_merge::{UiConflict, UiMerge, ui_bytes};
-pub use self::write::{BuiltIn, Cancel, Resized};
+pub use self::write::{BuiltIn, Cancel, Links, Resized};
 
 fn unread(label: impl std::fmt::Display) -> impl FnOnce(swofty_formats::Error) -> Error {
     move |e| match e {
