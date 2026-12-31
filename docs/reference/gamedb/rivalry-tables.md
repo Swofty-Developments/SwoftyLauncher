@@ -93,7 +93,7 @@ The teammate rivalry has no victory fields. It has weights for comparing the two
 
 ## Example
 
-Championship rivalries that can start earlier, and a regular one that ends with a lead of 10 points:
+Championship rivalries that can start earlier, and 10 `points_for_victory` instead of 15 for a regular one:
 
 ```json
 {
