@@ -24,8 +24,9 @@
 // is missing is not known.
 //
 // With the handle null and everything else state 3 waits for met for 10 s, the guard clears +0x1d0, so the game names and
-// looks up the material again in the same tick: three tries, 10 s apart. A handle that is there but still loading is left
-// alone. Still null 10 s after the third try, the service goes to eReady, as the game's own "Skipping straight to ready"
+// looks up the material again in the same tick: three tries, 10 s apart. A handle whose resource is not loaded or has no
+// "body" entry, and a name the game has not built yet (+0x1d0 still 0, which it retries itself), are only logged after
+// the same 10 s. Still null 10 s after the third try, the service goes to eReady, as the game's own "Skipping straight to ready"
 // does for a component that does not bake; that car gets no baked decals.
 //
 // The hook sits on the update's start. SWOFTY_DECAL_BODY_GUARD=0 turns it off.
@@ -98,6 +99,7 @@ uintptr_t manager_slot = 0;
 swofty_core::guards::LogFirst<32> tries_said("tries");
 swofty_core::guards::LogFirst<32> skips_said("skips");
 swofty_core::guards::LogFirst<32> resolved_said("resolved waits");
+swofty_core::guards::LogFirst<32> reports_said("reports");
 
 const auto read = [](uint64_t at, auto &to) { return mem::read(static_cast<uintptr_t>(at), to); };
 
@@ -143,6 +145,15 @@ void say(const char *what, uint32_t tries, uint64_t service, const char *tail)
                 (unsigned long long)h.resource, my_team_rows().c_str(), career.empty() ? "none" : career.c_str(), tail);
 }
 
+const char *words(db::Cause cause)
+{
+    if (cause == db::Cause::not_loaded)
+        return "resource not loaded, left to the game, tries made";
+    if (cause == db::Cause::no_entry)
+        return "no body entry in the material, left to the game, tries made";
+    return "handle null and no name built yet, left to the game, tries made";
+}
+
 void update(safetyhook::Context &c)
 {
     const uint64_t service = c.rcx;
@@ -156,17 +167,20 @@ void update(safetyhook::Context &c)
     }
     if (step.act == db::Act::retry) {
         if (const swofty_core::guards::Line line = tries_said.note())
-            say("looking the material up again, try", step.tries, service, line.tail);
+            say("handle null, looking the material up again, try", step.tries, service, line.tail);
         if (mem::readable(static_cast<uintptr_t>(service + db::REQUESTED), sizeof(uint64_t)))
             *reinterpret_cast<uint64_t *>(service + db::REQUESTED) = 0;
     } else if (step.act == db::Act::skip) {
         if (const swofty_core::guards::Line line = skips_said.note())
-            say("skipped the bake after tries:", step.tries, service, line.tail);
+            say("handle null, skipped the bake after tries:", step.tries, service, line.tail);
         if (mem::readable(static_cast<uintptr_t>(service + db::STATE), sizeof(uint8_t)))
             *reinterpret_cast<uint8_t *>(service + db::STATE) = db::STATE_READY;
     } else if (step.act == db::Act::resolved) {
         if (const swofty_core::guards::Line line = resolved_said.note())
-            say("the material is there after try", step.tries, service, line.tail);
+            say("the body entry resolves after try", step.tries, service, line.tail);
+    } else if (step.act == db::Act::report) {
+        if (const swofty_core::guards::Line line = reports_said.note())
+            say(words(step.cause), step.tries, service, line.tail);
     }
 }
 

@@ -50,6 +50,7 @@ static void build()
     put<uint8_t>(SERVICE + db::STATE, db::STATE_PART);
     put<uint64_t>(SERVICE + db::LIST, 7);
     put<uint64_t>(SERVICE + db::HANDLE, 0);
+    put<uint64_t>(SERVICE + db::REQUESTED, 0x1234);
     put<uint8_t>(SERVICE + db::DEACTIVATE, 0);
     put<uint64_t>(SERVICE + db::COMPONENT, COMPONENT);
     put<uint8_t>(COMPONENT + db::ACTIVE, 1);
@@ -61,38 +62,50 @@ static void build()
 
 static db::Look seen() { return db::look(peek, SERVICE); }
 
+static bool missing() { return seen().cause == db::Cause::no_handle; }
+
+static bool quiet() { return seen().cause == db::Cause::none; }
+
 static void looks()
 {
     build();
-    expect(seen().missing, "a null handle with the rest met is missing");
+    expect(missing(), "a null handle with the rest met");
+    put<uint64_t>(SERVICE + db::REQUESTED, 0);
+    expect(seen().cause == db::Cause::no_name, "a name not built yet is its own case");
+    build();
     put<uint64_t>(SERVICE + db::HANDLE, HANDLE);
-    expect(!seen().missing, "a handle that is there and still loading is not missing");
     put<uint64_t>(HANDLE + db::HANDLE_RESOURCE, 0);
-    expect(!seen().missing, "nor one whose resource is null");
+    expect(seen().cause == db::Cause::not_loaded, "a handle whose resource is not loaded");
+    put<uint64_t>(HANDLE + db::HANDLE_RESOURCE, 0x99);
+    expect(seen().cause == db::Cause::no_entry, "a loaded resource the game stays with has no body entry");
     build();
     put<uint8_t>(COMPONENT + db::READY, 0);
-    expect(!seen().missing, "not while the component is not ready");
+    expect(quiet(), "not while the component is not ready");
     build();
     put<uint8_t>(COMPONENT + db::ACTIVE, 0);
-    expect(!seen().missing, "not where the game skips by itself");
+    expect(quiet(), "not where the game skips by itself");
     build();
     put<uint8_t>(COMPONENT + db::CHANGED, 1);
-    expect(!seen().missing, "not with a change not taken");
+    expect(quiet(), "not with a change not taken");
     build();
     put<uint64_t>(COMPONENT + db::PENDING_END, 0x540);
-    expect(!seen().missing, "not with a piece pending");
+    expect(quiet(), "not with a piece pending");
     build();
     put<uint8_t>(SERVICE + db::DEACTIVATE, 1);
-    expect(!seen().missing, "not while the service is being released");
+    expect(quiet(), "not while the service is being released");
     build();
     put<uint64_t>(SERVICE + db::COMPONENT, 0);
-    expect(!seen().missing, "not without a component");
+    expect(quiet(), "not without a component");
     build();
     memory.erase(SERVICE + db::HANDLE);
-    expect(!seen().missing, "not where the handle does not read");
+    expect(quiet(), "not where the handle does not read");
 }
 
-static const db::Look MISSING{true, db::STATE_PART, 7, 0, true};
+static db::Look part(db::Cause cause, uint64_t list = 7) { return {true, db::STATE_PART, list, cause}; }
+
+static db::Look in_state(uint8_t state) { return {true, state, 0, db::Cause::none}; }
+
+static const db::Look MISSING = part(db::Cause::no_handle);
 
 static void retries()
 {
@@ -109,22 +122,46 @@ static void retries()
     expect(t.idle(), "and the service is forgotten");
 }
 
+static void reports()
+{
+    for (const db::Cause cause : {db::Cause::no_name, db::Cause::not_loaded, db::Cause::no_entry}) {
+        db::Tracker t;
+        t.step(SERVICE, part(cause), 1000);
+        expect(t.step(SERVICE, part(cause), 10999).act == db::Act::none, "nothing before 10 s");
+        const db::Step s = t.step(SERVICE, part(cause), 11000);
+        expect(s.act == db::Act::report && s.cause == cause && !s.tries, "one line saying which");
+        for (uint64_t i = 2; i < 20; i++)
+            expect(t.step(SERVICE, part(cause), 1000 + i * db::WAIT_MS).act == db::Act::none,
+                   "never a try, a skip or a second line");
+    }
+
+    db::Tracker t;
+    t.step(SERVICE, part(db::Cause::no_name), 1000);
+    t.step(SERVICE, part(db::Cause::no_name), 11000);
+    expect(t.step(SERVICE, MISSING, 50000).act == db::Act::none, "a name built late starts the 10 s");
+    const db::Step s = t.step(SERVICE, MISSING, 60000);
+    expect(s.act == db::Act::retry && s.tries == 1, "with all three tries left");
+    t.step(SERVICE, part(db::Cause::not_loaded), 60001);
+    const db::Step late = t.step(SERVICE, part(db::Cause::not_loaded), 70001);
+    expect(late.act == db::Act::report && late.tries == 1, "a handle that came back unloaded is reported");
+}
+
 static void resets()
 {
     db::Tracker t;
     t.step(SERVICE, MISSING, 1000);
-    t.step(SERVICE, {true, 1, 7, 0, false}, 5000);
+    t.step(SERVICE, in_state(1), 5000);
     expect(t.idle(), "another state drops the wait");
     t.step(SERVICE, MISSING, 6000);
     expect(t.step(SERVICE, MISSING, 12000).act == db::Act::none, "and it starts again");
 
     db::Tracker other;
     other.step(SERVICE, MISSING, 1000);
-    expect(other.step(SERVICE, {true, db::STATE_PART, 8, 0, true}, 11000).act == db::Act::none, "another list starts again");
+    expect(other.step(SERVICE, part(db::Cause::no_handle, 8), 11000).act == db::Act::none, "another list starts again");
 
     db::Tracker pieces;
     pieces.step(SERVICE, MISSING, 1000);
-    pieces.step(SERVICE, {true, db::STATE_PART, 7, 0, false}, 8000);
+    pieces.step(SERVICE, part(db::Cause::none), 8000);
     expect(pieces.step(SERVICE, MISSING, 12000).act == db::Act::none, "an unmet condition restarts the timer");
     expect(pieces.step(SERVICE, MISSING, 22000).act == db::Act::retry, "which then runs the full 10 s");
 
@@ -136,14 +173,18 @@ static void resets()
 static void resolves()
 {
     db::Tracker t;
-    t.step(SERVICE, MISSING, 0 + 1);
+    t.step(SERVICE, MISSING, 1);
     t.step(SERVICE, MISSING, 1 + db::WAIT_MS);
-    const db::Step s = t.step(SERVICE, {true, db::STATE_BAKE, 0, HANDLE, false}, 2 + db::WAIT_MS);
-    expect(s.act == db::Act::resolved && s.tries == 1 && t.idle(), "a try that finds the material is reported once");
+    expect(t.step(SERVICE, part(db::Cause::none), 2 + db::WAIT_MS).act == db::Act::none, "not while state 3 goes on");
+    const db::Step s = t.step(SERVICE, in_state(db::STATE_BAKE), 3 + db::WAIT_MS);
+    expect(s.act == db::Act::resolved && s.tries == 1 && t.idle(), "body resolving after a try is reported once");
     db::Tracker untried;
     untried.step(SERVICE, MISSING, 1);
-    expect(untried.step(SERVICE, {true, db::STATE_BAKE, 0, HANDLE, false}, 2).act == db::Act::none,
-           "a wait that ended by itself is not");
+    expect(untried.step(SERVICE, in_state(db::STATE_BAKE), 2).act == db::Act::none, "a wait that ended by itself is not");
+    db::Tracker skipped;
+    skipped.step(SERVICE, MISSING, 1);
+    skipped.step(SERVICE, MISSING, 1 + db::WAIT_MS);
+    expect(skipped.step(SERVICE, in_state(db::STATE_READY), 2 + db::WAIT_MS).act == db::Act::none, "nor the game's own skip");
 }
 
 static void several()
@@ -185,6 +226,7 @@ int main()
 {
     looks();
     retries();
+    reports();
     resets();
     resolves();
     several();
