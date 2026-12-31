@@ -399,6 +399,7 @@ export default {
                     { text: "Driving display tables", link: "/reference/gamedb/display-tables", icon: "file" },
                     { text: "Race highlight tables", link: "/reference/gamedb/highlight-tables", icon: "file" },
                     { text: "Menu scene and showroom tables", link: "/reference/gamedb/menu-scene-tables", icon: "file" },
+                    { text: "Picture and portrait tables", link: "/reference/gamedb/picture-tables", icon: "file" },
                     { text: "Scene and team boss tables", link: "/reference/gamedb/scene-tables", icon: "file" },
                     { text: "Story mode tables", link: "/reference/gamedb/story-tables", icon: "file" },
                   ],

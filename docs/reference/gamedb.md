@@ -70,6 +70,7 @@
 | [Driving display tables](/reference/gamedb/display-tables) | Proximity arrows, warnings, colours of the racing line, the rear light and the reset to the track, with the stock values |
 | [Race highlight tables](/reference/gamedb/highlight-tables) | Which moments the game picks for the highlights after a race, and the beauty shots per track, with the stock values |
 | [Menu scene and showroom tables](/reference/gamedb/menu-scene-tables) | The rooms, cameras and lights behind the menus, the poses, the showroom and the videos |
+| [Picture and portrait tables](/reference/gamedb/picture-tables) | Which picture a menu shows for a driver, team, car, tyre, track or class, and how the game takes its own portraits |
 | [Scene and team boss tables](/reference/gamedb/scene-tables) | The team boss per team and season, the scenes the game picks at random, and what a scene loads |
 | [Story mode tables](/reference/gamedb/story-tables) | The chapters, races, objectives and modifiers of the story mode |
 
