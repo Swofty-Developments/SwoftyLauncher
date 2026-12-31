@@ -1462,7 +1462,6 @@ fn an_updated_addon_stays_a_mismatch_until_the_career_is_loaded_and_saved() {
     for (case, last_saved, last_played) in [
         ("the career wasn't loaded this session", BEFORE, BEFORE),
         ("the load failed, so nothing was saved", BEFORE, BEFORE),
-        ("only a mid-session save was written", DURING, BEFORE),
         (
             "the slot was written but not as the loaded career",
             BEFORE,
@@ -1488,6 +1487,20 @@ fn an_updated_addon_stays_a_mismatch_until_the_career_is_loaded_and_saved() {
     let installed = installed_at(&[("x.minor", "1.1.0")]);
     let needs = resume_needs(&list, &["x.minor".to_owned()], &installed, None);
     assert!(!needs[0].addons[0].at_version);
+}
+
+#[test]
+fn a_mid_session_save_counts_as_saving_the_career() {
+    let mut list = parse(&format!(
+        "[{}]",
+        career_of("c", &["x.minor"], DURING, DURING + 2, "")
+    ));
+    assert!(refresh_versions(
+        &mut list,
+        &|_| true,
+        &built(&versions(&[("x.minor", "1.1.0")]))
+    ));
+    assert_eq!(recorded(&list[0]), [("x.minor", "1.1.0")]);
 }
 
 #[test]

@@ -127,8 +127,7 @@ pub struct Built<'a> {
 
 /// Whether the game loaded the career and saved it since `since_ms`: the core stamps `last_saved`
 /// (milliseconds) only on the career that is loaded as a save is written, and the slot's own date
-/// (`last_played`, seconds) moves only when the slot is written. A mid-session or highlights save
-/// stamps the first and not the second.
+/// (`last_played`, seconds) moves only when the slot is written, as it is by a mid-session save.
 fn loaded_and_saved(c: &Career, since_ms: i64) -> bool {
     let number = |key: &str| c.extra.get(key).and_then(Value::as_i64);
     number("last_saved").is_some_and(|at| at >= since_ms)
