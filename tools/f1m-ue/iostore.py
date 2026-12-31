@@ -131,15 +131,20 @@ class Container:
 
     def read(self, index):
         off, ln = self.offsets[index]
+        if not ln:
+            return b''
         out = bytearray()
         with open(self.ucas, 'rb') as f:
-            first, last = off // self.block_size, (off + ln - 1) // self.block_size if ln else off // self.block_size
+            first, last = off // self.block_size, (off + ln - 1) // self.block_size
             for bi in range(first, last + 1):
                 boff, csz, usz, method = self.blocks[bi]
                 if method:
                     raise SystemExit(f'{self.utoc}: compressed blocks are not read here')
                 f.seek(boff)
-                out += f.read(usz)
+                data = f.read(usz)
+                if len(data) != usz:
+                    raise ValueError(f'{self.ucas}: incomplete block {bi}')
+                out += data
         s = off - first * self.block_size
         return bytes(out[s:s + ln])
 
