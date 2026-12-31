@@ -11,13 +11,15 @@ They belong to a **car**, not to a driver or to the difficulty. Every one of the
 
 Every value below is the stock value of the shipping database. Meanings come from the field names, unless a row says otherwise. Distances are probably in metres and times in seconds. Speeds don't all have the same unit: 111.76 is 250 mph in metres per second, while the 160 for swerving is probably in km/h.
 
+Fields are written as an addon needs them in `"field"`, from `ai_vehicle_config` on.
+
 ::: warning Not tested in game
 None of these values has been changed in game yet. A row counts wherever its car drives, so an edit to a car of the game changes your other modes too. For your own season change the rows of its own cars.
 :::
 
 ## The groups
 
-| Group | What the AI does with it |
+| Group in `ai_vehicle_config` | What the AI does with it |
 |---|---|
 | `allow_to_pass` | Lets a faster car by |
 | `blocking` | Defends its place |
@@ -49,24 +51,24 @@ All fields are in the [Key schema](/reference/gamedb/schema). The tables below h
 
 Most of the values that differ between the cars of 2025 and those of 2026 are here. A battery of 1 is full:
 
-| Field in `ers_use` | 2025 | 2026 | What it says |
+| Field | 2025 | 2026 | What it says |
 |---|---|---|---|
-| `push_to_overtake_battery_level` | 0.25 | 0.25 | Battery from which it pushes to overtake |
-| `push_to_close_gap_battery_level` | 0.6 | 0.5 | Battery from which it pushes to close a gap |
-| `push_to_close_gap_time_to_car_ahead` | 0.6 | 0.8 | Seconds to the car ahead for that |
-| `push_to_build_gap_battery_level` | 0.7 | 0.75 | Battery from which it pushes to get away |
-| `push_to_build_gap_time_to_car_behind` | 2 | 1 | Seconds to the car behind for that |
-| `push_to_defend_battery_level` | 1 | 0.75 | Battery from which it pushes to defend |
-| `push_to_defend_speed_differential` | 2 | 5 | Difference in speed for that |
-| `push_on_in_or_out_lap_battery_level` | 0.47 | 0.5 | Battery from which it pushes on a lap into or out of the pits |
-| `switch_from_none_to_medium_in_race_battery_level` | 0.45 | 0.2 | Battery from which it deploys again in a race |
-| `switch_from_medium_to_none_in_race_battery_level` | 0.1 | 0.01 | Battery at which it stops to charge |
+| `ai_vehicle_config.ers_use.push_to_overtake_battery_level` | 0.25 | 0.25 | Battery from which it pushes to overtake |
+| `ai_vehicle_config.ers_use.push_to_close_gap_battery_level` | 0.6 | 0.5 | Battery from which it pushes to close a gap |
+| `ai_vehicle_config.ers_use.push_to_close_gap_time_to_car_ahead` | 0.6 | 0.8 | Seconds to the car ahead for that |
+| `ai_vehicle_config.ers_use.push_to_build_gap_battery_level` | 0.7 | 0.75 | Battery from which it pushes to get away |
+| `ai_vehicle_config.ers_use.push_to_build_gap_time_to_car_behind` | 2 | 1 | Seconds to the car behind for that |
+| `ai_vehicle_config.ers_use.push_to_defend_battery_level` | 1 | 0.75 | Battery from which it pushes to defend |
+| `ai_vehicle_config.ers_use.push_to_defend_speed_differential` | 2 | 5 | Difference in speed for that |
+| `ai_vehicle_config.ers_use.push_on_in_or_out_lap_battery_level` | 0.47 | 0.5 | Battery from which it pushes on a lap into or out of the pits |
+| `ai_vehicle_config.ers_use.switch_from_none_to_medium_in_race_battery_level` | 0.45 | 0.2 | Battery from which it deploys again in a race |
+| `ai_vehicle_config.ers_use.switch_from_medium_to_none_in_race_battery_level` | 0.1 | 0.01 | Battery at which it stops to charge |
 
-The groups `xmode_enabled` and `xmode_passive` inside `ers_use` hold the battery values once more for the straight mode.
+The groups `ai_vehicle_config.ers_use.xmode_enabled` and `ai_vehicle_config.ers_use.xmode_passive` hold the battery values once more for the straight mode.
 
 ## Slipstream
 
-The AI has one set of these values for the player, in `drafting.drafting_a_human`, and one for another AI car, in `drafting.drafting_an_ai`:
+The AI has one set of these values for the player, in `ai_vehicle_config.drafting.drafting_a_human`, and one for another AI car, in `ai_vehicle_config.drafting.drafting_an_ai`. Put one of the two in front of a field, as in `ai_vehicle_config.drafting.drafting_a_human.draft_start_time`:
 
 | Field | Behind the player | Behind the AI | What it says |
 |---|---|---|---|
@@ -76,44 +78,44 @@ The AI has one set of these values for the player, in `drafting.drafting_a_human
 | `draft_potential_speed_gain_needed` | 5 | 5 | Speed it has to gain from it |
 | `draft_max_correction` | 0.095 | 0.075 | How far it steers for it |
 
-From 3.5 seconds before a braking zone it no longer starts a slipstream (`drafting.time_to_braking_zone_to_start_drafting`), and 2.5 seconds before it leaves one (`drafting.time_to_braking_zone_to_stop_drafting`).
+From 3.5 seconds before a braking zone it no longer starts a slipstream (`ai_vehicle_config.drafting.time_to_braking_zone_to_start_drafting`), and 2.5 seconds before it leaves one (`ai_vehicle_config.drafting.time_to_braking_zone_to_stop_drafting`).
 
 ## Defending and space
 
 | Field | Stock | What it says |
 |---|---|---|
-| `safe_blocking_distance` | 1.75 | Distance at which it may still move in front of a car |
-| `safe_blocking_distance_at_race_start` | 1.5 | The same just after the start |
-| `block_pulled_out_factor` | 0.33 | Factor when the other car has already pulled out |
-| `radius_for_sharp_corner_blocking` | 105 | Radius up to which a corner counts as tight |
-| `need_to_leave_space_offset` | 2 | Room it leaves for a car beside it |
+| `ai_vehicle_config.blocking.safe_blocking_distance` | 1.75 | Distance at which it may still move in front of a car |
+| `ai_vehicle_config.blocking.safe_blocking_distance_at_race_start` | 1.5 | The same just after the start |
+| `ai_vehicle_config.blocking.block_pulled_out_factor` | 0.33 | Factor when the other car has already pulled out |
+| `ai_vehicle_config.blocking.radius_for_sharp_corner_blocking` | 105 | Radius up to which a corner counts as tight |
+| `ai_vehicle_config.blocking.need_to_leave_space_offset` | 2 | Room it leaves for a car beside it |
 
 | Field | Stock | What it says |
 |---|---|---|
-| `follow_buffer_min_distance` | 0.5 | Smallest distance to the car ahead |
-| `follow_buffer_max_distance` | 10 | Largest distance |
-| `follow_buffer_speed_percentage` | 0.05 | Share of the speed it adds to that distance |
+| `ai_vehicle_config.buffer_space_settings.follow_buffer_min_distance` | 0.5 | Smallest distance to the car ahead |
+| `ai_vehicle_config.buffer_space_settings.follow_buffer_max_distance` | 10 | Largest distance |
+| `ai_vehicle_config.buffer_space_settings.follow_buffer_speed_percentage` | 0.05 | Share of the speed it adds to that distance |
 
 ## Letting a faster car by
 
 | Field | Stock | What it says |
 |---|---|---|
-| `allow_to_pass_gap` | 2 | Gap at which it lets the car by |
-| `min_look_ahead_dist` | 50 | Shortest distance at which it looks for a place |
-| `max_look_ahead_dist` | 200 | Longest distance |
-| `yield_pullout_dist` | 100 | Distance it takes to move aside |
-| `dist_needed_after_racing_line_yield` | 100 | Free distance it needs after that |
+| `ai_vehicle_config.allow_to_pass.allow_to_pass_gap` | 2 | Gap at which it lets the car by |
+| `ai_vehicle_config.allow_to_pass.min_look_ahead_dist` | 50 | Shortest distance at which it looks for a place |
+| `ai_vehicle_config.allow_to_pass.max_look_ahead_dist` | 200 | Longest distance |
+| `ai_vehicle_config.allow_to_pass.yield_pullout_dist` | 100 | Distance it takes to move aside |
+| `ai_vehicle_config.allow_to_pass.dist_needed_after_racing_line_yield` | 100 | Free distance it needs after that |
 
 ## Race start
 
 | Field | Stock | What it says |
 |---|---|---|
-| `race_start_time` | 4 | Seconds that count as the start |
-| `rev_time_min` | 0.2 | Shortest time for which it revs |
-| `rev_time_max` | 3.7 | Longest time |
-| `poor_traction_max_speed` | 92 | Speed up to which a bad start can slow it down |
+| `ai_vehicle_config.race_start.race_start_time` | 4 | Seconds that count as the start |
+| `ai_vehicle_config.race_start.rev_time_min` | 0.2 | Shortest time for which it revs |
+| `ai_vehicle_config.race_start.rev_time_max` | 3.7 | Longest time |
+| `ai_vehicle_config.race_start.poor_traction_max_speed` | 92 | Speed up to which a bad start can slow it down |
 
-The engine speed on the grid is `min_rpm` and `max_rpm`: 3800 to 17200 for the cars up to 2025 and 8200 to 13500 for those of 2026. The curves `random_to_traction_scalar_mod` and `random_to_traction_scalar_mod_wet` turn a random number into a better or a worse start.
+The engine speed on the grid is `ai_vehicle_config.race_start.min_rpm` and `ai_vehicle_config.race_start.max_rpm`: 3800 to 17200 for the cars up to 2025 and 8200 to 13500 for those of 2026. The curves `ai_vehicle_config.race_start.random_to_traction_scalar_mod` and `ai_vehicle_config.race_start.random_to_traction_scalar_mod_wet` turn a random number into a better or a worse start.
 
 For a season with old engines set the two rpm values to fit the engine.
 
@@ -121,15 +123,15 @@ For a season with old engines set the two rpm values to fit the engine.
 
 | Field | Stock | What it says |
 |---|---|---|
-| `max_yaw_angle_deg` | 23 | Largest angle of the car it lets a mistake reach, in degrees |
+| `ai_vehicle_config.exit_fallibility.max_yaw_angle_deg` | 23 | Largest angle of the car it lets a mistake reach, in degrees |
 
 | Field | Stock | What it says |
 |---|---|---|
-| `spin_initiate_angle` | 0.3 | Angle at which a spin begins |
-| `spin_continue_angle` | 0.2 | Angle at which it goes on |
-| `recovery_time` | 2 | Seconds it needs to catch the car |
+| `ai_vehicle_config.lost_control.spin_initiate_angle` | 0.3 | Angle at which a spin begins |
+| `ai_vehicle_config.lost_control.spin_continue_angle` | 0.2 | Angle at which it goes on |
+| `ai_vehicle_config.lost_control.recovery_time` | 2 | Seconds it needs to catch the car |
 
-How large a mistake with the throttle can be is in three curves of `exit_fallibility`: `max_throttle_error_by_grip_dry`, `max_throttle_error_by_grip_wet` and `max_throttle_error_by_mass`.
+How large a mistake with the throttle can be is in three curves: `ai_vehicle_config.exit_fallibility.max_throttle_error_by_grip_dry`, `ai_vehicle_config.exit_fallibility.max_throttle_error_by_grip_wet` and `ai_vehicle_config.exit_fallibility.max_throttle_error_by_mass`.
 
 ## Damage
 
@@ -137,34 +139,34 @@ A damaged AI car drives more slowly by itself:
 
 | Field | Stock | What it says |
 |---|---|---|
-| `aero_speed_reduction_factor` | 0.12 | Speed it takes off with a broken wing |
-| `aero_brake_distance_increase_factor` | 0.1 | How much earlier it brakes with a broken wing |
-| `burst_speed_reduction_factor` | 0.325 | Speed it takes off with a burst tyre |
-| `burst_brake_distance_increase_factor` | 0.25 | How much earlier it brakes with a burst tyre |
+| `ai_vehicle_config.damage_settings.aero_speed_reduction_factor` | 0.12 | Speed it takes off with a broken wing |
+| `ai_vehicle_config.damage_settings.aero_brake_distance_increase_factor` | 0.1 | How much earlier it brakes with a broken wing |
+| `ai_vehicle_config.damage_settings.burst_speed_reduction_factor` | 0.325 | Speed it takes off with a burst tyre |
+| `ai_vehicle_config.damage_settings.burst_brake_distance_increase_factor` | 0.25 | How much earlier it brakes with a burst tyre |
 
 | Field | Stock | What it says |
 |---|---|---|
-| `puncture_speed_limit` | 40 | Highest speed with a puncture |
-| `pre_retirement_speed_limit` | 30 | Highest speed before it parks the car |
-| `post_race_speed_limit` | 111.76 | Highest speed after the race |
+| `ai_vehicle_config.speed_limit_settings.puncture_speed_limit` | 40 | Highest speed with a puncture |
+| `ai_vehicle_config.speed_limit_settings.pre_retirement_speed_limit` | 30 | Highest speed before it parks the car |
+| `ai_vehicle_config.speed_limit_settings.post_race_speed_limit` | 111.76 | Highest speed after the race |
 
 ## Behind the safety car and in the formation lap
 
 | Field | Stock | What it says |
 |---|---|---|
-| `delta_pace_time_adjustment` | 0.5 | Seconds by which it corrects its pace |
+| `ai_vehicle_config.under_safety_car.delta_pace_time_adjustment` | 0.5 | Seconds by which it corrects its pace |
 
-The gaps to the car ahead are the curves `small_follow_gap` and `large_follow_gap`, by speed.
+The gaps to the car ahead are the curves `ai_vehicle_config.under_safety_car.small_follow_gap` and `ai_vehicle_config.under_safety_car.large_follow_gap`, by speed.
 
 | Field | Stock | What it says |
 |---|---|---|
-| `min_num_swerves` | 4 | Fewest swerves in a row |
-| `max_num_swerves` | 6 | Most swerves in a row |
-| `min_time_between_swerves` | 3 | Shortest pause |
-| `max_time_between_swerves` | 8 | Longest pause |
-| `swerve_width` | 0.6 | Width of a swerve |
-| `swerve_speed_cap_dry` | 160 | Speed up to which it swerves in the dry |
-| `swerve_speed_cap_wet` | 0 | The same in the wet: 0 means it doesn't |
+| `ai_vehicle_config.swerve.min_num_swerves` | 4 | Fewest swerves in a row |
+| `ai_vehicle_config.swerve.max_num_swerves` | 6 | Most swerves in a row |
+| `ai_vehicle_config.swerve.min_time_between_swerves` | 3 | Shortest pause |
+| `ai_vehicle_config.swerve.max_time_between_swerves` | 8 | Longest pause |
+| `ai_vehicle_config.swerve.swerve_width` | 0.6 | Width of a swerve |
+| `ai_vehicle_config.swerve.swerve_speed_cap_dry` | 160 | Speed up to which it swerves in the dry |
+| `ai_vehicle_config.swerve.swerve_speed_cap_wet` | 0 | The same in the wet: 0 means it doesn't |
 
 ## Example
 
