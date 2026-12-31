@@ -218,7 +218,7 @@ pub(super) fn settled(t: &Times, after: Duration) -> bool {
     now - t.changed.max(t.modified) >= after.as_nanos() as i128
 }
 
-pub(super) fn times_of(path: &Path) -> Option<Times> {
+pub(crate) fn times_of(path: &Path) -> Option<Times> {
     let meta = std::fs::metadata(path).ok()?;
     times(path, &meta)
 }
