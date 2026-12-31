@@ -1,5 +1,6 @@
 // Host unit test for career saves: the index model (career_saves_logic.hpp) and the SDK's career::saves calls
 // over the in-memory fake table (fake_saves.hpp). native/test/run_tests.sh career_saves builds and runs it.
+#include "core/career/calendar_hash_logic.hpp"
 #include "core/career/calendar_needs_logic.hpp"
 #include "core/career/career_look_logic.hpp"
 #include "core/career/career_saves_logic.hpp"
@@ -550,6 +551,21 @@ static std::string why_of(cs::Index &ix, const std::string &career, const std::s
     return "not listed";
 }
 
+static void calendar_hash()
+{
+    namespace ch = career::calendar_hash;
+    expect(ch::name_hash("a") == 0xe40c292cu && ch::name_hash("austria") == 0xa340d9d0u, "the name hash is FNV-1a-32");
+    ch::Rows rows{{0, {"austria"}}, {1, {"baku"}}, {2, {"w2"}}, {3, {"w3"}}, {4, {"w4"}}, {5, {"w5"}}};
+    const uint32_t austria = ch::name_hash("austria"), gone = ch::name_hash("gone");
+    ch::Saved saved{{0, austria}, {1, 11}, {2, 12}, {3, 13}, {4, 14}, {900, gone}, {555, 77}};
+    ch::Result r = ch::compare(saved, {austria, 11, 12, 13, 14, gone, 99}, rows);
+    expect(r.weekends == 6 && r.equal == 1 && r.differ == 4 && r.no_row == 1 && r.not_saved == 1,
+           "the saved numbers of the race weekends are compared with the live rows");
+    expect(r.differing.find("stat id 1: saved 0000000b") != std::string::npos && r.differing.find("(w3)") != std::string::npos &&
+               r.differing.find("(w4)") == std::string::npos,
+           "at most three that differ are shown");
+}
+
 static void calendar_needs()
 {
     const char *ids = R"({"version":2,"rows":{
@@ -947,6 +963,7 @@ int main()
     saves_keep_their_title();
     data_files();
     sdk_over_fake();
+    calendar_hash();
     calendar_needs();
     calendar_walk();
     look_walk();

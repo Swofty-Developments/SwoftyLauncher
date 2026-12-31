@@ -24,13 +24,16 @@ namespace career::calendar_needs {
 inline constexpr std::string_view ACTIVITY_ROWS = "schedule.activities.activity_race_weekend";
 inline constexpr std::string_view TRACK_ROWS = "tracks.Track";
 inline constexpr uintptr_t DEF_ID = 0x8;
+inline constexpr uintptr_t DEF_NUMBER = 0xc;
 
 // Whether `p` can be a pointer to one of the game's objects or arrays.
 inline bool pointer(uint64_t p) { return p >= 0x10000 && p < 0x800000000000 && !(p & 7); }
 
 // The activity ids of the race weekends on every driver and team calendar of the championship's season. Nothing when
 // any of it does not read or is not what a calendar holds: part of a calendar would say an addon owns none of it.
-template <class Read> std::optional<std::set<uint16_t>> weekend_ids(uintptr_t component, Read &&read)
+// `numbers` also takes the number each of those activities is looked up by.
+template <class Read>
+std::optional<std::set<uint16_t>> weekend_ids(uintptr_t component, Read &&read, std::set<uint32_t> *numbers = nullptr)
 {
     namespace tl = runtime::track_list_guard;
     namespace hc = runtime::hub_calendar;
@@ -80,6 +83,12 @@ template <class Read> std::optional<std::set<uint16_t>> weekend_ids(uintptr_t co
                 if (!read(def + DEF_ID, id))
                     return false;
                 out.insert(id);
+                if (numbers) {
+                    uint32_t number = 0;
+                    if (!read(def + DEF_NUMBER, number))
+                        return false;
+                    numbers->insert(number);
+                }
             }
         }
         return true;

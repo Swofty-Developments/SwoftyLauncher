@@ -15,9 +15,12 @@
 #include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
 
+#include <safetyhook.hpp>
+
 #include "core/apply/content/vehicle_override.hpp"
 #include "core/apply/moments.hpp"
 #include "core/apply/tracks/base.hpp"
+#include "core/career/calendar_hash_logic.hpp"
 #include "core/career/calendar_needs_logic.hpp"
 #include "core/career/career_entity.hpp"
 #include "core/career/career_saves_logic.hpp"
@@ -361,12 +364,93 @@ void name_locked(const std::string &id)
         swofty::log("[saves] career %s was listed from the save slots; its record now carries this id", current_id.c_str());
 }
 
+// The game makes each saved activity from the stat id and number its save holds (the only caller is the schedule
+// component's load); they are noted here as read, before the game looks either of them up.
+const runtime::Sig S_SAVED_ACTIVITY{
+    "Career_Unk_14128e5f0",
+    "41 57 41 56 41 55 41 54 56 57 55 53 48 83 EC 58 66 44 89 44 24 2E 88 54 24 2D 48 89 CE 44 8B AC 24 C8 00 00 00", 0x128e5f0};
+constexpr uintptr_t SAVED_NUMBER = 0x30;
+
+std::mutex saved_mu;
+career::calendar_hash::Saved saved_activities;
+safetyhook::MidHook h_saved_activity;
+
+void saved_activity(safetyhook::Context &c)
+{
+    const uint16_t stat = uint16_t(c.r9);
+    uint32_t number = 0;
+    if (stat == 0xffff || !swofty::mem::read(c.rsp + SAVED_NUMBER, number))
+        return;
+    std::lock_guard<std::mutex> g(saved_mu);
+    if (saved_activities.size() < career::calendar_hash::MAX_SAVED)
+        saved_activities.emplace(stat, number);
+}
+
+void watch_saved_activities()
+{
+    if (calendar_needs_off() || !runtime::verified_build())
+        return;
+    const uintptr_t at = runtime::find(S_SAVED_ACTIVITY, "saves", "saves");
+    if (!at)
+        return;
+    auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(at), saved_activity);
+    if (hook)
+        h_saved_activity = std::move(*hook);
+    else
+        swofty::log("[saves] calendar hash check: the hook failed");
+}
+
+career::calendar_hash::Rows weekend_rows()
+{
+    career::calendar_hash::Rows rows;
+    const SwoftyDb *db = runtime::db_table();
+    const std::string table = "schedule.activities.";
+    int64_t count = 0;
+    if (!db->available() || db->int_at((table + "_activity_race_weekend_instancecount_").c_str(), &count) != SWOFTY_ASSET_OK ||
+        count <= 0 || count > 8192)
+        return rows;
+    for (int64_t i = 0; i < count; ++i) {
+        const std::string row = table + "activity_race_weekend_" + std::to_string(i);
+        int64_t stat = -1;
+        const char *label = nullptr;
+        if (db->int_at((row + ".stat_id").c_str(), &stat) == SWOFTY_ASSET_OK && stat >= 0 && stat < 0xffff &&
+            db->string_at((row + "._metadata_").c_str(), &label) == SWOFTY_ASSET_OK && label)
+            rows[uint16_t(stat)].emplace_back(label);
+    }
+    return rows;
+}
+
+// One line per career load that read activities from a save.
+void log_saved_numbers()
+{
+    career::calendar_hash::Saved saved;
+    {
+        std::lock_guard<std::mutex> g(saved_mu);
+        saved.swap(saved_activities);
+    }
+    if (saved.empty())
+        return;
+    const SwoftyCareer *api = runtime::career_table();
+    uintptr_t schedule = api && api->component ? reinterpret_cast<uintptr_t>(api->component("ScheduleComponent")) : 0;
+    swofty::mem::Trust trust(runtime::HEAP_TRUST_MS);
+    std::set<uint32_t> numbers;
+    auto read = [](uintptr_t at, auto &v) { return runtime::guarded_copy(at, v); };
+    const career::calendar_hash::Rows rows = weekend_rows();
+    if (!schedule || rows.empty() || !career::calendar_needs::weekend_ids(schedule, read, &numbers))
+        return;
+    const career::calendar_hash::Result r = career::calendar_hash::compare(saved, numbers, rows);
+    swofty::log("[saves] calendar hash check: %zu race weekend(s) as saved: %zu with the hash of the live row's label, %zu "
+                "with another, %zu with no live row; %zu on the calendars are no saved number%s",
+                r.weekends, r.equal, r.differ, r.no_row, r.not_saved, r.differing.c_str());
+}
+
 int on_loaded(void *, SwoftyHookCall *)
 {
     auto f = facts_now();
     if (!f || !f->career || f->career->id.empty())
         return 0;
     CalendarOwners owners = calendar_owners();
+    log_saved_numbers();
     career::sponsor_codes::Codes codes;
     const bool sponsors = loaded_sponsors(codes);
     std::lock_guard<std::mutex> g(mu);
@@ -384,6 +468,10 @@ int on_loaded(void *, SwoftyHookCall *)
 
 int on_unloaded(void *, SwoftyHookCall *)
 {
+    {
+        std::lock_guard<std::mutex> g(saved_mu);
+        saved_activities.clear();
+    }
     std::lock_guard<std::mutex> g(mu);
     current_id.clear();
     described = {};
@@ -401,6 +489,7 @@ void start()
         uint32_t token = 0;
         hk::core().attach("swofty.core", "career.loaded", SWOFTY_PHASE_AFTER, 900000, "", on_loaded, nullptr, &token);
         hk::core().attach("swofty.core", "career.unloaded", SWOFTY_PHASE_AFTER, 900000, "", on_unloaded, nullptr, &token);
+        watch_saved_activities();
     });
 }
 
