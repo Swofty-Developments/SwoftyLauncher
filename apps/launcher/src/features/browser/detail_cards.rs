@@ -19,19 +19,20 @@ use crate::ui::theme::Palette;
 use crate::ui::{Callout, ProgressBar};
 
 pub(super) fn detail_about(a: &Addon, mono: &SharedString, p: Palette) -> Div {
-    let description = if a.description.trim().is_empty() {
+    let text = if a.description.trim().is_empty() {
+        &a.summary
+    } else {
+        &a.description
+    };
+    let description = if text.trim().is_empty() {
         vec![
             div()
                 .text_color(p.text.opacity(0.84))
-                .child(if a.summary.is_empty() {
-                    tr("No description yet.").to_owned()
-                } else {
-                    a.summary.clone()
-                })
+                .child(tr("No description yet."))
                 .into_any_element(),
         ]
     } else {
-        crate::features::news::render_markdown(&format!("browser-{}", a.id), &a.description, p, mono)
+        crate::features::news::render_markdown(&format!("browser-{}", a.id), text, p, mono)
     };
     v_flex()
         .px(px(28.))
