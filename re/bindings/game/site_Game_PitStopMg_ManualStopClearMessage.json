@@ -40,7 +40,18 @@
   "func_start": "0x14a3d7dc0",
   "data1_reason": "the handler body is a protected .data1 body with no .xtls copy"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "ae88ee684a77230b6",
+   "kind": "global",
+   "item": "site_Game_PitStopMg_ManualStopClearMessage",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm of the site and its branches at 0x14a3d7ea3 on KB steam145 and EA;xref:0x14a3d7ea3",
+   "notes": "gh:ae88ee684a77230b6 second reading done before reading the record, car in bpl (low byte only), one match per build and no branch lands in the hooked bytes"
+  }
+ ],
  "proofs": [
   {
    "by": "pit-manual",
@@ -79,6 +90,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "9a8809b56244f981240167202d88317edbf505b3a86bbe373d2e26b9e2035fb6"
+  },
+  {
+   "by": "ae88ee684a77230b6",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x14a3d7e9e",
+    "target": "0x14a3d7ea3"
+   },
+   "sigcheck": "passed",
+   "digest": "04002c6d587aab4599678f38fcf3700b6ea68add285372a57b92e0cfbf638c68"
   }
  ]
 }

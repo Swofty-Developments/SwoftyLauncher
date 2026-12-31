@@ -38,7 +38,18 @@
    "native/src/core/hooks/pit_manual.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "ae88ee684a77230b6",
+   "kind": "global",
+   "item": "site_Game_PitStopMg_ManualStopUpdate1",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm of the site and its branches at 0x141032f91 on KB steam145 and EA;xref:0x141032f91",
+   "notes": "gh:ae88ee684a77230b6 second reading done before reading the record, car in bpl (low byte only), one match per build and no branch lands in the hooked bytes"
+  }
+ ],
  "proofs": [
   {
    "by": "pit-manual",
@@ -77,6 +88,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "7a97893b614b1a34db6db2a6646277b94db35ae24ab6d5a689a08af9375cb584"
+  },
+  {
+   "by": "ae88ee684a77230b6",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x141032f91",
+    "target": "0x141032f91"
+   },
+   "sigcheck": "passed",
+   "digest": "4f18c519d7209b58c655be3b1e6ae080dc8c213aecb76421442e0219177b9916"
   }
  ]
 }

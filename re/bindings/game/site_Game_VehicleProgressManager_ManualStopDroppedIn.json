@@ -38,7 +38,18 @@
    "native/src/core/hooks/pit_manual.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "ae88ee684a77230b6",
+   "kind": "global",
+   "item": "site_Game_VehicleProgressManager_ManualStopDroppedIn",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm of the site and its branches at 0x14325ff01 on KB steam145 and EA;xref:0x14325ff01",
+   "notes": "gh:ae88ee684a77230b6 second reading done before reading the record, car in ebx, one match per build and no branch lands in the hooked bytes"
+  }
+ ],
  "proofs": [
   {
    "by": "pit-manual",
@@ -77,6 +88,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "57302050b59c599f9d9bfb3e972b49b5e659a7295124e6d6f6959f7e324dc87f"
+  },
+  {
+   "by": "ae88ee684a77230b6",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x14325fefa",
+    "target": "0x14325ff01"
+   },
+   "sigcheck": "passed",
+   "digest": "a9b07e90cf7530b29857cf90e4a42e9a59e722509ce6af956cf64a01dd81f79a"
   }
  ]
 }

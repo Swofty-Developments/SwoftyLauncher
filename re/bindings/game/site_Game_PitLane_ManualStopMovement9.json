@@ -38,7 +38,18 @@
    "native/src/core/hooks/pit_manual.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "ae88ee684a77230b6",
+   "kind": "global",
+   "item": "site_Game_PitLane_ManualStopMovement9",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm of the site and its branches at 0x1434b9255 on KB steam145 and EA;xref:0x1434b9255",
+   "notes": "gh:ae88ee684a77230b6 second reading done before reading the record, car in r12d, one match per build and no branch lands in the hooked bytes"
+  }
+ ],
  "proofs": [
   {
    "by": "pit-manual",
@@ -77,6 +88,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "690f43ffbaa8bdfc4f9e69aaf36d29e47625fb42bbf03e872141b0c6b5387c9b"
+  },
+  {
+   "by": "ae88ee684a77230b6",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434b9255",
+    "target": "0x1434b9255"
+   },
+   "sigcheck": "passed",
+   "digest": "0fab629f6de96cfc359613df5fd667ece294ccd7256051d999fdf8b3c72a3528"
   }
  ]
 }
