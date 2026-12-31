@@ -346,6 +346,8 @@ def check(utoc, prefix='/Game/SwoftyTracks/', report=None):
             problems.append(f'{path}: {len(e["shaders"])} shader map hashes (needs a shader library; set '
                             'bShareMaterialShaderCode=False)')
         outside.update(e['imports'])
+    if not packages:
+        problems.append('no cooked packages found in the directory index')
     outside -= ours
     print(f'{utoc}: {len(c.paths)} files, {packages} packages, {len(outside)} imported packages from the game')
     for p in problems:
