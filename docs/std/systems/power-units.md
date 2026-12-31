@@ -387,7 +387,7 @@ Names from the knowledge base, all L2, absolute addresses for the build with SHA
 
 | Address | Name | What it does |
 |---|---|---|
-| `0x1411cb150` | `Car_Read_WearRatesConfig` | Reads the tables above |
+| `0x1411cb150` | `Car_Read_WearRatesConfig` | Reads the component sets, `driver_wear_rates` and `weekends` |
 | `0x1411d00e0` | `Game_EngineMgmt_AddPartInstance` | Fits a new part, with a grid drop over the limit |
 | `0x1411d0740` | `Game_EngineMgmt_AddGridPenalty` | Hands out the grid drop: engine part, gearbox or parc fermé change |
 
