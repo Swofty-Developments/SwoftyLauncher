@@ -9,6 +9,7 @@ use crate::ops::{DbReport, stat_id_ceiling};
 use crate::planner::Planner;
 
 mod aliases;
+mod fixed;
 mod full_tables;
 mod lend;
 mod order;

@@ -288,6 +288,7 @@ impl Pipeline<'_, '_> {
         }
         // A full track id pool lends the id of a track whose addon this build leaves out (Store::track_stat_id).
         row_ids.building(run.order.iter().cloned());
+        row_ids.reserve_installed(crate::row_ids::installed_fixed_ids(store));
         Ok(row_ids)
     }
 
@@ -463,6 +464,7 @@ impl Pipeline<'_, '_> {
             applied.id_aliases = ids.id_aliases();
             applied.id_aliases.drop_live_ids(&db.db);
             built.lines.extend(ids.summary());
+            built.lines.extend(ids.clash_lines(run.order));
             if run.checking {
                 applied.row_ids_unsaved = ids.unsaved();
             } else {

@@ -60,6 +60,11 @@ impl RowIds for Scoped<'_> {
                 })
     }
 
+    fn set_by_installed(&self, table: &str, row: &str, id: i64) -> bool {
+        let table = format!("{table}.{row}");
+        self.store.borrow().installed.contains_key(&(table, id))
+    }
+
     fn keep(&self, _: &str, _: &str, key: &str, id: i64, from: IdFrom) {
         self.store.borrow_mut().put(key, id, from);
     }

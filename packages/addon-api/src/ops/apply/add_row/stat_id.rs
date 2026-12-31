@@ -166,16 +166,18 @@ impl StatIdPicker<'_> {
             }
         }
         let top = db.stat_ids(names, path, row, n).max.map_or(0, |m| m + 1);
-        let picked = (top..=ceiling.map_or(i64::MAX, |c| c.max))
-            .find(|id| blocked(*id).is_none())
-            .or_else(|| {
-                ceiling.and_then(|c| {
-                    free_stat_id(db, names, path, row, n, c, &|id| {
-                        later(id) || blocked(id).is_some()
+        // The ids installed addons set themselves are passed over unless nothing else is free.
+        let pick = |spare: bool| {
+            let blocked = |id: i64| blocked(id).is_some() || (spare && k.set_by_installed(path, row, id));
+            (top..=ceiling.map_or(i64::MAX, |c| c.max))
+                .find(|id| !blocked(*id))
+                .or_else(|| {
+                    ceiling.and_then(|c| {
+                        free_stat_id(db, names, path, row, n, c, &|id| later(id) || blocked(id))
                     })
                 })
-            })
-            .map(|id| (id, IdFrom::Next));
+        };
+        let picked = pick(true).or_else(|| pick(false)).map(|id| (id, IdFrom::Next));
         let id = match picked {
             Some((id, how)) => {
                 if from != IdFrom::Moved {

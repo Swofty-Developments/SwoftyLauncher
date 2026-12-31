@@ -123,9 +123,11 @@ impl Store {
             Some(_) => IdFrom::Moved,
             None => IdFrom::Next,
         };
-        let free = (top.max(0)..=TRACK_STAT_MAX)
-            .chain(0..top.clamp(0, TRACK_STAT_MAX + 1))
-            .find(|id| !blocked(self, *id));
+        let ids = || (top.max(0)..=TRACK_STAT_MAX).chain(0..top.clamp(0, TRACK_STAT_MAX + 1));
+        let fixed = |id: i64| self.installed.contains_key(&(TRACK_TABLE.to_owned(), id));
+        let free = ids()
+            .find(|id| !blocked(self, *id) && !fixed(*id))
+            .or_else(|| ids().find(|id| !blocked(self, *id)));
         // Every id is kept for some track ever installed: the id of a track whose addon this build leaves out goes to
         // this one. A track of an addon in the build never lends its id, whether or not the build reached it yet.
         // Saves name a track by its id and no record says which ids careers use, so a calendar that named the left-out

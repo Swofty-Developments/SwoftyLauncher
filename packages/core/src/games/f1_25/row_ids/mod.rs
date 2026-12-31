@@ -13,6 +13,7 @@ use crate::stdlib::reports;
 use crate::{Result, io_err};
 
 mod aliases;
+mod fixed;
 mod overrides;
 mod owners;
 mod recover;
@@ -28,6 +29,7 @@ mod tracks;
 mod tests;
 
 pub use self::aliases::IdAliases;
+pub use self::fixed::{FixedIds, installed_fixed_ids};
 pub use self::overrides::{Overrides, ROOM_STAT_IDS_FILE, lend, lent};
 pub use self::owners::{
     IdOwners, Kept, id_owners, kept_rows, label_owners, registry_rows, save_owners, stock_max_ids,
@@ -189,6 +191,8 @@ pub struct Store {
     lent_moved: Vec<(String, i64, String)>,
     career_left_out: HashSet<String>,
     lent_career: bool,
+    installed: FixedIds,
+    clashes: Vec<fixed::Clash>,
 }
 
 fn addon_of(key: &str) -> &str {

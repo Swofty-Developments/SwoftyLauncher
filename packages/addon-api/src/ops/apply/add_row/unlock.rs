@@ -174,9 +174,11 @@ pub(super) fn unlock_stat_id(
         None => {
             let low = (ids.stock_top + 1).max(0);
             let start = low.max(UNLOCK_FRESH_FROM);
-            let picked = (start..=UNLOCK_STAT_MAX)
-                .chain(low..start)
-                .find(|id| blocked(*id).is_none());
+            let free = || (start..=UNLOCK_STAT_MAX).chain(low..start);
+            let fixed = |id: i64| kept.is_some_and(|(k, _)| k.set_by_installed(u.list, UNLOCK_ROW, id));
+            let picked = free()
+                .find(|id| blocked(*id).is_none() && !fixed(*id))
+                .or_else(|| free().find(|id| blocked(*id).is_none()));
             let id = match picked {
                 Some(id) => id,
                 None => {
