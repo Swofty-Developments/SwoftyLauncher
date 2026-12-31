@@ -40,6 +40,9 @@ def fstring(b, i):
 
 
 def put_fstring(s):
+    if not s.isascii():
+        wide = (s + '\0').encode('utf-16le')
+        return struct.pack('<i', -(len(wide) // 2)) + wide
     b = s.encode('utf-8') + b'\0'
     return struct.pack('<i', len(b)) + b
 
