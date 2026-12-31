@@ -18,6 +18,7 @@
 |---|---|
 | [Career calendar tables](/reference/gamedb/calendar-tables) | Race dates, season lengths, career seasons and activities, with the stock values |
 | [Career money tables](/reference/gamedb/career-money-tables) | Start money, budgets, sponsor and contract money, team renown and driver recognition, with the stock values |
+| [Career start and form tables](/reference/gamedb/career-start-tables) | What a career has on its first day: start upgrades, last season's order, and how form and renown are worked out |
 | [Contract tables](/reference/gamedb/contract-tables) | Offers and counteroffers for drivers and sponsors, what a driver expects of a team, and quick practice, with the stock values |
 | [Driver market tables](/reference/gamedb/driver-market-tables) | Retirements, firings, free drivers, team ratings and secret meetings, with the stock values |
 | [Email and interview tables](/reference/gamedb/email-interview-tables) | Career emails, their moments and conditions, and the interview settings, with the stock values |
