@@ -117,21 +117,12 @@ struct Clip {
 Clip read_clip(const std::string &addon, const std::string &rel, std::string &detail)
 {
     uint64_t size = 0;
-    std::wstring full = runtime::storage_file(addon, rel, &size);
-    if (full.empty()) {
+    std::string head;
+    if (!runtime::storage_head(addon, rel, HEAD_BYTES, head, size)) {
         detail = rel + " is not in swofty/addons/" + addon + "/";
         return {};
     }
-    HANDLE f = CreateFileW(full.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (f == INVALID_HANDLE_VALUE) {
-        detail = rel + " could not be opened";
-        return {};
-    }
-    std::string head(size_t(std::min<uint64_t>(size, HEAD_BYTES)), '\0');
-    DWORD got = 0;
-    bool read = head.empty() || (ReadFile(f, head.data(), DWORD(head.size()), &got, nullptr) && got == head.size());
-    CloseHandle(f);
-    if (!read) {
+    if (head.size() != std::min<uint64_t>(size, HEAD_BYTES)) {
         detail = rel + " could not be read";
         return {};
     }
@@ -146,8 +137,8 @@ Clip read_clip(const std::string &addon, const std::string &rel, std::string &de
 std::optional<rl::Pcm> read_pcm(const std::string &addon, const std::string &rel, std::string &detail)
 {
     uint64_t size = 0;
-    std::wstring full = runtime::storage_file(addon, rel, &size);
-    if (full.empty()) {
+    std::string bytes;
+    if (!runtime::storage_head(addon, rel, CLIP_FILE_BYTES, bytes, size)) {
         detail = rel + " is not in swofty/addons/" + addon + "/";
         return std::nullopt;
     }
@@ -155,20 +146,11 @@ std::optional<rl::Pcm> read_pcm(const std::string &addon, const std::string &rel
         detail = rel + " is over 16 MB";
         return std::nullopt;
     }
-    HANDLE f = CreateFileW(full.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (f == INVALID_HANDLE_VALUE) {
-        detail = rel + " could not be opened";
-        return std::nullopt;
-    }
-    std::vector<uint8_t> bytes(static_cast<size_t>(size));
-    DWORD got = 0;
-    bool read = bytes.empty() || (ReadFile(f, bytes.data(), DWORD(bytes.size()), &got, nullptr) && got == bytes.size());
-    CloseHandle(f);
-    if (!read) {
+    if (bytes.size() != size) {
         detail = rel + " could not be read";
         return std::nullopt;
     }
-    auto pcm = rl::read_pcm16(bytes.data(), bytes.size());
+    auto pcm = rl::read_pcm16(reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size());
     if (!pcm)
         detail = rel + " is not a 16-bit PCM .wav with audio in it";
     return pcm;

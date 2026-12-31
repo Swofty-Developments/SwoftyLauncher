@@ -12,6 +12,13 @@
 // folder; the core rejects absolute paths, drive letters and any path that climbs above it. The
 // calling DLL is identified the same way the assets API identifies it, so each addon reaches
 // only its own folder. Writes are atomic (write to a temp file, then rename).
+//
+// write, append and remove don't wait for the disk. ok means the core has taken the change: read, size and list show it
+// at once, and the file follows on a thread of the core's. The writes of one file land in order, a later write replacing
+// one still waiting. When the disk refuses a change, the core logs it, keeps the content for the rest of the game and
+// tries again; no call returns that failure. When the game closes, the core waits at most 2 seconds for what is left.
+// unavailable from write or append: 32 MiB are already waiting, so this change was not taken. A DLL that opens its own
+// files itself may still see the older content for a moment.
 
 namespace swofty::storage {
 

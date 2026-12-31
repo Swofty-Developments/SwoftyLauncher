@@ -311,6 +311,7 @@ UNITS = [
     Unit('tt_loaded', 'Time Trial loaded list board and team label unit test'),
     Unit('tt_blocked', 'Time Trial blocked without the integrity module unit test'),
     Unit('off_thread', 'Disk work off the game thread unit test'),
+    Unit('write_queue', 'Background file writes unit test'),
     Unit('tyre_curve', 'Tyre curve guard unit test'),
     Unit('tow_pass', 'Slipstream pass for large grids unit test'),
     Unit('anim_clip_time', 'Anim clip time guard unit test'),

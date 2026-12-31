@@ -2,6 +2,9 @@
 #include <algorithm>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
+#include <cwctype>
 
 // Pure path logic of the storage library (storage.cpp): the relative path an addon names, the root in the
 // data folder (loader/data_folder.h) its files move to when the game can't create files in
@@ -40,6 +43,25 @@ inline std::wstring join(const std::wstring &root, std::wstring rel)
 {
     std::replace(rel.begin(), rel.end(), L'/', L'\\');
     return root + rel;
+}
+
+// A folder's names (name, is a folder) with what the writes not on disk yet add and take away. The temporary file of a
+// write in progress (write_behind.hpp) is left out.
+template <class Child> void with_pending(std::vector<std::pair<std::wstring, bool>> &names, const std::vector<Child> &pending)
+{
+    auto same = [](const std::wstring &a, const std::wstring &b) {
+        return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](wchar_t x, wchar_t y) {
+                   return std::towlower(wint_t(x)) == std::towlower(wint_t(y));
+               });
+    };
+    for (const Child &c : pending) {
+        std::erase_if(names, [&](const auto &n) { return !n.second && same(n.first, c.name + L".tmp"); });
+        auto at = std::find_if(names.begin(), names.end(), [&](const auto &n) { return same(n.first, c.name); });
+        if (c.gone && at != names.end())
+            names.erase(at);
+        else if (!c.gone && at == names.end())
+            names.emplace_back(c.name, c.folder);
+    }
 }
 
 inline std::string_view bare(std::string_view name)

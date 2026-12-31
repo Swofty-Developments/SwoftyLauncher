@@ -13,6 +13,7 @@
 #include "core/runtime/settings_logic.hpp"
 #include "core/registry/older.hpp"
 #include "core/runtime/runtime.hpp"
+#include "core/runtime/write_behind.hpp"
 #include "core/career/hub_tab.hpp"
 #include "core/frontend/ui_vm.hpp"
 #include "core/frontend/keybind_capture.hpp"
@@ -87,23 +88,6 @@ std::string read_file(const std::wstring &path)
         fclose(f);
     }
     return out;
-}
-
-DWORD write_requests(const std::string &text)
-{
-    for (size_t i = requests.find_first_of(L"\\/", 3); i != std::wstring::npos; i = requests.find_first_of(L"\\/", i + 1))
-        CreateDirectoryW(requests.substr(0, i).c_str(), nullptr);
-    std::wstring tmp = requests + L".tmp";
-    HANDLE f = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f == INVALID_HANDLE_VALUE)
-        return GetLastError();
-    DWORD n = 0, err = 0;
-    if (!WriteFile(f, text.data(), (DWORD)text.size(), &n, nullptr) || n != text.size())
-        err = GetLastError() ? GetLastError() : ERROR_WRITE_FAULT;
-    CloseHandle(f);
-    if (!err && !MoveFileExW(tmp.c_str(), requests.c_str(), MOVEFILE_REPLACE_EXISTING))
-        err = GetLastError();
-    return err;
 }
 
 BOOL CALLBACK close_main(HWND h, LPARAM count)
@@ -502,7 +486,7 @@ bool settings_command(uint32_t hash)
     } else {
         relaunch = true;
     }
-    unsigned long long n = ++seq;
+    ++seq;
     std::string text = requests_text(addons, profile, seq, relaunch);
     ReleaseSRWLockExclusive(&lock);
     if (o)
@@ -516,10 +500,8 @@ bool settings_command(uint32_t hash)
     for (size_t k = 0; o && k < mfd_rows.size(); k++)
         if (mfd_rows[k].addon == c.addon && mfd_rows[k].option == c.option)
             frontend::ui_vm_set_path("ui_menu_data.swofty.m" + std::to_string(k), 0, o->states[c.state].text.c_str());
-    DWORD err = write_requests(text);
+    runtime::write_behind::write_later(requests, "settings requests", text);
     ReleaseSRWLockExclusive(&io);
-    if (err)
-        api->log("[settings] writing requests file %ls (seq %llu) failed, error %lu", requests.c_str(), n, err);
     for (auto &w : call)
         w.fn(o->id.c_str(), &v, w.user);
     if (o)

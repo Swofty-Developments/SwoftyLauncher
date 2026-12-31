@@ -507,7 +507,11 @@ void radio_tick();
 bool voice_live();
 void voice_tick();
 // The full path of a file of the addon `id`'s own folder (a relative path), and its size; empty when there is none.
+// It is the file as last written to disk: a write still waiting (write_queue.hpp) is not in it.
 std::wstring storage_file(const std::string &id, const std::string &path, uint64_t *size);
+// The first `want` bytes of that file and its whole size, with what is still waiting to be written. False when there is
+// no such file.
+bool storage_head(const std::string &id, const std::string &path, size_t want, std::string &head, uint64_t &size);
 bool live_memory_verified();
 bool live_collision_needs_udp();
 bool live_events_from_memory();

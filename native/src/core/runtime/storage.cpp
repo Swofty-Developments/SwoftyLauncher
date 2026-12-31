@@ -6,6 +6,7 @@
 #include "loader/data_folder.h"
 #include "core/diagnostics/perf.hpp"
 #include "core/runtime/storage_logic.hpp"
+#include "core/runtime/write_behind.hpp"
 
 #include <cstdio>
 #include <unordered_map>
@@ -13,6 +14,9 @@
 namespace {
 
 namespace sl = runtime::storage_logic;
+namespace wq = runtime::write_queue;
+
+wq::Queue &writes() { return runtime::write_behind::queue(); }
 
 const char *const RESULTS[] = {"ok", "late", "unavailable", "invalid"};
 
@@ -116,12 +120,12 @@ const Root &root_of(const std::string &id)
                         id.c_str(), shown.c_str(), e);
         } else {
             r.data = sl::data_root(folder, runtime::wide(id));
-            make_dirs(r.data, folder.size());
             char why[256];
             snprintf(why, sizeof why,
                      "The game can't create files in %s (error %lu), so the core keeps %s's files here this session.\r\n",
                      shown.c_str(), e, id.c_str());
-            runtime::write_file(r.data + runtime::wide(sl::MARK), why);
+            make_dirs(r.data, folder.size());
+            runtime::write_behind::write_later(r.data + runtime::wide(sl::MARK), "the data folder note", why);
             swofty::log("[storage] %s: the game can't create files in %s (error %lu), so this session its files are in "
                         "%s, and a file not there is read from %s",
                         id.c_str(), shown.c_str(), e, runtime::narrow(r.data).c_str(), shown.c_str());
@@ -147,12 +151,7 @@ std::wstring game_at(const Root &r, const std::string &rel) { return sl::join(r.
 
 std::wstring data_at(const Root &r, const std::string &rel) { return sl::join(r.data, runtime::wide(rel)); }
 
-std::wstring write_at(const Root &r, const std::string &rel)
-{
-    std::wstring full = r.data.empty() ? game_at(r, rel) : data_at(r, rel);
-    make_dirs(full, (r.data.empty() ? r.game : r.data).size());
-    return full;
-}
+std::wstring write_at(const Root &r, const std::string &rel) { return r.data.empty() ? game_at(r, rel) : data_at(r, rel); }
 
 std::string missing(const Caller &c, const Root &r, const std::string &rel)
 {
@@ -161,33 +160,79 @@ std::string missing(const Caller &c, const Root &r, const std::string &rel)
     return rel + " is in neither " + runtime::narrow(r.data) + " nor " + where(c.id, "") + "/";
 }
 
+bool size_of(const std::wstring &full, uint64_t &n)
+{
+    auto v = writes().look(full);
+    if (!v)
+        return runtime::file_size(full, &n);
+    if (v->gone)
+        return false;
+    n = v->base.value_or(0) + v->tail.size();
+    return true;
+}
+
 bool locate(const Root &r, const std::string &rel, std::wstring &full, uint64_t &n)
 {
-    if (!r.data.empty() && runtime::file_size(full = data_at(r, rel), &n))
+    if (!r.data.empty() && size_of(full = data_at(r, rel), n))
         return true;
-    return runtime::file_size(full = game_at(r, rel), &n);
+    return size_of(full = game_at(r, rel), n);
+}
+
+std::string first_bytes(const std::wstring &full, size_t n)
+{
+    std::string out(n, '\0');
+    HANDLE f = CreateFileW(full.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE)
+        return {};
+    size_t have = 0;
+    for (DWORD got = 1; got && have < n; have += got)
+        if (!ReadFile(f, out.data() + have, DWORD(std::min<size_t>(n - have, 1u << 30)), &got, nullptr))
+            got = 0;
+    CloseHandle(f);
+    out.resize(have);
+    return out;
+}
+
+std::string contents(const std::wstring &full, size_t n)
+{
+    auto v = writes().look(full);
+    if (!v)
+        return first_bytes(full, n);
+    std::string out = v->base ? first_bytes(full, size_t(*v->base)) + v->tail : std::move(v->tail);
+    out.resize(std::min(out.size(), n));
+    return out;
+}
+
+size_t floor_of(const Root &r) { return (r.data.empty() ? r.game : r.data).size(); }
+
+int queued(const Caller &c, const std::string &call, bool taken)
+{
+    if (taken)
+        return done(c, call, SWOFTY_ASSET_OK);
+    return done(c, call, SWOFTY_ASSET_UNAVAILABLE, "too much is still waiting to be written");
 }
 
 bool listing(const std::wstring &dir, std::string &out)
 {
+    std::wstring folder = dir + (!dir.empty() && dir.back() == L'\\' ? L"" : L"\\");
+    std::vector<wq::Child> pending = writes().under(folder);
+    std::vector<std::pair<std::wstring, bool>> names;
     WIN32_FIND_DATAW fd{};
-    HANDLE h = FindFirstFileW((dir + (!dir.empty() && dir.back() == L'\\' ? L"*" : L"\\*")).c_str(), &fd);
-    if (h == INVALID_HANDLE_VALUE)
-        return false;
-    do {
-        std::wstring n = fd.cFileName;
-        if (n == L"." || n == L"..")
-            continue;
-        out += runtime::narrow(n);
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-            out += '/';
-        out += '\n';
-    } while (FindNextFileW(h, &fd));
-    FindClose(h);
-    return true;
+    HANDLE h = FindFirstFileW((folder + L"*").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            std::wstring n = fd.cFileName;
+            if (n != L"." && n != L"..")
+                names.emplace_back(n, (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0);
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    sl::with_pending(names, pending);
+    for (auto &[n, is_folder] : names)
+        out += runtime::narrow(n) + (is_folder ? "/\n" : "\n");
+    return h != INVALID_HANDLE_VALUE || !names.empty();
 }
-
-bool gone(DWORD e) { return e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND; }
 
 int st_available() { return runtime::enabled("storage", nullptr) ? 1 : 0; }
 
@@ -210,7 +255,7 @@ int st_read(const char *path, void *buf, size_t cap, size_t *len)
         return done(c, call, SWOFTY_ASSET_INVALID, "the file is larger than the buffer");
     if (n && !buf)
         return done(c, call, SWOFTY_ASSET_INVALID, "no buffer");
-    std::string data = runtime::read_file(full, size_t(n));
+    std::string data = contents(full, size_t(n));
     if (data.size() != n)
         return done(c, call, SWOFTY_ASSET_INVALID, "the file could not be read");
     if (n)
@@ -229,9 +274,9 @@ int st_write(const char *path, const void *data, size_t len)
     std::string rel, why;
     if (!resolve(c, path, false, r, rel, why))
         return done(c, call, SWOFTY_ASSET_INVALID, why);
-    if (!runtime::write_file(write_at(*r, rel), len ? std::string(static_cast<const char *>(data), len) : std::string()))
-        return done(c, call, SWOFTY_ASSET_INVALID, "the file could not be written");
-    return done(c, call, SWOFTY_ASSET_OK);
+    return queued(c, call,
+                  writes().replace(write_at(*r, rel), c.id,
+                                   len ? std::string(static_cast<const char *>(data), len) : std::string(), floor_of(*r)));
 }
 
 int st_append(const char *path, const void *data, size_t len)
@@ -246,24 +291,18 @@ int st_append(const char *path, const void *data, size_t len)
     if (!resolve(c, path, false, r, rel, why))
         return done(c, call, SWOFTY_ASSET_INVALID, why);
     std::wstring full = write_at(*r, rel);
+    std::string more = len ? std::string(static_cast<const char *>(data), len) : std::string();
     uint64_t n = 0;
-    if (!r->data.empty() && !runtime::file_size(full, &n) && runtime::file_size(game_at(*r, rel), &n)) {
-        std::string body = runtime::read_file(game_at(*r, rel), size_t(n));
-        if (body.size() != n || !runtime::write_file(full, body))
+    if (!r->data.empty() && !size_of(full, n) && size_of(game_at(*r, rel), n)) {
+        std::string body = contents(game_at(*r, rel), size_t(n));
+        if (body.size() != n)
             return done(c, call, SWOFTY_ASSET_INVALID,
                         where(c.id, rel) + " could not be copied to " + runtime::narrow(r->data) + " to append to it");
+        return queued(c, call, writes().replace(full, c.id, body + more, floor_of(*r)));
     }
-    HANDLE f = CreateFileW(full.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f == INVALID_HANDLE_VALUE)
-        return done(c, call, SWOFTY_ASSET_INVALID, "the file could not be opened");
-    bool ok = true;
-    for (size_t off = 0; ok && off < len;) {
-        DWORD put = 0, want = DWORD(std::min<size_t>(len - off, 1u << 30));
-        ok = WriteFile(f, static_cast<const char *>(data) + off, want, &put, nullptr) && put;
-        off += put;
-    }
-    CloseHandle(f);
-    return done(c, call, ok ? SWOFTY_ASSET_OK : SWOFTY_ASSET_INVALID, ok ? "" : "the write failed");
+    if (writes().look(full) || !runtime::file_size(full, &n))
+        n = 0;
+    return queued(c, call, writes().append(full, c.id, std::move(more), n, floor_of(*r)));
 }
 
 int st_remove(const char *path)
@@ -275,27 +314,16 @@ int st_remove(const char *path)
     std::string rel, why;
     if (!resolve(c, path, false, r, rel, why))
         return done(c, call, SWOFTY_ASSET_INVALID, why);
-    bool removed = false;
     uint64_t n = 0;
     std::wstring game = game_at(*r, rel);
-    if (r->data.empty() || runtime::file_size(game, &n)) {
-        if (DeleteFileW(game.c_str())) {
-            removed = true;
-        } else if (DWORD e = GetLastError(); !gone(e)) {
-            char code[32];
-            snprintf(code, sizeof code, " (error %lu)", e);
-            return done(c, call, SWOFTY_ASSET_INVALID,
-                        r->data.empty() ? std::string("the file could not be removed")
-                                        : where(c.id, rel) + " stays: the game can't remove files there" + code);
-        }
-    }
-    if (!r->data.empty()) {
-        if (DeleteFileW(data_at(*r, rel).c_str()))
-            removed = true;
-        else if (!gone(GetLastError()))
-            return done(c, call, SWOFTY_ASSET_INVALID, "the file could not be removed");
-    }
-    return removed ? done(c, call, SWOFTY_ASSET_OK) : done(c, call, SWOFTY_ASSET_INVALID, missing(c, *r, rel));
+    bool in_game = size_of(game, n);
+    if (!r->data.empty() && in_game)
+        return done(c, call, SWOFTY_ASSET_INVALID, where(c.id, rel) + " stays: the game can't remove files there");
+    bool in_data = !r->data.empty() && size_of(data_at(*r, rel), n);
+    if (!in_game && !in_data)
+        return done(c, call, SWOFTY_ASSET_INVALID, missing(c, *r, rel));
+    writes().remove(write_at(*r, rel), c.id, floor_of(*r));
+    return done(c, call, SWOFTY_ASSET_OK);
 }
 
 int st_size(const char *path, uint64_t *out)
@@ -360,13 +388,29 @@ std::wstring storage_file(const std::string &id, const std::string &path, uint64
     std::string rel;
     if (id.empty() || !sl::inside(path.c_str(), false, rel))
         return {};
+    const Root &r = root_of(id);
+    for (const std::wstring &full : {r.data.empty() ? std::wstring() : data_at(r, rel), game_at(r, rel)}) {
+        if (full.empty())
+            continue;
+        auto v = writes().look(full);
+        uint64_t n = 0;
+        if ((v && v->gone) || !runtime::file_size(full, &n))
+            continue;
+        if (size)
+            *size = n;
+        return full;
+    }
+    return {};
+}
+
+bool storage_head(const std::string &id, const std::string &path, size_t want, std::string &head, uint64_t &size)
+{
+    std::string rel;
     std::wstring full;
-    uint64_t n = 0;
-    if (!locate(root_of(id), rel, full, n))
-        return {};
-    if (size)
-        *size = n;
-    return full;
+    if (id.empty() || !sl::inside(path.c_str(), false, rel) || !locate(root_of(id), rel, full, size))
+        return false;
+    head = contents(full, size_t(std::min<uint64_t>(size, want)));
+    return true;
 }
 
 std::wstring storage_write_path(const std::string &id, const std::string &path)
@@ -374,7 +418,10 @@ std::wstring storage_write_path(const std::string &id, const std::string &path)
     std::string rel;
     if (id.empty() || !sl::inside(path.c_str(), false, rel))
         return {};
-    return write_at(root_of(id), rel);
+    const Root &r = root_of(id);
+    std::wstring full = write_at(r, rel);
+    make_dirs(full, (r.data.empty() ? r.game : r.data).size());
+    return full;
 }
 
 }
