@@ -347,9 +347,9 @@ int main()
         }
         check(got == 8, "two profiles by turns each get the borrowed ids every time: " + std::to_string(got));
         check(ids::store().ids_of("vehicle.package").size() == 2, "and ids.json never holds more than the two");
+        ids::store().set_live("vehicle.package", {"b/two", "c/more", "d/late"});
         check(ids::store().allocate("vehicle.package", "c/more", "2026-12-31").id == 60,
               "a record whose add-on is off gives its borrowed id to a new one");
-        ids::store().set_live("vehicle.package", {"b/two", "c/more", "d/late"});
         check(ids::store().allocate("vehicle.package", "d/late", "2026-12-31").id < 0,
               "while the borrowers that are on keep theirs");
     }
