@@ -74,7 +74,9 @@ pub(crate) fn play(
         proton,
     };
     // The build ran in this process; from here it only waits for the game.
-    if let Some(line) = swofty_core::diagnostics::live_memory::give_back_freed() {
+    if let Some(line) =
+        swofty_core::diagnostics::live_memory::give_back_freed(swofty_core::build::forget_caches)
+    {
         say("memory", &line);
     }
     let copies_before: Vec<u32> = game_processes().iter().map(|g| g.pid).collect();

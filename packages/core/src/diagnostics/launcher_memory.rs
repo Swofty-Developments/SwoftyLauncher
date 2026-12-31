@@ -78,9 +78,9 @@ fn text(groups: &BTreeMap<String, (u64, u32)>) -> Option<String> {
     })
 }
 
-/// The resident and swapped anonymous memory, in KiB, a process's `/proc/<pid>/status` gives.
+/// The anonymous memory a process's `/proc/<pid>/status` gives, in KiB: resident, then swapped.
 #[cfg(target_os = "linux")]
-pub(super) fn anonymous_kib(status: &str) -> u64 {
+pub(super) fn anonymous_kib(status: &str) -> (u64, u64) {
     let kib = |key: &str| {
         status
             .lines()
@@ -88,7 +88,7 @@ pub(super) fn anonymous_kib(status: &str) -> u64 {
             .and_then(|v| v.split_whitespace().next()?.parse::<u64>().ok())
             .unwrap_or(0)
     };
-    kib("RssAnon:") + kib("VmSwap:")
+    (kib("RssAnon:"), kib("VmSwap:"))
 }
 
 /// The line, or nothing where the processes can't be read.
@@ -124,7 +124,8 @@ pub fn line(addons: &Path) -> Option<String> {
         let Ok(status) = std::fs::read_to_string(format!("/proc/{pid}/status")) else {
             continue;
         };
-        let resident = anonymous_kib(&status);
+        let (ram, swap) = anonymous_kib(&status);
+        let resident = ram + swap;
         if resident == 0 {
             continue;
         }
