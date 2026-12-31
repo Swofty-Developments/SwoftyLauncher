@@ -63,7 +63,7 @@ These rooms are in no scene of the table: `f1_showroom_intro`, `career_hub_short
 
 | Menu | Rows | Names |
 |---|---|---|
-| `career_wizard` | 11 | `CareerRoom`, `SPResume`, `TwoPlayerResume`, `ChallengeResume`, `TeamSelect`, `ConfirmCareer`, `Academy`, `Generic`, `ChallengeCareer`, `Drivertype`, `DriverSelect` |
+| `career_wizard` | 8 | `CareerRoom`, `SPResume`, `TeamSelect`, `ConfirmCareer`, `Academy`, `Generic`, `Drivertype`, `DriverSelect` |
 | `driver_career_hq` | 6 | `ContractsTeamSelect`, `Ratings`, `Rivalries`, `Accolades`, `Corporate`, `Overview` |
 | `my_team` | 8 | `TeamSetup`, `Foyer`, `Unused`, `Ratings`, `Rivalries`, `Accolades`, `Abstract`, `DriverMarket` |
 | `rewards_room` | 1 | `Rewards` |
