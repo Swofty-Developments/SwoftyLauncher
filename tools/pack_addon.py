@@ -115,10 +115,14 @@ def data_paths(addon):
         elif inside(addon, o, folders=True):
             out.append(o.replace('\\', '/').rstrip('/'))
 
-    for name in sorted(os.listdir(folder)):
-        if name.endswith('.json'):
+    for parent, dirs, files in os.walk(folder):
+        dirs[:] = sorted(d for d in dirs if not d.startswith('.'))
+        for name in sorted(files):
+            if name.startswith('.') or not name.endswith('.json'):
+                continue
             try:
-                walk(json.load(open(os.path.join(folder, name))))
+                with open(os.path.join(parent, name), encoding='utf-8') as f:
+                    walk(json.load(f))
             except ValueError:
                 pass
     return out
