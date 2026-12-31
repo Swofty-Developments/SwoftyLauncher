@@ -794,7 +794,9 @@ impl Shell {
             shell
                 .update(cx, |s, cx| match ours {
                     true => s.reinstall_managed(version.clone(), window, cx),
-                    false => crate::features::browser::Browser::enqueue_version(s, &id, keep.as_ref(), cx),
+                    false => {
+                        crate::features::browser::Browser::enqueue_version(s, &id, keep.as_ref(), cx);
+                    }
                 })
                 .ok();
         })
