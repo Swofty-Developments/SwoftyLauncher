@@ -37,7 +37,7 @@ The tags in `options_system.options.game.options_folder.option.additional_tags` 
 | `cat_difficulty` | `difficulty_offset`, `adaptive_ai`, `ai_strength` |
 | `cat_weekend_structure` | `weekend_structure`, `practice_type`, `practice_length`, `qualifying_length`, `race_type`, `session_length`, `isolated_qualifying` |
 | `cat_weather_and_time` | `quick_weather`, `weather_editor`, `quick_time_of_day`, `time_of_day`, `forecast_type` |
-| `cat_career` | `driver_moves`, `driver_move_frequency`, `department_event_frequency`, `rnd_player_control`, `research_player_control`, `development_player_control`, `player_resource_gain_rate`, `ai_resource_gain_rate`, `player_team_cash_rate`, `ai_team_cash_rate`, `sliding_scale_research`, `faults_and_failures`, `fault_severity`, `challenge_career_difficulty` |
+| `cat_career` | `driver_moves`, `driver_move_frequency`, `department_event_frequency`, `rnd_player_control`, `research_player_control`, `development_player_control`, `player_resource_gain_rate`, `ai_resource_gain_rate`, `player_team_cash_rate`, `ai_team_cash_rate`, `sliding_scale_research`, `faults_and_failures`, `fault_severity` |
 | `cat_rules_and_flags` | `rules_and_penalties_mode`, `corner_cutting_mode`, `parc_ferme_rules`, `pit_type`, `safety_car_frequency`, `safety_car_mode`, `formation_lap`, `formation_lap_type`, `red_flag_frequency`, `tyre_allocation` |
 | `cat_simulation_options` | `car_performance_state`, `recovery_mode`, `flashbacks`, `simulation_surface_type`, `low_fuel_mode`, `race_starts`, `tyre_carcass`, `tyre_temp_pit_sim`, `vehicle_damage`, `vehicle_damage_rate`, `simulation_collisions_enabled`, `collisions_off_first_lap_only` |
 | `cat_osd` | `osd_available`, `osd_customisation`, `osd_cockpit_available`, `speed_unit`, `temperature_unit`, `track_map`, `map_rotation`, `delta_time`, `proximity_arrows`, `driver_tags`, `start_lights`, `virtual_rear_view_mirror`, `permanent_session_timer`, `permanent_secondary_objectives`, `permanent_story_objectives`, `heat_map`, `advanced_rewind_ui` |
@@ -134,9 +134,7 @@ No other table names the sets in `session_lengths` and `session_states`, so the 
 | Mode | Options it locks | The first ones |
 |---|---|---|
 | `career` | 4 | `qualifying_length`: `none`; `session_length`: `3_laps`; `weekend_structure`: `standard`, `sprint`; the whole of `rules_and_penalties_mode` |
-| `time_trial` | 10 | `racing_style_preset`: `casual`; `recovery_mode`: `none`, `auto_reset`; `simulation_surface_type`: `casual`; the whole of `steering_assist` |
 | `sm` | 16 | `parc_ferme_rules`: `on`; `rules_and_penalties_mode`: `corner_cutting_only`; `formation_lap`: `on`; `tyre_carcass`: `on` |
-| `challenge_career` | 24 | `adaptive_ai`: `normal`, `super_slow`; `weekend_structure`: `authentic`, `sprint`; `rules_and_penalties_mode`: `off`, `corner_cutting_only`; `corner_cutting_mode`: `strict` |
 
 `options_system.context.tag_folder.game_setup_mode_tag.restrictions` does the same for a setup mode. A setup mode tag you copy for your own mode brings the locks of its source along.
 
