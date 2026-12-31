@@ -31,8 +31,7 @@ impl Shell {
         let signed_in = self.signed_in();
         let status = self.account_status();
         let who = self
-            .account
-            .display_name()
+            .player_display_name()
             .map(|n| (fit::letters(&n), fit::letters(&status)));
         let parts = fit::Parts {
             labels: tabs.iter().map(|t| fit::letters(t.label())).collect(),
@@ -339,7 +338,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let open = self.navigation.popover == Some(Popover::Account);
-        let Some(name) = self.account.display_name() else {
+        let Some(name) = self.player_display_name() else {
             let busy = self.account.busy;
             let game_busy = self.game_busy();
             return h_flex()

@@ -283,7 +283,7 @@ impl Shell {
         if self.rooms.careers.preparing.is_some() {
             return;
         }
-        let name = coop_room_name(self.account.display_name().as_deref());
+        let name = coop_room_name(self.player_display_name().as_deref());
         let growing = match &pick {
             Pick::Saved(id) => self.rooms.careers.find(id).filter(|c| grows(c)).cloned(),
             Pick::New => None,
@@ -324,7 +324,7 @@ impl Shell {
     }
 
     pub(super) fn room_default_name(&self) -> String {
-        default_room_name(self.account.session.as_ref().map(|m| m.name.as_str()))
+        default_room_name(self.player_display_name().as_deref())
     }
 
     pub(super) fn room_open_create(&mut self, window: &mut Window, cx: &mut Context<Self>) {

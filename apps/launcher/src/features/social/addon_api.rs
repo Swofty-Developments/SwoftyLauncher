@@ -254,7 +254,13 @@ impl Shell {
                 (Load::Ready, false) => Reach::Ready,
                 _ => Reach::Unavailable,
             },
-            user: self.account.session.as_ref().map(launcher_user),
+            user: self.account.session.as_ref().map(|session| {
+                let mut user = launcher_user(session);
+                if let Some(name) = social.profile_name(&session.token) {
+                    user.name = name.to_owned();
+                }
+                user
+            }),
             addon_social: offered(&social.data.features, std::env::var(ENV).ok().as_deref()),
             ..held(&social.data, now_secs())
         }

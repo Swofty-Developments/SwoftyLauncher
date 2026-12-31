@@ -151,7 +151,7 @@ impl Shell {
         let Some(Ok(checked)) = &form.checked else {
             return;
         };
-        let name = coop_room_name(self.account.display_name().as_deref());
+        let name = coop_room_name(self.player_display_name().as_deref());
         let settings =
             self.rooms
                 .careers

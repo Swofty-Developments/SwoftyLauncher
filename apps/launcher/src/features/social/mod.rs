@@ -271,6 +271,11 @@ impl Social {
         (self.data.unread_messages() as usize) + self.data.incoming.len()
     }
 
+    pub(crate) fn profile_name(&self, token: &str) -> Option<&str> {
+        let name = self.data.me.as_ref()?.user.name.trim();
+        (self.token.as_deref() == Some(token) && !name.is_empty()).then_some(name)
+    }
+
     /// The player's handle, once the server said it.
     pub(crate) fn my_handle(&self) -> Option<String> {
         self.data.me.as_ref().map(|p| p.user.handle.clone())

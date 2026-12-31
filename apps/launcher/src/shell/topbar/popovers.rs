@@ -74,7 +74,7 @@ impl Shell {
     }
 
     pub(super) fn account_panel(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let name = self.account.display_name().unwrap_or_default();
+        let name = self.player_display_name().unwrap_or_default();
         let status = self.social.my_status();
         let status_line = super::status_words(status, None);
         let header = h_flex()
