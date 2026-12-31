@@ -50,8 +50,6 @@ A setup mode of your own isn't in any of these lists, so the hints for `f1` prob
 | `Driver_Career` | 13 |
 | `My_Team_Stop_Time` | 9 |
 | `Flashbacks` | 5 |
-| `Team_HQ_Two_Players` | 3 |
-| `Two_Player_Career` | 2 |
 | `None` | 1 |
 
 A tour starts when all of its `tutorial_triggers` are true. The triggers are in `tutorial_steps.triggers.tutorialTrigger`.
