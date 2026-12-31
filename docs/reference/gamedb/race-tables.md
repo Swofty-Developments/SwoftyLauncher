@@ -57,17 +57,17 @@ A `level` is a step on the game's own scale, not seconds. Which step gives which
 
 ### Rules per session
 
-`rules.rule_manager_settings.settings_profile_N` has 32 rows, one per session kind and rules setting: `Practice`, `Qualifying`, `Race`, `Race_Rules_Off`, `Race_Corner_Cutting_Only`, `Race_eSports`, `Race_Red_Flag`, `Formation_Lap` and others. A row turns each rule on or off:
+`rules.rule_manager_settings.settings_profile_N` has a row per session kind and rules setting: `Practice`, `Qualifying`, `Race`, `Race_Rules_Off`, `Race_Corner_Cutting_Only`, `Race_Red_Flag`, `Formation_Lap` and others. A row turns each rule on or off:
 
-| Field | `Race` | `Race_Rules_Off` | `Race_eSports` |
-|---|---|---|---|
-| `car_to_car_collision` | `Regular` | `Off` | `Off` |
-| `corner_cutting` | `Default` | `Off` | `Default` |
-| `illegal_blocking` | `Regular` | `Off` | `Off` |
-| `blue_flags_enabled` | `True` | `False` | `True` |
-| `jump_starts_enabled` | `True` | `False` | `True` |
-| `drive_through_penalties_enabled` | `True` | `False` | `True` |
-| `stop_go_penalties_enabled` | `True` | `False` | `True` |
+| Field | `Race` | `Race_Rules_Off` |
+|---|---|---|
+| `car_to_car_collision` | `Regular` | `Off` |
+| `corner_cutting` | `Default` | `Off` |
+| `illegal_blocking` | `Regular` | `Off` |
+| `blue_flags_enabled` | `True` | `False` |
+| `jump_starts_enabled` | `True` | `False` |
+| `drive_through_penalties_enabled` | `True` | `False` |
+| `stop_go_penalties_enabled` | `True` | `False` |
 
 Most `rules.<rule>` groups also have an `is_active` switch for every session at once.
 
@@ -129,7 +129,7 @@ The three numbers of `damage_rate_multiplier` look like the three damage setting
 | 100% | 2.24 to 2.30 | 0% |
 
 - An F2 stop takes 4 to 4.3 seconds, without mistakes. A new front wing takes 5.2 seconds (F2: 9.3).
-- `pit_crew_training.settings.settings_N` turns mistakes on (`pit_crew_mistakes_enabled`): on in the driver and My Team careers, off outside a career and in the challenge career.
+- `pit_crew_training.settings.settings_N` turns mistakes on (`pit_crew_mistakes_enabled`): on in the driver and My Team careers and off outside a career.
 - `pit_crew_training.mistakes.mistake_info_N` is the time each of ten mistakes costs: 0.5 to 1 second for a wheel that comes off slowly, up to 2 for one that goes on slowly, up to 3 for the front wing.
 - `pit_lane.pit_times.team_pit_times_N` has the times of ten teams, with and without all upgrades. See [Teams](/std/systems/teams).
 

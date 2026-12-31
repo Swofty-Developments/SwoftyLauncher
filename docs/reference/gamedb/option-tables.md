@@ -36,7 +36,7 @@ To lock or preset options in your own content use [UI](/std/systems/ui).
 | `auto_drs_mode` | `manual`, `automatic` | `automatic` |
 | `auto_fuel_mode` | `manual`, `automatic` | `manual` |
 
-Most assists also have a row `restriction_…` with the same values. By its name it is the limit that a lobby sets.
+Most assists also have a row `restriction_…` with the same values.
 
 ## Simulation and rules
 
@@ -56,7 +56,7 @@ Most assists also have a row `restriction_…` with the same values. By its name
 | `vehicle_damage_rate` | `slow`, `standard`, `simulation` | `standard` |
 | `simulation_collisions_enabled` | `off`, `PlayersOnly`, `on` | `on` |
 | `collisions_off_first_lap_only` | `off`, `on` | `off` |
-| `rules_and_penalties_mode` | `off`, `corner_cutting_only`, `eSports`, `on` | `on` |
+| `rules_and_penalties_mode` | `off`, `corner_cutting_only`, `on` | `on` |
 | `corner_cutting_mode` | `regular`, `strict` | `regular` |
 | `parc_ferme_rules` | `off`, `on` | `on` |
 | `pit_type` | `automatic`, `cinematic`, `immersive` | `immersive` |
@@ -80,7 +80,6 @@ Most assists also have a row `restriction_…` with the same values. By its name
 | `ai_team_cash_rate` | `Reduced`, `Default`, `Increased` | `Default` |
 | `faults_and_failures` | `off`, `low`, `standard` | `off` |
 | `fault_severity` | `low`, `standard`, `high` | `low` |
-| `challenge_career_difficulty` | `easy`, `medium`, `hard`, `expert` | `easy` |
 | `ai_can_recruit_icon` | `off`, `sometimes`, `often` | `sometimes` |
 
 `faults_and_failures` is off by default. More about breakdowns is in [Failures](/std/systems/failures).
@@ -129,7 +128,7 @@ A dash means that the preset leaves the option alone.
 
 `options_system.restrictions` holds 64 rules between options. A rule has a value that sets it off, and the values it takes away from other options.
 
-`options_system.context` does the same for a place in the game: a mode, a setup mode or a kind of multiplayer lobby. The field `values` starts with the option, and the rest are values. `session_length,3_laps` belongs to the option `session_length`, for example.
+`options_system.context` does the same for a place in the game: a mode or a setup mode. The field `values` starts with the option, and the rest are values. `session_length,3_laps` belongs to the option `session_length`, for example.
 
 ## Difficulty settings
 

@@ -58,7 +58,7 @@ There are two more sets of the ratings and their tables: `live_driver_statistics
 `ai.driver_variation.in_race.graphs.driver_variation_in_race_N` has 84 curves of an AI driver's form over a session, with 1 as normal. The names say what they are for: `gradual_rise_1`, `bad_race_day_1`, `mid_race_slump`, `great_start_then_drops_off_1`, `fuel_saving_1`, `almost_perfect_race_1`.
 
 - Flags on each row say where the game may use it. 53 rows are free for a race (`available_for_random_race`), 5 for practice, 18 for one-shot qualifying and 7 for each of Q1, Q2 and Q3.
-- `ai.driver_variation.in_race.game_modes.game_mode_N` turns the system on per session kind, for `single_player` and `multiplayer`. It is off only in a time trial.
+- `ai.driver_variation.in_race.game_modes.game_mode_N` turns the system on per session kind, with `single_player` for a game alone. It is off only in a time trial.
 - `ai.driver_variation.in_race.lap_time_variations.lap_time_variations_0` has a `value` of 4.
 
 To keep a curve out of races, set its `available_for_random_race` to `False`. Leave some rows on `True`: what the game does with none is unknown.
