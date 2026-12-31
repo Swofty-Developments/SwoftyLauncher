@@ -207,7 +207,7 @@ impl Shell {
                 };
                 row.child(dot(p.warning))
                     .child(div().min_w_0().truncate().child(text))
-                    .when_some(self.wrapper_log(), |d, log| {
+                    .when_some(self.wrapper_log().or_else(|| self.launch_log()), |d, log| {
                         d.child(
                             link("launch-log", tr("Log"), p)
                                 .on_click(move |_, _, cx| cx.open_with_system(&log)),

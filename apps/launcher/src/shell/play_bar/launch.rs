@@ -493,6 +493,20 @@ impl Shell {
                 v_flex()
                     .child(label(tr("Status")))
                     .child(div().px(px(6.)).pb(px(6.)).text_color(p.text_muted).child(status))
+                    .when(
+                        self.games.side().is_none() && matches!(state, PlayState::Building),
+                        |d| {
+                            // The current sample already appears in the status row.
+                            d.children(self.game.build_log.iter().rev().skip(1).map(|line| {
+                                div()
+                                    .px(px(6.))
+                                    .text_size(font_px(12.))
+                                    .text_color(p.text_muted)
+                                    .truncate()
+                                    .child(line.clone())
+                            }))
+                        },
+                    )
                     .enter_nth("game-panel-status", count + 1, Enter::Rise(6.)),
             )
             .child(div().h(px(1.)).mx(px(6.)).my(px(6.)).bg(p.border))
@@ -520,7 +534,11 @@ impl Shell {
             return true;
         }
         match state {
-            PlayState::Elsewhere(_) | PlayState::Crashed(_) | PlayState::NotInstalled => true,
+            PlayState::Building
+            | PlayState::Launching
+            | PlayState::Elsewhere(_)
+            | PlayState::Crashed(_)
+            | PlayState::NotInstalled => true,
             PlayState::Ready => {
                 let unsupported = self.game.install.as_ref().is_some_and(|i| {
                     super::unsupported_build::notice(&i.dir.join(swofty_core::GAME_EXE)).is_some()

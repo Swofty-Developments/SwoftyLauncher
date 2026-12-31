@@ -35,6 +35,8 @@ pub(crate) struct GameWatch {
     pub(crate) owners: Vec<Owner>,
     pub(crate) session: Option<SessionRecord>,
     pub(crate) build: Option<Busy>,
+    /// Most recent progress samples for the game switcher, oldest first.
+    pub(crate) build_log: Vec<String>,
     pub(crate) blocked: Option<Blocked>,
 }
 
@@ -52,6 +54,7 @@ impl GameWatch {
             owners: Vec::new(),
             session: None,
             build: None,
+            build_log: Vec::new(),
             blocked: None,
         }
     }
@@ -68,6 +71,23 @@ impl GameWatch {
     }
 
     pub(crate) fn take_processes(&mut self, build: Option<Busy>, processes: Vec<GameProcess>) {
+        if let Some(next) = &build {
+            let previous = self.build.as_ref();
+            if previous
+                .is_none_or(|b| b.pid != next.pid || b.since != next.since || b.profile != next.profile)
+            {
+                self.build_log.clear();
+            }
+            let line = next.progress();
+            if self.build_log.last() != Some(&line) {
+                if self.build_log.len() == 4 {
+                    self.build_log.remove(0);
+                }
+                self.build_log.push(line);
+            }
+        } else {
+            self.build_log.clear();
+        }
         self.build = build;
         self.processes = processes;
     }
@@ -389,5 +409,28 @@ impl Host<Crashes> for Shell {
                     .game_exited(end.exit_code, end.stopped_by_launcher, end.crashed)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod build_history {
+    use super::{Busy, GameWatch};
+
+    #[test]
+    fn progress_is_bounded_and_scoped_to_one_run() {
+        let mut watch = GameWatch::new();
+        let mut build = Busy::new("default", vec![]);
+        for done in 1..=7 {
+            build.done = done;
+            watch.take_processes(Some(build.clone()), vec![]);
+            watch.take_processes(Some(build.clone()), vec![]);
+        }
+        assert_eq!(watch.build_log.len(), 4);
+        assert_eq!(watch.build_log.last(), Some(&build.progress()));
+        build.since += 1.;
+        watch.take_processes(Some(build), vec![]);
+        assert_eq!(watch.build_log.len(), 1);
+        watch.take_processes(None, vec![]);
+        assert!(watch.build_log.is_empty());
     }
 }
