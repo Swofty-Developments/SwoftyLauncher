@@ -139,6 +139,9 @@ class RefusedExport(Exception):
 
 
 def refusal(checks):
+    if not checks.get('reparse'):
+        why = checks.get('error')
+        return 'Not exported: the written file could not be read back.' + (f' {why}' if why else '')
     bad = checks['xrefMismatches']
     lines = [f'Not exported: {len(bad)} reference(s) name one scene in fileRef and another in their xref id. '
              f'The game finds a referenced scene by the id, so in game they show the scene their id names. '
@@ -360,7 +363,7 @@ class Handler(BaseHTTPRequestHandler):
         component_ids = [sc.name for sc in I.Idf(source).scenes]
         data = doc.to_bytes()
         checks = S.verify_bytes(data, source, component_ids, self.app.xrefs.scene_for_id)
-        if not checks['xrefIdsOk']:
+        if not checks.get('reparse') or checks.get('xrefIdsOk') is False:
             raise RefusedExport(refusal(checks), checks)
         origin = d['origin']
         stem = safe_stem(req.get('name') or os.path.basename(origin.get('eaid') or origin.get('label') or 'scene'))

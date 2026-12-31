@@ -579,7 +579,7 @@ function render() {
     }
   }
   for (const [k, state] of [[S.hov, 'hov'], [S.sel, 'sel']]) {
-    if (!k || !E(k) || (state === 'hov' && k === S.sel)) continue;
+    if (!k || !E(k) || (state === 'hov' && (k === S.sel || hiddenEl(E(k))))) continue;
     const e = E(k), w = S.world.get(k);
     if (state === 'sel' && w.gaabb && (!w.aabb || w.gaabb.join() !== w.aabb.join())) {
       ctx.setLineDash([5, 4]);
@@ -796,6 +796,10 @@ function drawGeom(p, vis) {
       ctx.globalAlpha = alpha;
       const img = tintedCanvas(tkey, t, col);
       fillMapped(scr, vis.uv, vis.idx, t.w, t.h, () => { ctx.fillStyle = patternOf(img); }, opts);
+    } else {
+      // A faint fill keeps the element visible while its texture loads, without hiding what is behind it.
+      ctx.globalAlpha = alpha;
+      fillMapped(scr, vis.uv, vis.idx, 1, 1, alpha >= 0.004 ? () => { ctx.fillStyle = cssColour(col, 0.15); } : null, opts);
     }
   } else if (sh === 'ui_circular_fill.nefx2') {
     const start = (prm.me_startAngle ?? 0) * Math.PI * 2 - Math.PI / 2;
@@ -964,8 +968,21 @@ function pumpTextures() {
 }
 
 function textureStats() {
+  const keys = new Set();
+  for (const p of S.paints) {
+    for (const g of p.g) {
+      const v = S.vis.get(g.key);
+      const tex = v && !v.error && (v.textures || [])[0];
+      if (tex) keys.add(texKey(tex, v.erp));
+    }
+  }
   let ok = 0, all = 0;
-  for (const t of S.tex.values()) { all++; if (t.canvas) ok++; }
+  for (const k of keys) {
+    const t = S.tex.get(k);
+    if (!t) continue;
+    all++;
+    if (t.canvas) ok++;
+  }
   return all ? `textures ${ok}/${all}` : '';
 }
 
@@ -1591,13 +1608,15 @@ function updateStatus() {
   sb.textContent = '';
   if (!S.model) return;
   const m = S.model;
-  const sc = m.scenes[0] || {};
+  const paths = m.scenes.filter((s) => s.componentIdMatchesPath !== null && s.componentIdMatchesPath !== undefined);
+  const lookupOk = m.scenes.every((s) => s.lookupOk);
+  const pathOk = paths.some((s) => s.componentIdMatchesPath);
   const bits = [
     `${m.stats.elements} elements`,
     `${m.stats.xrefs} xref targets`,
     h('span', { class: m.stats.idBad ? 'bad' : 'ok' }, m.stats.idBad ? `${m.stats.idBad} elementId mismatch` : 'elementIds ✓'),
-    h('span', { class: sc.lookupOk ? 'ok' : 'bad' }, sc.lookupOk ? 'nodeidlookup ✓' : 'nodeidlookup ✗'),
-    sc.componentIdMatchesPath === null ? null : h('span', { class: sc.componentIdMatchesPath ? 'ok' : 'bad' }, sc.componentIdMatchesPath ? 'componentId ✓' : 'componentId ✗'),
+    h('span', { class: lookupOk ? 'ok' : 'bad' }, lookupOk ? 'nodeidlookup ✓' : 'nodeidlookup ✗'),
+    paths.length ? h('span', { class: pathOk ? 'ok' : 'bad' }, pathOk ? 'componentId ✓' : 'componentId ✗') : null,
     m.stats.refs ? h('span', { class: m.stats.refBad ? 'bad' : 'ok', title: 'The game finds a referenced scene by the xref id, not by fileRef' },
       m.stats.refBad ? `${m.stats.refBad} xref id ≠ fileRef` : 'xref ids ✓') : null,
     `${S.ops.length} edit(s)`,
@@ -1630,16 +1649,38 @@ function queueCompose() {
 
 const ghostKey = (ref) => `${(S.origin && S.origin.erp) || ''}|${S.opts.reveal ? 'r|' : ''}${ref}`;
 
+let ghostRetry = 0;
+let ghostRetryTimer = 0;
+let ghostRound = 0;
+const GHOST_RETRY_MIN = 1000, GHOST_RETRY_MAX = 30000, GHOST_RETRY_TRIES = 4;
+
 function loadGhosts() {
+  if (ghostRetryTimer) { clearTimeout(ghostRetryTimer); ghostRetryTimer = 0; }
+  const round = ++ghostRound;
+  let pending = 0, failed = 0;
+  const done = () => {
+    if (round !== ghostRound) return;
+    pending--;
+    if (pending) return;
+    // Wait for the whole round: a success must not cancel the retry of another scene.
+    if (!failed) { ghostRetry = 0; return; }
+    // Stop after a few tries, so a scene that can never load is not asked for forever.
+    if (ghostRetry >= GHOST_RETRY_TRIES) return;
+    const wait = Math.min(GHOST_RETRY_MAX, GHOST_RETRY_MIN * 2 ** ghostRetry);
+    ghostRetry++;
+    ghostRetryTimer = setTimeout(() => { ghostRetryTimer = 0; loadGhosts(); }, wait);
+  };
   for (const e of Object.values(S.els)) {
     const target = refScene(e);
     const gk = target && ghostKey(target);
     if (!gk || S.ghosts.has(gk)) continue;
     S.ghosts.set(gk, { loading: true });
     const erp = S.origin && S.origin.erp ? `&erp=${encodeURIComponent(S.origin.erp)}` : '';
+    pending++;
     api(`/api/xref?eaid=${encodeURIComponent(target)}${erp}${S.opts.reveal ? '&reveal=1' : ''}`)
       .then((g) => { S.ghosts.set(gk, g); queueCompose(); })
-      .catch(() => S.ghosts.delete(gk));
+      .catch(() => { S.ghosts.delete(gk); failed++; })
+      .finally(done);
   }
 }
 
@@ -1789,14 +1830,14 @@ window.addEventListener('keydown', (ev) => {
   const tag = (ev.target.tagName || '').toLowerCase();
   const typing = tag === 'input' || tag === 'textarea' || tag === 'select';
   const mod = ev.ctrlKey || ev.metaKey;
-  if (mod && ev.key.toLowerCase() === 'k') { ev.preventDefault(); openPalette(); return; }
-  if (mod && ev.key.toLowerCase() === 's') { ev.preventDefault(); doExport(); return; }
   if (ev.key === 'Escape') {
     if (!$('#palette').hidden) { closePalette(); return; }
     if (!$('#export-modal').hidden) { $('#export-modal').hidden = true; return; }
     if (!typing) select(null);
     return;
   }
+  if (mod && ev.key.toLowerCase() === 'k') { ev.preventDefault(); if ($('#export-modal').hidden) openPalette(); return; }
+  if (mod && ev.key.toLowerCase() === 's') { ev.preventDefault(); if ($('#export-modal').hidden) doExport(); return; }
   if (typing || !$('#palette').hidden || !$('#export-modal').hidden) return;
   if (mod && ev.key.toLowerCase() === 'z') { ev.preventDefault(); if (ev.shiftKey) redo(); else undo(); return; }
   if (mod && ev.key.toLowerCase() === 'y') { ev.preventDefault(); redo(); return; }
