@@ -14,26 +14,26 @@ For a track of your own use [Tracks](/std/systems/tracks). The points and compou
 
 `track_data.game_setup.TrackDataSet` has a set per season, class and weekend. A set only holds what differs, and takes the rest from its parent:
 
-| Set | `parent_data_set` | `game_setup_modes` | `seasons` | `weekend_formats` |
+| Set | `parent_data_set` | Main `game_setup_modes` | `seasons` | `weekend_formats` |
 |---|---|---|---|---|
 | `f1` | `short` | - | - | - |
 | `f2` | `short` | - | - | - |
 | `classic` | `f1` | `classic` | `season_2023`, `season_2024`, `season_2025` | `default`, `sprint` |
 | `short` | - | - | `season_2023`, `season_2024`, `season_2025` | `default`, `sprint` |
-| `f1_2023` | `f1` | `f1`, `f1_generic`, `f1_world`, `f1_elimination` | `season_2023` | `default` |
-| `sprint_f1_2023` | `f1` | `f1`, `f1_generic`, `f1_world`, `f1_elimination` | `season_2023` | `sprint` |
-| `f1_2024` | `f1` | `f1`, `f1_generic`, `f1_world`, `f1_elimination`, `f1_tr` | `season_2024` | `default` |
-| `sprint_f1_2024` | `f1` | `f1`, `f1_generic`, `f1_world`, `f1_elimination`, `f1_tr` | `season_2024` | `sprint` |
+| `f1_2023` | `f1` | `f1` | `season_2023` | `default` |
+| `sprint_f1_2023` | `f1` | `f1` | `season_2023` | `sprint` |
+| `f1_2024` | `f1` | `f1` | `season_2024` | `default` |
+| `sprint_f1_2024` | `f1` | `f1` | `season_2024` | `sprint` |
 | `f2_2023` | `f2` | `f2` | `season_2023` | `default`, `sprint` |
-| `f1_2025` | `f1` | `f1`, `f1_generic`, `f1_world`, `f1_elimination`, `f1_tr` | `season_2025` | `default` |
-| `sprint_f1_2025` | `f1` | `f1`, `f1_generic`, `f1_world`, `f1_elimination`, `f1_tr` | `season_2025` | `sprint` |
+| `f1_2025` | `f1` | `f1` | `season_2025` | `default` |
+| `sprint_f1_2025` | `f1` | `f1` | `season_2025` | `sprint` |
 | `f2_2024` | `f2` | `f2` | `season_2024` | `default`, `sprint` |
 | `multiclass` | `f1` | `solo_battle`, `multiclass` | `season_2025` | `default` |
 | `sprint_multiclass` | `f1` | `solo_battle`, `multiclass` | `season_2025` | `sprint` |
 | `f2_2025_sprint` | `f2` | `f2` | `season_2025` | `sprint` |
 | `f2_2025` | `f2` | `f2` | `season_2025` | `default` |
-| `f1_2026` | `f1` | `f1_26`, `f1a_mp`, `f1_generic_26`, `f1_generic` | `season_2026` | `default` |
-| `sprint_f1_2026` | `f1_2026` | `f1_26`, `f1a_mp`, `f1_generic_26`, `f1_generic` | `season_2026` | `sprint` |
+| `f1_2026` | `f1` | `f1_26` | `season_2026` | `default` |
+| `sprint_f1_2026` | `f1_2026` | `f1_26` | `season_2026` | `sprint` |
 | `f2_2026_sprint` | `f2` | `f2` | `season_2026` | `sprint` |
 | `f2_2026` | `f2` | `f2` | `season_2026` | `default` |
 
