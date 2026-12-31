@@ -19,7 +19,6 @@ The room itself is a file of the game. A row only says which room, camera and li
 | `AbstractScene` | `main_front_end` | `NightTimeOvercast` | 4 | 7 |
 | `Customisation` | `customisation` | `NightTimeOvercast` | 17 | 99 |
 | `CareerHub` | `career_hub` | `DayTimeClear` | 3 | 0 |
-| `Shop` | `shop` | `NightTimeOvercast` | 1 | 11 |
 | `RTTCharacter` | `rtt_character` | `NightTimeOvercast` | 1 | 0 |
 | `StoryHubA` | `story_hub_a` | - | 1 | 1 |
 | `StoryHubB` | `story_hub_b` | - | 1 | 1 |
@@ -33,24 +32,22 @@ The room itself is a file of the game. A row only says which room, camera and li
 | `RTTPodium` | `rtt_podium` | `NightTimeOvercast` | 1 | 0 |
 | `StoryHubTeam` | `story_hub_team_room` | - | 1 | 0 |
 | `StoryHubC` | `story_hub_c` | - | 1 | 1 |
-| `F1World` | `f1_world` | - | 16 | 64 |
 | `DriverTestWorld` | `character_studio` | - | 1 | 0 |
 | `DriverHQ` | `driver_hq` | `DayTimeClear` | 23 | 20 |
 | `SillySeasonCutscene` | `press_f1_pitlane` | `DayTimeClear` | 1 | 0 |
 | `TeamHQV2` | `team_hq` | `DayTimeClear` | 13 | 74 |
 | `Story` | `story_drivers` | - | 4 | 4 |
 | `VehicleTestWorld` | `vehicle_studio` | - | 1 | 0 |
-| `F1CG` | `main_front_end` | `NightTimeOvercast` | 1 | 1 |
 | `RTTVehicle` | `rtt_vehicle` | `NightTimeOvercast` | 1 | 0 |
 | `RTTTrophy` | `rtt_trophy` | `NightTimeOvercast` | 1 | 0 |
 
-A scene has places in `Subscene`, one per screen or corner of the room. Each place has its cameras (`Camera`):
+Scenes and places of the online modes are left out on this page. A scene has places in `Subscene`, one per screen or corner of the room. Each place has its cameras (`Camera`):
 
 | Field | What it says |
 |---|---|
 | `sequenceName` | The camera sequence, a file of the game |
 | `actorName` | The camera in that sequence |
-| `cameraModifierMode` | Probably how the camera can move: `PointRotation` (200 cameras), `Disabled` (84) or `PanToTarget` (4) |
+| `cameraModifierMode` | Probably how the camera can move: `PointRotation` (187 cameras) or `Disabled` (25) |
 
 `IBLCentreObject` and `exclusiveLightingLayer` of a place belong to its light. `Cutscene` holds what can play there, such as the cloth over a new car (`frontend_car_cloth`).
 
@@ -71,9 +68,7 @@ These rooms are in no scene of the table: `f1_showroom_intro`, `career_hub_short
 | `my_team` | 8 | `TeamSetup`, `Foyer`, `Unused`, `Ratings`, `Rivalries`, `Accolades`, `Abstract`, `DriverMarket` |
 | `rewards_room` | 1 | `Rewards` |
 | `customisation_rooms` | 6 | `StdVehicleCustomisation`, `StdDriverCustomisation`, `MyTeamOverview`, `MyTeamVehicleCustomisation`, `MyTeamDriverCustomisation`, `DriverCareerOverview` |
-| `f1_world_rooms` | 12 | `Home`, `CustomisationOverview`, `Showroom`, `Compendium`, `Trophies`, `Loadout`, `ShowroomTopLevel`, `MyCars`, `MyClothes`, `MyCrib`, `MyAchievements`, `Goals` |
-| `fz_rooms` | 10 | `FZConstructorA`, `FZConstructorB`, `FZConstructorC`, `FZConstructorD`, `FZDriverA`, `FZDriverB`, `FZDriverC`, `FZDriverD`, `FZChoices`, `FZChoicesStandings` |
-| `generic_rooms` | 9 | `Customisation`, `DriverSelect`, `FECustomisationOverview`, `RTT`, `GenericRoom`, `MainMenu`, `TeamSelect`, `TrackSelect`, `Shop` |
+| `generic_rooms` | 8 | `Customisation`, `DriverSelect`, `FECustomisationOverview`, `RTT`, `GenericRoom`, `MainMenu`, `TeamSelect`, `TrackSelect` |
 | `story_rooms` | 1 | `DriverSelect` |
 
 ## Poses
