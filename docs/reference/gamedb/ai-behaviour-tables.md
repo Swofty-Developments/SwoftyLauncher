@@ -66,7 +66,9 @@ The groups `xmode_enabled` and `xmode_passive` inside `ers_use` hold the battery
 
 ## Slipstream
 
-| Field in `drafting` | Behind the player | Behind the AI | What it says |
+The AI has one set of these values for the player, in `drafting.drafting_a_human`, and one for another AI car, in `drafting.drafting_an_ai`:
+
+| Field | Behind the player | Behind the AI | What it says |
 |---|---|---|---|
 | `draft_start_time` | 0.51 | 0.36 | Gap at which it goes into the slipstream |
 | `draft_end_time` | 0.56 | 0.46 | Gap at which it leaves it |
@@ -74,7 +76,7 @@ The groups `xmode_enabled` and `xmode_passive` inside `ers_use` hold the battery
 | `draft_potential_speed_gain_needed` | 5 | 5 | Speed it has to gain from it |
 | `draft_max_correction` | 0.095 | 0.075 | How far it steers for it |
 
-From 3.5 seconds before a braking zone it no longer starts a slipstream (`time_to_braking_zone_to_start_drafting`), and 2.5 seconds before it leaves one (`time_to_braking_zone_to_stop_drafting`).
+From 3.5 seconds before a braking zone it no longer starts a slipstream (`drafting.time_to_braking_zone_to_start_drafting`), and 2.5 seconds before it leaves one (`drafting.time_to_braking_zone_to_stop_drafting`).
 
 ## Defending and space
 
