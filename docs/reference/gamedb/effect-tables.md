@@ -238,7 +238,7 @@ All 180 attributes of My Team:
 
 | `effect_type` | Effects | What it does |
 |---|---|---|
-| `stackablemultiplicative` | 127 | The same, and several of them add up |
+| `stackablemultiplicative` | 127 | By its name it multiplies, and several of them stack |
 | `additive` | 72 | Adds its value |
 | `multiplicative` | 15 | Multiplies by its value |
 | `message` | 8 | Sends a message |
