@@ -335,6 +335,7 @@ export default {
                   items: [
                     { text: "Career calendar tables", link: "/reference/gamedb/calendar-tables", icon: "file" },
                     { text: "Career money tables", link: "/reference/gamedb/career-money-tables", icon: "file" },
+                    { text: "Career start and form tables", link: "/reference/gamedb/career-start-tables", icon: "file" },
                     { text: "Contract tables", link: "/reference/gamedb/contract-tables", icon: "file" },
                     { text: "Driver market tables", link: "/reference/gamedb/driver-market-tables", icon: "file" },
                     { text: "Email and interview tables", link: "/reference/gamedb/email-interview-tables", icon: "file" },
@@ -367,10 +368,12 @@ export default {
                   icon: "file",
                   items: [
                     { text: "Game mode and session tables", link: "/reference/gamedb/game-mode-tables", icon: "file" },
+                    { text: "Weekend format tables", link: "/reference/gamedb/weekend-tables", icon: "file" },
                     { text: "Race tables", link: "/reference/gamedb/race-tables", icon: "file" },
                     { text: "Rule profile tables", link: "/reference/gamedb/rule-profile-tables", icon: "file" },
                     { text: "Track setting tables", link: "/reference/gamedb/track-setting-tables", icon: "file" },
                     { text: "Tyre tables", link: "/reference/gamedb/tyre-tables", icon: "file" },
+                    { text: "Pit lane and pit crew tables", link: "/reference/gamedb/pit-tables", icon: "file" },
                     { text: "Damage and mistake tables", link: "/reference/gamedb/damage-tables", icon: "file" },
                     { text: "Practice programme tables", link: "/reference/gamedb/practice-tables", icon: "file" },
                   ],
@@ -382,9 +385,11 @@ export default {
                   icon: "file",
                   items: [
                     { text: "Grid tables", link: "/reference/gamedb/entrant-tables", icon: "file" },
+                    { text: "Vehicle and engine tables", link: "/reference/gamedb/vehicle-tables", icon: "file" },
                     { text: "Driver and AI tables", link: "/reference/gamedb/driver-ai-tables", icon: "file" },
                     { text: "AI behaviour tables", link: "/reference/gamedb/ai-behaviour-tables", icon: "file" },
                     { text: "Car setup tables", link: "/reference/gamedb/setup-tables", icon: "file" },
+                    { text: "Livery and decal tables", link: "/reference/gamedb/livery-tables", icon: "file" },
                     { text: "Championship and trophy tables", link: "/reference/gamedb/championship-tables", icon: "file" },
                   ],
                 },
@@ -395,6 +400,7 @@ export default {
                   icon: "file",
                   items: [
                     { text: "Option and difficulty tables", link: "/reference/gamedb/option-tables", icon: "file" },
+                    { text: "Option menu tables", link: "/reference/gamedb/option-menu-tables", icon: "file" },
                     { text: "Hint and tutorial tables", link: "/reference/gamedb/help-tables", icon: "file" },
                     { text: "Driving display tables", link: "/reference/gamedb/display-tables", icon: "file" },
                     { text: "Race highlight tables", link: "/reference/gamedb/highlight-tables", icon: "file" },

@@ -18,6 +18,7 @@
 |---|---|
 | [Career calendar tables](/reference/gamedb/calendar-tables) | Race dates, season lengths, career seasons and activities, with the stock values |
 | [Career money tables](/reference/gamedb/career-money-tables) | Start money, budgets, sponsor and contract money, team renown and driver recognition, with the stock values |
+| [Career start and form tables](/reference/gamedb/career-start-tables) | What a career has on its first day: start upgrades, last season's order, and how form and renown are worked out |
 | [Contract tables](/reference/gamedb/contract-tables) | Offers and counteroffers for drivers and sponsors, what a driver expects of a team, and quick practice, with the stock values |
 | [Driver market tables](/reference/gamedb/driver-market-tables) | Retirements, firings, free drivers, team ratings and secret meetings, with the stock values |
 | [Email and interview tables](/reference/gamedb/email-interview-tables) | Career emails, their moments and conditions, and the interview settings, with the stock values |
@@ -44,10 +45,12 @@
 | Page | Contents |
 |---|---|
 | [Game mode and session tables](/reference/gamedb/game-mode-tables) | The setup modes and their switches, session lengths and points, with the stock values |
+| [Weekend format tables](/reference/gamedb/weekend-tables) | Which sessions a race weekend has per mode, which of them each length drives, and how the grid of each race forms |
 | [Race tables](/reference/gamedb/race-tables) | Penalties, safety car, red flag, damage, breakdowns, pit stops and tyre wear, with the stock values |
 | [Rule profile tables](/reference/gamedb/rule-profile-tables) | Which rules count in practice, qualifying, a race and a formation lap, and the names of all infringements and penalties |
 | [Track setting tables](/reference/gamedb/track-setting-tables) | Laps, fuel, pit stop, tyres and ERS per track, and how the data sets build on each other, with the stock values |
 | [Tyre tables](/reference/gamedb/tyre-tables) | Tyre ranges, compounds per track, sets per session, required tyres and stops, with the stock values |
+| [Pit lane and pit crew tables](/reference/gamedb/pit-tables) | How cars drive in and out of their pit box on each track, and how the pit crew works, with the stock values |
 | [Damage and mistake tables](/reference/gamedb/damage-tables) | Damage levels, garage repairs, and the spins, lock-ups and faults of the AI per track, with the stock values |
 | [Practice programme tables](/reference/gamedb/practice-tables) | Targets of the practice programmes per track and season, and the passive objectives, with the stock values |
 
@@ -56,9 +59,11 @@
 | Page | Contents |
 |---|---|
 | [Grid tables](/reference/gamedb/entrant-tables) | The line-ups of the game: how many cars, which drivers, and which line-up belongs to which mode |
+| [Vehicle and engine tables](/reference/gamedb/vehicle-tables) | The cars of the game as rows: class, tier, engine, package and equal performance car, the F2 teams, and the rev lights of every engine |
 | [Driver and AI tables](/reference/gamedb/driver-ai-tables) | Ratings, how they become driving, AI form in a race, practice runs and assists, with the stock values |
 | [AI behaviour tables](/reference/gamedb/ai-behaviour-tables) | How an AI car overtakes, defends, uses its battery, starts a race and makes mistakes |
 | [Car setup tables](/reference/gamedb/setup-tables) | Slider ranges and steps, and the setups per car package for the player and the AI, with the stock values |
+| [Livery and decal tables](/reference/gamedb/livery-tables) | Ready-made car looks with colours and race numbers, the places where decals fit, and the random designs |
 | [Championship and trophy tables](/reference/gamedb/championship-tables) | The championships and careers of the game, their calendars, and the trophies |
 
 ## Menus, options and story
@@ -66,6 +71,7 @@
 | Page | Contents |
 |---|---|
 | [Option and difficulty tables](/reference/gamedb/option-tables) | The settings of the game: values, defaults, presets and when an option is locked |
+| [Option menu tables](/reference/gamedb/option-menu-tables) | Where an option stands in the settings menu, and which option or mode locks another |
 | [Hint and tutorial tables](/reference/gamedb/help-tables) | Hints, tutorials, help pages and track facts: how many there are and where they show |
 | [Driving display tables](/reference/gamedb/display-tables) | Proximity arrows, warnings, colours of the racing line, the rear light and the reset to the track, with the stock values |
 | [Race highlight tables](/reference/gamedb/highlight-tables) | Which moments the game picks for the highlights after a race, and the beauty shots per track, with the stock values |
