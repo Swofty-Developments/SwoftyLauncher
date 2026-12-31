@@ -597,7 +597,7 @@ public:
     }
     bool run_guarded(const std::function<void()> &body) override
     {
-        return guarded([&] { body(); });
+        return f1m::seh::run([&] { body(); });
     }
     std::vector<std::pair<uintptr_t, size_t>> code() override
     {

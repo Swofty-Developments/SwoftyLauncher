@@ -357,6 +357,7 @@ impl AddonViews {
         let keep = "SWOFTY_HELPERS_IN_GAME";
         if std::env::var_os(keep).is_some_and(|v| v == "1")
             || needs
+                .from
                 .store
                 .config()
                 .launch
