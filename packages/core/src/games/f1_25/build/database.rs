@@ -4,6 +4,7 @@ use std::path::Path;
 use swofty_formats::gvdb::{Gvdb, Record};
 
 use super::inputs::Inputs;
+use super::package_ids::record_database_ids;
 use super::run::Run;
 use super::tracks::Tracks;
 use super::{Built, GVDB, Pipeline};
@@ -241,7 +242,7 @@ impl Pipeline<'_, '_> {
             self.record_rows(&mut db, &applied.added, &tracks, inputs, &mut edits)
         });
         if !self.run.checking {
-            crate::diagnostics::known_problems::record_database_ids(&store.root, &db.db);
+            record_database_ids(&store.root, &db.db);
         }
         let grid = grid_size(&db.db);
         let worlds = layer_worlds(&db.db);

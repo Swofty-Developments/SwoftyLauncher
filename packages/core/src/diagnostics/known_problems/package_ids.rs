@@ -3,28 +3,8 @@ use std::path::Path;
 
 use super::Diagnosis;
 
-use swofty_formats::gvdb::{Gvdb, instance_count_path};
-
 /// The ids the last built game database holds, in the data folder's `registry/`.
-const DATABASE_FILE: &str = "package-ids.json";
-
-/// Writes the ids the rows of `db` hold, for the count a report gives: the files of the data folder
-/// name none of the stock rows' or an add-on's own explicit ids.
-pub fn record_database_ids(data: &Path, db: &Gvdb) {
-    let (container, row) = PACKAGE_TABLE.rsplit_once('.').unwrap_or_default();
-    let count = db
-        .get(&instance_count_path(container, row))
-        .and_then(|r| r.text().trim().parse::<usize>().ok())
-        .unwrap_or(0);
-    let ids: BTreeSet<i64> = (0..count)
-        .filter_map(|i| db.get(&format!("{container}.{row}_{i}.stat_id")))
-        .filter_map(|r| r.text().trim().parse().ok())
-        .collect();
-    let file = crate::stdlib::reports::path(data, DATABASE_FILE);
-    if std::fs::create_dir_all(crate::stdlib::reports::dir(data)).is_ok() {
-        let _ = crate::write_json(&file, &serde_json::json!({ "database": ids }));
-    }
-}
+pub(crate) const DATABASE_FILE: &str = "package-ids.json";
 
 /// The stat ids of `vehicle_packages` rows, as the data folder's files hold them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -39,7 +19,7 @@ pub struct PackageIds {
 
 pub const PACKAGE_ID_MAX: i64 = 254;
 
-pub(super) const PACKAGE_TABLE: &str = "entrants.vehicles.vehicle_packages.vehicle_package";
+pub(crate) const PACKAGE_TABLE: &str = "entrants.vehicles.vehicle_packages.vehicle_package";
 
 pub(super) const PACKAGE_LOW: i64 = 8;
 

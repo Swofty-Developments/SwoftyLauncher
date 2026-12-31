@@ -17,6 +17,7 @@ mod loader;
 mod lock;
 mod op_files;
 mod originals;
+mod package_ids;
 mod picture;
 mod registry;
 mod run;
