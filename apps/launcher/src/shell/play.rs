@@ -4,6 +4,7 @@ use crate::services::game::{self, Install, Launch, Owner, Probe};
 use crate::services::play_checks::{self, damaged_files};
 use crate::shell::notices::{Notification, Notify};
 use gpui_kit::*;
+use semver::Version;
 use std::path::PathBuf;
 use swofty_core::addons::files::Damaged;
 use swofty_core::diagnostics::quarantine;
@@ -13,6 +14,7 @@ use swofty_core::platform::ea_app::Moved;
 use swofty_core::session::{LaunchMode, SessionRecord};
 use swofty_core::stdlib::careers::MissingRound;
 use swofty_core::store::Store;
+use swofty_core::updates::managed;
 
 use super::host::{Host, Hosted, PromptHost, Prompted};
 use super::launch_alerts::note_notification;
@@ -364,6 +366,8 @@ pub(crate) enum Prompt {
         addon: Damaged,
         /// The Play was a room's, which needs the installed version.
         room: bool,
+        /// The launcher just installed it again and its files are gone again.
+        reinstalled_in_vain: bool,
     },
 }
 
@@ -442,8 +446,12 @@ impl PromptHost<Launching> for Shell {
             } => self.ask_career_tracks(missing, steam_saves_once, window, cx),
             Prompt::Rtss(addons, tracks_ack) => self.rtss_warning(addons, tracks_ack, window, cx),
             Prompt::Notice(note) => window.notify(note, cx),
-            Prompt::Damaged { addon, room } => {
-                let note = self.damaged_notification(&addon, room, cx);
+            Prompt::Damaged {
+                addon,
+                room,
+                reinstalled_in_vain,
+            } => {
+                let note = self.damaged_notification(&addon, room, reinstalled_in_vain, cx);
                 window.notify(note, cx);
             }
         }
@@ -572,6 +580,7 @@ impl Launching {
         let hud_noted = checked.hud_noted;
         let left_out_noted = checked.left_out_noted;
         let entrants_noted = checked.entrants_noted;
+        let reinstalled_in_vain = checked.reinstalled_in_vain;
         let stale = played_profile(room.as_ref(), needs.profile) != checked.profile
             || needs.game.install.as_ref().map(|i| &i.dir) != Some(&checked.game);
         let rtss = if acks.rtss { Vec::new() } else { checked.rtss };
@@ -630,7 +639,12 @@ impl Launching {
         }
         for d in damaged.into_iter().filter(Damaged::stops_play) {
             let room = room.is_some();
-            host.prompt(Prompt::Damaged { addon: d, room }, window, cx);
+            let prompt = Prompt::Damaged {
+                reinstalled_in_vain: reinstalled_in_vain && d.id == managed::ID,
+                addon: d,
+                room,
+            };
+            host.prompt(prompt, window, cx);
         }
         if let Some(played) = played {
             if let Some(prompt) = prompt {
@@ -727,12 +741,25 @@ impl Launching {
 
 impl Shell {
     /// What Play shows for an addon with damaged files that stop it, with a Reinstall button
-    /// when the Addon Browser offers it.
-    fn damaged_notification(&self, d: &Damaged, room: bool, cx: &mut Context<Self>) -> Notification {
+    /// when the launcher installs it or the Addon Browser offers it.
+    fn damaged_notification(
+        &self,
+        d: &Damaged,
+        room: bool,
+        in_vain: bool,
+        cx: &mut Context<Self>,
+    ) -> Notification {
         let keep = room.then(|| d.version.clone());
-        let offered = self.browser.offers(&d.id, keep.as_ref());
+        let ours = d.id == managed::ID;
+        let offered = ours || self.browser.offers(&d.id, keep.as_ref());
         let gone = d.program_missing();
         let body = match (gone, offered) {
+            _ if in_vain => trf!(
+                "{files}, right after the launcher installed {name} again. An antivirus most likely removes it. Allow the folder {folder} in your antivirus, then press Play.",
+                files = damaged_files(d),
+                name = d.name,
+                folder = d.dir.display()
+            ),
             (Some(path), true) => trf!(
                 "{path} is gone, most likely removed by an antivirus. Restore it from the antivirus's quarantine and allow the folder {folder}. If it isn't in quarantine, allow the folder first, then reinstall {name}.",
                 path = path,
@@ -762,13 +789,69 @@ impl Shell {
             return note;
         }
         let (shell, id) = (cx.entity().downgrade(), d.id.clone());
-        note.action(tr("Reinstall"), move |_, cx| {
+        let version = d.version.clone();
+        note.action(tr("Reinstall"), move |window, cx| {
             shell
-                .update(cx, |s, cx| {
-                    crate::features::browser::Browser::enqueue_version(s, &id, keep.as_ref(), cx)
+                .update(cx, |s, cx| match ours {
+                    true => s.reinstall_managed(version.clone(), window, cx),
+                    false => crate::features::browser::Browser::enqueue_version(s, &id, keep.as_ref(), cx),
                 })
                 .ok();
         })
+    }
+
+    /// Downloads Simplified for Swofty again and installs it over the damaged copy.
+    fn reinstall_managed(&mut self, version: Version, window: &mut Window, cx: &mut Context<Self>) {
+        if self.updates.adding {
+            return;
+        }
+        self.updates.adding = true;
+        let store = self.store.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let release = managed::release_of(&store, &version, std::time::Duration::from_secs(60))
+                        .map_err(|e| e.to_string())?;
+                    managed::install_again(&store, &release).map_err(|e| e.to_string())
+                })
+                .await;
+            this.update_in(cx, |s, window, cx| {
+                s.updates.adding = false;
+                let failed = |text: String| {
+                    Notification::error(text)
+                        .title(trf!("Could not install {name}", name = managed::NAME))
+                        .autohide(false)
+                };
+                let note = match result {
+                    Ok((version, gone)) if gone.is_empty() => {
+                        s.reload(cx);
+                        Notification::success(trf!(
+                            "Installed {name} {version}",
+                            name = managed::NAME,
+                            version = version
+                        ))
+                    }
+                    Ok((_, gone)) => failed(trf!(
+                        "{files}, right after the launcher installed {name} again. An antivirus most likely removes it. Allow the folder {folder} in your antivirus, then press Play.",
+                        files = gone.join(", "),
+                        name = managed::NAME,
+                        folder = s.store.addons_dir().join(managed::ID).display()
+                    )),
+                    Err(e) => {
+                        crate::app::app_log::action("install addon")
+                            .addon(managed::ID)
+                            .failed(&e);
+                        failed(e)
+                    }
+                };
+                window.notify(note, cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
     }
 
     pub(crate) fn play_state(&self) -> PlayState {

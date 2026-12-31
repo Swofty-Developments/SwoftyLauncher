@@ -10,6 +10,7 @@ use swofty_core::games::TextureFault;
 use swofty_core::online::multiplayer::matching::{self, Barred, LeftOff};
 use swofty_core::stdlib::careers::{MissingRound, Why};
 use swofty_core::store::Store;
+use swofty_core::updates::managed;
 use swofty_i18n::{fill, tr, trf, trn};
 
 use crate::features::multiplayer::{barred_lines, left_off_title};
@@ -108,6 +109,8 @@ pub(crate) struct Checked {
     pub left_out_noted: bool,
     /// The notes hold the last build's missing entrants.
     pub entrants_noted: bool,
+    /// Files of Simplified for Swofty were gone again straight after it was installed again.
+    pub reinstalled_in_vain: bool,
     /// The addons that draw over the game while RivaTuner Statistics Server is running.
     pub rtss: Vec<String>,
     /// The rounds to come of the player's careers whose tracks won't be in the game, but for the ones already
@@ -145,6 +148,9 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
         }),
         false => None,
     };
+    let reinstalled_in_vain = timings.time("reinstall", || {
+        reinstall(&store, &profile, &mut notes, &mut lines)
+    });
     let verdict = match (
         timings.time("profile", || store.profile(&profile)),
         timings.time("addons", || store.addons()),
@@ -287,9 +293,57 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
         hud_noted,
         left_out_noted,
         entrants_noted,
+        reinstalled_in_vain,
         rtss,
         career_tracks,
     }
+}
+
+const REINSTALL_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Installs Simplified for Swofty again when the profile turns it on and files of it are gone. True when they are
+/// gone again straight after.
+fn reinstall(store: &Store, profile: &str, notes: &mut Vec<Note>, lines: &mut Vec<String>) -> bool {
+    let on = store
+        .profile(profile)
+        .is_ok_and(|p| !p.is_vanilla() && p.enabled().any(|id| id == managed::ID));
+    let Some(version) = managed::broken(store).filter(|_| on) else {
+        return false;
+    };
+    let mut line = String::from("[play] files: ");
+    let installed = managed::release_of(store, &version, REINSTALL_TIMEOUT)
+        .map_err(|e| e.to_string())
+        .and_then(|r| managed::install_again(store, &r).map_err(|e| e.to_string()));
+    let in_vain = match installed {
+        Ok((version, gone)) if gone.is_empty() => {
+            let _ = write!(line, "installed {} {version} again", managed::ID);
+            let body = trf!(
+                "Some of its files were gone, so the launcher installed {name} {version} again.",
+                name = managed::NAME,
+                version = version
+            );
+            notes.push(Note::warning(
+                &trf!("Reinstalled {name}", name = managed::NAME),
+                body,
+            ));
+            false
+        }
+        Ok((version, gone)) => {
+            let _ = write!(
+                line,
+                "{} gone again after installing {} {version}",
+                gone.join(", "),
+                managed::ID
+            );
+            true
+        }
+        Err(e) => {
+            let _ = write!(line, "could not install {} again: {e}", managed::ID);
+            false
+        }
+    };
+    lines.push(line);
+    in_vain
 }
 
 /// A public room or a career takes a cosmetic addon only as the Addon Browser installed it, checked again as
