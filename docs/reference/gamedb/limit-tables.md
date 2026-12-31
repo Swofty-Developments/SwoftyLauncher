@@ -59,15 +59,6 @@ A higher level often needs more than the limit:
 - A driver perk has one `level_data` row per level, with its price and its effect. A new level needs a new row.
 - The team owner gets one training point per level, and there are 36 perks. With the stock limit of 20 levels an owner can't learn all of them.
 
-## F1 World
-
-| What it limits | Path | Stock |
-|---|---|---|
-| Level of an F1 World upgrade card | `f1_world.upgrade_cards.max_level` | 3 |
-| Highest bid step in an auction | `auction.bid_increments.bid_increment.max_bid` | 1,000,000 to 100,000,000 |
-
-F1 World has online parts, so leave these two as they are. They are here to complete the list.
-
 ## Limits that are not in the database
 
 Some limits are fixed in the code of the game. More rows don't help there, and can crash the game. The known ones are the highest ids per table, 32 entrant lists per setup mode and 32 upgrade types per team. [Database operations](/reference/ops/database#limits-the-build-warns-about) lists them, and [Known limits](/reference/known-limits) has the ones for tracks, cars and memory.
