@@ -1,7 +1,7 @@
 use crate::dialogs::game_edited::Edited;
 use crate::features::multiplayer::RoomLaunch;
 use crate::services::game::{self, Install, Launch, Owner, Probe};
-use crate::services::play_checks::{self, damaged_files};
+use crate::services::play_checks::{self, damaged_files, gone_files};
 use crate::shell::notices::{Notification, Notify};
 use gpui_kit::*;
 use semver::Version;
@@ -382,6 +382,8 @@ pub(crate) struct PlayNeeds<'a> {
     pub(crate) locked: bool,
     /// The conflict check is running; Play waits for it.
     pub(crate) checking_addons: bool,
+    /// Simplified for Swofty is being installed; Play waits for it, or it would download it a second time.
+    pub(crate) installing_addon: bool,
     pub(crate) mode: LaunchMode,
 }
 
@@ -415,6 +417,7 @@ impl Host<Launching> for Shell {
                 dismissed: &mut self.crashes.dismissed,
                 locked,
                 checking_addons: self.addons.conflicts.checking,
+                installing_addon: self.updates.adding,
                 mode,
             },
         )
@@ -479,7 +482,14 @@ impl Launching {
                 crate::app::app_log::note(&format!("[play] room launch stopped: {why}"));
             }
         };
+        let installing = needs.installing_addon;
         let install = match press {
+            Press::Check(_) if installing => {
+                stopped("Simplified for Swofty is being installed");
+                let wait = Notification::info(trf!("Installing {item}…", item = managed::NAME));
+                host.prompt(Prompt::Notice(wait), window, cx);
+                return false;
+            }
             Press::Ignored => {
                 stopped("Play is busy (a check or a data folder move is running), or F1 25 was not found");
                 return false;
@@ -836,7 +846,7 @@ impl Shell {
                     }
                     Ok((_, gone)) => failed(trf!(
                         "{files}, right after the launcher installed {name} again. An antivirus most likely removes it. Allow the folder {folder} in your antivirus, then press Play.",
-                        files = gone.join(", "),
+                        files = gone_files(&gone),
                         name = managed::NAME,
                         folder = s.store.addons_dir().join(managed::ID).display()
                     )),

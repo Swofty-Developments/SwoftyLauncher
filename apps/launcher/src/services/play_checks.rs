@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::fmt::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use swofty_core::addons::files::{Damage, Damaged, Problem};
@@ -148,7 +148,7 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
         }),
         false => None,
     };
-    let reinstalled_in_vain = timings.time("reinstall", || {
+    let gone_again = timings.time("reinstall", || {
         reinstall(&store, &profile, &mut notes, &mut lines)
     });
     let verdict = match (
@@ -279,6 +279,11 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
         );
         lines.push(line);
     }
+    notes.extend(gone_again_note(
+        &gone_again,
+        &store.addons_dir().join(managed::ID),
+        &damaged,
+    ));
     let room = timings.time("room", || Room::now(&store.root));
     Checked {
         profile,
@@ -293,28 +298,28 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
         hud_noted,
         left_out_noted,
         entrants_noted,
-        reinstalled_in_vain,
+        reinstalled_in_vain: !gone_again.is_empty(),
         rtss,
         career_tracks,
     }
 }
 
-const REINSTALL_TIMEOUT: Duration = Duration::from_secs(60);
+const REINSTALL_LOOKUP: Duration = Duration::from_secs(10);
 
-/// Installs Simplified for Swofty again when the profile turns it on and files of it are gone. True when they are
+/// Installs Simplified for Swofty again when the profile turns it on and files of it are gone. Returns the files
 /// gone again straight after.
-fn reinstall(store: &Store, profile: &str, notes: &mut Vec<Note>, lines: &mut Vec<String>) -> bool {
+fn reinstall(store: &Store, profile: &str, notes: &mut Vec<Note>, lines: &mut Vec<String>) -> Vec<String> {
     let on = store
         .profile(profile)
         .is_ok_and(|p| !p.is_vanilla() && p.enabled().any(|id| id == managed::ID));
     let Some(version) = managed::broken(store).filter(|_| on) else {
-        return false;
+        return Vec::new();
     };
     let mut line = String::from("[play] files: ");
-    let installed = managed::release_of(store, &version, REINSTALL_TIMEOUT)
+    let installed = managed::release_now(&version, REINSTALL_LOOKUP)
         .map_err(|e| e.to_string())
         .and_then(|r| managed::install_again(store, &r).map_err(|e| e.to_string()));
-    let in_vain = match installed {
+    let gone_again = match installed {
         Ok((version, gone)) if gone.is_empty() => {
             let _ = write!(line, "installed {} {version} again", managed::ID);
             let body = trf!(
@@ -326,7 +331,7 @@ fn reinstall(store: &Store, profile: &str, notes: &mut Vec<Note>, lines: &mut Ve
                 &trf!("Reinstalled {name}", name = managed::NAME),
                 body,
             ));
-            false
+            Vec::new()
         }
         Ok((version, gone)) => {
             let _ = write!(
@@ -335,15 +340,47 @@ fn reinstall(store: &Store, profile: &str, notes: &mut Vec<Note>, lines: &mut Ve
                 gone.join(", "),
                 managed::ID
             );
-            true
+            gone
         }
         Err(e) => {
             let _ = write!(line, "could not install {} again: {e}", managed::ID);
-            false
+            Vec::new()
         }
     };
     lines.push(line);
-    in_vain
+    gone_again
+}
+
+/// Gone files of an addon, as the damage dialog says them.
+pub(crate) fn gone_files(gone: &[String]) -> String {
+    let lines: Vec<String> = gone
+        .iter()
+        .map(|path| {
+            damage_line(&Damage {
+                path: path.clone(),
+                problem: Problem::Missing,
+                stops: false,
+            })
+        })
+        .collect();
+    lines.join(", ")
+}
+
+/// The warning for files gone again after a reinstall, when no damage dialog says it: a lost program stops
+/// nothing, and Play would otherwise download it again every time without a word.
+fn gone_again_note(gone: &[String], folder: &Path, damaged: &[Damaged]) -> Option<Note> {
+    let shown = damaged.iter().any(|d| d.id == managed::ID && d.stops_play());
+    if gone.is_empty() || shown {
+        return None;
+    }
+    let body = trf!(
+        "{files}, right after the launcher installed {name} again. An antivirus most likely removes it. Allow the folder {folder} in your antivirus, then press Play.",
+        files = gone_files(gone),
+        name = managed::NAME,
+        folder = folder.display()
+    );
+    let title = trf!("{name} is missing its program", name = managed::NAME);
+    Some(Note::warning(&title, body))
 }
 
 /// A public room or a career takes a cosmetic addon only as the Addon Browser installed it, checked again as
@@ -1429,6 +1466,22 @@ mod tests {
             hud_editor: hud_editor.map(str::to_owned),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_program_gone_again_is_said_when_no_damage_dialog_shows() {
+        let folder = Path::new("addons/teamsimplified.mods");
+        let gone = ["bin/simplified-helper".to_owned()];
+        let note = gone_again_note(&gone, folder, &[]).expect("a note");
+        assert!(
+            note.body.contains("bin/simplified-helper is missing"),
+            "{}",
+            note.body
+        );
+        assert!(note.body.contains("addons/teamsimplified.mods"), "{}", note.body);
+        assert!(gone_again_note(&[], folder, &[]).is_none());
+        assert!(gone_again_note(&gone, folder, &[damaged(managed::ID, true)]).is_none());
+        assert!(gone_again_note(&gone, folder, &[damaged("a", true)]).is_some());
     }
 
     #[test]

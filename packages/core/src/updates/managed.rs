@@ -249,6 +249,18 @@ pub fn release_of(
     .ok_or_else(|| Failure::Failed(format!("no release of {NAME} can be installed again")))
 }
 
+/// The release of `version`, asked for in a single try, for Play, which waits on it.
+pub fn release_now(version: &Version, timeout: Duration) -> Result<Release> {
+    let text = release::get_once(LIST_URL, timeout)?
+        .read_to_string()
+        .map_err(|e| Error::Other(format!("{LIST_URL}: {e}")))?;
+    let releases: Vec<Release> =
+        serde_json::from_str(&text).map_err(|e| Error::Other(format!("{LIST_URL}: {e}")))?;
+    pick(&releases, version, |_| false)
+        .cloned()
+        .ok_or_else(|| Error::Other(format!("there is no release {version} of {NAME}")))
+}
+
 /// Installs `release` over the installed copy, and says which of its files are gone again straight after.
 pub fn install_again(store: &Store, release: &Release) -> Result<(Version, Vec<String>)> {
     let version = install_release(store, release, &launcher_version(), &Quiet)?;
