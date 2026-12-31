@@ -500,11 +500,6 @@ fn main() {
     }
 }
 
-fn is_item(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION))
-}
-
 #[cfg(test)]
 mod regression_helper_items {
     use super::*;
@@ -533,4 +528,9 @@ mod regression_helper_items {
         std::fs::remove_dir_all(dir).unwrap();
         assert_eq!(names, ["track.EXMOD"]);
     }
+}
+
+fn is_item(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION))
 }
