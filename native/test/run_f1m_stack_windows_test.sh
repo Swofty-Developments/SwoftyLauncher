@@ -63,6 +63,17 @@ for room in 0 4096 16384; do
         echo "seen: with $room bytes reserved: nothing recorded ($code)"
     fi
 done
+# What a real overflow with nothing reserved gets: a whole record, the short lines, or nothing.
+for case in 0 small; do
+    overflow "$case" 0
+    if grep -q 'too little stack' "$OUT/$case.log"; then
+        echo "seen: overflow $case: short lines, $(grep -o 'stack left: [0-9]* bytes' "$OUT/$case.log")"
+    elif grep -q '^exception: ' "$OUT/$case.log"; then
+        echo "seen: overflow $case: a whole record"
+    else
+        echo "seen: overflow $case: nothing"
+    fi
+done
 # guard <case> <bytes> <exit code>: a stack whose next pages another thread read.
 guard() {
     overflow "$1" "$2"
