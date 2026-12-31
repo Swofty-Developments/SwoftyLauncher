@@ -107,5 +107,51 @@ elsewhere() {
 elsewhere elsewhere 1
 # The same read, but the scan for its line faults: no line, and the process lives.
 elsewhere scanfault 0
+# The process ends with its own fault, not with one of the handlers', and the record has its line.
+# ends <case> <bytes> <exit code> <line>
+ends() {
+    overflow "$1" "$2"
+    if [[ $code == "exit code $3" ]] && grep -q "$4" "$OUT/$1.log" && grep -q '^end' "$OUT/$1.log"; then
+        echo "ok  : $1: $code, the record has its line"
+    else
+        echo "FAIL: $1: $code, wanted $3 and '$4':"
+        cat "$OUT/$1.log"
+        status=1
+    fi
+}
+ends small 0 0xc00000fd 'EXCEPTION_STACK_OVERFLOW 0xc00000fd'
+ends inner 0 0xc0000005 'EXCEPTION_ACCESS_VIOLATION 0xc0000005 reading 0x0'
+# A handler left next to no stack writes nothing; one left a little writes a short line; neither stays busy after it.
+overflow spent40 40
+if [[ $code == "exit code 0x00000000" && $(grep -c '^exception: ' "$OUT/spent40.log") == 1 ]] && ! grep -q 'too little stack' "$OUT/spent40.log"; then
+    echo "ok  : spent40: $code, only the fault with stack is recorded"
+else
+    echo "FAIL: spent40: $code:"
+    cat "$OUT/spent40.log"
+    status=1
+fi
+overflow spent4096 4096
+if [[ $code == "exit code 0x00000000" && $(grep -c '^exception: ' "$OUT/spent4096.log") == 2 ]] && grep -q 'stack left: [0-9]* bytes' "$OUT/spent4096.log"; then
+    echo "ok  : spent4096: $code, a short line and then a whole record"
+else
+    echo "FAIL: spent4096: $code:"
+    cat "$OUT/spent4096.log"
+    status=1
+fi
+# At every depth a handled fault is survived with handlers that take nothing, it is survived with the core's.
+survived=0 lost=()
+for ((left = 1024; left <= 24576; left += 256)); do
+    overflow bare-left "$left"
+    [[ $code == "exit code 0x00000000" ]] || continue
+    survived=$((survived + 1))
+    overflow core-left "$left"
+    [[ $code == "exit code 0x00000000" ]] || lost+=("$left:$code")
+done
+if [[ $survived -gt 20 && ${#lost[@]} == 0 ]]; then
+    echo "ok  : a handled fault is survived at all $survived depths it is survived at without the core's handlers"
+else
+    echo "FAIL: of $survived depths survived without the core's handlers, lost with them (bytes left:exit): ${lost[*]}"
+    status=1
+fi
 [[ $status == 0 ]] && echo "f1m stack test: ALL PASSED" || echo "f1m stack test: FAILED"
 exit $status
