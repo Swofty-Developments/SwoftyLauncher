@@ -1,6 +1,7 @@
 #include "core/apply/content/logos.hpp"
 
 #include "core/apply/files_api.hpp"
+#include "core/diagnostics/perf.hpp"
 #include "core/runtime/runtime.hpp"
 #include "core/render/badges/badge_images.hpp"
 #include "core/apply/content/logo_build.hpp"
@@ -440,6 +441,8 @@ void encode_logos_ahead()
 
 void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
 {
+    static const uint32_t probe = perf::probe("core", "team logos");
+    perf::Scope timed(probe);
     wait_for_ahead();
     std::wstring slices_dir = runtime::cache_dir().empty() ? std::wstring() : runtime::cache_dir() + SLICES;
     logo_build::SliceCache slices = disk_slices(slices_dir);
@@ -722,6 +725,7 @@ void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
                     "_" + flat(rel);
             jobs.push_back(std::move(j));
         }
+        perf::Stopwatch copying;
         par::each(jobs.size(), [&](size_t i) {
             Rewrite &j = jobs[i];
             j.hashed = *j.rel == logo_build::DATABASES && hash_file(*j.rel, j.whole);
@@ -750,6 +754,13 @@ void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
             j.damaged = got.damaged;
             j.why = got.why;
         });
+        uint64_t written = 0;
+        for (auto &j : jobs)
+            if (j.ok && !j.reuse)
+                written += j.written.size;
+        char copied[64];
+        std::snprintf(copied, sizeof copied, "%llu MB written in %.1f s", static_cast<unsigned long long>(written >> 20),
+                      copying.total_ms() / 1000);
         for (auto &j : jobs) {
             if (!j.damaged.empty())
                 report.lines.push_back("team.logo: " + j.damaged);
@@ -767,7 +778,7 @@ void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
                                  std::to_string(jobs.size() - late) + " finished ones are kept and the next start carries on");
             made.refused += int(res.changes.size());
             made.changes = 0;
-            step(build_steps.lap_ms(), "archive rewrite stopped (" + std::to_string(late) + " archive(s) left)");
+            step(build_steps.lap_ms(), "archive rewrite stopped (" + std::to_string(late) + " archive(s) left, " + copied + ")");
             return a;
         }
         for (auto &j : jobs) {
@@ -787,8 +798,8 @@ void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
             if (j.hashed)
                 made.sources[rel] = j.whole;
         }
-        step(build_steps.lap_ms(),
-             "archive rewrite (" + std::to_string(res.changes.size()) + " archive(s), " + std::to_string(reused) + " reused)");
+        step(build_steps.lap_ms(), "archive rewrite (" + std::to_string(res.changes.size()) + " archive(s), " +
+                                       std::to_string(reused) + " reused, " + copied + ")");
         return a;
     };
     logo_deliver::Sink sink;

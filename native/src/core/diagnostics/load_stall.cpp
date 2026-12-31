@@ -77,6 +77,7 @@ sf::Watch freeze;
 bool freeze_on = false;
 bool start_on = false;
 std::atomic<bool> started{false};
+std::atomic<bool> in_session{false};
 uint64_t freeze_hold_ms = 0;
 std::atomic<uint64_t> freeze_hold_at{0};
 uint64_t frontend_ms = ls::kFrontendMs;
@@ -225,7 +226,11 @@ void look_at_start()
     static sw::Watch start;
     if (!start_on || start.over())
         return;
-    if (started.load(std::memory_order_relaxed)) {
+    static uint64_t first_frame;
+    if (!first_frame && render::d3d12::presents_completed())
+        first_frame = GetTickCount64();
+    if (sw::watch_over(in_session.load(std::memory_order_relaxed), started.load(std::memory_order_relaxed), first_frame,
+                       GetTickCount64())) {
         start.end();
         tell_silent(false, 0);
         return;
@@ -425,8 +430,10 @@ void load_stall_flow(uint32_t hash, uint32_t to, const char *name)
         watch.flow(hash, to, name, GetTickCount64());
         boot_front.flow(hash, to, name, GetTickCount64());
         sf::flow(freeze, sf::beats, to, name, GetTickCount64());
-        if (freeze.running())
+        if (freeze.running()) {
             started.store(true, std::memory_order_relaxed);
+            in_session.store(true, std::memory_order_relaxed);
+        }
         if (freeze_hold_ms && freeze.running() && to == ls::Updating && name && !std::strcmp(name, "StateSession")) {
             freeze_hold_at.store(GetTickCount64() + 20000);
             sf::beats.hold.store(true);

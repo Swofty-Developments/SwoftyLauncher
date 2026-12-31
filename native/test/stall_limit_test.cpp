@@ -176,6 +176,13 @@ static void start()
         expect(w.over() && !w.line({9000, true, true}, line, sizeof line), "nothing after the start");
         expect(sw::start_over("fe_home") && !sw::start_over("splash"), "the main menu ends the start, the title does not");
     }
+    {
+        expect(!sw::watch_over(false, false, 1000, 100000), "no menu and no session, the watch goes on");
+        expect(!sw::watch_over(false, true, 1000, 1000 + sw::kAfterFirstFrameMs - 1), "a fresh menu is still watched");
+        expect(sw::watch_over(false, true, 1000, 1000 + sw::kAfterFirstFrameMs), "not 30 s after the first frame");
+        expect(sw::watch_over(false, true, 0, 5000), "a menu with no frame seen ends it");
+        expect(sw::watch_over(true, true, 1000, 1001), "a session ends it at once");
+    }
 }
 
 int main()

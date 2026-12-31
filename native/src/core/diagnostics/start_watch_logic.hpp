@@ -7,7 +7,7 @@
 #include <string_view>
 
 // Whether the game's window answers Windows while the game starts (load_stall.cpp asks four times a second on the
-// watchdog's thread, until the main menu or a session). Windows calls a window "not responding" when its thread has taken no
+// watchdog's thread, until a session, or the main menu once the first frame is 30 s old). Windows calls a window "not responding" when its thread has taken no
 // message for 5 s, and a player who closes one ends the process without a word in the log: a room host's game ended with
 // 0xcfffffff 6.5 s after its window class was registered, and nothing said whether its window had stopped answering. The
 // line says since when, and whether the window's thread was in the game's Present, in our paint before it or elsewhere.
@@ -23,6 +23,7 @@ constexpr uint64_t kFirstRepeatMs = 5000;
 constexpr int kMaxLines = 6;
 constexpr int kMaxEarlyLines = 60;
 constexpr uint64_t kTellMs = 60000;
+constexpr uint64_t kAfterFirstFrameMs = 30000;
 
 enum class Place { elsewhere, paint, present };
 
@@ -35,6 +36,13 @@ struct Look {
 };
 
 inline bool start_over(std::string_view screen) { return screen == "fe_home" || screen == "f1_world_activity_container"; }
+
+// A session ends the watch at once. The main menu ends it only kAfterFirstFrameMs after the first frame (0 when none
+// was seen): a start that draws and then freezes is still one to tell about.
+inline bool watch_over(bool session, bool menu, uint64_t first_frame, uint64_t now)
+{
+    return session || (menu && (!first_frame || now - first_frame >= kAfterFirstFrameMs));
+}
 
 class Watch {
 public:
