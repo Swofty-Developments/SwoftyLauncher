@@ -12,6 +12,7 @@
 #include <cstring>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -353,9 +354,9 @@ void d_pit_status(void *lane, uint8_t vehicle, uint32_t status)
                mem::read(entry + PITLANE_STOPS, stops);
     };
     bool known = vehicle < MAX_PIT_CARS && read_entry(before, stops_before);
-    pit_manual::status_changing(true);
+    pit_manual::status_change_begins(vehicle, known ? std::optional<uint32_t>(before) : std::nullopt);
     g_pit->original<void>(lane, vehicle, status);
-    pit_manual::status_changing(false);
+    pit_manual::status_change_ends();
     if (!known || !read_entry(after, stops_after) || after == before)
         return;
     pit_hold::on_status(vehicle, before, after);

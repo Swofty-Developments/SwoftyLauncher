@@ -51,7 +51,6 @@ Owners &owners()
 
 // Where the lane keeps each car's status, as last seen at a change of it.
 std::atomic<uintptr_t> slots[CARS];
-thread_local bool status_changing_here = false;
 
 enum class Car : uint8_t { r12, r13, rbx, rbp, rdi, rsi, record, stack };
 
@@ -123,16 +122,21 @@ void apply_status(uint32_t car, uint32_t status)
         drop();
 }
 
-// A flashback, or the car leaving the session, moves its status without the game's status function. Left alone
-// inside that function, whose own reads still belong to the status it came from.
+std::optional<uint32_t> status_now(uint32_t car)
+{
+    uintptr_t slot = car < CARS ? slots[car].load() : 0;
+    uint32_t status = 0;
+    if (slot && read_pit_slot(slot, status) && status <= 15)
+        return status;
+    return std::nullopt;
+}
+
+// A flashback, or the car leaving the session, moves its status without the game's status function. For the game's
+// threads only.
 void follow(uint32_t car)
 {
-    if (car >= CARS || status_changing_here)
-        return;
-    uintptr_t slot = slots[car];
-    uint32_t status = 0;
-    if (slot && read_pit_slot(slot, status) && status <= 15 && status != table.status(car))
-        apply_status(car, status);
+    if (std::optional<uint32_t> status = status_now(car); status && table.due(car, *status))
+        apply_status(car, *status);
 }
 
 // Whether the car's reads get the manual answer now.
@@ -410,16 +414,23 @@ int read(uint32_t car, SwoftyManualStop *out)
     std::memset(out, 0, size);
     out->version = 1;
     out->size = size;
-    follow(car);
     out->on = table.requested(car);
-    out->active = table.active(car, [car] { return player_has(car); }, [car] { return live(car); });
+    out->active = table.active(car, [car] { return player_has(car); }, [car] { return live(car); }, status_now(car));
     out->minigame = uint32_t(table.requested_minigame(car));
     out->release = uint32_t(table.release(car));
     out->allowed = allowed_cars() >> car & 1u;
     return SWOFTY_ASSET_OK;
 }
 
-void status_changing(bool on) { status_changing_here = on; }
+void status_change_begins(uint32_t car, std::optional<uint32_t> before)
+{
+    // A pit entry after a flashback nothing read: the old stop's answer must not carry into this one.
+    if (before && table.left_unseen(car, *before))
+        apply_status(car, *before);
+    table.change_begins();
+}
+
+void status_change_ends() { table.change_ends(); }
 
 void on_status(uint32_t car, uint32_t status, uintptr_t slot)
 {

@@ -1907,7 +1907,8 @@ typedef struct SwoftyCareerRnd {
    off while the car is in a pit stop takes effect once it is on track or in the garage again, and what the car's stop
    was started as holds until then. A car the AI drives is never changed, so the quick release acts only while the
    player has the car. Settings of an add-on that is switched off or has a faulted handler are cleared when the car's
-   stop ends at the latest.
+   stop ends at the latest. An add-on that faulted stays so until the game restarts: what it sets again is cleared at
+   the next pit entry or exit. Between two add-ons the last call for a car wins.
    Both clear when the next session starts. Nothing is hooked until the first call that turns one on; then every site
    installs or none does, and SWOFTY_ASSET_UNAVAILABLE answers. Needs the live state (telemetry). */
 #define SWOFTY_SESSION_OPS_VERSION 6

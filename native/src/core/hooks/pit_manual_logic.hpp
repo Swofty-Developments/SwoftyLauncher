@@ -111,17 +111,36 @@ public:
         return held == HELD_MANUAL && has.value_or(true);
     }
 
-    // What answer() would say, without holding anything.
-    template <class Player, class Live> bool active(uint32_t car, Player &&player, Live &&live) const
+    // What answer() would say, without holding or applying anything. seen is the status the game has now, when the
+    // caller read one: a stop that ended without a change the core saw is judged as over.
+    template <class Player, class Live>
+    bool active(uint32_t car, Player &&player, Live &&live, std::optional<uint32_t> seen = {}) const
     {
-        if (!manual(car))
+        if (car >= CARS)
+            return false;
+        bool over = seen && left_unseen(car, *seen);
+        if (!(over ? requested(car) : manual(car)))
             return false;
         std::optional<bool> has = player();
         uint32_t held = cars_[car].held;
-        if (!held || between_stops(cars_[car].status))
+        if (over || !held || between_stops(cars_[car].status))
             return live() && has.value_or(false);
         return held == HELD_MANUAL && has.value_or(true);
     }
+
+    // Whether the core still has the car in a stop that the game, at now, does not: a flashback left it.
+    bool left_unseen(uint32_t car, uint32_t now) const
+    {
+        return car < CARS && !between_stops(cars_[car].status) && between_stops(now);
+    }
+
+    // Around the game's status function, which may call itself: until it returns, its own reads belong to the status
+    // it came from, and no other change is applied.
+    void change_begins() { changing_++; }
+    void change_ends() { changing_--; }
+
+    // Whether a status read outside that function should be applied.
+    bool due(uint32_t car, uint32_t now) const { return car < CARS && !changing_ && now <= 15 && now != status(car); }
 
     // Whether the box release drops a wait: the passing traffic one (traffic) or the start prompt one. Only for a car
     // the player has.
@@ -202,6 +221,7 @@ private:
         std::atomic<uint32_t> held{0};
     };
     Car cars_[CARS];
+    std::atomic<int> changing_{0};
 };
 
 // Which add-on asked for each car's settings, so that those of one that is switched off or has faulted can be dropped.

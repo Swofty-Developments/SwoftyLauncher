@@ -171,6 +171,46 @@ static void answers()
     CHECK(t.answer(3, player, live));
 }
 
+static void unseen_ends()
+{
+    pm::Table t;
+    bool session = true;
+    std::optional<bool> has = true;
+    auto player = [&] { return has; };
+    auto live = [&] { return session; };
+    t.on_status(3, 1);
+    t.set_manual(3, true, pm::Minigame::play);
+    CHECK(t.answer(3, player, live));
+    t.on_status(3, 4);
+    t.set_manual(3, false, pm::Minigame::play);
+    CHECK(t.answer(3, player, live));
+    // A flashback puts the car on track and nothing reads it.
+    CHECK(t.left_unseen(3, 1) && !t.left_unseen(3, 5) && !t.left_unseen(4, 1));
+    CHECK(!t.active(3, player, live, 1u) && t.active(3, player, live, 4u) && t.active(3, player, live));
+    CHECK(t.status(3) == 4 && t.manual(3));
+    t.on_status(3, 1);
+    CHECK(!t.left_unseen(3, 1) && !t.manual(3));
+    t.on_status(3, 2);
+    CHECK(!t.answer(3, player, live));
+
+    t.on_status(3, 1);
+    t.set_manual(3, true, pm::Minigame::play);
+    t.on_status(3, 4);
+    session = false;
+    CHECK(!t.answer(3, player, live));
+    session = true;
+    CHECK(!t.answer(3, player, live) && t.active(3, player, live, 1u));
+
+    CHECK(t.due(3, 1) && !t.due(3, 4) && !t.due(3, 16) && !t.due(pm::CARS, 1));
+    t.change_begins();
+    t.change_begins();
+    CHECK(!t.due(3, 1));
+    t.change_ends();
+    CHECK(!t.due(3, 1));
+    t.change_ends();
+    CHECK(t.due(3, 1));
+}
+
 static void release_waits()
 {
     pm::Table t;
@@ -248,6 +288,7 @@ int main()
     stops();
     answers();
     release_waits();
+    unseen_ends();
     owners();
     install();
     if (g_fail)
