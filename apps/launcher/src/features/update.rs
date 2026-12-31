@@ -34,7 +34,7 @@ pub(crate) const BUILDING: &str =
 pub const BUTTON_WIDTH: f32 = 204.;
 /// The width of Update where it stands beside Play instead of in its place, and of just its icon in a short bar.
 pub(crate) const BESIDE_WIDTH: f32 = 108.;
-pub(crate) const BESIDE_ICON_WIDTH: f32 = 52.;
+pub(crate) const BESIDE_ICON_WIDTH: f32 = 38.;
 const MOVE_DOCS: &str = "https://launcher.swofty.net/guide/installation#moving-your-addons-and-saves";
 /// How often the launcher asks the server who tries the redesign, and how soon again after the ask failed.
 const TRIAL_EVERY: u64 = 600;
@@ -598,7 +598,7 @@ impl Shell {
             .justify_center()
             .gap(px(8.))
             .rounded(px(10.))
-            .bg(p.elevated)
+            .bg(if word { p.elevated } else { colour.opacity(0.2) })
             .text_color(p.text)
             .cursor_pointer()
             .hover(move |s| s.bg(p.selected))

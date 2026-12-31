@@ -111,7 +111,7 @@ pub(super) struct Parts {
     /// The game's name length and the width of the Play control beside it.
     pub game: f32,
     pub play: f32,
-    /// Whether an Update stands beside Play: with its word as long as the game's name shows, else just its icon.
+    /// Whether an Update stands beside Play: its icon, and its word where the bar has room left ([`update_word`]).
     pub update: bool,
     /// The length of the longest launch status.
     pub status: f32,
@@ -146,10 +146,10 @@ fn width(parts: &Parts, step: Step) -> f32 {
         } else {
             0.
         };
-    let update = match (parts.update, step.game_name()) {
-        (false, _) => 0.,
-        (true, true) => LAUNCH_GAP + BESIDE_WIDTH,
-        (true, false) => LAUNCH_GAP + BESIDE_ICON_WIDTH,
+    let update = if parts.update {
+        LAUNCH_GAP + BESIDE_ICON_WIDTH
+    } else {
+        0.
     };
     let status = match step.status() {
         StatusSpot::Word => STATUS_DOT + 6. + parts.status * STATUS_CHAR * text_scale(),
@@ -183,6 +183,11 @@ pub(super) fn choose(bar: f32, parts: &Parts) -> Step {
         .into_iter()
         .find(|s| width(parts, *s) <= bar)
         .unwrap_or(Step::NavMenu)
+}
+
+/// Whether the Update beside Play has room for its word in a bar at `step`.
+pub(super) fn update_word(bar: f32, parts: &Parts, step: Step) -> bool {
+    width(parts, step) - BESIDE_ICON_WIDTH + BESIDE_WIDTH <= bar
 }
 
 #[cfg(test)]
@@ -286,9 +291,11 @@ mod tests {
     fn an_update_beside_play_keeps_the_tabs_names_and_fits_the_smallest_window() {
         let mut parts = f1(Some((6., 14.)));
         parts.update = true;
-        assert!(choose(1976., &parts).game_name());
+        assert!(update_word(1976., &parts, choose(1976., &parts)));
         // The first window, less its three window buttons.
-        assert!(choose(1440. / 0.85 - 118., &parts).nav_labels());
+        let first = (1440. - 3. * 34.) / 0.85;
+        assert!(choose(first, &parts).nav_labels());
+        assert!(!update_word(first, &parts, choose(first, &parts)));
         let at_min = 1024. / 0.85;
         assert!(width(&parts, choose(at_min, &parts)) <= at_min);
     }

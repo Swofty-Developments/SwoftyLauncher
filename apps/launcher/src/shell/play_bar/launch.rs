@@ -219,6 +219,7 @@ impl Shell {
         &self,
         name: bool,
         spot: StatusSpot,
+        update_word: bool,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -315,7 +316,7 @@ impl Shell {
             .children(beside.map(|s| status_beside(s, spot == StatusSpot::Word)))
             .child(current)
             .child(self.play_button(p, cx))
-            .children(update.map(|gate| self.update_beside_button(gate, name, p, cx)))
+            .children(update.map(|gate| self.update_beside_button(gate, update_word, p, cx)))
             .child(self.tours.target(crate::shell::topbar::ANCHOR_GAME))
             .into_any_element()
     }
