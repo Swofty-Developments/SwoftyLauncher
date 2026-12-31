@@ -99,13 +99,38 @@ bool env_off(const char *name)
     return n && n < sizeof v && (!strcmp(v, "0") || !strcmp(v, "off"));
 }
 
-bool matches_once(const th::Pattern &p)
+bool matches_once(const th::Pattern &p, uintptr_t *found = nullptr)
 {
     uintptr_t at = 0;
     int hits = swofty::api->scan(".xtls", p.bytes, &at);
     if (hits != 1 || !at)
         swofty::log("[stall] team hq: %s matched %d time(s) on this build", p.what, hits);
+    if (found)
+        *found = hits == 1 ? at : 0;
     return hits == 1 && at;
+}
+
+// The extra reads of a decal wait: state 3's four conditions, and a bake job's live result.
+void decal_wait_setup(sc::Copy &copy)
+{
+    bool parts = true;
+    for (const th::Pattern &p : sc::kPartPatterns)
+        parts = matches_once(p) && parts;
+    uintptr_t body = 0, names = 0, start = 0;
+    parts = matches_once(sc::kBodyPattern, &body) && parts;
+    parts = matches_once(sc::kNamesPattern, &names) && parts;
+    char name[5] = {};
+    if (parts && read_game(sc::rip_target(read_game, body + sc::kBodyNameLea, 3), name, sizeof name) &&
+        !memcmp(name, "body", 5)) {
+        copy.parts = true;
+        copy.names = sc::rip_target(read_game, names, 3);
+    }
+    copy.live = copy.job && matches_once(sc::kTicketPatterns[0], &start) && sc::poll_proven(read_game, start + sc::kPollLea);
+    if (!copy.parts || !copy.live)
+        swofty::log("[stall] scene change: a report leaves out %s on this build",
+                    !copy.parts && !copy.live ? "the decal wait's conditions and the bake's live result"
+                    : !copy.parts             ? "the decal wait's conditions"
+                                              : "the bake's live result");
 }
 
 // Only calls that take no lock a stalled thread may hold: no DXGI or loader call, and video memory as last sampled.
@@ -224,6 +249,8 @@ void team_hq_setup()
                       job,
                       ticket,
                       wanted && !ticket};
+        if (!env_off("SWOFTY_STALL_HQ_CARS"))
+            decal_wait_setup(scene_copy);
         if (ticket)
             if (HMODULE nt = GetModuleHandleW(L"ntdll.dll"))
                 query_event.store(reinterpret_cast<QueryEventFn>(reinterpret_cast<void *>(GetProcAddress(nt, "NtQueryEvent"))));

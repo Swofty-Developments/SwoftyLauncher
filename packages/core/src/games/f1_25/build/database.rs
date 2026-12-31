@@ -633,6 +633,7 @@ impl Pipeline<'_, '_> {
             .extend(season_limits(&db.db, &db.shipped_db, &copies, planner, run));
         built.row_ids = added_row_ids(&db.db, &copies);
         built.sponsors = added_sponsors(&db.db, &copies);
+        built.decal_sets = Some(added_decal_sets(&db.db, &db.shipped_db, &copies));
         for (addon, n) in inputs
             .lent_ids
             .iter()
@@ -809,6 +810,33 @@ fn added_sponsors(db: &Gvdb, copies: &[crate::dbedit::deps::Copy]) -> BTreeMap<S
         .filter_map(|c| {
             let code = db.get_text(&format!("{}._metadata_", c.row))?;
             Some((code, c.addon.clone()))
+        })
+        .collect()
+}
+
+// A line for each decal set the game's own database lacks, by the id a car's decals name it by.
+fn added_decal_sets(db: &Gvdb, shipped: &Gvdb, copies: &[crate::dbedit::deps::Copy]) -> Vec<String> {
+    const TABLE: &str = "customisation.custom_decal_sets.decal_sets";
+    let sets = |d: &Gvdb| -> BTreeMap<i64, String> {
+        (0..d.instance_count(TABLE, "DecalSet").unwrap_or(0))
+            .filter_map(|i| {
+                let row = format!("{TABLE}.DecalSet_{i}");
+                let id = d.get_text(&format!("{row}.id"))?.trim().parse().ok()?;
+                Some((id, row))
+            })
+            .collect()
+    };
+    let stock = sets(shipped);
+    sets(db)
+        .into_iter()
+        .filter(|(id, _)| !stock.contains_key(id))
+        .map(|(id, row)| {
+            let label = db.get_text(&format!("{row}._metadata_")).unwrap_or_default();
+            let by = copies
+                .iter()
+                .find(|c| c.row == row)
+                .map_or("an addon", |c| c.addon.as_str());
+            format!("decal set {id} ({label}) is added by {by}")
         })
         .collect()
 }
