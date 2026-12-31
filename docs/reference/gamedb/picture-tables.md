@@ -129,7 +129,7 @@ The switches `broadcast_show_f1_logo`, `show_aws_elements` and `show_car_perform
 
 `game_setup.branding.game_setup_branding.textures.texture_override` swaps a picture for one class only. The label of a row is the picture that a menu asks for, and `texture` is probably the one it gets. The 6 F2 rows have 19 swaps each, the other rows have none: 9 icons of the sessions, 9 career cards and the logo of the TV feed on the car monitor. In `f2_25`, for example, `#overrides.weekend_structure.session_icons.practice_full` becomes `#overrides.weekend_structure.session_icons.f2_practice_full`. For a season of your own this is probably the way to other session icons that leaves the stock icons alone.
 
-`game_setup.branding.game_setup_branding.branding_videos` has the short films between two shots, by the names swipe and sting. The F2 rows name `videos/f2_swipe_short.bk2`, `videos/f2_swipe_full.bk2` and `videos/f2_sting.bk2` in `short_swipe`, `full_swipe` and `sting`. `f1` and `f1_26` have no `full_swipe` and no `sting`. Their `short_swipe` is `videos/f1_swipe_short.bk2`, and `f1` has another one for 2024, `videos/f1_swipe_short_2024.bk2`. A row can count for some `seasons` or for one `race_format` only. Where `short_swipe_opaque` is set, it names the same file as `short_swipe`.
+`game_setup.branding.game_setup_branding.branding_videos` has the swipes and stings between two shots, see [Video and speech tables](/reference/gamedb/media-tables#swipes-and-stings).
 
 ## Portraits taken by the game
 
