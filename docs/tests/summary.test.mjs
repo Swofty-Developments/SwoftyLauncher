@@ -17,6 +17,10 @@ test("headings on the same line end the paragraph", () => {
   assert.equal(shortSummary("**Visor.** Clear it. ## From a clean visor **More**"), "Visor. Clear it.");
 });
 
+test("a single # in running text stays", () => {
+  assert.equal(shortSummary("Livery for car # 16 and # 1."), "Livery for car # 16 and # 1.");
+});
+
 test("links, code and images leave only their words", () => {
   assert.equal(
     shortSummary("![logo](https://x.test/a.png) Made for the [VRC project](https://x.test/p) with `T`."),

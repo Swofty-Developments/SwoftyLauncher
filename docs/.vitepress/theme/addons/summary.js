@@ -3,7 +3,7 @@ import { parse } from "../publish/markdown.js";
 const flat = (blocks) => blocks.flatMap((b) => (b.type === "columns" ? b.columns.flatMap(flat) : [b]));
 
 const plain = (block) =>
-  (block.spans ?? []).map((s) => s.text).join("").replace(/\s+/gu, " ").trim().split(/ #{1,6} /u)[0];
+  (block.spans ?? []).map((s) => s.text).join("").replace(/\s+/gu, " ").trim().split(/ #{2,6} /u)[0];
 
 function firstParagraph(text) {
   const blocks = flat(parse(text ?? "")).filter(plain);

@@ -7,6 +7,6 @@ export const vHideBroken = {
     img.addEventListener("error", hide);
     img.addEventListener("load", show);
     // A prerendered image can have failed before the page came alive.
-    if (img.complete && !img.naturalWidth && !img.src.endsWith(".svg")) img.style.visibility = "hidden";
+    if (img.complete && !img.naturalWidth) img.decode().catch(() => (img.style.visibility = "hidden"));
   },
 };
