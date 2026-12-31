@@ -431,9 +431,31 @@ fn ai_placed(code: &str, placed: &[String]) -> BTreeSet<String> {
         .collect()
 }
 
-fn stamp(hasher: &mut Sha256, path: &Path) {
+fn stamp(path: &Path) -> String {
     let (len, mtime) = std::fs::metadata(path).map_or((0, None), |m| (m.len(), m.modified().ok()));
-    hasher.update(format!("{}|{len}|{mtime:?};", path.display()));
+    format!("{}|{len}|{mtime:?};", path.display())
+}
+
+/// Each file's stamp and each stock track's AI folders as a scan first saw them, so that its inputs and the key that
+/// later skips it name one state: a file changed while the scan runs is read again by the next build.
+#[derive(Default)]
+struct Seen {
+    files: HashMap<PathBuf, String>,
+    ai: HashMap<String, BTreeSet<String>>,
+}
+
+impl Seen {
+    fn file(&mut self, path: &Path) -> &str {
+        self.files
+            .entry(path.to_path_buf())
+            .or_insert_with(|| stamp(path))
+    }
+
+    fn ai(&mut self, scan: &Scan, code: &str) -> &BTreeSet<String> {
+        self.ai
+            .entry(code.to_owned())
+            .or_insert_with(|| ai_on_disk(&scan.game.join(TRACKS_DIR).join(code).join("ai")))
+    }
 }
 
 /// Like [`stamp`], but the same for every hard link of a file: each build has a folder of its own and links the
@@ -441,7 +463,7 @@ fn stamp(hasher: &mut Sha256, path: &Path) {
 /// the drive tells no file number.
 fn stamp_file(hasher: &mut Sha256, path: &Path) {
     let Some((volume, id)) = crate::platform::disk::file_id(path) else {
-        return stamp(hasher, path);
+        return hasher.update(stamp(path));
     };
     let (len, mtime) = std::fs::metadata(path).map_or((0, None), |m| (m.len(), m.modified().ok()));
     hasher.update(format!("file {volume:x} {id:x}|{len}|{mtime:?};"));
@@ -494,34 +516,34 @@ pub struct Looked {
 }
 
 impl Looked {
-    fn new(scan: &Scan, inputs: &str, stock: BTreeMap<String, Vec<String>>) -> Self {
+    fn new(scan: &Scan, inputs: &str, stock: BTreeMap<String, Vec<String>>, seen: &mut Seen) -> Self {
         Self {
             inputs: inputs.to_owned(),
-            key: Self::key(scan, &stock),
+            key: Self::key(scan, &stock, seen),
             stock,
         }
     }
 
-    fn key(scan: &Scan, stock: &BTreeMap<String, Vec<String>>) -> String {
+    fn key(scan: &Scan, stock: &BTreeMap<String, Vec<String>>, seen: &mut Seen) -> String {
         let mut h = Sha256::new();
         h.update(format!("{VERSION}|{SCAN_REV}|{};", scan.profile));
-        stamp(&mut h, &scan.db);
+        h.update(seen.file(&scan.db));
         match &scan.edits {
-            Some(edits) => stamp(&mut h, edits),
+            Some(edits) => h.update(seen.file(edits)),
             None => h.update("no edits;"),
         }
         for (code, files) in stock {
             for rel in files {
-                stamp(&mut h, &(scan.file)(rel));
+                h.update(seen.file(&(scan.file)(rel)));
             }
-            let ai = ai_on_disk(&scan.game.join(TRACKS_DIR).join(code).join("ai"));
+            let ai = seen.ai(scan, code);
             h.update(format!("{code} ai {ai:?};"));
         }
         h.update(format!("placed {:?};", scan.placed));
         for a in &scan.added {
             h.update(format!("{a:?};"));
-            stamp(&mut h, &a.shipped);
-            stamp(&mut h, &a.placed);
+            h.update(seen.file(&a.shipped));
+            h.update(seen.file(&a.placed));
         }
         crate::game_folder::baseline::hex(&h.finalize())
     }
@@ -531,7 +553,7 @@ impl Looked {
         facts.version == VERSION
             && facts.profile == scan.profile
             && facts.inputs == self.inputs
-            && self.key == Self::key(scan, &self.stock)
+            && self.key == Self::key(scan, &self.stock, &mut Seen::default())
     }
 }
 
@@ -683,6 +705,11 @@ fn open_added(added: &[Added], codes: &[(usize, String)]) -> Vec<Option<OpenedTr
 
 /// The facts for the build `scan` describes, or `None` when `previous` holds the same inputs.
 pub fn facts(scan: &Scan, previous: Option<&Facts>, cache: &mut WorldsCache) -> Result<Option<Facts>> {
+    let mut seen = Seen::default();
+    seen.file(&scan.db);
+    if let Some(edits) = &scan.edits {
+        seen.file(edits);
+    }
     let bytes = std::fs::read(&scan.db).map_err(crate::io_err(&scan.db))?;
     let mut gvdb = Gvdb::parse(&bytes)?;
     let mut hasher = Sha256::new();
@@ -691,7 +718,7 @@ pub fn facts(scan: &Scan, previous: Option<&Facts>, cache: &mut WorldsCache) -> 
     {
         let n = with_edits(&mut gvdb, &assets);
         hasher.update(format!("edits {n};"));
-        stamp(&mut hasher, edits);
+        hasher.update(seen.file(edits));
     }
     let db = Keyed::new(&gvdb);
     let grid_size = grid::grid_size(&gvdb);
@@ -700,7 +727,7 @@ pub fn facts(scan: &Scan, previous: Option<&Facts>, cache: &mut WorldsCache) -> 
     let layers: Vec<Layer> = rows.into_iter().map(|(l, _)| l).collect();
     let codes = track_codes(&db);
     hasher.update(format!("grid {grid_size};"));
-    stamp(&mut hasher, &scan.db);
+    hasher.update(seen.file(&scan.db));
     let mut jobs: Vec<Job> = Vec::new();
     let mut rows: BTreeMap<String, usize> = BTreeMap::new();
     let mut stock: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -711,6 +738,8 @@ pub fn facts(scan: &Scan, previous: Option<&Facts>, cache: &mut WorldsCache) -> 
         let common = stock_world_file(code, "common");
         let looked = stock.entry(code.clone()).or_insert_with(|| vec![common.clone()]);
         let common = (scan.file)(&common);
+        seen.file(&common);
+        seen.ai(scan, code);
         if !common.is_file() {
             continue;
         }
@@ -720,13 +749,14 @@ pub fn facts(scan: &Scan, previous: Option<&Facts>, cache: &mut WorldsCache) -> 
                 continue;
             };
             let p = (scan.file)(&at);
+            seen.file(&p);
             looked.push(at);
             if p.is_file() && !files.contains(&p) {
                 files.push(p);
             }
         }
         for p in &files {
-            stamp(&mut hasher, p);
+            hasher.update(seen.file(p));
         }
         rows.insert(code.clone(), *row);
         jobs.push(Job {
@@ -738,14 +768,18 @@ pub fn facts(scan: &Scan, previous: Option<&Facts>, cache: &mut WorldsCache) -> 
     }
     let mut ai: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for job in &jobs {
-        let mut found = ai_on_disk(&scan.game.join(TRACKS_DIR).join(&job.code).join("ai"));
+        let mut found = seen.ai(scan, &job.code).clone();
         found.extend(ai_placed(&job.code, &scan.placed));
         hasher.update(format!("{} ai {found:?};", job.code));
         ai.insert(job.code.clone(), found);
     }
+    for a in &scan.added {
+        seen.file(&a.shipped);
+        seen.file(&a.placed);
+    }
     for (a, opened) in scan.added.iter().zip(open_added(&scan.added, &codes)) {
-        stamp(&mut hasher, &a.shipped);
-        stamp(&mut hasher, &a.placed);
+        hasher.update(seen.file(&a.shipped));
+        hasher.update(seen.file(&a.placed));
         hasher.update(format!("{} ui {:?};", a.code, a.ui_lists));
         hasher.update(format!("{} video {:?};", a.code, a.video));
         let placed_ai = ai_placed(&a.code, &scan.placed);
@@ -777,8 +811,7 @@ pub fn facts(scan: &Scan, previous: Option<&Facts>, cache: &mut WorldsCache) -> 
         });
     }
     let inputs = crate::game_folder::baseline::hex(&hasher.finalize())[..16].to_owned();
-    // Before the archives are read, so that one changed meanwhile is read again by the next build.
-    let looked = Looked::new(scan, &inputs, stock);
+    let looked = Looked::new(scan, &inputs, stock, &mut seen);
     if previous.is_some_and(|p| p.version == VERSION && p.profile == scan.profile && p.inputs == inputs) {
         cache.looked = cache.failed.is_empty().then_some(looked);
         return Ok(None);
@@ -1333,6 +1366,23 @@ mod tests {
             }
             assert!(looked.still(scan, &facts), "{}", changed.display());
         }
+
+        // Damaged with its size and time kept: an archive that were opened would be warned about.
+        let shipped = &scan.added[0].shipped;
+        let (bytes, at) = (
+            std::fs::read(shipped).unwrap(),
+            std::fs::metadata(shipped).unwrap().modified().unwrap(),
+        );
+        let put = |bytes: &[u8]| {
+            std::fs::write(shipped, bytes).unwrap();
+            let file = std::fs::File::options().write(true).open(shipped).unwrap();
+            file.set_modified(at).unwrap();
+        };
+        put(&vec![0; bytes.len()]);
+        let mut warnings = Vec::new();
+        assert!(!write(data, scan, &mut warnings).unwrap());
+        assert!(warnings.is_empty(), "{warnings:?}");
+        put(&bytes);
     }
 
     #[test]
