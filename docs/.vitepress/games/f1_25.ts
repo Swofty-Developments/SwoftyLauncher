@@ -267,6 +267,7 @@ export default {
             { text: "Mods", link: "/reference/mods/", icon: "file" },
             { text: ".serps packages", link: "/reference/mods/serps", icon: "file" },
             { text: "Track packages", link: "/reference/mods/tracks", icon: "file" },
+            { text: "What's inside a track", link: "/reference/mods/track-contents", icon: "file" },
             { text: "How tracks are installed", link: "/reference/installing-tracks", icon: "file" },
           ],
         },
