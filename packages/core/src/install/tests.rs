@@ -109,6 +109,7 @@ fn a_cache_no_longer_needed_is_deleted_without_the_originals_kept_beside_it() {
     assert_eq!(cache.failure, None);
     assert!(!crate::cache::link::root(&game.dir).exists());
     assert_eq!(std::fs::read(&original).unwrap(), b"bytes");
+    assert_eq!(crate::cache::link::size(&game.dir), 0);
     std::fs::remove_dir_all(&root).ok();
 }
 

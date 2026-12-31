@@ -522,8 +522,9 @@ pub fn discard(game: &Path) -> u64 {
     held.saturating_sub(crate::data::space::dir_size(&overlay))
 }
 
+/// The bytes of the cached copies, without the originals kept beside them.
 pub fn size(game: &Path) -> u64 {
-    crate::data::space::dir_size(&dir(game))
+    crate::data::space::dir_size(&root(game))
 }
 
 /// Whether `a` and `b` are on different volumes, when both are known.
