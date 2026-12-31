@@ -580,7 +580,9 @@ struct EnginePartHolder {
     uint8_t _pad_0x18[0x8];
     uint64_t pending_index; // L2 experimental
     uint32_t pending_change; // L2 experimental
-    uint8_t _pad_0x2c[0x10];
+    uint8_t _pad_0x2c[0x4];
+    uint64_t fitted_index; // L2 experimental
+    uint8_t _pad_0x38[0x4];
     float min_wear_per_lap; // L2 experimental
     float max_wear_per_lap; // L2 experimental
 };
@@ -588,6 +590,7 @@ static_assert(offsetof(EnginePartHolder, units_begin) == 0x8);
 static_assert(offsetof(EnginePartHolder, units_end) == 0x10);
 static_assert(offsetof(EnginePartHolder, pending_index) == 0x20);
 static_assert(offsetof(EnginePartHolder, pending_change) == 0x28);
+static_assert(offsetof(EnginePartHolder, fitted_index) == 0x30);
 static_assert(offsetof(EnginePartHolder, min_wear_per_lap) == 0x3c);
 static_assert(offsetof(EnginePartHolder, max_wear_per_lap) == 0x40);
 

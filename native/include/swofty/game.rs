@@ -2055,7 +2055,9 @@ pub struct EnginePartHolder {
     _pad_0x18: [u8; 0x8],
     pub pending_index: u64,
     pub pending_change: u32,
-    _pad_0x2c: [u8; 0x10],
+    _pad_0x2c: [u8; 0x4],
+    pub fitted_index: u64,
+    _pad_0x38: [u8; 0x4],
     pub min_wear_per_lap: f32,
     pub max_wear_per_lap: f32,
 }
@@ -2063,6 +2065,7 @@ const _: () = assert!(core::mem::offset_of!(EnginePartHolder, units_begin) == 0x
 const _: () = assert!(core::mem::offset_of!(EnginePartHolder, units_end) == 0x10);
 const _: () = assert!(core::mem::offset_of!(EnginePartHolder, pending_index) == 0x20);
 const _: () = assert!(core::mem::offset_of!(EnginePartHolder, pending_change) == 0x28);
+const _: () = assert!(core::mem::offset_of!(EnginePartHolder, fitted_index) == 0x30);
 const _: () = assert!(core::mem::offset_of!(EnginePartHolder, min_wear_per_lap) == 0x3c);
 const _: () = assert!(core::mem::offset_of!(EnginePartHolder, max_wear_per_lap) == 0x40);
 
