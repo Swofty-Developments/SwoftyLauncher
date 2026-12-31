@@ -183,6 +183,16 @@ pub struct GdbValueSlot {
 }
 
 #[repr(C)]
+pub struct MessageCarEnteredPitLane {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+pub struct MessageVehicleStatusRequest {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
 pub struct MfdGroup {
     _opaque: [u8; 0],
 }
@@ -223,7 +233,22 @@ pub struct ParticipantsComponent {
 }
 
 #[repr(C)]
+pub struct PitStopInstance {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+pub struct PitStopSequence {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
 pub struct RnDDepartmentConfig {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+pub struct RuleManager {
     _opaque: [u8; 0],
 }
 
@@ -244,6 +269,21 @@ pub struct StandingsPreset {
 
 #[repr(C)]
 pub struct TrackLayer {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+pub struct TyreAllocation {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+pub struct TyreAllocationGroup {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+pub struct TyreSet {
     _opaque: [u8; 0],
 }
 
