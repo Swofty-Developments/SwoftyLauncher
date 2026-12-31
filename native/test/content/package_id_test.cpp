@@ -327,6 +327,13 @@ int main()
               "and gets its id back once no row holds it");
     }
     {
+        boot(three, 61);
+        ids::store().set_live("vehicle.package", {"a/gp2", "b/one"});
+        ids::Result r = ids::store().recheck("vehicle.package", "a/gp2", "gp2", "2026-12-31");
+        check(r.id == 61 && r.how == "moved", "with the pool full a moved package takes the id of a record that is off");
+        check(ids::store().get("vehicle.package", "c/two").id < 0, "which gives it up");
+    }
+    {
         auto full = [&](const std::string &kept, const std::string &spare) {
             boot(kept, 63);
             ids::store().reserve({{"vehicle.package", {62, 63}}});

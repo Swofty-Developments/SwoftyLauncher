@@ -702,6 +702,8 @@ Result Store::recheck(const std::string &registry, const std::string &record, co
     if (!db_locked(registry, r.id, label, &row))
         return r;
     int64_t to = next_free_locked(registry, record);
+    if (to < 0)
+        to = last_resort_locked(registry, record);
     r.line = moved_line(registry, record, "kept", r.id, row, to);
     if (to < 0) {
         if (never_shares(registry)) {
@@ -732,12 +734,16 @@ std::vector<std::string> Store::recheck_kept(const std::string &registry, const 
             records.push_back(record);
     for (auto &record : records) {
         generation_++;
+        if (!it->second.count(record))
+            continue;
         Entry &e = it->second[record];
         std::string row;
         if (!db_locked(registry, e.id, {}, &row))
             continue;
         int64_t was = e.id;
         int64_t to = next_free_locked(registry, record);
+        if (to < 0)
+            to = last_resort_locked(registry, record);
         lines.push_back(moved_line(registry, record, "kept", was, row, to));
         if (to < 0)
             continue;
