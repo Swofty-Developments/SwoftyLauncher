@@ -6,8 +6,8 @@
 #include <cstdio>
 #include <string>
 
-// The five cards the contract talks handler builds, one 0x30-byte block each. A card for a record the career does not
-// have holds EMPTY; a card with a driver holds the driver's key at +0x00 and, read from the driver's entrant at +0x58,
+// The five cards the handler builds as the Driver Contracts screen closes, one 0x30-byte block each. A card for a slot the
+// career has no record for holds EMPTY; a card with a driver holds the driver's key at +0x00 and, read from the driver's entrant at +0x58,
 // the team's key at +0x10.
 namespace runtime::contract_talks {
 

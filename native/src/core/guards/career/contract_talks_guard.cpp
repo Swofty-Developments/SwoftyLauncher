@@ -17,15 +17,17 @@
 // Contract talks guard (the contract cards handler at F1_25.exe+0x2341c90 on Steam build 26566308, F1_25.exe+0x2340090 on
 // the KB build).
 //
-// The handler builds five cards, one for each contract record type. For each record it has, it asks the career
-// (+0x1030, vtable +0x1c8) for the list of its entrants, looks the record's driver key (+0x5c) up in it and reads the
-// team key at +0x58 of the entrant it found. A driver the list does not hold, or a record with no driver (0x3fff0000),
-// leaves a null pointer that is read all the same: F1_25.exe+0x2342111 on Steam build 26566308 reading 0x58, when My Team
-// contract talks are opened.
+// The handler is the release of the Driver Contracts screen's view model: it builds five cards, one for each of the screen's
+// slots (ContractedDriver0, ContractedDriver1, ApproachedDriver0, ApproachedDriver1, SecretDriver), and posts them as
+// ESDriverComsSlotsReported, which the game's analytics reads. For each slot the career has a record for, it asks the career
+// (+0x1030, vtable +0x1c8) for the list of its entrants, looks the record's driver key (+0x5c) up in it and reads the team
+// key at +0x58 of the entrant it found. A driver the list does not hold, or a record with no driver (0x3fff0000), leaves a
+// null pointer that is read all the same: F1_25.exe+0x2342111 on Steam build 26566308 is the read for ContractedDriver1,
+// reading 0x58 as the screen closes.
 //
 // A hook on each of the five reads hands a null read a stand-in entrant whose team key is a mark, and the handler runs on
 // through its own release of the list. Once all five cards are built, a sixth hook makes each marked card the one the
-// handler itself builds for a record type the career does not have. The first such cards are logged.
+// handler itself builds for a slot the career has no record for. The first such cards are logged.
 //
 // Each site is found by byte scan, and the guard installs nothing unless all six are found.
 // SWOFTY_CONTRACT_TALKS_GUARD=0 turns it off.
