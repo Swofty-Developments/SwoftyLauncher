@@ -143,6 +143,26 @@ pub struct DifficultySystem {
 }
 
 #[repr(C)]
+pub struct DriverCustomisationRecord {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+pub struct DriverCustomisationSetRef {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+pub struct DriverCustomisationSlot {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+pub struct DriverCustomisationSlots {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
 pub struct DriverRecord {
     _opaque: [u8; 0],
 }
