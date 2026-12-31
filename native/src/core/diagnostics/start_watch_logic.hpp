@@ -36,7 +36,7 @@ struct Look {
     Place place = Place::elsewhere;
     uint64_t place_ms = 0;
     bool presented = true;
-    // The last timed step of the start that finished, or nothing.
+    // The last timed step of the start that finished, on whichever thread, or nothing.
     const char *after = nullptr;
 };
 
@@ -126,7 +126,7 @@ public:
 private:
     static const char *where_is(const Look &l) { return l.front ? "in front" : "behind another window"; }
     static const char *before(const Look &l) { return l.presented ? "" : ", before the first Present"; }
-    static const char *step(const Look &l) { return l.after ? "; the last step done: " : ""; }
+    static const char *step(const Look &l) { return l.after ? "; the last step done, on any thread: " : ""; }
 
     // `keep` lines are kept back for a window that is silent, so the last line a process gets is one of those.
     bool full(const Look &l, int keep) const

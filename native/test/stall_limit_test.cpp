@@ -130,10 +130,11 @@ static void start()
         sw::Watch w;
         sw::Look l{40000, true, true};
         l.after = "logo total, 2.0 s before";
-        expect(w.line(l, line, sizeof line) && has("; the last step done: logo total, 2.0 s before"),
+        expect(w.line(l, line, sizeof line) && has("; the last step done, on any thread: logo total, 2.0 s before"),
                "a silence says what was done last");
         l.now = 41000, l.hung = false;
-        expect(w.line(l, line, sizeof line) && has("answers again after 6.0 s") && has("the last step done: logo total"),
+        expect(w.line(l, line, sizeof line) && has("answers again after 6.0 s") &&
+                   has("the last step done, on any thread: logo total"),
                "and counts the five seconds Windows waits before saying so");
     }
     {

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use super::OVERLAY_READ;
-use super::files::{read_head, read_tail};
+use super::files::{read_ends, read_head, read_tail};
 use crate::platform::registry::{self, Ask};
 
 pub(super) const SYSTEM_LINES: usize = 24;
@@ -30,6 +30,7 @@ pub(super) fn smoothness_lines(logs: &[(String, PathBuf)]) -> Vec<String> {
 
 const STUCK_TAIL: u64 = 16 << 20;
 const STUCK_LINES: usize = 10;
+const START_TAIL: u64 = 1 << 20;
 
 /// The core's lines for add-on writes the disk did not finish in time, under the log each came from. Empty when no log
 /// has one.
@@ -62,10 +63,11 @@ pub(super) fn stuck_write_lines(logs: &[(String, PathBuf)]) -> Vec<String> {
 pub(super) fn game_start_lines(logs: &[(String, PathBuf)]) -> Vec<String> {
     let mut out = Vec::new();
     for (label, log) in logs {
-        let Ok((tail, _)) = read_tail(log, STUCK_TAIL) else {
+        // A start's lines are at the start of a log.
+        let Ok(text) = read_ends(log, STUCK_TAIL, START_TAIL) else {
             continue;
         };
-        if let Some(line) = game_start(&String::from_utf8_lossy(&tail)) {
+        if let Some(line) = game_start(&String::from_utf8_lossy(&text)) {
             out.push(format!("Game start, {label}: {line}"));
         }
     }
@@ -76,6 +78,16 @@ pub(super) fn game_start_lines(logs: &[(String, PathBuf)]) -> Vec<String> {
 fn between<'a>(line: &'a str, before: &str, after: &str) -> Option<&'a str> {
     let rest = &line[line.find(before)? + before.len()..];
     Some(&rest[..rest.find(after)?])
+}
+
+/// A number of a log line. Only a number goes into the summary: an add-on can write a line that looks like the
+/// core's.
+fn number(text: Option<&str>) -> Option<f64> {
+    text?.parse().ok().filter(|n: &f64| n.is_finite())
+}
+
+fn count(text: Option<&str>) -> Option<u64> {
+    text?.parse().ok()
 }
 
 /// The logo step's time, the wait for the first graphics device with the core's own part of it, where the team logo
@@ -91,10 +103,11 @@ fn game_start(log: &str) -> Option<String> {
             .split_once("[start] the first graphics device came ")
             .map(|x| x.1)
         {
-            device = between(rest, "", " s after").zip(between(rest, "own wait for it ", " s"));
+            device =
+                number(between(rest, "", " s after")).zip(number(between(rest, "own wait for it ", " s")));
         } else if let Some(rest) = line.split_once("[apply] team.logo: ").map(|x| x.1)
-            && let Some(data) = between(rest, "", " team logo record(s) from data files, ")
-            && let Some(code) = between(rest, "from data files, ", " from code")
+            && let Some(data) = count(between(rest, "", " team logo record(s) from data files, "))
+            && let Some(code) = count(between(rest, "from data files, ", " from code"))
         {
             records = Some((data, code));
         } else if let Some(from) = between(
@@ -102,12 +115,11 @@ fn game_start(log: &str) -> Option<String> {
             "[start] the game window watch has a window from ",
             " s after",
         ) {
-            window = Some(from);
+            window = number(Some(from)).or(window);
         } else if line.contains("[start] the game window ")
             && let Some(seconds) = ["silent for about ", "answers again after ", "still silent after "]
                 .iter()
-                .find_map(|said| between(line, said, " s"))
-                .and_then(|s| s.parse::<f64>().ok())
+                .find_map(|said| number(between(line, said, " s")))
         {
             silent = Some(silent.map_or(seconds, |s| s.max(seconds)));
         }
@@ -120,15 +132,17 @@ fn game_start(log: &str) -> Option<String> {
         format!(" (records: {data} from data files, {code} from code)")
     });
     let device = device.map_or("not logged".to_owned(), |(after, ours)| {
-        format!("{after} s after the database edits (the core's own wait {ours} s)")
+        format!("{after:.1} s after the database edits (the core's own wait {ours:.1} s)")
     });
     // Before there is a window nothing can be seen not to answer, so no silence logged is not "answered all along".
+    // A log from before 1.13.94 has no window line, though it can have silences.
     let answer = match (window, silent) {
-        (None, _) => "not known (no window was seen)".to_owned(),
+        (None, None) => "not known (no window logged)".to_owned(),
+        (None, Some(s)) => format!("{s:.1} s (window not logged)"),
         (Some(from), None) => {
-            format!("none of 5 s or more logged (no window for the first {from} s)")
+            format!("none of 5 s or more logged (no window for the first {from:.1} s)")
         }
-        (Some(from), Some(s)) => format!("{s:.1} s (no window for the first {from} s)"),
+        (Some(from), Some(s)) => format!("{s:.1} s (no window for the first {from:.1} s)"),
     };
     Some(format!(
         "team logos {logos}{records}, first graphics device {device}, longest without an answer {answer}"

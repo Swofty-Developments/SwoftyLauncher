@@ -1249,7 +1249,40 @@ fn summary_does_not_read_a_start_with_no_window_as_one_that_answered() {
     let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "20261021-130000");
     let summary = summary_of(&bundle);
     assert!(
-        summary.contains("longest without an answer not known (no window was seen)\n"),
+        summary.contains("longest without an answer not known (no window logged)\n"),
+        "{summary}"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// A path as a bundle shows it: the temp folder is in the user's folder on Windows.
+fn shown(path: &Path) -> String {
+    let text = path.display().to_string();
+    super::user_folder::hide_user_folders(text.as_bytes(), &super::user_folder::this_user())
+        .map_or(text, |v| String::from_utf8_lossy(&v).into_owned())
+}
+
+#[test]
+fn an_older_start_line_keeps_its_silence_and_takes_only_numbers() {
+    let root = tmp("game-start-old");
+    let (store, game) = fake_data(&root);
+    let mut log = String::from(
+        "[ 1] [perf] step 5373.8 ms: logo total\n\
+         [ 1] [apply] team.logo: many team logo record(s) from data files, all from code\n\
+         [ 2] [start] the game window answers again after 21.4 s, in front\n\
+         [ 2] [start] the first graphics device came soon s after the database edits, the core's own wait for it x s\n\
+         [ 2] [start] the game window watch has a window from noon s after the process started\n",
+    );
+    // The start's lines stay in reach of a log far longer than its end.
+    log.push_str(&"[ 3] [perf] filler\n".repeat(1_200_000));
+    put(&game.join("swofty/loader.log"), &log);
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "20261021-130000");
+    let summary = summary_of(&bundle);
+    assert!(
+        summary.contains(
+            "\nGame start, game/loader.log: team logos 5.4 s, first graphics device not logged, \
+             longest without an answer 21.4 s (window not logged)\n"
+        ),
         "{summary}"
     );
     std::fs::remove_dir_all(&root).ok();
@@ -4017,7 +4050,7 @@ fn bundles_f1_manager_24_addons_kept_files_sessions_and_the_unreal_log() {
     let mut wants = vec![
         format!(
             "\nF1 Manager 2024  found at {} (Steam build 777), newest session 2026-12-12 20:15:00 UTC\n",
-            copy_dir.display()
+            shown(&copy_dir)
         ),
         "\n  Addons on        1: t.livery 1.2.0\n".to_owned(),
         "\n  Files kept       1 in F1Manager24/Content/Paks/~mods (applied.json): zzzz_swofty_1_t.livery_livery_P.pak\n"
@@ -4557,7 +4590,7 @@ fn bundles_f1_manager_24_ue4ss_mods_and_log_and_names_them_in_the_summary() {
     let summary = summary_of(&bundle);
     let want = format!(
         "\n  UE4SS            in {} (dwmapi.dll loads it); mods on 1: CarTweaks; off 1: BPModLoaderMod\n",
-        win64.join("ue4ss").display()
+        shown(&win64.join("ue4ss"))
     );
     assert!(summary.contains(&want), "{want} missing from:\n{summary}");
     std::fs::remove_dir_all(&root).ok();
