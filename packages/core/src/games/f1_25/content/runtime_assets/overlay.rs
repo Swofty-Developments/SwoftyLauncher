@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use swofty_formats::erp::{Erp, ErpFile, Resource};
+use swofty_formats::texture::side_file;
 
 use crate::erp::Resized;
 use crate::{Error, Result};
@@ -157,9 +158,17 @@ fn sizes_stay(rel: &str) -> bool {
     rel.to_ascii_lowercase().contains("scenes/pitstops/")
 }
 
+/// Whether `res` is a texture with mip levels in a loose `.mipmaps` file, which goes in the game folder whichever way
+/// the texture reaches the game.
+fn has_loose_mips(res: &Resource) -> bool {
+    let side = || side_file(res).ok().flatten();
+    res.kind() == "GfxSurfaceRes" && side().is_some_and(|s| !s.levels.is_empty())
+}
+
 /// Why `res` cannot replace the entry of its name in the stock archive `rel`, `erp`, from an overlay archive. Its size
 /// may differ unless `sizes` is [`Sizes::Stock`]: the game takes a resource's fragments from the first archive that has its name, finds it by that name
-/// in the archives after it, and steps over their copies.
+/// in the archives after it, and steps over their copies. A texture with loose mips stays in the game file: if the
+/// loader can't register the overlay, the game would read the new `.mipmaps` file by the stock header.
 pub(crate) fn layout_change(rel: &str, res: &Resource, erp: &Erp, sizes: Sizes) -> Option<String> {
     let arg = argument_len(erp);
     if res.unk.len() != arg {
@@ -198,12 +207,14 @@ pub(crate) fn layout_change(rel: &str, res: &Resource, erp: &Erp, sizes: Sizes) 
             ));
         }
     }
+    let why = size_change(res, erp)?;
     let rule = match sizes {
         _ if sizes_stay(rel) => "a pit stop scene keeps its stock sizes in game",
         Sizes::Stock => "SWOFTY_RUNTIME_RESIZED=0 builds resized resources into the game files",
+        Sizes::Any if has_loose_mips(res) => "a texture with a .mipmaps file keeps its stock sizes in game",
         Sizes::Any => return None,
     };
-    size_change(res, erp).map(|why| format!("{why}; {rule}"))
+    Some(format!("{why}; {rule}"))
 }
 
 /// The first fragment of `res` that has another size than in the entry of its name in the stock archive `erp`.

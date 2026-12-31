@@ -176,7 +176,7 @@ erp: <archive> built into the game files; 1 resource(s) in it cannot be loaded i
 erp: <archive> built into the game files; the in-game loader patches only archives under 2025_asset_groups
 ```
 
-- The in-game loader can't load a replacement with another type, argument or set of fragments than the stock resource. Another size is fine, such as an edited scene that grew, except in a pit stop scene's archive ([how changes reach the game](/reference/ops/erp#how-changes-reach-the-game)).
+- The in-game loader can't load a replacement with another type, argument or set of fragments than the stock resource. Another size is fine, such as an edited scene that grew, except in a pit stop scene's archive or for a texture with a `.mipmaps` file ([how changes reach the game](/reference/ops/erp#how-changes-reach-the-game)).
 - An `erp.remove-resource` puts the whole `erp` build into the game files: swofty_core cannot take a resource out of a stock archive.
 
 ```text

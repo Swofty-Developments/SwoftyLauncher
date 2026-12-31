@@ -649,3 +649,47 @@ fn a_resized_resource_goes_into_the_overlay_unless_only_stock_sizes_may() {
     }
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn a_resized_texture_with_loose_mips_stays_in_the_game_file() {
+    let path = b"ui_package/y.tif.2025.mipmaps";
+    let descriptor = |levels: u32| {
+        let mut d = vec![path.len() as u8];
+        d.extend_from_slice(path);
+        d.push(0);
+        d.extend_from_slice(&levels.to_le_bytes());
+        d.resize(d.len() + levels as usize * 26, 0);
+        d
+    };
+    let texture = |kind: &str, pixels: &[u8], levels: u32| {
+        let parts = [b"head".as_slice(), pixels, &descriptor(levels)];
+        let mut r = res(
+            "eaid://ui_package/y.tif.image",
+            parts.map(|p| fragment(b"temp", 16, p)).into(),
+        );
+        r.kind = swofty_formats::erp::kind(kind).unwrap();
+        r
+    };
+    let why = |kind: &str, pixels: &[u8], levels: u32| {
+        let mut header = [0; 0x30];
+        header[..4].copy_from_slice(b"ERPK");
+        header[4] = 3;
+        let stock = Erp {
+            header,
+            version: 3,
+            resources: vec![texture(kind, b"ABCD", levels)],
+        };
+        layout_change("ui/a.erp", &texture(kind, pixels, levels), &stock, Sizes::Any)
+    };
+    assert_eq!(
+        why("GfxSurfaceRes", b"ABCDE", 2).unwrap(),
+        "fragment 1 is 5 bytes, the stock one 4; a texture with a .mipmaps file keeps its stock sizes in game"
+    );
+    assert_eq!(why("GfxSurfaceRes", b"EFGH", 2), None, "the stock size");
+    assert_eq!(
+        why("GfxSurfaceRes", b"ABCDE", 0),
+        None,
+        "every level in the archive"
+    );
+    assert_eq!(why("WOInstances", b"ABCDE", 2), None, "no texture");
+}
