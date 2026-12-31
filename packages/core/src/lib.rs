@@ -400,8 +400,8 @@ pub(crate) fn remove_placed(path: &std::path::Path) -> std::io::Result<()> {
     }
 }
 
-/// The error for `path` that stayed locked.
-pub(crate) fn still_locked(path: &std::path::Path, e: &std::io::Error) -> Error {
+/// The error for `path` that stayed locked, `retried` when it was waited for.
+pub(crate) fn still_locked(path: &std::path::Path, e: &std::io::Error, retried: bool) -> Error {
     let shown = path.display().to_string();
     let game = path.ancestors().find(|a| a.join(GAME_EXE).is_file());
     let advice = match game {
@@ -414,7 +414,8 @@ pub(crate) fn still_locked(path: &std::path::Path, e: &std::io::Error) -> Error 
               `swofty restore` again."
             .to_owned(),
     };
-    Error::Other(format!("{shown}: {e} -- still locked. {advice}"))
+    let waited = if retried { " after 5 retries" } else { "" };
+    Error::Other(format!("{shown}: {e} -- still locked{waited}. {advice}"))
 }
 
 /// Run a filesystem mutation, retrying a locked-file error with growing backoff
@@ -431,7 +432,7 @@ pub(crate) fn with_retry<T>(path: &std::path::Path, mut op: impl FnMut() -> std:
                 std::thread::sleep(std::time::Duration::from_millis(DELAYS_MS[attempt]));
                 attempt += 1;
             }
-            Err(e) if is_locked_file_error(&e) => return Err(still_locked(path, &e)),
+            Err(e) if is_locked_file_error(&e) => return Err(still_locked(path, &e, true)),
             Err(e) => return Err(io_err(path.to_path_buf())(e)),
         }
     }

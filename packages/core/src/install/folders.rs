@@ -58,7 +58,8 @@ impl<'a> Folders<'a> {
         if locked(&done) && self.may_clear(dir) && crate::clear_readonly(dir) {
             done = (self.remove)(dir);
         }
-        if self.left.is_empty() {
+        let waits = self.left.is_empty();
+        if waits {
             for ms in DELAYS_MS {
                 if !locked(&done) {
                     break;
@@ -74,7 +75,7 @@ impl<'a> Folders<'a> {
                 self.left.push(dir.to_owned());
                 Ok(false)
             }
-            Err(e) if is_locked_file_error(&e) => Err(still_locked(dir, &e)),
+            Err(e) if is_locked_file_error(&e) => Err(still_locked(dir, &e, waits)),
             Err(e) => Err(io_err(dir)(e)),
         }
     }
