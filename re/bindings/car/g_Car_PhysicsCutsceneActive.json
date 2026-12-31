@@ -37,7 +37,18 @@
   ],
   "used_by": []
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-31",
+   "verifier": "ae88ee684a77230b6",
+   "kind": "global",
+   "item": "g_Car_PhysicsCutsceneActive",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x14473fd80 flag reads 0x144740b2b,0x144740c45,0x144740d6a;xref:0x144740b2b,0x140344622,0x140341ffe,0x1403625c2,0x140362e4e",
+   "notes": "gh:ae88ee684a77230b6 blind read before the record: one byte, 13 byte writers of 0 or 1 and 17 readers, no wider access"
+  }
+ ],
  "proofs": [
   {
    "by": "brake-bindings",
@@ -76,6 +87,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "b67fc424eae36289a29ca588f0a8a3033905e097d1d8482d9cf32cecc8671195"
+  },
+  {
+   "by": "ae88ee684a77230b6",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x144740b28",
+    "target": "0x146ce89d8"
+   },
+   "sigcheck": "passed",
+   "digest": "7936dc36c16edd9214e260657714abf2aa646afb536e5d082900cb73a73a3d60"
   }
  ]
 }

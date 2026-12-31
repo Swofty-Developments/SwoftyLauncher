@@ -451,6 +451,8 @@ inline constexpr address<"Game_CinematicSafetyCar_HideHud"> Game_CinematicSafety
 inline constexpr address<"Game_CinematicSafetyCar_RunThenFadeIn"> Game_CinematicSafetyCar_RunThenFadeIn{}; // L2 experimental
 inline constexpr address<"Game_CinematicSafetyCar_Stop"> Game_CinematicSafetyCar_Stop{}; // L2 experimental
 inline constexpr address<"Game_CollisionBasedShakeCameraModifier_OnEnable"> Game_CollisionBasedShakeCameraModifier_OnEnable{}; // L2 experimental
+using Game_CompoundModelSet_SetTyreRenderPosition_t = void(void *model_set, void *car, uint8_t mirror_select, uint32_t view_bit);
+inline constexpr fn<"Game_CompoundModelSet_SetTyreRenderPosition", Game_CompoundModelSet_SetTyreRenderPosition_t> Game_CompoundModelSet_SetTyreRenderPosition{}; // L2 experimental
 using Game_ContractTeamSelect_OnEnter_t = uint64_t(void *state);
 inline constexpr fn<"Game_ContractTeamSelect_OnEnter", Game_ContractTeamSelect_OnEnter_t> Game_ContractTeamSelect_OnEnter{}; // L2 experimental
 using Game_ContractTeamSelect_OnExit_t = uint64_t(void *state);

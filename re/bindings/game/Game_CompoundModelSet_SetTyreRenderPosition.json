@@ -35,7 +35,18 @@
   ],
   "used_by": []
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-31",
+   "verifier": "ae88ee684a77230b6",
+   "kind": "func",
+   "item": "Game_CompoundModelSet_SetTyreRenderPosition",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x142e849a0-0x142e85793;xref:0x142e847b3,0x14f443bd1",
+   "notes": "gh:ae88ee684a77230b6 blind read before the record: (set, car, u8 side swap, u32 view bit), no return value"
+  }
+ ],
  "proofs": [
   {
    "by": "brake-bindings",
@@ -74,6 +85,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "176e96739a8e4caedc094e93f0240340937e98a89dd6de37eb074db44115eec4"
+  },
+  {
+   "by": "ae88ee684a77230b6",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x142e849a0",
+    "target": "0x142e849a0"
+   },
+   "sigcheck": "passed",
+   "digest": "3f01666d0ade3205b0ce64790f76c9dd8646ae66d5322dcf711d3549f5ad8b12"
   }
  ]
 }

@@ -561,6 +561,8 @@ inline constexpr address<"Car_Differential_Reset_Thunk"> Car_Differential_Reset_
 inline constexpr address<"Car_Engine_ComputeDerived_Thunk"> Car_Engine_ComputeDerived_Thunk{}; // L2 experimental
 using Car_Engine_UpdateWear_t = void(void *engine, float dt);
 inline constexpr fn<"Car_Engine_UpdateWear", Car_Engine_UpdateWear_t> Car_Engine_UpdateWear{}; // L2 experimental
+using Car_Ffb_TyreForceReal_Update_t = void *(void *plugin, float *out4, float dt);
+inline constexpr fn<"Car_Ffb_TyreForceReal_Update", Car_Ffb_TyreForceReal_Update_t> Car_Ffb_TyreForceReal_Update{}; // L2 experimental
 using Car_FrontWing_Init_t = void(void *front_wing, char reset);
 inline constexpr fn<"Car_FrontWing_Init", Car_FrontWing_Init_t> Car_FrontWing_Init{}; // L2 experimental
 inline constexpr address<"Car_FrontWing_OnCollision"> Car_FrontWing_OnCollision{}; // L2 experimental
@@ -651,6 +653,7 @@ inline constexpr address<"Car_Write_Turbo"> Car_Write_Turbo{}; // L2 experimenta
 inline constexpr data<"g_Car_Contact_LastRecord", void *> g_Car_Contact_LastRecord{}; // L2 experimental
 inline constexpr data<"g_Car_FfbForceWetMultiple", float> g_Car_FfbForceWetMultiple{}; // L2 experimental
 inline constexpr data<"g_Car_FfbFrictionWetMultiple", float> g_Car_FfbFrictionWetMultiple{}; // L2 experimental
+inline constexpr data<"g_Car_PhysicsCutsceneActive", uint8_t> g_Car_PhysicsCutsceneActive{}; // L2 experimental
 inline constexpr site<"site_Car_AeroStoreRearDownforce"> site_Car_AeroStoreRearDownforce{}; // L2 experimental
 inline constexpr site<"site_Car_AeroStoreTotalDrag"> site_Car_AeroStoreTotalDrag{}; // L2 experimental
 inline constexpr site<"site_Car_AeroStoreTotalLift"> site_Car_AeroStoreTotalLift{}; // L2 experimental

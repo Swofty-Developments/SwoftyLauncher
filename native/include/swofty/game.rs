@@ -4310,6 +4310,8 @@ pub type Car_Create_DetachablePart_t = unsafe extern "C" fn(
 ) -> *mut c_void;
 pub type Car_DetachablePart_Update_t = unsafe extern "C" fn(part: *mut c_void, dt: f32) -> bool;
 pub type Car_Engine_UpdateWear_t = unsafe extern "C" fn(engine: *mut c_void, dt: f32);
+pub type Car_Ffb_TyreForceReal_Update_t =
+    unsafe extern "C" fn(plugin: *mut c_void, out4: *mut f32, dt: f32) -> *mut c_void;
 pub type Car_FrontWing_Init_t = unsafe extern "C" fn(front_wing: *mut c_void, reset: c_char);
 pub type Car_GearBox_UpdateShiftTimersAndFaults_t = unsafe extern "C" fn(gearbox: *mut c_void, dt: f32);
 pub type Car_Parse_TyreModel_t = unsafe extern "C" fn(list: *mut c_void, node: *mut c_void) -> c_int;
@@ -4959,6 +4961,8 @@ pub type Game_ChampionshipRounds_AddTrack_Thunk_t =
     unsafe extern "C" fn(comp: *mut c_void, track_desc: *mut c_void);
 pub type Game_Championship_VirtualisePendingSessions_t = unsafe extern "C" fn(self_: *mut c_void) -> u64;
 pub type Game_Check_ReturnToGarageTimeLimit_t = unsafe extern "C" fn(self_: *mut c_void) -> bool;
+pub type Game_CompoundModelSet_SetTyreRenderPosition_t =
+    unsafe extern "C" fn(model_set: *mut c_void, car: *mut c_void, mirror_select: u8, view_bit: u32);
 pub type Game_ContractTeamSelect_OnEnter_t = unsafe extern "C" fn(state: *mut c_void) -> u64;
 pub type Game_ContractTeamSelect_OnExit_t = unsafe extern "C" fn(state: *mut c_void) -> u64;
 pub type Game_ContractTeamSelect_OnUpdate_t =
@@ -6742,6 +6746,11 @@ pub mod bindings {
     };
     pub const Car_Engine_UpdateWear: Binding = Binding {
         id: "Car_Engine_UpdateWear",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Car_Ffb_TyreForceReal_Update: Binding = Binding {
+        id: "Car_Ffb_TyreForceReal_Update",
         kind: "func",
         status: Status::Experimental,
     };
@@ -10772,6 +10781,11 @@ pub mod bindings {
     };
     pub const Game_CollisionBasedShakeCameraModifier_OnEnable: Binding = Binding {
         id: "Game_CollisionBasedShakeCameraModifier_OnEnable",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Game_CompoundModelSet_SetTyreRenderPosition: Binding = Binding {
+        id: "Game_CompoundModelSet_SetTyreRenderPosition",
         kind: "func",
         status: Status::Experimental,
     };
@@ -24082,6 +24096,11 @@ pub mod bindings {
     };
     pub const g_Car_FfbFrictionWetMultiple: Binding = Binding {
         id: "g_Car_FfbFrictionWetMultiple",
+        kind: "data",
+        status: Status::Experimental,
+    };
+    pub const g_Car_PhysicsCutsceneActive: Binding = Binding {
+        id: "g_Car_PhysicsCutsceneActive",
         kind: "data",
         status: Status::Experimental,
     };
