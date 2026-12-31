@@ -73,6 +73,13 @@ int main()
     CHECK(pick_slot(done, 3, 0, 2) == 3);
     CHECK(pick_slot(done, 3, 1, ~0ull) == 1);
 
+    GrowBackoff grow;
+    CHECK(grow.may_try(0));
+    CHECK(grow.failed(100));
+    CHECK(!grow.may_try(100 + GROW_RETRY_MS - 1));
+    CHECK(grow.may_try(100 + GROW_RETRY_MS));
+    CHECK(!grow.failed(100 + GROW_RETRY_MS));
+
     std::printf(g_fail ? "%d check(s) failed\n" : "overlay slots: all checks passed\n", g_fail);
     return g_fail != 0;
 }

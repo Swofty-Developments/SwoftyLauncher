@@ -300,6 +300,16 @@ void Sequences::free_gpu(Renderer *r, Seq &s)
     s.gpu = false;
 }
 
+// Called where free_gpu may be.
+void Sequences::fail_gpu(Renderer &r, Seq &s)
+{
+    free_gpu(&r, s);
+    s.gpu_failed = true;
+    s.player.stop(true);
+    swofty::log("[overlay] sequence %s failed: its textures or upload buffers could not be made",
+                s.key.substr(s.key.find('\n') + 1).c_str());
+}
+
 bool Sequences::tidy(Renderer &r)
 {
     close_orphans(GetTickCount64());
@@ -322,11 +332,7 @@ bool Sequences::tidy(Renderer &r)
             Seq &s = *p;
             if (s.closing || s.gpu || s.gpu_failed || r.fence->GetCompletedValue() < group_free_at_[s.group] || make_gpu(r, s))
                 continue;
-            free_gpu(&r, s);
-            s.gpu_failed = true;
-            s.player.stop(true);
-            swofty::log("[overlay] sequence %s failed: its textures or upload buffers could not be made",
-                        s.key.substr(s.key.find('\n') + 1).c_str());
+            fail_gpu(r, s);
         }
     live_.store(unsigned(seqs_.size()));
     return freed;
@@ -345,9 +351,11 @@ void Sequences::sync(Renderer &r, ID3D12GraphicsCommandList *l, UINT slot)
         if (s.closing || !s.gpu)
             continue;
         hud::seq::Pick k = s.player.pick(now);
-        if (!s.tex[slot])
-            make_texture(r, s, slot);
-        if (k.buf >= 0 && s.tex[slot] && s.tex_frame[slot] != k.frame + 1) {
+        if (!s.tex[slot] && !make_texture(r, s, slot)) {
+            fail_gpu(r, s);
+            continue;
+        }
+        if (k.buf >= 0 && s.tex_frame[slot] != k.frame + 1) {
             if (s.readable[slot])
                 Renderer::transition(l, s.tex[slot], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_DEST);
             D3D12_TEXTURE_COPY_LOCATION dst{}, src{};

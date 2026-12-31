@@ -24,4 +24,23 @@ inline int pick_slot(const uint64_t *done_at, unsigned count, unsigned next, uin
     return count < MAX_SLOTS ? int(count) : -1;
 }
 
+constexpr uint64_t GROW_RETRY_MS = 10000;
+
+// After a new slot could not be made: when to try the next one, and whether it was logged.
+struct GrowBackoff {
+    uint64_t retry_at = 0;
+    bool logged = false;
+
+    bool may_try(uint64_t now_ms) const { return now_ms >= retry_at; }
+
+    // True the first time, for the log.
+    bool failed(uint64_t now_ms)
+    {
+        retry_at = now_ms + GROW_RETRY_MS;
+        const bool first = !logged;
+        logged = true;
+        return first;
+    }
+};
+
 }

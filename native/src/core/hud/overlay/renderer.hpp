@@ -56,6 +56,7 @@ struct Renderer {
     UINT rtv_inc = 0, srv_inc = 0;
     Slot slots[MAX_SLOTS];
     UINT slot_count = 0, next = 0;
+    GrowBackoff grow;
     ID3D12Fence *fence = nullptr;
     UINT64 fence_val = 0;
     ID3D12Resource *layer = nullptr;

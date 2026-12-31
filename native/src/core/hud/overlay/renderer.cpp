@@ -393,8 +393,13 @@ Renderer::Outcome Renderer::render(const Target &t, ID3D12CommandQueue *q, const
         return busy;
     const UINT k = UINT(picked);
     if (k == slot_count) {
+        const uint64_t now = GetTickCount64();
+        if (!grow.may_try(now))
+            return busy;
         if (!make_slot(slots[k])) {
             release_slot(slots[k]);
+            if (grow.failed(now))
+                swofty::log("[overlay] another command list slot could not be made; the renderer keeps %u", slot_count);
             return busy;
         }
         slot_count++;
@@ -507,6 +512,7 @@ void Renderer::shutdown()
     for (auto &s : slots)
         release_slot(s);
     slot_count = next = 0;
+    grow = {};
     release(fence);
     for (auto &p : psos)
         release(p.pso);

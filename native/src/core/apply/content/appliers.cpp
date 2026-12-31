@@ -892,6 +892,7 @@ void apply_garages(Expansion &x, Report &report, std::string_view reg = "team.ga
     CreateDirectoryW(runtime::under_swofty("addons").c_str(), nullptr);
     CreateDirectoryW(runtime::under_swofty(dir).c_str(), nullptr);
     std::set<std::string> keep;
+    std::set<std::string> missing;
     size_t to_build = 0, built_count = 0;
     for (auto &g : x.garages) {
         if (!art_on)
@@ -953,13 +954,17 @@ void apply_garages(Expansion &x, Report &report, std::string_view reg = "team.ga
             continue;
         }
         std::error_code exists_ec;
-        if (!to_build && !std::filesystem::exists(runtime::under_swofty(dir) + runtime::wide(file), exists_ec)) {
-            std::set<std::string> missing;
+        // A build that packed nothing leaves a marker: it is tried again, but not announced or counted.
+        auto unbuilt = [&](const std::string &name) {
+            const std::wstring at = runtime::under_swofty(dir) + runtime::wide(name);
+            return !std::filesystem::exists(at, exists_ec) && !std::filesystem::exists(at + L".none", exists_ec);
+        };
+        if (!to_build && unbuilt(file)) {
             for (auto &other : x.garages) {
                 if (other.registry != reg || !other.archive.empty())
                     continue;
                 GarageSource s = garage_source(other, prefix, descriptor);
-                if (!s.file.empty() && !std::filesystem::exists(runtime::under_swofty(dir) + runtime::wide(s.file), exists_ec))
+                if (!s.file.empty() && unbuilt(s.file))
                     missing.insert(s.file);
             }
             to_build = missing.size();
@@ -975,12 +980,17 @@ void apply_garages(Expansion &x, Report &report, std::string_view reg = "team.ga
                 for (auto &l : built.lines)
                     report.lines.push_back(tag + " " + g.id + ": " + l);
                 report.refused += built.refused;
-                if (built.erp.empty())
+                if (built.erp.empty()) {
+                    keep.insert(file + ".none");
+                    runtime::write_file(runtime::under_swofty(dir) + runtime::wide(file + ".none"), "none");
                     return why = "no texture could be packed", false;
+                }
                 if (!runtime::write_file(to.wstring(), built.erp))
                     return why = file + " could not be written", false;
-                swofty::log("[teams] %s %s: built %s (%zu of %zu) in %lu ms", tag.c_str(), g.id.c_str(), file.c_str(),
-                            ++built_count, to_build, static_cast<unsigned long>(GetTickCount() - began));
+                const std::string nth =
+                    missing.erase(file) ? " (" + std::to_string(++built_count) + " of " + std::to_string(to_build) + ")" : "";
+                swofty::log("[teams] %s %s: built %s%s in %lu ms", tag.c_str(), g.id.c_str(), file.c_str(), nth.c_str(),
+                            static_cast<unsigned long>(GetTickCount() - began));
                 return true;
             });
         if (!got.damaged.empty())
