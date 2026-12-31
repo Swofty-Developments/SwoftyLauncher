@@ -128,11 +128,6 @@ pub struct CarWheelProxies {
 }
 
 #[repr(C)]
-pub struct CareerSeasonDates {
-    _opaque: [u8; 0],
-}
-
-#[repr(C)]
 pub struct CutscenePlacementRegistry {
     _opaque: [u8; 0],
 }
@@ -149,31 +144,6 @@ pub struct DifficultySystem {
 
 #[repr(C)]
 pub struct DriverRecord {
-    _opaque: [u8; 0],
-}
-
-#[repr(C)]
-pub struct EngineManagementComponent {
-    _opaque: [u8; 0],
-}
-
-#[repr(C)]
-pub struct EnginePartHolder {
-    _opaque: [u8; 0],
-}
-
-#[repr(C)]
-pub struct EnginePartRef {
-    _opaque: [u8; 0],
-}
-
-#[repr(C)]
-pub struct EnginePartUnit {
-    _opaque: [u8; 0],
-}
-
-#[repr(C)]
-pub struct EnginePartsRecord {
     _opaque: [u8; 0],
 }
 
@@ -294,11 +264,6 @@ pub struct UpgradeEffectDef {
 
 #[repr(C)]
 pub struct UpgradeRecord {
-    _opaque: [u8; 0],
-}
-
-#[repr(C)]
-pub struct UpgradesRegulationChangesComponent {
     _opaque: [u8; 0],
 }
 
@@ -1500,6 +1465,14 @@ const _: () = assert!(core::mem::offset_of!(CareerEntity, championship_order_beg
 const _: () = assert!(core::mem::offset_of!(CareerEntity, championship_order_end) == 0x1070);
 
 #[repr(C)]
+pub struct CareerSeasonDates {
+    pub start: i64,
+    pub end: i64,
+}
+const _: () = assert!(core::mem::offset_of!(CareerSeasonDates, start) == 0x0);
+const _: () = assert!(core::mem::offset_of!(CareerSeasonDates, end) == 0x8);
+
+#[repr(C)]
 pub struct CareerSponsorsComponent {
     _pad_0x0: [u8; 0x298],
     pub teams_begin: *mut SponsorTeamRecord,
@@ -1512,10 +1485,15 @@ const _: () = assert!(core::mem::offset_of!(CareerSponsorsComponent, teams_end) 
 pub struct CareerTimeComponent {
     _pad_0x0: [u8; 0x290],
     pub season_dates: u8,
-    _pad_0x291: [u8; 0x1f],
+    _pad_0x291: [u8; 0x7],
+    pub seasons_begin: *mut CareerSeasonDates,
+    pub seasons_end: *mut CareerSeasonDates,
+    _pad_0x2a8: [u8; 0x8],
     pub current_minutes: u32,
 }
 const _: () = assert!(core::mem::offset_of!(CareerTimeComponent, season_dates) == 0x290);
+const _: () = assert!(core::mem::offset_of!(CareerTimeComponent, seasons_begin) == 0x298);
+const _: () = assert!(core::mem::offset_of!(CareerTimeComponent, seasons_end) == 0x2a0);
 const _: () = assert!(core::mem::offset_of!(CareerTimeComponent, current_minutes) == 0x2b0);
 
 #[repr(C)]
@@ -2059,6 +2037,60 @@ const _: () = assert!(core::mem::offset_of!(DriverStatsEntry, stats_end) == 0x20
 const _: () = assert!(core::mem::offset_of!(DriverStatsEntry, context_sets_begin) == 0x38);
 const _: () = assert!(core::mem::offset_of!(DriverStatsEntry, context_sets_end) == 0x40);
 const _: () = assert!(core::mem::size_of::<DriverStatsEntry>() == 0x50);
+
+#[repr(C)]
+pub struct EngineManagementComponent {
+    _pad_0x0: [u8; 0x2a0],
+    pub records_begin: *mut EnginePartsRecord,
+    pub records_end: *mut EnginePartsRecord,
+}
+const _: () = assert!(core::mem::offset_of!(EngineManagementComponent, records_begin) == 0x2a0);
+const _: () = assert!(core::mem::offset_of!(EngineManagementComponent, records_end) == 0x2a8);
+
+#[repr(C)]
+pub struct EnginePartHolder {
+    _pad_0x0: [u8; 0x8],
+    pub units_begin: *mut EnginePartUnit,
+    pub units_end: *mut EnginePartUnit,
+    _pad_0x18: [u8; 0x8],
+    pub pending_index: u64,
+    pub pending_change: u32,
+    _pad_0x2c: [u8; 0x10],
+    pub min_wear_per_lap: f32,
+    pub max_wear_per_lap: f32,
+}
+const _: () = assert!(core::mem::offset_of!(EnginePartHolder, units_begin) == 0x8);
+const _: () = assert!(core::mem::offset_of!(EnginePartHolder, units_end) == 0x10);
+const _: () = assert!(core::mem::offset_of!(EnginePartHolder, pending_index) == 0x20);
+const _: () = assert!(core::mem::offset_of!(EnginePartHolder, pending_change) == 0x28);
+const _: () = assert!(core::mem::offset_of!(EnginePartHolder, min_wear_per_lap) == 0x3c);
+const _: () = assert!(core::mem::offset_of!(EnginePartHolder, max_wear_per_lap) == 0x40);
+
+#[repr(C)]
+pub struct EnginePartRef {
+    pub holder: *mut EnginePartHolder,
+}
+const _: () = assert!(core::mem::offset_of!(EnginePartRef, holder) == 0x0);
+
+#[repr(C)]
+pub struct EnginePartUnit {
+    _pad_0x0: [u8; 0x4],
+    pub wear: f32,
+    pub laps: f32,
+}
+const _: () = assert!(core::mem::offset_of!(EnginePartUnit, wear) == 0x4);
+const _: () = assert!(core::mem::offset_of!(EnginePartUnit, laps) == 0x8);
+
+#[repr(C)]
+pub struct EnginePartsRecord {
+    pub driver: u32,
+    pub team: u32,
+    _pad_0x8: [u8; 0x10],
+    pub parts: [EnginePartRef; 7],
+}
+const _: () = assert!(core::mem::offset_of!(EnginePartsRecord, driver) == 0x0);
+const _: () = assert!(core::mem::offset_of!(EnginePartsRecord, team) == 0x4);
+const _: () = assert!(core::mem::offset_of!(EnginePartsRecord, parts) == 0x18);
 
 #[repr(C)]
 pub struct EntrantRecord {
@@ -3998,6 +4030,13 @@ pub struct UpgradesComponent {
 const _: () = assert!(core::mem::offset_of!(UpgradesComponent, upgrades_begin) == 0x298);
 const _: () = assert!(core::mem::offset_of!(UpgradesComponent, upgrades_end) == 0x2a0);
 const _: () = assert!(core::mem::offset_of!(UpgradesComponent, career_time) == 0x2c0);
+
+#[repr(C)]
+pub struct UpgradesRegulationChangesComponent {
+    _pad_0x0: [u8; 0x290],
+    pub system_status: u8,
+}
+const _: () = assert!(core::mem::offset_of!(UpgradesRegulationChangesComponent, system_status) == 0x290);
 
 #[repr(C)]
 pub struct VehicleHelperSystem {
@@ -24667,6 +24706,11 @@ pub mod bindings {
         kind: "data",
         status: Status::Experimental,
     };
+    pub const k_Career_EngineManagementComponentDesc: Binding = Binding {
+        id: "k_Career_EngineManagementComponentDesc",
+        kind: "data",
+        status: Status::Experimental,
+    };
     pub const k_Career_EngineSuppliersComponentDesc: Binding = Binding {
         id: "k_Career_EngineSuppliersComponentDesc",
         kind: "data",
@@ -24749,6 +24793,11 @@ pub mod bindings {
     };
     pub const k_Career_UpgradesComponentDesc: Binding = Binding {
         id: "k_Career_UpgradesComponentDesc",
+        kind: "data",
+        status: Status::Experimental,
+    };
+    pub const k_Career_UpgradesRegulationChangesComponentDesc: Binding = Binding {
+        id: "k_Career_UpgradesRegulationChangesComponentDesc",
         kind: "data",
         status: Status::Experimental,
     };
