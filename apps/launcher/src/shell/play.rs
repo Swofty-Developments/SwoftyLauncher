@@ -382,7 +382,7 @@ pub(crate) struct PlayNeeds<'a> {
     pub(crate) locked: bool,
     /// The conflict check is running; Play waits for it.
     pub(crate) checking_addons: bool,
-    /// Simplified for Swofty is being installed; Play waits for it, or it would download it a second time.
+    /// Simplified for Swofty is being installed; a Play that uses it waits, or it would download it a second time.
     pub(crate) installing_addon: bool,
     pub(crate) mode: LaunchMode,
 }
@@ -482,7 +482,8 @@ impl Launching {
                 crate::app::app_log::note(&format!("[play] room launch stopped: {why}"));
             }
         };
-        let installing = needs.installing_addon;
+        let installing = needs.installing_addon
+            && managed::on_in(needs.store, played_profile(room.as_ref(), needs.profile));
         let install = match press {
             Press::Check(_) if installing => {
                 stopped("Simplified for Swofty is being installed");

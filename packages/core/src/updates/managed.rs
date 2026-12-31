@@ -186,6 +186,13 @@ pub fn install_release(
     installed
 }
 
+/// Whether Play of `profile` uses the addon.
+pub fn on_in(store: &Store, profile: &str) -> bool {
+    store
+        .profile(profile)
+        .is_ok_and(|p| !p.is_vanilla() && p.enabled().any(|id| id == ID))
+}
+
 /// The files the installed copy declares that are gone, as an antivirus removes them: its DLLs, its data and its
 /// program.
 pub fn missing(store: &Store) -> Vec<String> {
@@ -575,6 +582,17 @@ mod tests {
         assert_eq!(tag("0.6.0", |_| true), Some("v0.9.0"));
         assert_eq!(tag("0.6.0", |r| r.tag_name != "v0.9.0"), Some("v0.8.0"));
         assert_eq!(tag("0.6.0", |_| false), None);
+    }
+
+    #[test]
+    fn play_uses_it_only_once_installed_and_never_in_vanilla() {
+        let store = testing::store("on-in");
+        assert!(!on_in(&store, "default"));
+        let release = testing::seed(&store, "0.7.0", ">=1.3.0");
+        install_again(&store, &release).unwrap();
+        assert!(on_in(&store, "default"));
+        assert!(!on_in(&store, crate::profile::VANILLA));
+        std::fs::remove_dir_all(&store.root).ok();
     }
 
     #[test]

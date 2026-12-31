@@ -309,10 +309,7 @@ const REINSTALL_LOOKUP: Duration = Duration::from_secs(10);
 /// Installs Simplified for Swofty again when the profile turns it on and files of it are gone. Returns the files
 /// gone again straight after.
 fn reinstall(store: &Store, profile: &str, notes: &mut Vec<Note>, lines: &mut Vec<String>) -> Vec<String> {
-    let on = store
-        .profile(profile)
-        .is_ok_and(|p| !p.is_vanilla() && p.enabled().any(|id| id == managed::ID));
-    let Some(version) = managed::broken(store).filter(|_| on) else {
+    let Some(version) = managed::broken(store).filter(|_| managed::on_in(store, profile)) else {
         return Vec::new();
     };
     let mut line = String::from("[play] files: ");
