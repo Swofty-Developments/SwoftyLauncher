@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -121,22 +122,26 @@ inline Plan plan(int team, int limit, const std::vector<Supplier> &suppliers)
 // A career load builds every team's model in one burst; a pause longer than this starts the next load.
 constexpr uint64_t LOAD_GAP_MS = 5000;
 constexpr size_t LOAD_LINES = 4;
+constexpr size_t LOAD_MAXIMUM_LINES = 4;
 
 // What one load has logged. A line is due for a supplier table and mode not seen in this load, and again for a team tree
-// larger than any seen with it, so the largest tree is always logged; never more than LOAD_LINES a load.
+// larger than any seen with it, up to LOAD_LINES. Past those, only a team tree larger than any logged in this load gets
+// a line, up to LOAD_MAXIMUM_LINES more.
 struct LoadLog {
     struct Seen {
         std::string key;
         int team = 0;
     };
     uint64_t last = 0;
-    size_t lines = 0;
+    size_t lines = 0, maximum_lines = 0;
+    int largest = 0;
     std::vector<Seen> seen;
 
     bool due(uint64_t now, const std::string &key, int team)
     {
         if (now - last > LOAD_GAP_MS) {
-            lines = 0;
+            lines = maximum_lines = 0;
+            largest = 0;
             seen.clear();
         }
         last = now;
@@ -144,13 +149,19 @@ struct LoadLog {
         for (Seen &s : seen)
             if (s.key == key)
                 had = &s;
-        if ((had && team <= had->team) || lines >= LOAD_LINES)
+        if (had && team <= had->team)
             return false;
+        if (lines < LOAD_LINES)
+            lines++;
+        else if (team > largest && maximum_lines < LOAD_MAXIMUM_LINES)
+            maximum_lines++;
+        else
+            return false;
+        largest = std::max(largest, team);
         if (had)
             had->team = team;
         else
             seen.push_back({key, team});
-        lines++;
         return true;
     }
 };
