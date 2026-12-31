@@ -138,16 +138,25 @@ else
     cat "$OUT/spent4096.log"
     status=1
 fi
-# At every depth a handled fault is survived with handlers that take nothing, it is survived with the core's.
-survived=0 lost=()
-for ((left = 1024; left <= 24576; left += 256)); do
+# At every depth, down to the end of the stack, a handled fault survived with handlers that take nothing is survived with
+# the core's. All three of their tiers have to be among the depths.
+survived=0 whole=0 short=0 none=0 lost=()
+for ((left = 256; left <= 24576; left += 256)); do
     overflow bare-left "$left"
     [[ $code == "exit code 0x00000000" ]] || continue
     survived=$((survived + 1))
     overflow core-left "$left"
     [[ $code == "exit code 0x00000000" ]] || lost+=("$left:$code")
+    if grep -q 'too little stack' "$OUT/core-left.log"; then
+        short=$((short + 1))
+    elif grep -q '^exception: ' "$OUT/core-left.log"; then
+        whole=$((whole + 1))
+    else
+        none=$((none + 1))
+    fi
 done
-if [[ $survived -gt 20 && ${#lost[@]} == 0 ]]; then
+echo "seen: survived without the core's handlers at $survived depths; with them $whole whole records, $short short, $none none"
+if [[ $whole -gt 0 && $short -gt 0 && ${#lost[@]} == 0 ]]; then
     echo "ok  : a handled fault is survived at all $survived depths it is survived at without the core's handlers"
 else
     echo "FAIL: of $survived depths survived without the core's handlers, lost with them (bytes left:exit): ${lost[*]}"

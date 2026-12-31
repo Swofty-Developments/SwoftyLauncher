@@ -165,8 +165,16 @@ __attribute__((noinline)) static int read_null()
 // Takes the thread's stack down to g_left bytes and meets a fault it handles.
 static uint64_t g_left = 0;
 
+// The whole stack is committed first, its guard pages too: probing down to the depth would otherwise raise the overflow
+// Windows raises near the end of a stack, long before the depths this is about.
 static DWORD WINAPI reads_low(void *)
 {
+    const uint64_t lowest = __readgsqword(0x1478) + 0x1000, limit = __readgsqword(0x10);
+    DWORD was = 0;
+    if (!VirtualAlloc(reinterpret_cast<void *>(lowest), limit - lowest, MEM_COMMIT, PAGE_READWRITE) ||
+        !VirtualProtect(reinterpret_cast<void *>(lowest), limit - lowest, PAGE_READWRITE, &was))
+        return 87;
+    __writegsqword(0x10, lowest);
     const uint64_t room = f1m::crash::stack_room();
     if (room <= g_left)
         return 89;
