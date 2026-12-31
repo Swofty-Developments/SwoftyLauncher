@@ -12,60 +12,52 @@ How hard a penalty is, and what a contact costs, is in [Race tables](/reference/
 
 ## The profiles
 
-`rules.rule_manager_settings.settings_profile` has 32 rows. A row is one kind of session with one setting of the option for rules and flags, or a special event:
+`rules.rule_manager_settings.settings_profile` has one row per kind of session and setting of the option for rules and flags. Rows and switches for the online modes are left out here:
 
-`Time_Trial`, `Practice`, `Qualifying`, `Race`, `OSQ`, `Practice_Rules_Off`, `Qualifying_Rules_Off`, `Race_Rules_Off`, `OSQ_Rules_Off`, `Practice_Corner_Cutting_Only`, `Qualifying_Corner_Cutting_Only`, `Race_Corner_Cutting_Only`, `OSQ_Corner_Cutting_Only`, `Formation_Lap`, `Overtake_Challenge`, `Persuit_Challenge`, `Checkpoint_Challenge`, `Time_Attack`, `Autocross_Challenge`, `Drift_Challenge`, `Average_Speed_Challenge`, `Rival_Duel_Challenge`, `Elimination`, `TR`, `Race_Red_Flag`, `Practice_eSports`, `Qualifying_eSports`, `Race_eSports`, `OSQ_eSports`, `Race_Red_Flag_eSports`, `Formation_Lap_eSports`, `Practice_WarmUp`
+`Time_Trial`, `Practice`, `Qualifying`, `Race`, `OSQ`, `Practice_Rules_Off`, `Qualifying_Rules_Off`, `Race_Rules_Off`, `OSQ_Rules_Off`, `Practice_Corner_Cutting_Only`, `Qualifying_Corner_Cutting_Only`, `Race_Corner_Cutting_Only`, `OSQ_Corner_Cutting_Only`, `Formation_Lap`, `Race_Red_Flag`, `Practice_WarmUp`
 
-The rows with `Rules_Off` are for the option at off, those with `Corner_Cutting_Only` for the setting in between, and those with `eSports` for its events. `OSQ` is one-shot qualifying.
+The rows with `Rules_Off` are for the option at off and those with `Corner_Cutting_Only` for the setting in between. `OSQ` is one-shot qualifying.
 
 ## What a profile switches
 
 The switches of the profiles that a race weekend uses. A switch that is off in all of them is left out:
 
-| Switch | `Practice` | `Qualifying` | `Race` | `Race_Rules_Off` | `Race_Corner_Cutting_Only` | `Race_eSports` | `Formation_Lap` | `Time_Trial` |
-|---|---|---|---|---|---|---|---|---|
-| `anti_griefing.blocking_pit_lane_entry_or_exit` | on | on | on | off | off | off | on | off |
-| `anti_griefing.driving_the_wrong_way` | on | on | on | off | off | off | on | off |
-| `anti_griefing.no_progression` | on | on | on | off | off | on | on | off |
-| `anti_griefing.reversing_off_the_start_line` | on | on | on | off | off | on | on | off |
-| `anti_griefing.speeding_in_the_pit_lane` | on | on | on | off | off | on | on | off |
-| `blue_flags_enabled` | off | off | on | off | off | on | off | off |
-| `car_to_car_collision` | `Strict` | `Strict` | `Regular` | `Off` | `Off` | `Off` | `Regular` | `Off` |
-| `corner_cutting` | `Default` | `Default` | `Default` | `Off` | `Default` | `Default` | `Off` | `TimeTrial` |
-| `crossing_pit_white_line` | on | on | on | off | off | off | off | on |
-| `disqualify_for_accumulated_points` | on | on | on | off | on | off | off | on |
-| `drive_through_penalties_enabled` | on | on | on | off | on | on | off | off |
-| `ignore_blocking_under_blue_flag` | off | off | off | on | on | on | off | off |
-| `ignore_illegal_overtakes.under_yellow_flag` | on | on | off | off | on | on | on | off |
-| `ignore_illegal_overtakes.while_corner_cutting` | on | on | off | on | off | off | on | off |
-| `illegal_blocking` | `Off` | `Strict` | `Regular` | `Off` | `Off` | `Off` | `Regular` | `Off` |
-| `jump_starts_enabled` | off | off | on | off | on | on | off | off |
-| `multiplayer.angle_from_racing_line` | on | on | on | on | on | on | on | on |
-| `multiplayer.driving_the_wrong_way` | on | off | on | off | on | on | on | on |
-| `multiplayer.expected_speed` | on | off | on | off | on | on | on | on |
-| `multiplayer.failure_to_accelerate_from_start_grid` | on | off | on | off | on | on | on | on |
-| `multiple_warnings.multiplayer_ranked` | off | off | off | off | off | off | off | on |
-| `multiple_warnings.multiplayer_unranked` | on | on | on | off | on | on | off | on |
-| `multiple_warnings.single_player` | on | on | on | off | on | on | off | on |
-| `replace_drive_through` | off | off | off | off | off | on | off | off |
-| `replace_stop_go` | off | off | off | off | off | on | off | off |
-| `safety_car.allowed_pace.allowed_pace_enabled` | on | on | on | on | on | on | on | on |
-| `safety_car.allowed_pace.below_expected_speed` | on | on | on | off | off | on | on | on |
-| `safety_car.allowed_pace.exceeding_allowed_pace` | on | on | on | off | off | on | on | on |
-| `safety_car.allowed_pace.falling_too_far_back` | on | on | on | off | off | on | on | on |
-| `safety_car.car_to_safety_car_collision` | on | on | on | off | off | on | on | on |
-| `safety_car.emergency_ghosting` | on | on | on | off | off | on | on | on |
-| `stop_go_penalties_enabled` | off | off | on | off | on | on | off | off |
-| `wall_riding` | off | off | off | off | off | off | off | on |
-| `yellow_flags_enabled` | on | on | on | off | on | on | on | off |
+| Switch | `Practice` | `Qualifying` | `Race` | `Race_Rules_Off` | `Race_Corner_Cutting_Only` | `Formation_Lap` | `Time_Trial` |
+|---|---|---|---|---|---|---|---|
+| `anti_griefing.blocking_pit_lane_entry_or_exit` | on | on | on | off | off | on | off |
+| `anti_griefing.driving_the_wrong_way` | on | on | on | off | off | on | off |
+| `anti_griefing.no_progression` | on | on | on | off | off | on | off |
+| `anti_griefing.reversing_off_the_start_line` | on | on | on | off | off | on | off |
+| `anti_griefing.speeding_in_the_pit_lane` | on | on | on | off | off | on | off |
+| `blue_flags_enabled` | off | off | on | off | off | off | off |
+| `car_to_car_collision` | `Strict` | `Strict` | `Regular` | `Off` | `Off` | `Regular` | `Off` |
+| `corner_cutting` | `Default` | `Default` | `Default` | `Off` | `Default` | `Off` | `TimeTrial` |
+| `crossing_pit_white_line` | on | on | on | off | off | off | on |
+| `disqualify_for_accumulated_points` | on | on | on | off | on | off | on |
+| `drive_through_penalties_enabled` | on | on | on | off | on | off | off |
+| `ignore_blocking_under_blue_flag` | off | off | off | on | on | off | off |
+| `ignore_illegal_overtakes.under_yellow_flag` | on | on | off | off | on | on | off |
+| `ignore_illegal_overtakes.while_corner_cutting` | on | on | off | on | off | on | off |
+| `illegal_blocking` | `Off` | `Strict` | `Regular` | `Off` | `Off` | `Regular` | `Off` |
+| `jump_starts_enabled` | off | off | on | off | on | off | off |
+| `multiple_warnings.single_player` | on | on | on | off | on | off | on |
+| `safety_car.allowed_pace.allowed_pace_enabled` | on | on | on | on | on | on | on |
+| `safety_car.allowed_pace.below_expected_speed` | on | on | on | off | off | on | on |
+| `safety_car.allowed_pace.exceeding_allowed_pace` | on | on | on | off | off | on | on |
+| `safety_car.allowed_pace.falling_too_far_back` | on | on | on | off | off | on | on |
+| `safety_car.car_to_safety_car_collision` | on | on | on | off | off | on | on |
+| `safety_car.emergency_ghosting` | on | on | on | off | off | on | on |
+| `stop_go_penalties_enabled` | off | off | on | off | on | off | off |
+| `wall_riding` | off | off | off | off | off | off | on |
+| `yellow_flags_enabled` | on | on | on | off | on | on | off |
 
 A switch whose name starts with `ignore_` turns a check off, so on means the game looks away.
 
-`multiplayer.angle_from_racing_line` is on in every profile, and `ignore_illegal_overtakes.from_car_to_car_collision_between_different_class_cars`, `ignore_illegal_overtakes.while_corner_cutting_between_different_class_cars` are off in every profile, so no stock session uses them.
+`safety_car.allowed_pace.allowed_pace_enabled` is on in every profile, and `replace_drive_through`, `replace_stop_go`, `speed_limit_penalty` are off in every profile, so no stock session uses them.
 
 ## The names of the infringements
 
-`rules.types.infringement_types.infringement_type` has 61 rows. They hold names only. A condition in another table picks from them with a field such as `infringement_types`:
+`rules.types.infringement_types.infringement_type` holds names only. A condition in another table picks from them with a field such as `infringement_types`:
 
 | Subject | Names |
 |---|---|
@@ -79,9 +71,6 @@ A switch whose name starts with `ignore_` turns a check off, so on means the gam
 | Lap doesn't count | `eLapInvalidatedCornerCutting`, `eLapInvalidatedRunningWide`, `eLapInvalidatedWallRiding`, `eLapInvalidatedFlashbackUsed`, `eLapInvalidatedResetToTrack` |
 | Retirement | `eRetiredMechanicalFailure`, `eRetiredTerminallyDamaged` |
 | Parts | `eEngineComponentChange`, `eGearboxChange`, `eParcFermeChange` |
-| Pro | `eProLightCollisionCar`, `eProHeavyCollisionCar`, `eProLightCollisionEnv`, `eProHeavyCollisionEnv`, `eProLostControl`, `eProOffTrack` |
-
-What the game uses the rows with `ePro` for hasn't been looked at.
 
 ## The names of the penalties
 
