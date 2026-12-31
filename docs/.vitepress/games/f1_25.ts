@@ -332,6 +332,7 @@ export default {
                 { text: "Rivalry tables", link: "/reference/gamedb/rivalry-tables", icon: "file" },
                 { text: "Invitational event tables", link: "/reference/gamedb/invitational-tables", icon: "file" },
                 { text: "Driver and AI tables", link: "/reference/gamedb/driver-ai-tables", icon: "file" },
+                { text: "Rule profile tables", link: "/reference/gamedb/rule-profile-tables", icon: "file" },
                 { text: "Table catalogue", link: "/reference/gamedb/catalogue", icon: "file" },
                 { text: "Department event tables", link: "/reference/gamedb/department-event-tables", icon: "file" },
                 { text: "Resource point tables", link: "/reference/gamedb/resource-point-tables", icon: "file" },
