@@ -143,13 +143,13 @@ fn name_after(text: &[u8], at: usize, names: &[Known], json: bool) -> Option<(us
     (len > 0 && !NOBODY.iter().any(|n| found.eq_ignore_ascii_case(n))).then_some((name, len))
 }
 
-/// `text` with every user folder's name as `<user>`; `None` when it holds none. `names` are the names of this
-/// computer's user, replaced as any part of a path.
+#[cfg(test)]
 pub(crate) fn hide_user_folders(text: &[u8], names: &[String]) -> Option<Vec<u8>> {
     hide(text, names, false)
 }
 
-/// [`hide_user_folders`], keeping the escapes of a `json` document whole.
+/// `text` with every user folder's name as `<user>`; `None` when it holds none. `names` are the names of this
+/// computer's user, replaced as any part of a path. `json` keeps the escapes of a JSON document whole.
 fn hide(text: &[u8], names: &[String], json: bool) -> Option<Vec<u8>> {
     let names: Vec<Known> = names.iter().map(|n| Known::new(n)).collect();
     let mut out = Vec::new();
