@@ -1,0 +1,236 @@
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::{
+    AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement, Modifiers, MouseButton,
+    ParentElement, Render, ScrollHandle, Styled, TestAppContext, VisualTestContext, Window, div, point, px,
+    size,
+};
+
+use super::PAGE;
+use crate::ui::theme::ScrollArea;
+
+const VIEW: f32 = 200.;
+const LONG: f32 = 2000.;
+const END: f32 = LONG - VIEW;
+const A_PAGE: f32 = VIEW * PAGE;
+
+/// A long page beside a shorter list, with a text box and, once `covered`, a sheet over all of it.
+struct Page {
+    page: ScrollHandle,
+    list: ScrollHandle,
+    input: Entity<InputState>,
+    focus: FocusHandle,
+    covered: bool,
+}
+
+impl Render for Page {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let long = |height: f32| div().flex_none().w_full().h(px(height));
+        div()
+            .size_full()
+            .relative()
+            .flex()
+            .items_start()
+            .track_focus(&self.focus)
+            .child(
+                div()
+                    .w(px(400.))
+                    .h(px(VIEW))
+                    .scroll_in_frame("page")
+                    .along(&self.page)
+                    .child(long(LONG)),
+            )
+            .child(
+                div()
+                    .w(px(100.))
+                    .max_h(px(VIEW))
+                    .scroll_y("list")
+                    .along(&self.list)
+                    .child(long(LONG)),
+            )
+            .child(div().w(px(200.)).child(Input::new(&self.input)))
+            .when(self.covered, |d| d.child(div().absolute().inset_0().occlude()))
+    }
+}
+
+struct Screen<'a> {
+    cx: &'a mut VisualTestContext,
+    view: Entity<Page>,
+}
+
+impl<'a> Screen<'a> {
+    fn new(cx: &'a mut TestAppContext) -> Self {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::ui::theme::init(cx);
+            gpui_kit::component::Theme::sync_base(cx);
+            super::init(cx);
+            cx.set_reduce_motion(true);
+        });
+        let (view, cx) = cx.add_window_view(|window, cx| Page {
+            page: ScrollHandle::new(),
+            list: ScrollHandle::new(),
+            input: cx.new(|cx| InputState::new(window, cx)),
+            focus: cx.focus_handle(),
+            covered: false,
+        });
+        cx.simulate_resize(size(px(800.), px(600.)));
+        let mut screen = Self { cx, view };
+        screen.focus_page();
+        screen.draw();
+        screen
+    }
+
+    fn focus_page(&mut self) {
+        let focus = self.view.read_with(self.cx, |v, _| v.focus.clone());
+        self.cx.update(|window, cx| window.focus(&focus, cx));
+        self.draw();
+    }
+
+    fn draw(&mut self) {
+        self.cx.run_until_parked();
+        self.cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
+    fn down(&mut self, x: f32, y: f32) {
+        self.point_at(x, y);
+        self.cx
+            .simulate_mouse_down(point(px(x), px(y)), MouseButton::Left, Modifiers::default());
+        self.draw();
+    }
+
+    fn up(&mut self, x: f32, y: f32) {
+        self.cx
+            .simulate_mouse_up(point(px(x), px(y)), MouseButton::Left, Modifiers::default());
+        self.draw();
+    }
+
+    fn click(&mut self, x: f32, y: f32) {
+        self.down(x, y);
+        self.up(x, y);
+    }
+
+    fn point_at(&mut self, x: f32, y: f32) {
+        self.cx
+            .simulate_mouse_move(point(px(x), px(y)), None, Modifiers::default());
+        self.draw();
+    }
+
+    fn press(&mut self, keys: &str) {
+        self.cx.simulate_keystrokes(keys);
+        self.draw();
+    }
+
+    fn wait(&mut self, ms: u64) {
+        self.cx
+            .executor()
+            .advance_clock(std::time::Duration::from_millis(ms));
+        self.draw();
+    }
+
+    #[track_caller]
+    fn at(&mut self, page: f32, list: f32) {
+        let at = self.view.read_with(self.cx, |v, _| {
+            [&v.page, &v.list].map(|h| -f32::from(h.offset().y))
+        });
+        assert!(
+            (at[0] - page).abs() < 1. && (at[1] - list).abs() < 1.,
+            "the page and the list are at {at:?}, not {:?}",
+            [page, list]
+        );
+    }
+}
+
+const BAR: f32 = 394.;
+
+#[gpui_kit::test]
+fn a_click_beside_the_thumb_scrolls_a_page_towards_it(cx: &mut TestAppContext) {
+    let mut s = Screen::new(cx);
+    s.at(0., 0.);
+    s.click(BAR, 190.);
+    s.at(A_PAGE, 0.);
+    s.click(BAR, 190.);
+    s.at(2. * A_PAGE, 0.);
+    s.click(BAR, 3.);
+    s.at(A_PAGE, 0.);
+    s.click(BAR, 3.);
+    s.click(BAR, 3.);
+    s.at(0., 0.);
+}
+
+#[gpui_kit::test]
+fn holding_the_button_goes_on_until_the_thumb_is_there(cx: &mut TestAppContext) {
+    let mut s = Screen::new(cx);
+    s.down(BAR, 100.);
+    s.at(A_PAGE, 0.);
+    for _ in 0..30 {
+        s.wait(400);
+    }
+    let held = s.view.read_with(s.cx, |v, _| -f32::from(v.page.offset().y));
+    assert!((END * 0.3..END * 0.7).contains(&held), "{held}");
+    s.up(BAR, 100.);
+    s.down(BAR, 190.);
+    s.up(BAR, 190.);
+    s.wait(2000);
+    s.at(held + A_PAGE, 0.);
+}
+
+#[gpui_kit::test]
+fn dragging_the_thumb_follows_the_pointer(cx: &mut TestAppContext) {
+    let mut s = Screen::new(cx);
+    s.down(BAR, 20.);
+    s.at(0., 0.);
+    s.cx.simulate_mouse_move(
+        point(px(BAR), px(400.)),
+        Some(MouseButton::Left),
+        Modifiers::default(),
+    );
+    s.draw();
+    s.at(END, 0.);
+    s.up(BAR, 400.);
+    s.click(BAR, 3.);
+    s.at(END - A_PAGE, 0.);
+}
+
+#[gpui_kit::test]
+fn keys_scroll_what_the_pointer_is_over_or_else_the_largest_area(cx: &mut TestAppContext) {
+    let mut s = Screen::new(cx);
+    s.point_at(450., 50.);
+    s.press("down");
+    s.at(0., 60.);
+    s.press("pagedown");
+    s.at(0., 60. + A_PAGE);
+    s.press("end");
+    s.at(0., END);
+    s.point_at(600., 500.);
+    s.press("pagedown");
+    s.at(A_PAGE, END);
+    s.press("up");
+    s.at(A_PAGE - 60., END);
+    s.press("home");
+    s.at(0., END);
+    s.press("ctrl-end");
+    s.at(0., END);
+}
+
+#[gpui_kit::test]
+fn keys_leave_a_text_box_and_what_is_covered_alone(cx: &mut TestAppContext) {
+    let mut s = Screen::new(cx);
+    let input = s.view.read_with(s.cx, |v, _| v.input.clone());
+    s.cx.update(|window, cx| input.update(cx, |i, cx| i.focus(window, cx)));
+    s.draw();
+    s.point_at(100., 100.);
+    s.press("down");
+    s.press("end");
+    s.at(0., 0.);
+    s.press("pagedown");
+    s.at(A_PAGE, 0.);
+    s.focus_page();
+    s.view.update(s.cx, |v, cx| {
+        v.covered = true;
+        cx.notify();
+    });
+    s.draw();
+    s.press("pagedown");
+    s.at(A_PAGE, 0.);
+}
