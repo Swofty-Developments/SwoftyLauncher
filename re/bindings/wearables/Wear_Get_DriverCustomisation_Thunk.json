@@ -8,8 +8,8 @@
   "level": "L2",
   "subsystem": "wearables",
   "proto": "void * Wear_Get_DriverCustomisation_Thunk(void *entrants_system, const uint8_t *packed_look)",
-  "evidence": "decomp:own disasm 0x14246f540-0x14246f545,0x14c7c73b0-0x14c7c742a;xref:0x142471a34,0x1401aba61,0x1401abfef,0x1401b0fd9",
-  "notes": "Returns the look (driver customisation) record a packed look names, or null. packed_look = {u8 domain at +0, u16 look stat id at +2}. 5-byte protector jmp to the body (0x14c7c73b0 on Steam 26566308): domain above 2, an empty domain or an id past the end gives null; otherwise the record at +8 of the 0x10-byte slot in [entrants_system + 0x298 + domain*0x10] {+0x8 begin, +0x10 end}. The record pointer goes back unchecked, so an empty slot is also null. Domain 0 holds the game's preloaded looks, which Ent_EntrantsSystem_ReplaceDriverCustomisation refuses to replace (status 5). Resolved through that function's call to it, because the bytes after the jmp are build-specific filler."
+  "evidence": "decomp:own disasm 0x14246d940-0x14246d945,0x14caf39c0-0x14caf3a3a;xref:0x14246fe34,0x1401aba61,0x1401abfef,0x1401b0fd9",
+  "notes": "Returns the look (driver customisation) record a packed look names, or null. packed_look = {u8 domain at +0, u16 look stat id at +2}. 5-byte protector jmp to the body (0x14c7c73b0 on Steam 26566308): domain above 2, an empty domain or an id past the end gives null; otherwise the record at +8 of the 0x10-byte slot in [entrants_system + 0x298 + domain*0x10] {+0x8 begin, +0x10 end}. The record pointer goes back unchecked, so an empty slot is also null. Domain 0 holds the game's preloaded looks, which Ent_EntrantsSystem_ReplaceDriverCustomisation refuses to replace (status 5). Resolved through that function's call to it, because the bytes after the jmp are build-specific filler. Nothing else calls or inlines the body, so a wrap on the thunk sees every lookup made through it, Game_Entrants_GetDriverCustomisationByEntrantIdx (0x14024c370) included."
  },
  "signature": {
   "id": "wearables.get_driver_customisation_thunk",

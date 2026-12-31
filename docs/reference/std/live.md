@@ -734,6 +734,10 @@ With `SWOFTY_TELEMETRY_VERIFY=1` the core also logs each value once the two agre
 
 `live::overtake_active(c)` says whether a car is running 2026 Overtake Mode, for the player and AI cars. It reads the byte the game's UDP packets send, from the game's memory, so it needs no UDP output; it has not been tried in the game.
 
+## Driver looks
+
+`Wear_Get_DriverCustomisation_Thunk` (`<swofty/game.hpp>`, experimental) returns the loaded look a packed look names, or null: pass the entrants system and a pointer to `{u8 domain, u8, u16 look stat id}`. Domain 0 holds the game's preloaded looks. A `DriverCustomisationRecord` gives the `helmet` item key and the record's own packed `look`; the game owns it and it holds pointers, so never copy one by value. Every caller of the lookup goes through this function, so a wrap on it sees them all. Nothing here has been tried in game.
+
 ## Not read yet
 
 Boost state, the per-car active aero mode bits, the other car setup values and tyre surface temperatures have no source in the live state. `SWOFTY_LIVE_HAVE_BOOST` and `_AERO_MODE` are declared so the structs stay stable when they land and stay clear until then; straight mode is read through `straight_mode_*` above. The session time left and the race lap count read from memory on Steam 26566308 and from UDP elsewhere; DRS allowed, the pit limiter and the identity fields read from UDP (above).
