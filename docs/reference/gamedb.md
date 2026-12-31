@@ -10,6 +10,7 @@
 | [Tools](/reference/gamedb/tools) | The formats crate, the launcher's database stage, the Python tools |
 | [Table catalogue](/reference/gamedb/catalogue) | Every table family with row counts and scope (generated) |
 | [Key schema](/reference/gamedb/schema) | Fields, types and examples for the main tables (generated) |
+| [Career money tables](/reference/gamedb/career-money-tables) | Start money, budgets, sponsor and contract money, team renown and driver recognition, with the stock values |
 
 To change the database from an addon, follow [Game database](/reference/data/database); [Database operations](/reference/ops/database) lists every operation.
 

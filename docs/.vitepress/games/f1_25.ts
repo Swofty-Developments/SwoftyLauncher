@@ -321,6 +321,7 @@ export default {
                 { text: "Tools", link: "/reference/gamedb/tools", icon: "file" },
                 { text: "Table catalogue", link: "/reference/gamedb/catalogue", icon: "file" },
                 { text: "Key schema", link: "/reference/gamedb/schema", icon: "file" },
+                { text: "Career money tables", link: "/reference/gamedb/career-money-tables", icon: "file" },
               ],
             },
             { text: "ERP archives", link: "/reference/erp", icon: "file" },
