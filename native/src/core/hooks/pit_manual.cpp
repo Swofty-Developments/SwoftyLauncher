@@ -42,7 +42,13 @@ namespace {
 namespace mem = swofty::mem;
 
 Table table;
-Owners owners;
+// Never destroyed, and made on first use: the units' initializers run in a fixed order.
+Owners &owners()
+{
+    static auto *all = new Owners;
+    return *all;
+}
+
 // Where the lane keeps each car's status, as last seen at a change of it.
 std::atomic<uintptr_t> slots[CARS];
 thread_local bool status_changing_here = false;
@@ -106,7 +112,7 @@ std::optional<bool> player_has(uint32_t car)
 void apply_status(uint32_t car, uint32_t status)
 {
     auto drop = [car] {
-        std::string addon = owners.sweep(table, car, [](const std::string &a) { return settings_addon_on(a.c_str()); });
+        std::string addon = owners().sweep(table, car, [](const std::string &a) { return settings_addon_on(a.c_str()); });
         if (!addon.empty())
             swofty::log("[pit manual] car %u: the settings of %s are cleared, as it is off or has crashed", car, addon.c_str());
     };
@@ -375,7 +381,7 @@ int set_manual_stop(uint32_t car, uint32_t on, uint32_t minigame)
             return r;
     }
     bool before = table.requested(car);
-    owners.manual(car, on ? asking(__builtin_return_address(0)) : std::string());
+    owners().manual(car, on ? asking(__builtin_return_address(0)) : std::string());
     table.set_manual(car, on != 0, Minigame(minigame));
     if (before != (on != 0))
         swofty::log("[pit manual] car %u: manual pit stop %s%s", car, on ? "on" : "off",
@@ -391,7 +397,7 @@ int set_release(uint32_t car, uint32_t release)
         if (int r = refuse_or_install(car); r != SWOFTY_ASSET_OK)
             return r;
     }
-    owners.release(car, release ? asking(__builtin_return_address(0)) : std::string());
+    owners().release(car, release ? asking(__builtin_return_address(0)) : std::string());
     table.set_release(car, Release(release));
     return SWOFTY_ASSET_OK;
 }
@@ -423,7 +429,7 @@ void on_status(uint32_t car, uint32_t status, uintptr_t slot)
     apply_status(car, status);
 }
 
-void addon_faulted(const std::string &addon) { owners.faulted(addon); }
+void addon_faulted(const std::string &addon) { owners().faulted(addon); }
 
 void session_ended()
 {
