@@ -73,7 +73,7 @@ Eight tracks have a `WorldLightMap`: Abu Dhabi, Bahrain, Jeddah, Las Vegas, Losa
 
 | Value | What the name says | Stock values |
 |---|---|---|
-| `light map` | The picture, `world_space_light_map_d.dds` of the track | Own picture per track |
+| `light map` | The picture, `world_space_light_map_d.dds` of the track. Monaco's is `ws_lightmap.dds` | Own picture per track |
 | `min X`, `min Y`, `max X`, `max Y` | The area of the world the picture covers, in metres | For example -861, -583 to 792, 512 in Singapore |
 | `illumination level` | Strength of the light | 1. Jeddah 1.5, Las Vegas 0.6 |
 | `night light intensity` | Strength at night | 35 in Jeddah, Las Vegas and Madrid, 20 in Abu Dhabi, 0.5 in Singapore |
