@@ -28,6 +28,8 @@ const OURS_TITLE: &str = "An earlier session was not put back";
 pub(crate) enum Edited {
     NotStock(stock::Report),
     Leftovers(Blocked),
+    /// Why the restore of an unfinished session at launcher start did not finish.
+    Unfinished(String),
 }
 
 impl Edited {
@@ -35,16 +37,17 @@ impl Edited {
         match self {
             Self::NotStock(r) => r.files.clone(),
             Self::Leftovers(b) => b.files.iter().map(|f| f.path.clone()).collect(),
+            Self::Unfinished(_) => Vec::new(),
         }
     }
 
     fn leftovers(&self) -> bool {
-        matches!(self, Self::Leftovers(_))
+        matches!(self, Self::Leftovers(_) | Self::Unfinished(_))
     }
 
-    /// Whether the files in the way are all in Swofty's own folder.
+    /// Whether all that is in the way is Swofty's own.
     fn ours(&self) -> bool {
-        matches!(self, Self::Leftovers(b) if b.ours())
+        matches!(self, Self::Leftovers(b) if b.ours()) || matches!(self, Self::Unfinished(_))
     }
 
     fn missing(&self) -> Option<stock::Fix> {
@@ -56,6 +59,10 @@ impl Edited {
 
     fn why(&self, repair: &Repair) -> String {
         match self {
+            Self::Unfinished(why) => format!(
+                "An earlier Swofty session ended without putting the F1 25 folder back, and putting it back \
+                 just now did not finish: {why}. Close F1 25, then use Restore game folder below."
+            ),
             Self::NotStock(r) if r.missing => {
                 let (gone, them) = match r.files.len() {
                     1 => ("1 game file is".to_owned(), "it"),
@@ -488,7 +495,7 @@ impl Shell {
                         .pt(px(2.))
                         .child(illustration(p))
                         .child(heading(&edited, &repair, p))
-                        .child(files_box(&edited, p))
+                        .when(!edited.files().is_empty(), |d| d.child(files_box(&edited, p)))
                         .child(steps(&edited, &repair, p)),
                 )
                 .footer(footer(
@@ -592,6 +599,16 @@ mod tests {
             why.starts_with("1 game file was changed outside Swofty and 2 game files are missing"),
             "{why}"
         );
+    }
+
+    #[test]
+    fn a_restore_that_did_not_finish_offers_restore_game_folder() {
+        let stuck = Edited::Unfinished("version.dll is in use".into());
+        let r = repair(Source::Steam);
+        assert_eq!(stuck.title(), OURS_TITLE);
+        assert!(stuck.leftovers() && stuck.ours());
+        assert_eq!(stuck.open(&r), None);
+        assert!(stuck.why(&r).contains("version.dll is in use"));
     }
 
     fn leftovers() -> Edited {

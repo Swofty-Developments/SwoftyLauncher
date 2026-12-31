@@ -1,3 +1,4 @@
+use crate::dialogs::game_edited::Edited;
 use crate::features::browser::Browser;
 use crate::features::multiplayer::kept_line;
 use crate::services::game::{self};
@@ -159,7 +160,7 @@ impl Shell {
         let scaling = crate::shell::ui_mode::Scaling::new(&config, window, cx);
         let prefs = crate::shell::prefs::Prefs::from_config(&config);
         Self::guard_close(window, cx);
-        Self::recover_in_background(&store, prefs.clear_old_session_logs, cx);
+        Self::recover_in_background(&store, prefs.clear_old_session_logs, window, cx);
         let poll = Self::poll_game(window, cx);
         Self::rediscover_periodically(cx);
         let live = Self::poll_live(cx);
@@ -443,21 +444,40 @@ impl Shell {
         });
     }
 
-    fn recover_in_background(store: &Store, clear_old_session_logs: bool, cx: &mut Context<Self>) {
+    fn recover_in_background(
+        store: &Store,
+        clear_old_session_logs: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let stale = store.clone();
-        cx.background_executor()
-            .spawn(async move {
-                match game::recover_stale(&stale) {
-                    Ok(lines) => lines.iter().for_each(|l| eprintln!("swofty-launcher: {l}")),
-                    Err(e) => eprintln!("swofty-launcher: could not check for an unfinished session: {e}"),
-                }
-                game::vault_at_start(&stale);
-                swofty_core::games::f1_manager_24::tracks::careers::remove_leftovers(&stale.root);
-                if clear_old_session_logs {
-                    crate::features::settings::clear_logs_at_start(&stale.root);
+        cx.spawn_in(window, async move |this, cx| {
+            let stuck = cx
+                .background_executor()
+                .spawn(async move {
+                    let stuck = restore_unfinished(&stale);
+                    game::vault_at_start(&stale);
+                    swofty_core::games::f1_manager_24::tracks::careers::remove_leftovers(&stale.root);
+                    if clear_old_session_logs {
+                        crate::features::settings::clear_logs_at_start(&stale.root);
+                    }
+                    stuck
+                })
+                .await;
+            let Some(why) = stuck else {
+                return;
+            };
+            this.update_in(cx, |s, window, cx| {
+                // A Play pressed in the meantime restores the game folder itself.
+                if s.launching.launch.is_none() && s.launching.game_edited.is_none() {
+                    s.launching.game_edited = Some(Edited::Unfinished(why));
+                    s.show_game_edited(window, cx);
+                    cx.notify();
                 }
             })
-            .detach();
+            .ok();
+        })
+        .detach();
     }
 
     fn poll_game(window: &mut Window, cx: &mut Context<Self>) -> Task<()> {
@@ -639,4 +659,23 @@ pub(crate) fn asked_page() -> Option<String> {
         return swofty_core::catalog::shares::link_arg(args);
     }
     swofty_core::platform::run_as_admin::open_arg(args)
+}
+
+/// Restores what an unfinished session left, and says why when some of it stays.
+fn restore_unfinished(store: &Store) -> Option<String> {
+    let log = |line: &str| crate::app::app_log::scrubbed(&format!("[restore] {line}"));
+    match game::recover_stale(store) {
+        Ok(done) => {
+            if let Some(why) = done.skipped {
+                log(&format!("an unfinished session was left as it is: {why}"));
+            }
+            done.lines.iter().for_each(|l| log(l));
+            done.stuck.iter().for_each(|l| log(&format!("not put back: {l}")));
+            (!done.stuck.is_empty()).then(|| done.stuck.join("\n"))
+        }
+        Err(e) => {
+            log(&format!("could not restore after an unfinished session: {e}"));
+            swofty_core::game_folder::recovery::session_left_open(&store.root).then_some(e)
+        }
+    }
 }
