@@ -26,7 +26,7 @@ armed [replay] page write guard armed: a replay page written again waits for the
 [hook leverage_event]
 off [career] leverage event guard off (SWOFTY_LEVERAGE_EVENT_GUARD=%s)
 failed [career] leverage event guard: the hook failed: %s
-armed [career] leverage event guard armed: a leverage entry whose event is not on the season's calendar list is skipped instead of walking off the list
+armed [career] leverage event guard armed: a leverage entry whose driver is not among the career's entrants is skipped instead of walking off the list
 
 [hook phys_freed_body]
 off [physics] freed body guard off (SWOFTY_PHYS_FREED_BODY_GUARD=%s)
@@ -233,6 +233,11 @@ off [ai] corner marker guard off (SWOFTY_AI_CORNER_MARKER_GUARD=%s)
 unresolved [ai] corner marker guard off: needs Ai_TrackLine_FindSideMarkerInCorner, which this build does not resolve
 armed [ai] corner marker guard armed: a car whose corner start line or its marker is missing gets no side marker inside that corner
 not_installed [ai] corner marker guard did not install (see the [core] lines)
+
+[hook decal_body]
+off [session] decal material guard off (SWOFTY_DECAL_BODY_GUARD=%s)
+failed [session] decal material guard: the hook failed: %s
+armed [session] decal material guard armed: a car whose decal material is not found is looked up again, then goes on without its baked decals
 
 [hook race_event_car]
 off [session] race control car guard off (SWOFTY_RACE_CONTROL_NO_CAR_GUARD=%s)

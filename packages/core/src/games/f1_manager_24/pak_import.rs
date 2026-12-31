@@ -26,6 +26,10 @@ pub const ID_PREFIX: &str = "local.";
 /// How many folders down an archive or folder may hold a set.
 const DEPTH: usize = 6;
 
+/// How many folders down the other files' names are still read, to tell a script mod by them: one that mirrors the
+/// game's folder puts them under `<name>/F1Manager24/Binaries/Win64/ue4ss/Mods/<mod>/Scripts`.
+const NAME_DEPTH: usize = 12;
+
 /// The game's own folders a mounted file has to be under for the game to find it.
 const ROOTS: [&str; 2] = ["f1manager24/", "engine/"];
 
@@ -332,11 +336,16 @@ fn collect(
             continue;
         }
         if path.is_dir() {
-            if depth < DEPTH {
+            if path.file_name().is_some_and(|n| n.eq_ignore_ascii_case("ue4ss")) {
+                others.push("ue4ss/".into());
+            }
+            if depth < NAME_DEPTH {
                 collect(&path, depth + 1, files, others, texts);
             }
         } else if is_loose(&path) {
-            files.push(path);
+            if depth <= DEPTH {
+                files.push(path);
+            }
         } else {
             if is_readme(&path) {
                 texts.push(path.clone());
@@ -615,7 +624,12 @@ impl Ids {
             store: store.map(Path::to_path_buf),
             ledger: store.map(track_pack::Ledger::load).unwrap_or_default(),
             used: store.map_or_else(BTreeMap::new, |s| {
-                track_pack::used_ids(&s.join(crate::games::store::ADDONS_DIR))
+                let mut used = track_pack::used_ids(&s.join(crate::games::store::ADDONS_DIR));
+                for (key, id) in crate::games::f1_manager_24::tracks::ids::Known::at(s).store {
+                    let owner = key.split_once('/').map_or(key.as_str(), |k| k.0).to_owned();
+                    used.entry(id).or_insert(owner);
+                }
+                used
             }),
             taken: Default::default(),
         }
@@ -838,7 +852,7 @@ fn adopt_with(
     if sets.is_empty() {
         return match script_mod(&others) {
             true => Err(Error::Other(format!(
-                "{} is a script mod (UE4SS or a Lua mod with its own installer), not pak files. The launcher imports .pak, .utoc and .ucas sets only",
+                "{} is a script mod (UE4SS or a Lua mod with its own installer), not pak files. The launcher imports .pak, .utoc and .ucas sets only. Install a mod like this by hand, the way its maker describes",
                 label.unwrap_or("it")
             ))),
             false => Ok(Vec::new()),
@@ -1314,7 +1328,28 @@ mod tests {
     }
 
     #[test]
-    fn an_archive_of_nothing_the_game_takes_keeps_its_old_error_and_a_7z_says_so() {
+    fn a_script_mod_laid_out_like_the_games_folder_is_named_as_one() {
+        let d = Dir::new("deep-script");
+        let store = Store::new(&d.sub("data"));
+        let mods = "DynamicWeather_1.1/F1Manager24/Binaries/Win64/ue4ss/Mods/Weather";
+        for (n, file) in ["Scripts/main.lua", "dlls/main.dll"].iter().enumerate() {
+            let zip = d.0.join(format!("DynamicWeather_{n}.zip"));
+            let entry = format!("{mods}/{file}");
+            zip_of(&zip, &[(entry.as_str(), vec![1; 4])]);
+            let why = store
+                .install(&zip)
+                .into_iter()
+                .next()
+                .unwrap()
+                .unwrap_err()
+                .to_string();
+            assert!(why.contains("is a script mod"), "{why}");
+            assert!(why.contains("by hand, the way its maker describes"), "{why}");
+        }
+    }
+
+    #[test]
+    fn an_archive_of_nothing_the_game_takes_says_what_it_looks_for_and_a_7z_says_so() {
         let d = Dir::new("nothing");
         let store = Store::new(&d.sub("data"));
         let zip = d.0.join("readme.zip");
@@ -1326,7 +1361,10 @@ mod tests {
             .unwrap()
             .unwrap_err()
             .to_string();
-        assert!(why.contains("has no swofty.json"), "{why}");
+        assert!(
+            why.contains("has no .pak, .utoc or .ucas files and no swofty.json"),
+            "{why}"
+        );
         let seven = d.0.join("mod.7z");
         std::fs::write(&seven, b"7z").unwrap();
         let why = store
@@ -1486,6 +1524,7 @@ mod tests {
 
     #[test]
     fn a_circuit_imported_again_keeps_its_id_and_another_gets_its_own() {
+        crate::games::f1_manager_24::native::switch_api_on_for_test();
         let d = Dir::new("again");
         let store = Store::new(&d.sub("data"));
         let one = d.sub("one/~Sepang30");
@@ -1502,6 +1541,15 @@ mod tests {
             .unwrap()
             .unwrap();
         let sepang = id_of(&first);
+        let settle = || {
+            use crate::games::f1_manager_24::build::{
+                addons::{Folder, Source},
+                records::Schemas,
+            };
+            Folder::new(&d.0.join("data")).track_ids(&Schemas::built_in());
+            crate::games::f1_manager_24::tracks::ids::Known::at(&store.dir).store
+        };
+        assert_eq!(settle().into_values().collect::<Vec<_>>(), [sepang as u32]);
         store.uninstall(&first.manifest.id).unwrap();
         let second = store
             .install(&d.0.join("two"))
@@ -1519,6 +1567,8 @@ mod tests {
             .unwrap();
         assert_eq!(id_of(&back), sepang);
         assert_eq!(store.on().len(), 2);
+        let given: std::collections::BTreeSet<u32> = settle().into_values().collect();
+        assert_eq!(given, [sepang as u32, istanbul as u32].into());
     }
 
     #[test]

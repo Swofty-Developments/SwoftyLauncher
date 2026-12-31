@@ -388,6 +388,9 @@ impl Pipeline<'_, '_> {
                         crate::row_ids::ALIASES_FILE
                     ));
                 }
+                if let Some((rel, src)) = crate::row_ids::write_spare_ids(&built.overlay, &edits.spare_ids)? {
+                    built.plan.loader.insert(rel, src);
+                }
                 if let Some(ids) = lent_ids
                     .as_ref()
                     .and_then(|l| l.room_stat_ids(run.order))

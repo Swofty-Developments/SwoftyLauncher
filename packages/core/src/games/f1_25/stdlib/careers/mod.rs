@@ -25,7 +25,8 @@ mod sponsors;
 
 pub use calendar::{CareerRounds, MissingRound, Round, Why};
 pub use index_file::{
-    data_path, forget, keep, kept_ids, migrate, parse, read, rename_profile, replace_profile, sync,
+    addons_in_use, data_path, forget, keep, kept_ids, migrate, parse, read, rename_profile, replace_profile,
+    sync,
 };
 pub use list::{
     ListSave, READY as SEVERITY_READY, ResumeRow, RowAddon, UNOWNED_TEXT, VERSION as SEVERITY_VERSION,
@@ -34,7 +35,7 @@ pub use list::{
 pub use play::{
     dates_line, in_save_of, look_line, missing, missing_looks, needing, play_line, stop_line, unowned_line,
 };
-pub use record::{lost_cars, record_cars, record_session, refresh_versions};
+pub use record::{Built, lost_cars, record_cars, record_session, refresh_versions};
 pub use resume::{
     CareerNeeds, MissingRows, ResumeNeed, RowSet, given_suffixes, mark_missing_modes, mark_unowned_modes,
     mode_owners, mode_suffix, of_profile, resume_needs, session_needs, unowned_mode,

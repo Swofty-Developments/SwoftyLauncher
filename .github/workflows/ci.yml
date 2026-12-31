@@ -32,6 +32,7 @@ jobs:
       contribution: ${{ steps.contribution.outputs.only }}
       compat: ${{ steps.scope.outputs.all == 'true' || steps.filter.outputs.compat == 'true' }}
       overcooked-2: ${{ steps.scope.outputs.all == 'true' || steps.filter.outputs.overcooked-2 == 'true' }}
+      tools: ${{ steps.scope.outputs.all == 'true' || steps.filter.outputs.tools == 'true' }}
     steps:
       # GitHub lists at most 3,000 of a pull request's files, in path order, so the filter would miss every area
       # whose files come after the first 3,000 (a bulk change to re/bindings hides templates/ and tools/). A pull
@@ -106,6 +107,8 @@ jobs:
               - native/**
               - re/**
               - addons/*/native/**
+              - templates/hud-dial/native/**
+              - templates/f1m-native-addon/src/**
               - packages/sdk/**
               - tools/pack_addon.py
               - tools/rtassets.py
@@ -152,6 +155,9 @@ jobs:
             compat:
               - *always
               - tools/compat/**
+            tools:
+              - *always
+              - tools/**
             # Swofty Core for Overcooked 2 (C#) and the addon templates that build against it.
             overcooked-2:
               - *always
@@ -415,6 +421,9 @@ jobs:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
           require-lockfile: true
 
+      - name: Helper tests
+        run: node --test docs/tests/*.test.mjs
+
       - name: Build
         run: pnpm --filter @f1modmanager/docs docs:build
 
@@ -488,6 +497,22 @@ jobs:
       - run: python3 -m unittest discover -s tools/tests -p 'test_cdn_publish.py'
       - run: python3 -m unittest discover -s tools/tests -p 'test_map_check.py'
       - run: python3 -m unittest discover -s tools/tests -p 'test_pack_addon.py'
+      - run: .github/runners/apt-install.sh python3-numpy
+      - run: python3 -m unittest discover -s tools/tests -p 'test_track_check*.py'
+
+  # Every test of tools/ and tools/f1m-ue, on made-up files: none needs a game install. tools/compat and tools/std
+  # have jobs of their own.
+  tool-tests:
+    name: Tool tests
+    needs: changes
+    if: needs.changes.outputs.tools == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: .github/runners/apt-install.sh python3-numpy
+      - run: python3 -m unittest discover -s tools/tests
+      - run: python3 -m unittest discover -s tools/f1m-ue
 
   # The binding generator, capture and verifier tests use only the standard library. A job of their own reports
   # them apart from the native build and tests.
@@ -565,7 +590,8 @@ jobs:
               fi
               sudo dpkg --add-architecture i386 && .github/runners/apt-install.sh wine64 wine xvfb
             } 2>&1 | while IFS= read -r line; do printf '%(%T)T %s\n' -1 "$line"; done > "$RUNNER_TEMP/wine-install.log"
-            echo "${PIPESTATUS[0]}" > "$RUNNER_TEMP/wine-install.status"
+            echo "${PIPESTATUS[0]}" > "$RUNNER_TEMP/wine-install.status.tmp"
+            mv "$RUNNER_TEMP/wine-install.status.tmp" "$RUNNER_TEMP/wine-install.status"
           ) &
 
       # The native tests run side by side, and the stock xvfb-run -a can give two calls started together the
@@ -704,7 +730,7 @@ jobs:
         if: matrix.part != 'host'
         timeout-minutes: 10
         run: |
-          while [ ! -f "$RUNNER_TEMP/wine-install.status" ]; do sleep 2; done
+          while [ ! -s "$RUNNER_TEMP/wine-install.status" ]; do sleep 2; done
           cat "$RUNNER_TEMP/wine-install.log"
           df -h /
           status=$(cat "$RUNNER_TEMP/wine-install.status")

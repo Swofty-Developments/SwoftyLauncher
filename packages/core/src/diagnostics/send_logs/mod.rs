@@ -11,6 +11,7 @@ mod addons;
 pub mod automatic;
 mod collect;
 mod crashes;
+pub(crate) mod decals;
 mod f1_manager_24;
 mod files;
 mod hud;
@@ -22,6 +23,7 @@ mod redact;
 mod summary;
 mod system;
 pub mod upload;
+pub(crate) mod user_folder;
 
 pub use automatic::{Automatic, Outcome, RoomRun};
 pub use collect::newest_sessions;

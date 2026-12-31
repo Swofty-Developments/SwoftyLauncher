@@ -88,6 +88,13 @@
 [career] setup steps guard off: needs %s, which this build does not resolve
 [career] setup steps guard off: the code for a step with no label is not where %s was proven to have it
 
+[log career/contract_talks_guard.cpp]
+[career] %s%s
+[career] contract talks guard: the hook failed: %s
+[career] contract talks guard off (SWOFTY_CONTRACT_TALKS_GUARD=%s)
+[career] contract talks guard off: needs %s, which this build does not resolve
+[career] contract talks guard armed: a contract card whose driver the career's entrant list does not hold is left empty instead of faulting
+
 [log career/cutscene_car_guard.cpp]
 [cutscene] %s is not loaded; its driver keeps the parts it was spawned with%s
 
@@ -190,6 +197,7 @@
 [career] resume screen: row %zu: before the continue screen opens, the wizard data group was %s, set to %s (suffix %s); the screen's save lookup reads it
 
 [log career/rnd_suppliers_guard.cpp]
+[rnd] load: %s, %d tree(s) of %d: team %d + supplier %d rows (%s)
 [rnd] %s, vehicle %u (engine %s): %d team + %d supplier rows pass %d per tree (%d tree(s) of 384); each tree keeps %d rows with suppliers %s; left out of this team's trees: %s
 [rnd] %s: the team's own supplier rows do not all fit %d per tree; a supplier of engine %s stays out
 [rnd] %s: the team tree %s alone has %d rows, more than %d per tree; the game's R&D lists can still overflow
@@ -624,6 +632,10 @@
 [log session/pit_route_guard.cpp]
 [session] pit stop route: the finish line lies inside it, so %.0f m to the pit entry and %.0f m from the pit exit became %.0f m and %.0f m%s
 [session] pit stop route guard off: needs %s, which this build does not resolve
+
+[log session/decal_body_guard.cpp]
+[session] decal material guard: %s %u for car %u, livery %u, material '%s', +0x1e8 0x%llx, handle+0x28 0x%llx, My Team vehicle rows: %s, career: %s%s
+[session] decal material guard off: the decal service's material wait is not as it was proven to be on this build
 
 [log session/race_event_car_guard.cpp]
 [session] race control: skipped event type 0x%02x for vehicle 255, which is no car%s%s

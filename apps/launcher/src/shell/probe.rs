@@ -12,6 +12,7 @@ use swofty_core::game_folder::busy::Busy;
 use swofty_core::game_folder::recovery::{self, Blocked};
 use swofty_core::platform::process::GameProcess;
 use swofty_core::session::SessionRecord;
+use swofty_core::session::frozen::Frozen;
 
 use super::host::Host;
 use super::launch_alerts::{
@@ -28,7 +29,7 @@ pub(crate) struct GameWatch {
     pub(crate) rediscover: bool,
     pub(crate) processes: Vec<GameProcess>,
     /// The running game has frozen, which the status strip says until it draws again or closes.
-    pub(crate) frozen: bool,
+    pub(crate) frozen: Option<Frozen>,
     /// The running game still loads and Windows marks its window as not responding.
     pub(crate) loading_silent: bool,
     pub(crate) owners: Vec<Owner>,
@@ -46,7 +47,7 @@ impl GameWatch {
             detected: false,
             rediscover: true,
             processes: Vec::new(),
-            frozen: false,
+            frozen: None,
             loading_silent: false,
             owners: Vec::new(),
             session: None,
@@ -341,6 +342,14 @@ impl Shell {
             crate::app::app_log::note(&format!("play: {text}"));
             let note = Notification::warning(text)
                 .title(crate::services::play_checks::left_out_db_title())
+                .autohide(false);
+            self.addons.toasts.push(note);
+        }
+        let game = self.game.install.as_ref().map(|i| i.dir.clone());
+        if let Some(text) = game.and_then(|g| self.launching.stock_cars_warning(&self.store, &g)) {
+            crate::app::app_log::note(&format!("play: {text}"));
+            let note = Notification::warning(text)
+                .title(crate::services::play_checks::stock_cars_title())
                 .autohide(false);
             self.addons.toasts.push(note);
         }

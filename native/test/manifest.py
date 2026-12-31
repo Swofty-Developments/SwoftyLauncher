@@ -135,6 +135,9 @@ UNITS = [
     Unit('heap_sizes', 'Heap size table unit test'),
     Unit('hud_leaves', 'HUD leaf table unit test'),
     Unit('hud_osd', 'HUD runtime headers test'),
+    Unit('hud_driver_padding', 'HUD driver code fallback for a padded name unit test'),
+    Unit('hud_sample_window', 'HUD sample window clock rewind unit test'),
+    Unit('overlay_overshoot', 'Overlay straight Bezier reversal unit test'),
     Unit('career_calendar', 'Data career calendar and ratings plan unit test'),
     Unit('hub_calendar', 'Career hub calendar diagnostic unit test'),
     Unit('time_advance', 'Stopped time advance log unit test'),
@@ -152,6 +155,7 @@ UNITS = [
     Unit('native_ref', 'Streamline native interface reference unit test'),
     Unit('net_trace_buffer', 'Socket trace line buffer unit test'),
     Unit('my_team_adopt', 'My Team adoption line-up plan unit test'),
+    Unit('my_team_info', 'My Team team record unit test'),
     Unit('my_team_season_move', 'My Team season-end driver move guard unit test'),
     Unit('my_team_switch', 'My Team Team Principal move unit test'),
     Unit('myteam_partrates', 'My Team part rates guard unit test'),
@@ -266,6 +270,7 @@ UNITS = [
          args=['../../apps/launcher/assets/fonts/DejaVuSans.ttf', 'fonts/swofty-test-cff.otf'],
          inputs=['../apps/launcher/assets/fonts/DejaVuSans.ttf', 'test/fonts/*.otf']),
     Unit('overlay_setup_times', 'Overlay renderer setup times line unit test'),
+    Unit('overlay_slots', 'Overlay renderer command list slot choice unit test'),
     Unit('lang_scope', 'String scope unit test'),
     Unit('f1_world_logic', 'F1 World list append logic unit test'),
     Unit('tile_image', 'ui.tile image template and leaf choice unit test'),
@@ -309,6 +314,7 @@ UNITS = [
     Unit('tt_loaded', 'Time Trial loaded list board and team label unit test'),
     Unit('tt_blocked', 'Time Trial blocked without the integrity module unit test'),
     Unit('off_thread', 'Disk work off the game thread unit test'),
+    Unit('write_queue', 'Background file writes unit test'),
     Unit('tyre_curve', 'Tyre curve guard unit test'),
     Unit('tow_pass', 'Slipstream pass for large grids unit test'),
     Unit('anim_clip_time', 'Anim clip time guard unit test'),
@@ -324,6 +330,8 @@ UNITS = [
     Unit('ui_root_children', 'UI root children guard unit test'),
     Unit('penalty_car', 'Penalty car guard unit test'),
     Unit('race_event_car', 'Race control car guard unit test'),
+    Unit('contract_talks', 'Contract talks guard unit test'),
+    Unit('decal_body', 'Decal material guard unit test'),
     Unit('career_steps', 'Career setup steps guard unit test'),
     Unit('track_limit', 'Track limit guard unit test'),
     Unit('mfd_pip', 'MFD page pip guard unit test'),
@@ -347,6 +355,7 @@ UNITS = [
     Unit('vehicle_override', 'Vehicle override (team.vehicle_override) unit test'),
     Unit('calendar_track', 'Career calendar track guard unit test'),
     Unit('car_category', 'Car category boxes unit test', 'zig'),
+    Unit('lobby_loop', 'Lobby scenario loop log unit test', 'zig'),
     Unit('node_ref', 'ui::set_ref node handle link and release unit test', 'zig'),
     Unit('save_splice', 'Save splice unit test', 'zig'),
     Unit('career_saves', 'Career saves index unit test', 'zig'),
@@ -364,6 +373,7 @@ UNITS = [
     Unit('hw_settings', 'Hardware settings probe unit test', 'zig'),
     Unit('pacing_logic', 'Frame pacing logic unit test'),
     Unit('state_logic', 'State folder unit test', 'zig'),
+    Unit('log_scrub', 'Loader log user folder unit test', 'zig'),
     Unit('udp_ids', 'UDP id rewrite unit test', 'zig'),
     Unit('iat_scan', 'Protected exe pointer table scan unit test', 'zig'),
     Unit('udp_telemetry', 'UDP telemetry feed fill unit test', 'zig'),
@@ -465,7 +475,7 @@ JSON_FLAGS = ['-std=c++23', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-nullabil
 F1M_FLAGS = ['-std=c++23', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-nullability-completeness', SDK, '-Iinclude',
              '-Isrc/loader', '-If1m/common', '-If1m/core']
 F1M_PORTABLE = [f'f1m/core/{f}.cpp' for f in ('abi', 'arm', 'bridge', 'capabilities', 'car_setup', 'career', 'conflicts', 'core', 'crash', 'database', 'events', 'feedback', 'frame_limit', 'grid', 'gui', 'guard', 'humans', 'knowledge', 'laps', 'live', 'load',
-                                             'looks', 'looks_guard', 'log', 'net', 'orders', 'practice', 'queue', 'race', 'race_rules', 'recording', 'replay', 'restart', 'sites', 'state', 'status', 'stints', 'ue', 'weather', 'ws')]
+                                             'looks', 'looks_guard', 'log', 'mixin', 'net', 'orders', 'plugins', 'practice', 'queue', 'race', 'race_rules', 'recording', 'replay', 'restart', 'sites', 'state', 'status', 'stints', 'ue', 'ue_table', 'weather', 'ws')]
 F1M_CORE = Objects(F1M_PORTABLE, F1M_FLAGS)
 F1M = [
     Program('f1m_gate_test', [Objects(['test/f1m/gate_test.cpp'], F1M_FLAGS)]),
@@ -486,6 +496,10 @@ F1M = [
     Program('f1m_race_rules_test', [Objects(['test/f1m/race_rules_test.cpp'], F1M_FLAGS), F1M_CORE]),
     Program('f1m_looks_guard_test', [Objects(['test/f1m/looks_guard_test.cpp'], F1M_FLAGS), F1M_CORE]),
     Program('f1m_crash_test', [Objects(['test/f1m/crash_test.cpp'], F1M_FLAGS), F1M_CORE]),
+    Program('f1m_ue_table_test', [Objects(['test/f1m/ue_table_test.cpp'], F1M_FLAGS), F1M_CORE]),
+    Program('f1m_mixin_test', [Objects(['test/f1m/mixin_test.cpp'], F1M_FLAGS), F1M_CORE]),
+    Program('pit_wall.dll', [Objects(['../templates/f1m-native-addon/src/plugin.cpp'],
+                                     ['-std=c++23', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-nullability-completeness', SDK], WINDOWS)], 'dll'),
     Program('swofty_std.dll', [Objects(F1M_PORTABLE + ['f1m/core/win.cpp', 'f1m/core/crash_win.cpp', 'f1m/core/exit_record_win.cpp'], F1M_FLAGS + ['-fms-extensions', '-isystem',
                                                                                         'third_party/safetyhook'], WINDOWS),
                                Objects(['third_party/safetyhook/safetyhook.cpp'], ['-std=c++23', '-O2', '-Ithird_party/safetyhook'],
@@ -566,6 +580,10 @@ SCRIPTS = [
     Script('sdk_headers', 'Standard library 1.6 headers compile test', ['{out}/sdk_headers_test'], cwd='test', programs=[
         Program('sdk_headers_test.exe', [Objects(['test/sdk_headers_test.cpp'], SDK_HEADERS_FLAGS, WINDOWS)]),
         Program('sdk_headers_test', [Objects(['test/sdk_headers_test.cpp'], SDK_HEADERS_FLAGS)])]),
+    Script('career_parts', 'Exported career struct walk unit test', ['{out}/career_parts_test'], cwd='test', programs=[
+        Program('career_parts_test', [Objects(['test/career_parts_test.cpp'],
+                                              ['-std=c++23', '-O1', '-Wall', '-Wextra', '-Werror', '-Wno-nullability-completeness',
+                                               '-Iinclude', SDK])])]),
     Script('sdk_api_c', 'Standard library C API compile test', ['{out}/sdk_api_c_test'], cwd='test', programs=[
         Program('sdk_api_c_test.exe', [Objects(['test/sdk_api_c_test.c'], SDK_C_FLAGS, WINDOWS)]),
         Program('sdk_api_c_test', [Objects(['test/sdk_api_c_test.c'], SDK_C_FLAGS)])]),
@@ -639,6 +657,8 @@ SCRIPTS = [
     Script('pdh', 'GPU Engine counter calls Wine test (pinned pdh.dll, faults kept)', ['bash', 'native/test/run_pdh_test.sh'], wine=True),
     Script('alog', 'Loader log writer Wine test (bursts, a drive that hangs once the writer runs, crash lines)', ['bash', 'native/test/run_alog_test.sh'], wine=True),
     Script('mem_pages', 'Memory page checks Wine test', ['bash', 'native/test/run_mem_pages_test.sh'], wine=True),
+    Script('write_behind', 'Write queue Win32 Wine test (loader lock check, append, hand-over cost)',
+           ['bash', 'native/test/run_write_behind_test.sh'], wine=True),
     Script('vq_answer', 'Short VirtualQuery answers Wine test', ['bash', 'native/test/run_vq_answer_test.sh'], wine=True),
     Script('phys_nonfinite_wine', "Physics non-finite log on the game's own code (each game image on disk; perf)",
            ['bash', 'native/test/run_phys_nonfinite_test.sh'], wine=True),

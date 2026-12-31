@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::times::{Times, times_of};
+
 /// An archive the archive cache keeps under its key, `<key[..2]>/<key>.erp`, with a record beside it of
 /// the size and CRC-32 it was kept with. The archive shares its inode with every file linked to it, so a
 /// write through any of those links changes the kept bytes too: it is linked out only while it still has
@@ -24,6 +26,41 @@ struct StoodIn {
     sum: Sum,
     /// What the kept archive was made by.
     made: String,
+    /// The times the archive had when a build last read it through and it had `sum`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    seen: Option<Times>,
+}
+
+impl StoodIn {
+    fn beside(path: &Path) -> Option<Self> {
+        let record = std::fs::read(path.with_extension("sum")).ok()?;
+        serde_json::from_slice(&record).ok()
+    }
+}
+
+/// A file linked to an archive of the cache, which had the size and checksum it was kept with then.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Linked {
+    /// Names the archive's bytes: the key it is kept under, which says what it was made from, its size and its checksum.
+    pub(crate) bytes: String,
+    times: Option<Times>,
+    len: u64,
+    /// The archive's own number on its volume, which another file in its place never has while the cache keeps it.
+    id: Option<(u64, u128)>,
+}
+
+impl Linked {
+    /// Whether `path`, with the size and times it has now, is still the file that was linked. Its number has to match
+    /// too: a file put in its place within one step of the clock can have the same times. One whose number can't be told
+    /// counts as another file. A write into the file itself with the same size and times goes unnoticed, but it would
+    /// change the archive in the cache too, which nothing may do.
+    pub(crate) fn untouched(&self, path: &Path, len: u64, now: Option<Times>) -> bool {
+        now.is_some()
+            && self.times == now
+            && self.len == len
+            && self.id.is_some()
+            && self.id == crate::platform::disk::file_id(path)
+    }
 }
 
 impl ArchiveEntry {
@@ -45,6 +82,23 @@ impl ArchiveEntry {
     /// kept with; false when there is none, its bytes changed or it cannot link.
     pub fn link_to(&self, out: &Path) -> bool {
         self.link_summed(out, sum)
+    }
+
+    /// [`ArchiveEntry::link_to`], saying what it linked.
+    pub(crate) fn link(&self, out: &Path) -> Option<Linked> {
+        let mut had = None;
+        let linked = self.link_summed(out, |path| {
+            had = sum(path);
+            had
+        });
+        let Sum { len, crc } = had.filter(|_| linked)?;
+        let key = self.path.file_stem()?.to_str()?;
+        Some(Linked {
+            bytes: format!("{key}|{len}|{crc}"),
+            times: times_of(out),
+            len,
+            id: crate::platform::disk::file_id(out),
+        })
     }
 
     /// [`ArchiveEntry::link_to`] with the size and checksum the archive has now from `sum`, which a caller that
@@ -72,6 +126,7 @@ impl ArchiveEntry {
         let stood_in = StoodIn {
             sum,
             made: made.to_owned(),
+            seen: None,
         };
         let record = path.with_extension("sum");
         let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
@@ -120,6 +175,26 @@ pub(crate) fn stands_in(path: &Path, made: &str, sum: impl FnOnce(&Path) -> Opti
     };
     let stood_in: Option<StoodIn> = serde_json::from_slice(&record).ok();
     Some(stood_in.is_some_and(|s| s.made == made && intact(path, s.sum, sum)))
+}
+
+/// The size and checksum of the archive at `path`, which [`ArchiveEntry::stand_in`] put there, without reading it: None
+/// unless [`mark_seen`] recorded that it had them and no write, link or replacement moved its times since.
+pub(crate) fn seen(path: &Path) -> Option<Sum> {
+    let stood_in = StoodIn::beside(path)?;
+    let unchanged = stood_in.seen.is_some() && stood_in.seen == times_of(path);
+    unchanged.then_some(stood_in.sum)
+}
+
+/// Records that the archive at `path` had its size and checksum while it had `times`, so [`seen`] knows them until
+/// those move. The archive goes to the disk first: after a power loss it could have the same times and other bytes.
+pub(crate) fn mark_seen(path: &Path, times: Times) {
+    let Some(mut stood_in) = StoodIn::beside(path) else {
+        return;
+    };
+    if crate::sync_file(path).is_ok() && times_of(path) == Some(times) {
+        stood_in.seen = Some(times);
+        crate::write_json_shared(&path.with_extension("sum"), &stood_in).ok();
+    }
 }
 
 pub(crate) fn sum(path: &Path) -> Option<Sum> {
@@ -178,6 +253,29 @@ pub(crate) fn kept_archives(dir: &Path) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn another_file_with_the_times_of_a_linked_one_is_not_taken_for_it() {
+        let dir = std::env::temp_dir().join(format!("swofty-archive-linked-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let written = dir.join("written.erp");
+        std::fs::write(&written, b"ring").unwrap();
+        let entry = ArchiveEntry::at(&dir.join("cache"), "ab12cd");
+        assert!(entry.keep(&written));
+        let out = dir.join("one.erp");
+        let linked = entry.link(&out).unwrap();
+        assert!(linked.untouched(&out, 4, linked.times));
+        assert!(!linked.untouched(&out, 5, linked.times), "another size");
+        assert!(!linked.untouched(&out, 4, None), "times that can't be told");
+        std::fs::remove_file(&out).unwrap();
+        std::fs::write(&out, b"king").unwrap();
+        assert!(
+            !linked.untouched(&out, 4, linked.times),
+            "within one step of the clock"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn a_kept_archive_links_out_only_while_it_has_the_size_and_checksum_it_was_kept_with() {

@@ -11,6 +11,7 @@ use swofty_core::platform::process::{GameProcess, game_processes};
 use swofty_core::platform::steam;
 use swofty_core::saves::plain::inject::Refused;
 use swofty_core::session::SessionRecord;
+use swofty_core::session::frozen::Frozen;
 use swofty_core::store::Store;
 
 use super::Copies;
@@ -18,12 +19,13 @@ use super::discovery::discover_all;
 use super::import_retry::retry_import;
 use super::restore::recover_stale;
 use super::vault_watch::watch_vault;
+use crate::app::app_log;
 
 pub struct Probe {
     pub install: Option<Copies>,
     pub processes: Vec<GameProcess>,
     /// The running game has drawn no frame for so long that the player is told it has frozen.
-    pub(crate) frozen: bool,
+    pub(crate) frozen: Option<Frozen>,
     /// The running game still loads and Windows marks its window as not responding.
     pub(crate) loading_silent: bool,
     /// F1 Manager 2024 is running; only looked for when `manager` was asked.
@@ -66,7 +68,7 @@ pub fn probe(
     Probe {
         install: rediscover.then(|| discover_all(store)),
         processes,
-        frozen: false,
+        frozen: None,
         loading_silent: false,
         manager_running,
         session: store.latest_session().map(|d| SessionRecord::read(&d)),
@@ -97,7 +99,7 @@ impl Probe {
     /// Looks whether the game that runs from `dir`, Play's copy, has frozen, or doesn't respond while it loads.
     pub(crate) fn look_for_freeze(mut self, dir: Option<&Path>) -> Self {
         let dir = dir.filter(|_| !self.processes.is_empty());
-        self.frozen = dir.is_some_and(swofty_core::session::frozen::game_frozen);
+        self.frozen = dir.and_then(swofty_core::session::frozen::game_frozen);
         self.loading_silent = dir.is_some_and(swofty_core::session::frozen::loading_silent);
         self
     }
@@ -110,8 +112,11 @@ pub(super) fn build_state(store: &Store) -> Option<Busy> {
     let live = Busy::live(&store.root);
     if live.is_none() {
         match recover_stale(store) {
-            Ok(lines) => lines.iter().for_each(|l| eprintln!("swofty-launcher: {l}")),
-            Err(e) => eprintln!("swofty-launcher: could not clean up an unfinished build: {e}"),
+            Ok(done) => done
+                .lines
+                .iter()
+                .for_each(|l| app_log::scrubbed(&format!("[restore] {l}"))),
+            Err(e) => app_log::scrubbed(&format!("[restore] could not clean up an unfinished build: {e}")),
         }
         if let Ok(Some(_lock)) = SessionLock::try_acquire(&store.root) {
             Busy::clear(&store.root);

@@ -30,7 +30,7 @@ pub(super) struct RowAt<'a> {
 
 impl Shell {
     pub(crate) fn section_page(&mut self, index: usize, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let Some(section) = self.library.sections.get(index) else {
+        let Some(section) = self.lib().sections.get(index) else {
             return div().into_any_element();
         };
         let (addon, id, title) = (
@@ -64,6 +64,14 @@ impl Shell {
         if id == crate::services::library::TRACKS_SECTION {
             actions.push(self.install_addon_button(cx).into_any_element());
         }
+        // Restart can't work without the program, so a failed helper also offers to download it again.
+        let failed = |n: &view::Notice| n.tone == view::Tone::Bad && n.action.is_some();
+        let lost = view
+            .notices
+            .iter()
+            .any(failed)
+            .then(|| self.lost_program(&addon))
+            .flatten();
         let notices: Vec<AnyElement> = view
             .notices
             .iter()
@@ -89,6 +97,11 @@ impl Shell {
                     )
                     .child(div().flex_1().min_w_0().text_color(p.text).child(n.text.clone()))
                     .children(n.action.as_ref().map(|b| self.button(&addon, &id, b, true, cx)))
+                    .children(
+                        lost.clone()
+                            .filter(|_| failed(n))
+                            .map(|version| self.reinstall_button(addon.clone(), version, cx)),
+                    )
                     .into_any_element()
             })
             .collect();
@@ -551,6 +564,29 @@ impl Shell {
         }
     }
 
+    /// The version to offer again when the addon's helper program is gone and the Addon Browser has it.
+    fn lost_program(&self, addon: &str) -> Option<semver::Version> {
+        let entry = self.lib().registry.get(addon)?;
+        let version = swofty_core::catalog::source::lost_program(&self.store, entry.addon.manifest())?;
+        self.browser.offers(addon, Some(&version)).then_some(version)
+    }
+
+    fn reinstall_button(
+        &self,
+        addon: String,
+        version: semver::Version,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        Button::new(SharedString::from(format!("reinstall-{addon}")))
+            .label(tr("Reinstall"))
+            .outline()
+            .tap_sm()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                crate::features::browser::Browser::enqueue_version(this, &addon, Some(&version), cx);
+            }))
+            .into_any_element()
+    }
+
     pub(crate) fn button(
         &self,
         addon: &str,
@@ -601,11 +637,11 @@ impl Shell {
         let click = Event::Click { id: id.clone() };
         match &b.kind {
             ButtonKind::Selection(spec) => {
-                let Some(entry) = self.library.registry.get(&addon) else {
+                let Some(entry) = self.lib().registry.get(&addon) else {
                     return;
                 };
                 let origin = entry.addon.clone();
-                let profile = self.library.profile.name.clone();
+                let profile = self.lib().profile.name.clone();
                 let shell = cx.entity().downgrade();
                 let spec = spec.clone();
                 let result = crate::dialogs::selection::open(
@@ -613,10 +649,10 @@ impl Shell {
                     b.style == Style::Danger,
                     std::rc::Rc::new(move |values, window, cx| {
                         shell.update(cx, |this, cx| {
-                            let same_addon = this.library.registry.get(&addon)
+                            let same_addon = this.lib().registry.get(&addon)
                                 .is_some_and(|entry| std::sync::Arc::ptr_eq(&entry.addon, &origin));
-                            let same_section = this.library.sections.iter().any(|s| s.addon == addon && s.spec.id == section);
-                            if this.library.profile.name != profile || !same_addon || !same_section {
+                            let same_section = this.lib().sections.iter().any(|s| s.addon == addon && s.spec.id == section);
+                            if this.lib().profile.name != profile || !same_addon || !same_section {
                                 window.notify(crate::shell::notices::Notification::error(tr("The profile or addon changed. Close this dialog and open it again.")), cx);
                                 return false;
                             }

@@ -1,6 +1,7 @@
 #include "core/apply/content/logos.hpp"
 
 #include "core/apply/files_api.hpp"
+#include "core/diagnostics/perf.hpp"
 #include "core/runtime/runtime.hpp"
 #include "core/render/badges/badge_images.hpp"
 #include "core/apply/content/logo_build.hpp"
@@ -345,7 +346,7 @@ bool hash_file(const std::string &rel, uint64_t &hash)
 }
 
 bool write_copy(const std::wstring &path, const std::function<bool(const erpfile::Sink &, std::string &)> &emit, std::string &why,
-                uint32_t *error = nullptr)
+                uint32_t *error = nullptr, double *flush_ms = nullptr)
 {
     std::wstring tmp = path + L".tmp";
     uint32_t last = 0;
@@ -367,9 +368,14 @@ bool write_copy(const std::wstring &path, const std::function<bool(const erpfile
                                                      return true;
                                                  },
                                                  why);
-    if (ok && !FlushFileBuffers(out)) {
-        last = GetLastError();
-        ok = false;
+    if (ok) {
+        perf::Stopwatch flushing;
+        if (!FlushFileBuffers(out)) {
+            last = GetLastError();
+            ok = false;
+        }
+        if (flush_ms)
+            *flush_ms = flushing.total_ms();
     }
     if (out != INVALID_HANDLE_VALUE)
         CloseHandle(out);
@@ -440,6 +446,8 @@ void encode_logos_ahead()
 
 void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
 {
+    static const uint32_t probe = perf::probe("core", "team logos");
+    perf::Scope timed(probe);
     wait_for_ahead();
     std::wstring slices_dir = runtime::cache_dir().empty() ? std::wstring() : runtime::cache_dir() + SLICES;
     logo_build::SliceCache slices = disk_slices(slices_dir);
@@ -450,6 +458,7 @@ void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
     perf::Stopwatch steps;
     auto step = [&](double ms, const std::string &name) {
         swofty::log(perf::STEP_LINE, ms, ("logo " + name).c_str());
+        perf::ran(("logo " + name).c_str());
         if (ms >= SLOW_STEP_MS)
             swofty::log("[core] team.logo: slow disk: the step \"%s\" took %.1f s on the game's main thread (antivirus, a disk "
                         "tool or a slow drive makes file access slow; the game's boot watchdog gives up after 180 s)",
@@ -679,6 +688,8 @@ void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
         write_plan(slices_dir, res, path_of);
         prune_slices(slices_dir, res);
         step(built_ms - res.encode_ms, "read and plan (" + std::to_string(res.read.size()) + " archive(s) read)");
+        swofty::log("[core] team.logo: read and plan: index scan of %zu archive(s) %.0f ms, archive read and plan %.0f ms",
+                    res.scanned, res.scan_ms, std::max(0.0, built_ms - res.encode_ms - res.scan_ms));
         for (auto &rel : res.empties) {
             auto it = listing.find(rel);
             if (it != listing.end() && rel != logo_build::DATABASES)
@@ -706,6 +717,7 @@ void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
             uint32_t error = 0;
             uint64_t whole = 0;
             bool hashed = false, reuse = false, ok = false, late = false;
+            double write_ms = 0, flush_ms = 0, check_ms = 0;
         };
         std::vector<Rewrite> jobs;
         for (auto &[rel, changes] : res.changes) {
@@ -722,6 +734,7 @@ void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
                     "_" + flat(rel);
             jobs.push_back(std::move(j));
         }
+        perf::Stopwatch copying;
         par::each(jobs.size(), [&](size_t i) {
             Rewrite &j = jobs[i];
             j.hashed = *j.rel == logo_build::DATABASES && hash_file(*j.rel, j.whole);
@@ -733,7 +746,8 @@ void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
                                                 return false;
                                             }
                                             auto src = env.open(*j.rel);
-                                            return write_copy(
+                                            perf::Stopwatch writing;
+                                            bool done = write_copy(
                                                 to.wstring(),
                                                 [&](const erpfile::Sink &sink, std::string &w) {
                                                     erpfile::Archive arc;
@@ -742,14 +756,31 @@ void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
                                                     resources = arc.entries.size();
                                                     return erpfile::rewrite(*src, arc, *j.changes, sink, w);
                                                 },
-                                                why, &j.error);
+                                                why, &j.error, &j.flush_ms);
+                                            j.write_ms = std::max(0.0, writing.total_ms() - j.flush_ms);
+                                            return done;
                                         });
+            j.check_ms = got.check_ms;
             j.reuse = got.use == cached_archives::Use::reused;
             j.ok = got.use != cached_archives::Use::stock;
             j.written = got.written;
             j.damaged = got.damaged;
             j.why = got.why;
         });
+        uint64_t written = 0;
+        size_t files = 0;
+        double write_ms = 0, flush_ms = 0, check_ms = 0;
+        for (auto &j : jobs) {
+            write_ms += j.write_ms, flush_ms += j.flush_ms, check_ms += j.check_ms;
+            if (j.ok && !j.reuse)
+                written += j.written.size, files++;
+        }
+        swofty::log("[core] team.logo: rewrite: %zu file(s), %llu MB written; added up over the archives, which run side by "
+                    "side: write %.0f ms, flush %.0f ms, check %.0f ms",
+                    files, static_cast<unsigned long long>(written >> 20), write_ms, flush_ms, check_ms);
+        char copied[64];
+        std::snprintf(copied, sizeof copied, "%llu MB written in %.1f s", static_cast<unsigned long long>(written >> 20),
+                      copying.total_ms() / 1000);
         for (auto &j : jobs) {
             if (!j.damaged.empty())
                 report.lines.push_back("team.logo: " + j.damaged);
@@ -767,7 +798,7 @@ void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
                                  std::to_string(jobs.size() - late) + " finished ones are kept and the next start carries on");
             made.refused += int(res.changes.size());
             made.changes = 0;
-            step(build_steps.lap_ms(), "archive rewrite stopped (" + std::to_string(late) + " archive(s) left)");
+            step(build_steps.lap_ms(), "archive rewrite stopped (" + std::to_string(late) + " archive(s) left, " + copied + ")");
             return a;
         }
         for (auto &j : jobs) {
@@ -787,8 +818,8 @@ void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
             if (j.hashed)
                 made.sources[rel] = j.whole;
         }
-        step(build_steps.lap_ms(),
-             "archive rewrite (" + std::to_string(res.changes.size()) + " archive(s), " + std::to_string(reused) + " reused)");
+        step(build_steps.lap_ms(), "archive rewrite (" + std::to_string(res.changes.size()) + " archive(s), " +
+                                       std::to_string(reused) + " reused, " + copied + ")");
         return a;
     };
     logo_deliver::Sink sink;

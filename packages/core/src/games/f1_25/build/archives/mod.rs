@@ -622,20 +622,22 @@ impl Pipeline<'_, '_> {
         let archives = run.store.root.join("cache").join(crate::cache::ARCHIVES_DIR);
         let mut unlike = erps.unlike_stock();
         if planner.route(Kind::Erp) != Route::Runtime {
-            let (written, reused) = erps.write_cached(&built.overlay, Some(&archives), &|| run.cancel())?;
-            if reused > 0 {
+            let (written, linked) = erps.write_cached(&built.overlay, Some(&archives), &|| run.cancel())?;
+            if !linked.is_empty() {
                 built.lines.push(format!(
-                    "erp: {reused} of {} archive(s) unchanged since an earlier build, linked from the cache",
+                    "erp: {} of {} archive(s) unchanged since an earlier build, linked from the cache",
+                    linked.len(),
                     written.len()
                 ));
             }
+            built.linked = linked;
             stage_erps(built, staged, written)?;
             return Ok(unlike);
         }
         let crate::erp::BuiltIn {
             outside,
             resized,
-            reused,
+            linked,
         } = erps.take_built_in(&built.overlay, Some(&archives), &|| run.cancel())?;
         for rel in &outside {
             built.lines.push(format!(
@@ -651,12 +653,14 @@ impl Pipeline<'_, '_> {
             ));
         }
         let built_in: Vec<String> = resized.iter().map(|r| r.erp.clone()).chain(outside).collect();
-        if reused > 0 {
+        if !linked.is_empty() {
             built.lines.push(format!(
-                "erp: {reused} of the {} archive(s) built into the game files unchanged since an earlier build, linked from the cache",
+                "erp: {} of the {} archive(s) built into the game files unchanged since an earlier build, linked from the cache",
+                linked.len(),
                 built_in.len()
             ));
         }
+        built.linked = linked;
         let Applied {
             ranks,
             mut prebuilt,

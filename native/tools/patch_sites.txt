@@ -101,6 +101,7 @@ core/capacity/plans_vehicle_system.cpp: ::runtime::loader::Installed r = ::runti
 core/capacity/plans_vehicle_system.cpp: start_hook = place(LIST_START, on_list_start); => mid binding LIST_START
 core/capacity/plans_vehicle_system.cpp: built_hook = start_hook ? place(LIST_BUILT, on_list_built) : nullptr; => mid binding LIST_BUILT
 core/capacity/plans_vehicle_system.cpp: ::runtime::loader::Installed r = ::runtime::loader::install(*h, uintptr_t(at), CAR_INPUT, detour, flags); => inline binding CAR_INPUT
+core/career/career_saves.cpp: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(at), saved_activity); => mid sig S_SAVED_ACTIVITY
 core/career/content_hooks.cpp: if (!VirtualProtect(&twin[SLOT], sizeof(void *), PAGE_READWRITE, &old)) { => none
 core/career/career_start.cpp: auto r = loader::install(h_run, {S_RUN_ROUTE, "start gate", "career"}, reinterpret_cast<void *>(&run_route_hook)); => inline sig S_RUN_ROUTE
 core/career/hub_tab.cpp: if (laptop && !(install(h_end, end, S_TABS_END.what, tabs_end) && install(h_rnd, gate, S_RND_GATE.what, rnd_gate))) { => mid sig S_TABS_END S_RND_GATE
@@ -129,6 +130,7 @@ core/diagnostics/perf/frames.cpp: if (!runtime::write_slot(reinterpret_cast<ULON
 core/diagnostics/perf/vq.cpp: p.write = runtime::import_write; => import *!VirtualQuery *!_beginthreadex
 core/diagnostics/perf/vq.cpp: void install() => none
 core/diagnostics/perf/vq.hpp: void install(); => none
+core/diagnostics/lobby_loop.cpp: auto made = safetyhook::MidHook::create(reinterpret_cast<void *>(at), on_driver); => mid sig DRIVER_MORPH
 core/diagnostics/part_pool.cpp: auto made = safetyhook::MidHook::create(reinterpret_cast<void *>(at), on_alloc); => mid sig SITE
 core/diagnostics/session_job_probe.cpp: if (auto r = runtime::loader::install(hook, at, FUNC, on_entry); !r) { => mid binding FUNC
 core/diagnostics/session_loader.cpp: if (auto r = runtime::loader::install(hook, at, name, fn); !r) { => mid binding UPDATE UNLOAD TICK LAYERS EXTRA
@@ -250,6 +252,8 @@ core/guards/session/splitscreen_finish_guard.cpp: const runtime::loader::Install
 core/guards/session/splitscreen_finish_guard.cpp: const runtime::loader::Installed r = runtime::loader::install(h_gesture, at, S_GESTURE.what, gesture); => mid sig S_GESTURE
 core/guards/session/race_event_car_guard.cpp: const swofty_core::guards::MidHookSpec filed_spec{ => mid sig S_FILED
 core/guards/session/race_event_car_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_WALK
+core/guards/career/contract_talks_guard.cpp: const runtime::loader::Installed r = runtime::loader::install(hook, at, what, fn); => mid sig S_TEAM_0 S_TEAM_1 S_TEAM_2 S_TEAM_3 S_TEAM_4 S_BUILT
+core/guards/session/decal_body_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_UPDATE
 core/guards/career/driver_head_miss_guard.cpp: runtime::loader::Installed r = runtime::loader::install(h_lookup, at, S_HEAD_LOOKUP.what, head_lookup); => mid sig S_HEAD_LOOKUP
 core/guards/career/driver_head_miss_guard.cpp: runtime::loader::Installed r = runtime::loader::install(h_group, at, S_HEAD_GROUP.what, menu_group); => mid sig S_HEAD_GROUP
 core/guards/career/team_move_sort_guard.cpp: runtime::loader::Installed f = runtime::loader::install(h_first_key, first, S_FIRST_KEY.what, first_lookup); => mid sig S_FIRST_KEY
@@ -432,6 +436,7 @@ core/testing/agent/agent.cpp: auto c = safetyhook::InlineHook::create(addr_of(ga
 core/testing/direct_start.cpp: auto h = safetyhook::MidHook::create(reinterpret_cast<void *>(at), link_mid); => mid sig SIG_FLOW_LINK
 core/testing/direct_start.cpp: safetyhook::InlineHook::create(reinterpret_cast<void *>(game.set_mode), reinterpret_cast<void *>(set_mode_detour)); => inline sig SIG_SET_MODE
 core/testing/direct_start.cpp: auto h = safetyhook::InlineHook::create(reinterpret_cast<void *>(at), reinterpret_cast<void *>(settings_detour)); => inline sig SIG_BUILD_SETTINGS
+core/testing/direct_start.cpp: auto h = safetyhook::InlineHook::create(reinterpret_cast<void *>(at), reinterpret_cast<void *>(benchmark_detour)); => inline sig SIG_BENCHMARK_SETTINGS
 core/testing/direct_start.cpp: auto h = safetyhook::InlineHook::create(reinterpret_cast<void *>(at), reinterpret_cast<void *>(ftue_exit_detour)); => inline sig SIG_FTUE_EXIT
 core/testing/direct_start_tt.cpp: auto h = safetyhook::InlineHook::create(ptr<void>(game().current_track), reinterpret_cast<void *>(track_detour)); => inline sig SIG_CURRENT_TRACK
 core/testing/title_skip.cpp: auto h = safetyhook::InlineHook::create(addr_of(ga.intro_update), reinterpret_cast<void *>(intro_detour)); => inline sig SIG_INTRO_UPDATE

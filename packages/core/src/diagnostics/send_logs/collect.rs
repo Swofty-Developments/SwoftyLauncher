@@ -516,6 +516,7 @@ impl Bundle {
         c.push("addons.json".into(), addons.into_bytes(), None);
         // A player who last played F1 Manager 2024 sends its crash report and minidump before the F1 25 logs can
         // use up the budget.
+        c.f1_manager_24_crash(&from.f1_manager_24);
         let f1_manager_24_first = from.f1_manager_24.played_last(&from.sessions);
         if f1_manager_24_first {
             c.f1_manager_24(&from.f1_manager_24);
@@ -756,16 +757,19 @@ impl Bundle {
             skipped: c.skipped,
             automatic: report.automatic.is_some(),
         };
+        let user = super::user_folder::this_user();
+        for entry in &mut bundle.entries {
+            super::user_folder::clean(entry, &user);
+        }
         let perf = newest_perf(live_perf, sessions);
         let summary = bundle.summary(&from, report, stamp, perf, found, &loader);
-        bundle.entries.insert(
-            0,
-            Entry {
-                path: "summary.txt".into(),
-                data: redact_page_tokens(summary.as_bytes()).unwrap_or_else(|| summary.into_bytes()),
-                note: None,
-            },
-        );
+        let mut entry = Entry {
+            path: "summary.txt".into(),
+            data: redact_page_tokens(summary.as_bytes()).unwrap_or_else(|| summary.into_bytes()),
+            note: None,
+        };
+        super::user_folder::clean(&mut entry, &user);
+        bundle.entries.insert(0, entry);
         bundle
     }
 }

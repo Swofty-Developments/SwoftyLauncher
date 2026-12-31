@@ -161,7 +161,7 @@ pub(crate) fn restore_held(
         )));
     }
     let mut plan = Vec::new();
-    for f in &snap.files {
+    for f in snap.files.iter().filter(|f| !super::locate::leftover(&f.name)) {
         let blob = vault.blob(&f.sha256);
         if !blob.is_file() || sha256_file(&blob)? != f.sha256 {
             return Err(Error::Other(format!(
@@ -173,6 +173,9 @@ pub(crate) fn restore_held(
             .path_of(&f.name)
             .ok_or_else(|| Error::Other(format!("snapshot {id} names an odd file, {}", f.name)))?;
         plan.push((blob, to, f));
+    }
+    if plan.is_empty() {
+        return Err(Error::Other(format!("snapshot {id} holds no save file")));
     }
     let before = into.snapshot_locked(
         loc,
