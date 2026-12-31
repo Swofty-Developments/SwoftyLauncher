@@ -193,9 +193,9 @@ static void race_dates_only()
         {"key":"2","addons":[{"id":"x.cal","name":"Dates","on":false,"dates":true},{"id":"a.car","name":"Car","on":false}]}]})");
     const rg::Entry *dates = rg::find(t, "1"), *both = rg::find(t, "2");
     expect(dates && rg::dialog_text(*dates, "eng") ==
-                        "This career will lose its race dates without Dates, and saving makes that permanent. Turn on the "
-                        "add-on before you load the career.",
-           "a career that only lacks its race dates says it loses them");
+                        "This career may lose race dates without Dates, and saving makes that permanent. Turn on the "
+                        "add-on before you load the career. If the career no longer needs it, that also ends this warning.",
+           "a career that only lacks its race dates says it may lose them");
     expect(dates && rg::dialog_text(*dates, "ger").find("Ohne Dates ") == 0, "in the game's language");
     expect(dates && rg::dialog_text(*dates, "ger").find("Schalte das Add-on ein") != std::string::npos,
            "one add-on is named as one");
@@ -209,7 +209,7 @@ static void race_dates_only()
     auto rows = rl::parse(R"({"resume_list":[
         {"index":0,"key":"1","status":"Missing: Dates","addons":[{"name":"Dates","state":"Off","dates":true}]},
         {"index":1,"key":"2","status":"Missing: Car","addons":[{"name":"Dates","state":"Off","dates":true},{"name":"Car","state":"Off"}]}]})");
-    expect(rows.size() == 2 && rl::dialog_text(rows[0]).find("lose its race dates without Dates") != std::string::npos &&
+    expect(rows.size() == 2 && rl::dialog_text(rows[0]).find("lose race dates without Dates") != std::string::npos &&
                rl::dialog_text(rows[1]).find("Missing: Car") != std::string::npos,
            "the list's question says the same");
 }
