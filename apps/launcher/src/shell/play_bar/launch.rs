@@ -244,11 +244,11 @@ impl Shell {
             .gap(px(11.))
             .pl(px(6.))
             .pr(px(if name { 12. } else { 8. }))
-            .rounded(px(10.))
+            .rounded(px(8.))
             .cursor_pointer()
             .hover(move |s| s.bg(p.hover))
             .bg(if open { p.hover } else { p.elevated })
-            .child(art(self.art_of(game), 40., p))
+            .child(art(self.art_of(game), 36., p))
             .when(name, |d| {
                 d.child(
                     v_flex()
@@ -277,7 +277,7 @@ impl Shell {
                 d.child(
                     div()
                         .absolute()
-                        .left(px(40.))
+                        .left(px(36.))
                         .top(px(4.))
                         .size(px(9.))
                         .rounded_full()
@@ -308,7 +308,7 @@ impl Shell {
             .id("launch")
             .relative()
             .occlude()
-            .h(px(52.))
+            .h(px(crate::shell::topbar::ACTION_HEIGHT))
             .flex_shrink_0()
             .gap(px(6.))
             .children(beside.map(|s| status_beside(s, spot == StatusSpot::Word)))
