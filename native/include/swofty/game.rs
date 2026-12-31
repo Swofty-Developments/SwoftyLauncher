@@ -1879,6 +1879,7 @@ pub struct DriverSetRef {
     pub slots: *mut DriverSlots,
 }
 const _: () = assert!(core::mem::offset_of!(DriverSetRef, slots) == 0x8);
+const _: () = assert!(core::mem::size_of::<DriverSetRef>() == 0x10);
 
 #[repr(C)]
 pub struct DriverSlot {
@@ -1886,6 +1887,7 @@ pub struct DriverSlot {
     pub record: *mut DriverRecord,
 }
 const _: () = assert!(core::mem::offset_of!(DriverSlot, record) == 0x8);
+const _: () = assert!(core::mem::size_of::<DriverSlot>() == 0x10);
 
 #[repr(C)]
 pub struct DriverSlots {
@@ -2089,6 +2091,7 @@ pub struct TeamSetRef {
     pub slots: *mut TeamSlots,
 }
 const _: () = assert!(core::mem::offset_of!(TeamSetRef, slots) == 0x8);
+const _: () = assert!(core::mem::size_of::<TeamSetRef>() == 0x10);
 
 #[repr(C)]
 pub struct EntrantsSystem {
@@ -2479,6 +2482,7 @@ pub struct MarshalZoneSlot {
     pub zone: *mut MarshalZone,
 }
 const _: () = assert!(core::mem::offset_of!(MarshalZoneSlot, zone) == 0x8);
+const _: () = assert!(core::mem::size_of::<MarshalZoneSlot>() == 0x10);
 
 #[repr(C)]
 pub struct MessageCarEnteredPitLane {
@@ -2928,12 +2932,14 @@ pub struct RelativeGapEntry {
     pub interval_valid: u8,
     _pad_0x81: [u8; 0xf],
     pub vehicle_id: u8,
+    _pad_0x91: [u8; 0x7],
 }
 const _: () = assert!(core::mem::offset_of!(RelativeGapEntry, leader_gap_ms) == 0x58);
 const _: () = assert!(core::mem::offset_of!(RelativeGapEntry, leader_gap_valid) == 0x68);
 const _: () = assert!(core::mem::offset_of!(RelativeGapEntry, interval_ms) == 0x70);
 const _: () = assert!(core::mem::offset_of!(RelativeGapEntry, interval_valid) == 0x80);
 const _: () = assert!(core::mem::offset_of!(RelativeGapEntry, vehicle_id) == 0x90);
+const _: () = assert!(core::mem::size_of::<RelativeGapEntry>() == 0x98);
 
 #[repr(C)]
 pub struct RelativeGapHelper {
@@ -3493,6 +3499,7 @@ pub struct TeamSlot {
     pub record: *mut TeamRecord,
 }
 const _: () = assert!(core::mem::offset_of!(TeamSlot, record) == 0x8);
+const _: () = assert!(core::mem::size_of::<TeamSlot>() == 0x10);
 
 #[repr(C)]
 pub struct TeamSlots {
@@ -3516,6 +3523,7 @@ pub struct TileEntry {
     pub tile: *mut Tile,
 }
 const _: () = assert!(core::mem::offset_of!(TileEntry, tile) == 0x8);
+const _: () = assert!(core::mem::size_of::<TileEntry>() == 0x10);
 
 #[repr(C)]
 pub struct TileList {
@@ -3818,6 +3826,7 @@ pub struct TyreSlot {
 const _: () = assert!(core::mem::offset_of!(TyreSlot, option) == 0x0);
 const _: () = assert!(core::mem::offset_of!(TyreSlot, physical) == 0x8);
 const _: () = assert!(core::mem::offset_of!(TyreSlot, visual) == 0x10);
+const _: () = assert!(core::mem::size_of::<TyreSlot>() == 0x18);
 
 #[repr(C)]
 pub struct TyreStint {

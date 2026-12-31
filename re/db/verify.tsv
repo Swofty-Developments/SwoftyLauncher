@@ -18136,3 +18136,11 @@ date	verifier	kind	item	claimed	verdict	evidence	notes
 2026-12-31	ae88ee684a77230b6	struct	PitLaneVehicleSlot	L2	agree	decomp:own disasm 0x1434b829c-0x1434b82a0, 0x1434b75c6-0x1434b75ca and 0x1434b4d60-0x1434b4d64 index the slots at +0x938 by shl 4	V300075 0x10 bytes
 2026-12-31	ae88ee684a77230b6	struct	CarObfFloat	L2	agree	decomp:own disasm 0x142e882e1-0x142e882f4 index the samples at +0x98 by shl 4, value words at +0 and +8 and the next element at +0x10	V300076 0x10 bytes
 2026-12-31	ae88ee684a77230b6	struct	TrackDataSystem	L1	agree	decomp:own disasm 0x1407e70f8-0x1407e7114 allocates 0x230 aligned 8 and calls Game_TrackDataSystem_Ctor on it	V300077 0x230 bytes, from its one allocation
+2026-12-31	ae88ee684a77230b6	struct	DriverSetRef	L2	agree	decomp:own disasm 0x14c970d11-0x14c970d15 and 0x142463be4-0x142463bfb index EntrantsSystem.driver_sets at +0x260 by shl 4, slots at +8	V300078 0x10 bytes
+2026-12-31	ae88ee684a77230b6	struct	DriverSlot	L2	agree	decomp:own disasm 0x14c970d31-0x14c970d42 count DriverSlots by sar 4 and read element +8 after shl 4, 0x142463c40 steps add 0x10	V300079 0x10 bytes
+2026-12-31	ae88ee684a77230b6	struct	MarshalZoneSlot	L2	agree	decomp:own disasm 0x142cfb750-0x142cfb799 index zones_begin by shl 4, read +8 and count them by sar 4	V300080 0x10 bytes
+2026-12-31	ae88ee684a77230b6	struct	RelativeGapEntry	L2	agree	decomp:own disasm 0x142cfdbc2-0x142cfdc17 walk entries from +0x30 to +0x38 with next element 0x98 on	V300081 0x98 bytes
+2026-12-31	ae88ee684a77230b6	struct	TeamSetRef	L2	agree	decomp:own disasm 0x1417600c2-0x1417600c6 index EntrantsSystem.team_sets at +0x2c0 by shl 4, slots at +8	V300082 0x10 bytes
+2026-12-31	ae88ee684a77230b6	struct	TeamSlot	L2	agree	decomp:own disasm 0x1417600e5-0x1417600f9 count TeamSlots by sar 4 and read element +8 after shl 4	V300083 0x10 bytes
+2026-12-31	ae88ee684a77230b6	struct	TileEntry	L2	agree	decomp:own disasm 0x14b8fdb51 counts the items by sar 4 and 0x14b8fdbc0-0x14b8fdbda move them 0x10 bytes each	V300084 0x10 bytes
+2026-12-31	ae88ee684a77230b6	struct	TyreSlot	L2	agree	decomp:own disasm 0x14f463152-0x14f463164 write slot n at n*3*8 with fields at +0, +8 and +0x10, 0x1436adc20 steps add 0x18	V300085 0x18 bytes
