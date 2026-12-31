@@ -10,6 +10,7 @@
 | [Email and interview tables](/reference/gamedb/email-interview-tables) | Career emails, their moments and conditions, and the interview settings, with the stock values |
 | [Modding recipes](/reference/gamedb/recipes) | Editing values, adding rows, grid size, adding a track, checking a build |
 | [Driver market tables](/reference/gamedb/driver-market-tables) | Retirements, firings, free drivers, team ratings and secret meetings, with the stock values |
+| [Team owner tables](/reference/gamedb/owner-tables) | The team owner of My Team: experience, perks, specialisations and background, with the stock values |
 | [Race tables](/reference/gamedb/race-tables) | Penalties, safety car, red flag, damage, breakdowns, pit stops and tyre wear, with the stock values |
 | [Tools](/reference/gamedb/tools) | The formats crate, the launcher's database stage, the Python tools |
 | [Rivalry tables](/reference/gamedb/rivalry-tables) | When a career rivalry starts, how it grows and when it is won, with the stock values |
