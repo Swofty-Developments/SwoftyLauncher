@@ -292,7 +292,7 @@ fn redacts_secrets_from_config_and_environment() {
     let env = entry(&zip, "sessions/20261020-090000/env.txt");
     assert_eq!(
         env,
-        "HOME=/home/player\nDISCORD_TOKEN=[redacted]\nOPENAI_API_KEY=[redacted]\nPATH=/usr/bin\n"
+        "HOME=/home/<user>\nDISCORD_TOKEN=[redacted]\nOPENAI_API_KEY=[redacted]\nPATH=/usr/bin\n"
     );
     let notes: Vec<_> = bundle
         .entries
@@ -2630,7 +2630,8 @@ fn a_logged_crash_report_that_is_missing_is_not_reported_as_never_written() {
     assert!(!summary.contains("No crash report was found"), "{summary}");
     assert!(
         summary.contains(&format!(
-            "A crash report was started ({path}) but could not be saved"
+            "A crash report was started ({}) but could not be saved",
+            path.replace("\\id\\", "\\<user>\\")
         )),
         "{summary}"
     );
