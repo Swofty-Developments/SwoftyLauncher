@@ -167,21 +167,46 @@ static void start()
         w.line({4000, true, false}, line, sizeof line);
         expect(!w.tell(4000), "nor once it answers");
         w.line({5000, true, true}, line, sizeof line);
-        w.end();
+        w.finish(true, 5000, line, sizeof line);
+        w.finish(true, 5000 + sw::kRunOnMs, line, sizeof line);
         expect(!w.tell(5000), "nor after the start");
     }
     {
         sw::Watch w;
-        w.end();
+        expect(!w.finish(true, 8000, line, sizeof line), "a watch with no silence ends without a line");
         expect(w.over() && !w.line({9000, true, true}, line, sizeof line), "nothing after the start");
         expect(sw::start_over("fe_home") && !sw::start_over("splash"), "the main menu ends the start, the title does not");
     }
     {
-        expect(!sw::watch_over(false, false, 1000, 100000), "no menu and no session, the watch goes on");
-        expect(!sw::watch_over(false, true, 1000, 1000 + sw::kAfterFirstFrameMs - 1), "a fresh menu is still watched");
-        expect(sw::watch_over(false, true, 1000, 1000 + sw::kAfterFirstFrameMs), "not 30 s after the first frame");
-        expect(sw::watch_over(false, true, 0, 5000), "a menu with no frame seen ends it");
-        expect(sw::watch_over(true, true, 1000, 1001), "a session ends it at once");
+        expect(!sw::watch_due(false, 0, 100000), "no menu and no session, the watch goes on");
+        expect(!sw::watch_due(false, 90000, 90000 + sw::kAfterMenuMs - 1), "a fresh menu is watched after a long title");
+        expect(sw::watch_due(false, 90000, 90000 + sw::kAfterMenuMs), "until it has been up for 30 s");
+        expect(sw::watch_due(true, 0, 1000), "a session ends it at once");
+    }
+    {
+        sw::Watch w;
+        w.line({1000, true, true}, line, sizeof line);
+        expect(!w.finish(true, 2000, line, sizeof line) && !w.over(), "an open silence keeps a due watch going");
+        expect(w.line({9000, true, false}, line, sizeof line) && has("answers again"), "so its end is logged");
+        expect(!w.finish(true, 9000, line, sizeof line) && w.over(), "and the watch ends with it");
+    }
+    {
+        sw::Watch w;
+        w.line({1000, true, true}, line, sizeof line);
+        w.finish(true, 2000, line, sizeof line);
+        expect(!w.finish(true, 2000 + sw::kRunOnMs - 1, line, sizeof line) && !w.over(), "not past the limit");
+        expect(w.finish(true, 2000 + sw::kRunOnMs, line, sizeof line) && has("still silent after 61.0 s") && w.over(),
+               "which it says when it stops");
+    }
+    {
+        sw::Watch w;
+        uint64_t now = 1000;
+        for (int i = 0; i < 10; i++) {
+            w.line({now += 1000, true, true}, line, sizeof line);
+            w.line({now += 1000, true, false}, line, sizeof line);
+        }
+        expect(w.finish(true, now, line, sizeof line) && has("answers again, said as the watch stops"),
+               "an answer the line limit left out is said at the end");
     }
 }
 

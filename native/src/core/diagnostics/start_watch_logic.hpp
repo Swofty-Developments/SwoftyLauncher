@@ -7,7 +7,7 @@
 #include <string_view>
 
 // Whether the game's window answers Windows while the game starts (load_stall.cpp asks four times a second on the
-// watchdog's thread, until a session, or the main menu once the first frame is 30 s old). Windows calls a window "not responding" when its thread has taken no
+// watchdog's thread, until a session or 30 s of the main menu, and on for a minute while the window is silent then). Windows calls a window "not responding" when its thread has taken no
 // message for 5 s, and a player who closes one ends the process without a word in the log: a room host's game ended with
 // 0xcfffffff 6.5 s after its window class was registered, and nothing said whether its window had stopped answering. The
 // line says since when, and whether the window's thread was in the game's Present, in our paint before it or elsewhere.
@@ -23,7 +23,8 @@ constexpr uint64_t kFirstRepeatMs = 5000;
 constexpr int kMaxLines = 6;
 constexpr int kMaxEarlyLines = 60;
 constexpr uint64_t kTellMs = 60000;
-constexpr uint64_t kAfterFirstFrameMs = 30000;
+constexpr uint64_t kAfterMenuMs = 30000;
+constexpr uint64_t kRunOnMs = 60000;
 
 enum class Place { elsewhere, paint, present };
 
@@ -37,17 +38,36 @@ struct Look {
 
 inline bool start_over(std::string_view screen) { return screen == "fe_home" || screen == "f1_world_activity_container"; }
 
-// A session ends the watch at once. The main menu ends it only kAfterFirstFrameMs after the first frame (0 when none
-// was seen): a start that draws and then freezes is still one to tell about.
-inline bool watch_over(bool session, bool menu, uint64_t first_frame, uint64_t now)
+// Whether the watch is due to end: a session is running, or the main menu has been up for kAfterMenuMs (menu_at is when
+// it appeared, 0 before).
+inline bool watch_due(bool session, uint64_t menu_at, uint64_t now)
 {
-    return session || (menu && (!first_frame || now - first_frame >= kAfterFirstFrameMs));
+    return session || (menu_at && now - menu_at >= kAfterMenuMs);
 }
 
 class Watch {
 public:
-    void end() { over_ = true; }
     bool over() const { return over_; }
+
+    // Ends a watch that is due. A silence still open keeps it going until the window answers, for kRunOnMs at most. A
+    // line is written when the last one written said the window does not respond.
+    size_t finish(bool due, uint64_t now, char *out, size_t cap)
+    {
+        if (over() || !due || !out || !cap)
+            return 0;
+        if (!due_from_)
+            due_from_ = now;
+        if (hung_ && now - due_from_ < kRunOnMs)
+            return 0;
+        over_ = true;
+        if (!said_silent_)
+            return 0;
+        const int n =
+            hung_ ? std::snprintf(out, cap, "[start] the game window watch stops with the window still silent after %.1f s",
+                                  double(now - answered_) / 1000)
+                  : std::snprintf(out, cap, "[start] the game window answers again, said as the watch stops");
+        return n < 0 ? 0 : std::min(size_t(n), cap - 1);
+    }
 
     // Whether the player is told that the game is still loading: from the look that finds the window silent until it
     // answers, for kTellMs at most.
@@ -66,6 +86,7 @@ public:
             answered_ = l.now;
             if (!was || full(l, 1))
                 return 0;
+            said_silent_ = false;
             return wrote(l,
                          std::snprintf(out, cap, "[start] the game window answers again after %.1f s, %s%s",
                                        double(silent) / 1000, where_is(l), before(l)),
@@ -85,6 +106,7 @@ public:
         next_ = l.now + wait_;
         if (full(l, 0))
             return 0;
+        said_silent_ = true;
         char where[96];
         if (l.place == Place::elsewhere)
             std::snprintf(where, sizeof where, "not in Present or the overlay's paint");
@@ -115,9 +137,9 @@ private:
         return n < 0 ? 0 : std::min(size_t(n), cap - 1);
     }
 
-    uint64_t answered_ = 0, silent_from_ = 0, next_ = 0, wait_ = 0;
+    uint64_t answered_ = 0, silent_from_ = 0, next_ = 0, wait_ = 0, due_from_ = 0;
     int lines_ = 0, early_ = 0;
-    bool hung_ = false, over_ = false;
+    bool hung_ = false, over_ = false, said_silent_ = false;
 };
 
 }

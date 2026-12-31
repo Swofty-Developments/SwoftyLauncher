@@ -226,39 +226,35 @@ void look_at_start()
     static sw::Watch start;
     if (!start_on || start.over())
         return;
-    static uint64_t first_frame;
-    if (!first_frame && render::d3d12::presents_completed())
-        first_frame = GetTickCount64();
-    if (sw::watch_over(in_session.load(std::memory_order_relaxed), started.load(std::memory_order_relaxed), first_frame,
-                       GetTickCount64())) {
-        start.end();
-        tell_silent(false, 0);
-        return;
-    }
+    static uint64_t menu_at;
+    const uint64_t now = GetTickCount64();
+    if (!menu_at && started.load(std::memory_order_relaxed))
+        menu_at = now;
+    const bool due = sw::watch_due(in_session.load(std::memory_order_relaxed), menu_at, now);
     // The start's longest silence can come before the first Present, which is what names the game's window.
     HWND wnd = render::d3d12::game_window();
     const bool presented = wnd != nullptr;
     if (!wnd)
         EnumWindows(own_window, reinterpret_cast<LPARAM>(&wnd));
-    if (!wnd) {
-        tell_silent(false, 0);
-        return;
-    }
     sw::Look l;
-    l.presented = presented;
-    l.now = GetTickCount64();
-    l.window = true;
-    l.hung = IsHungAppWindow(wnd) != FALSE;
-    l.front = GetForegroundWindow() == wnd;
-    DWORD thread = GetWindowThreadProcessId(wnd, nullptr);
-    if (render::d3d12::thread_in_present(thread, l.now, l.place_ms))
-        l.place = sw::Place::present;
-    else if (render::d3d12::thread_in_paint(thread, l.now, l.place_ms))
-        l.place = sw::Place::paint;
+    l.now = now;
+    if (wnd) {
+        l.presented = presented;
+        l.window = true;
+        l.hung = IsHungAppWindow(wnd) != FALSE;
+        l.front = GetForegroundWindow() == wnd;
+        DWORD thread = GetWindowThreadProcessId(wnd, nullptr);
+        if (render::d3d12::thread_in_present(thread, l.now, l.place_ms))
+            l.place = sw::Place::present;
+        else if (render::d3d12::thread_in_paint(thread, l.now, l.place_ms))
+            l.place = sw::Place::paint;
+    }
     char line[320];
     if (start.line(l, line, sizeof line))
         swofty::log("%s", line);
-    tell_silent(start.tell(l.now), l.now);
+    if (start.finish(due, now, line, sizeof line))
+        swofty::log("%s", line);
+    tell_silent(wnd && !due && start.tell(now), now);
 }
 
 // A second until the next look at the load, or less when a signal wakes the thread. A short silence of the window during
