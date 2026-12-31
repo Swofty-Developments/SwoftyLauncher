@@ -21,6 +21,7 @@
 | [Resource point tables](/reference/gamedb/resource-point-tables) | Start points per team, points per practice programme and driver perks, with the stock values |
 | [Tyre tables](/reference/gamedb/tyre-tables) | Tyre ranges, compounds per track, sets per session, required tyres and stops, with the stock values |
 | [Key schema](/reference/gamedb/schema) | Fields, types and examples for the main tables (generated) |
+| [Attribute and effect tables](/reference/gamedb/effect-tables) | The attributes a career keeps, and the triggers, mods and effects that change them |
 | [Objective and accolade tables](/reference/gamedb/objective-tables) | Objectives per race length and the career accolades of drivers and teams, with the stock values |
 | [Career money tables](/reference/gamedb/career-money-tables) | Start money, budgets, sponsor and contract money, team renown and driver recognition, with the stock values |
 | [Facility tables](/reference/gamedb/facility-tables) | My Team facilities, their workforce, and the prices and running costs of the three-level facilities, with the stock values |

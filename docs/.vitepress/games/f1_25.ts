@@ -332,6 +332,7 @@ export default {
                 { text: "Resource point tables", link: "/reference/gamedb/resource-point-tables", icon: "file" },
                 { text: "Tyre tables", link: "/reference/gamedb/tyre-tables", icon: "file" },
                 { text: "Key schema", link: "/reference/gamedb/schema", icon: "file" },
+                { text: "Attribute and effect tables", link: "/reference/gamedb/effect-tables", icon: "file" },
                 { text: "Objective and accolade tables", link: "/reference/gamedb/objective-tables", icon: "file" },
                 { text: "Career money tables", link: "/reference/gamedb/career-money-tables", icon: "file" },
                 { text: "Facility tables", link: "/reference/gamedb/facility-tables", icon: "file" },
