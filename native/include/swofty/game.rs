@@ -4423,6 +4423,8 @@ pub type Career_Build_RnDUpgradeDetailPanel_t = unsafe extern "C" fn(self_: *mut
 pub type Career_Build_RnDUpgradeInfoCard_t =
     unsafe extern "C" fn(self_: *mut c_void, a2: *mut u64) -> *mut c_char;
 pub type Career_Build_UpgradeCategoryList_t = unsafe extern "C" fn(self_: *mut c_void);
+pub type Career_Calc_CalendarDayIndex_t =
+    unsafe extern "C" fn(calendar: *mut c_void, minutes: u32, season: *mut i32, into: *mut i32);
 pub type Career_Calc_DriverContractValueCurve_t = unsafe extern "C" fn(
     x: f32,
     flags: u32,
@@ -4460,6 +4462,8 @@ pub type Career_Check_RecordSetContainsKind_t = unsafe extern "C" fn(
 ) -> bool;
 pub type Career_Check_TopLevelUnlocked_t =
     unsafe extern "C" fn(scene: *mut c_void, level_id: u32, out: *mut c_void) -> u64;
+pub type Career_Collect_TeamUpgradeEntries_t =
+    unsafe extern "C" fn(component: *mut c_void, owner_out: *mut u32, team: u32) -> *mut u32;
 pub type Career_Collect_UpgradeEventsForDay_t =
     unsafe extern "C" fn(upgrades_comp: *mut c_void, out: *mut c_void) -> *mut c_void;
 pub type Career_Complete_PerkTreeNode_t = unsafe extern "C" fn(node: *mut c_void) -> u8;
@@ -4605,6 +4609,8 @@ pub type Career_Load_SaveNode_ValueAndBagList_t =
     unsafe extern "C" fn(self_: *mut c_void, save_node: *mut c_void) -> i32;
 pub type Career_Load_UpgradeTreeWaypointPath_t = unsafe extern "C" fn(self_: *mut c_void, a2: u64);
 pub type Career_Load_UpgradeTypeMetadata_t = unsafe extern "C" fn(self_: *mut c_void, a2: u64);
+pub type Career_Map2_LookupByteKeysCopyString64_t =
+    unsafe extern "C" fn(map: *mut c_void, out_string: *mut c_void, supplier: u8, dept: u8);
 pub type Career_Msg_OnBankAccountFundsMessage_t =
     unsafe extern "C" fn(owner: *mut c_void, msg: *mut c_void) -> u64;
 pub type Career_MyTeamContract_Get_SelectedTalksEntry_t =
@@ -8345,6 +8351,11 @@ pub mod bindings {
     };
     pub const Career_Load_UpgradeTypeMetadata: Binding = Binding {
         id: "Career_Load_UpgradeTypeMetadata",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Career_Map2_LookupByteKeysCopyString64: Binding = Binding {
+        id: "Career_Map2_LookupByteKeysCopyString64",
         kind: "func",
         status: Status::Experimental,
     };
