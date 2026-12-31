@@ -111,7 +111,7 @@ pub(super) struct Parts {
     /// The game's name length and the width of the Play control beside it.
     pub game: f32,
     pub play: f32,
-    /// Whether an Update stands beside Play: its icon, and its word where the bar has room left ([`update_word`]).
+    /// Whether an Update stands beside Play: its icon, and its word where [`update_word`] says so.
     pub update: bool,
     /// The length of the longest launch status.
     pub status: f32,
@@ -119,7 +119,7 @@ pub(super) struct Parts {
     pub who: Option<(f32, f32)>,
 }
 
-fn width(parts: &Parts, step: Step) -> f32 {
+fn width(parts: &Parts, step: Step, update_word: bool) -> f32 {
     let logo = LOGO + if step.wordmark() { WORDMARK } else { 0. } + LOGO_MARGIN;
     let tabs = if step.nav_menu() {
         MENU
@@ -146,10 +146,10 @@ fn width(parts: &Parts, step: Step) -> f32 {
         } else {
             0.
         };
-    let update = if parts.update {
-        LAUNCH_GAP + BESIDE_ICON_WIDTH
-    } else {
-        0.
+    let update = match (parts.update, update_word) {
+        (false, _) => 0.,
+        (true, true) => LAUNCH_GAP + BESIDE_WIDTH,
+        (true, false) => LAUNCH_GAP + BESIDE_ICON_WIDTH,
     };
     let status = match step.status() {
         StatusSpot::Word => STATUS_DOT + 6. + parts.status * STATUS_CHAR * text_scale(),
@@ -179,15 +179,20 @@ fn width(parts: &Parts, step: Step) -> f32 {
 
 /// The fullest bar that fits in `bar` layout units.
 pub(super) fn choose(bar: f32, parts: &Parts) -> Step {
+    fullest(bar, parts, update_word(bar, parts))
+}
+
+fn fullest(bar: f32, parts: &Parts, update_word: bool) -> Step {
     Step::ALL
         .into_iter()
-        .find(|s| width(parts, *s) <= bar)
+        .find(|s| width(parts, *s, update_word) <= bar)
         .unwrap_or(Step::NavMenu)
 }
 
-/// Whether the Update beside Play has room for its word in a bar at `step`.
-pub(super) fn update_word(bar: f32, parts: &Parts, step: Step) -> bool {
-    width(parts, step) - BESIDE_ICON_WIDTH + BESIDE_WIDTH <= bar
+/// Whether the Update beside Play shows its word. The tabs' labels come before it, everything else gives way to it.
+pub(super) fn update_word(bar: f32, parts: &Parts) -> bool {
+    let (with, without) = (fullest(bar, parts, true), fullest(bar, parts, false));
+    parts.update && (with.nav_labels() || (with == without && with != Step::NavMenu))
 }
 
 #[cfg(test)]
@@ -277,7 +282,7 @@ mod tests {
         let parts = f1(Some((12., 22.)));
         for bar in (900..2000).step_by(10) {
             let step = choose(bar as f32, &parts);
-            assert!(step == Step::NavMenu || width(&parts, step) <= bar as f32);
+            assert!(step == Step::NavMenu || width(&parts, step, false) <= bar as f32);
         }
     }
 
@@ -291,12 +296,18 @@ mod tests {
     fn an_update_beside_play_keeps_the_tabs_names_and_fits_the_smallest_window() {
         let mut parts = f1(Some((6., 14.)));
         parts.update = true;
-        assert!(update_word(1976., &parts, choose(1976., &parts)));
+        for bar in [1650., 1800., 1976.] {
+            assert!(
+                update_word(bar, &parts) && choose(bar, &parts).nav_labels(),
+                "{bar}"
+            );
+        }
         // The first window, less its three window buttons.
         let first = (1440. - 3. * 34.) / 0.85;
         assert!(choose(first, &parts).nav_labels());
-        assert!(!update_word(first, &parts, choose(first, &parts)));
+        assert!(!update_word(first, &parts));
         let at_min = 1024. / 0.85;
-        assert!(width(&parts, choose(at_min, &parts)) <= at_min);
+        let word = update_word(at_min, &parts);
+        assert!(width(&parts, choose(at_min, &parts), word) <= at_min);
     }
 }

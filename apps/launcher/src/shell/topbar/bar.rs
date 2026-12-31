@@ -49,7 +49,7 @@ impl Shell {
         };
         let units = (layout_width - window_controls_width(window)) / crate::ui::scale::current();
         let step = fit::choose(units, &parts);
-        let update_word = fit::update_word(units, &parts, step);
+        let update_word = fit::update_word(units, &parts);
         let current = self.current_tab();
         let focus = self
             .navigation
