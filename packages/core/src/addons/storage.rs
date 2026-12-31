@@ -51,7 +51,7 @@ pub fn addon_dir(data: &Path, id: &str) -> PathBuf {
     dir(data).join(id)
 }
 
-fn game_dir(game: &Path, id: &str) -> PathBuf {
+pub(crate) fn game_dir(game: &Path, id: &str) -> PathBuf {
     game.join(LOADER_DIR).join(ADDONS_DIR).join(id)
 }
 
@@ -619,6 +619,37 @@ fn holder(data: &Path, id: &str, profile: &str, now: Option<&str>) -> Holder {
         (_, true) => Holder::Copy(legacy),
         (_, false) => Holder::Empty,
     }
+}
+
+/// For an addon whose folder in the game folder was removed or renamed with its storage moved there: an
+/// empty storage says nothing then, so fill it from the profile's saved copy before that copy is written
+/// over. A folder that is there, even empty, is the addon's own doing. True when it was filled.
+pub(crate) fn reload_lost(data: &Path, id: &str) -> Result<bool> {
+    if !recovered(data, id) {
+        return Ok(false);
+    }
+    let Some(now) = current(data, id).filter(|p| p != NOBODY) else {
+        return Ok(false);
+    };
+    let storage = addon_dir(data, id);
+    let holds = |dir: &Path| dir.is_dir() && files(dir).is_ok_and(|f| !f.is_empty());
+    if holds(&storage) {
+        return Ok(false);
+    }
+    let mut copy = profile_dir(data, id, &now);
+    if !copy.is_dir() && !created(data).contains(&now) {
+        copy = copies_dir(data, id).join(LEGACY);
+    }
+    if !holds(&copy) {
+        return Ok(false);
+    }
+    let copies = copies_dir(data, id);
+    let incoming = copies.join(INCOMING);
+    stage(Some(&copy), &incoming)?;
+    swap(&incoming, &storage, &copies.join(OUTGOING), &now, &|p| {
+        set_current(data, id, p)
+    })?;
+    Ok(true)
 }
 
 /// After a session: what the storage holds now becomes the copy of the profile it belongs to, and

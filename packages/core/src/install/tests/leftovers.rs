@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use super::super::*;
+use crate::addons::storage;
 use crate::game_folder::baseline::{Identity, Objects, sha256_bytes};
 use crate::game_folder::journal::{Journal, Op};
 
@@ -93,6 +94,51 @@ impl Drop for Session {
     fn drop(&mut self) {
         std::fs::remove_dir_all(&self.root).ok();
     }
+}
+
+const ADDON: &str = "a.b";
+
+/// A session of an add-on with saved settings, handed to its game folder as the install does.
+fn addon_session(name: &str) -> (Session, PathBuf, PathBuf) {
+    let s = Session::new(name);
+    let storage = storage::addon_dir(&s.data, ADDON);
+    std::fs::create_dir_all(&storage).unwrap();
+    std::fs::write(storage.join("settings.json"), "mine").unwrap();
+    storage::load_profile(&s.data, ADDON, "MODDED").unwrap();
+    storage::save_current(&s.data, ADDON).unwrap();
+    storage::put_back(&s.data, &s.game.dir, ADDON, &Default::default()).unwrap();
+    let dir = s.path("swofty/addons/a.b");
+    std::fs::write(dir.join("addon.dll"), "placed").unwrap();
+    let mut j = Journal::open(&s.data).unwrap().remove(0);
+    j.begin_all([(
+        Op::CreateFile,
+        "swofty/addons/a.b/addon.dll".to_owned(),
+        None,
+        Some(sha256_bytes(b"placed")),
+    )])
+    .unwrap();
+    j.done(4).unwrap();
+    j.commit().unwrap();
+    let copy = storage::profile_dir(&s.data, ADDON, "MODDED").join("settings.json");
+    (s, storage.join("settings.json"), copy)
+}
+
+#[test]
+fn settings_survive_a_loader_folder_renamed_aside() {
+    let (s, stored, copy) = addon_session("settings-renamed");
+    std::fs::rename(s.path("swofty"), s.path("swofty-old")).unwrap();
+    s.roll_back().unwrap();
+    assert_eq!(std::fs::read_to_string(&stored).unwrap(), "mine");
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), "mine");
+}
+
+#[test]
+fn settings_the_addon_deleted_stay_deleted() {
+    let (s, stored, copy) = addon_session("settings-deleted");
+    std::fs::remove_file(s.path("swofty/addons/a.b/settings.json")).unwrap();
+    s.roll_back().unwrap();
+    assert!(!stored.exists());
+    assert!(!copy.exists());
 }
 
 #[cfg(unix)]

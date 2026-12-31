@@ -188,7 +188,20 @@ impl<'a> Installer<'a> {
     pub(super) fn save_session_changes(&self, j: &Journal, folders: &mut Folders) -> Result<Vec<String>> {
         let ids = addon_storage::ids(j.entries.iter().map(|e| e.path.as_str()));
         let started = std::time::Instant::now();
+        // Asked first: keeping the storage removes a folder it empties.
+        let gone: Vec<&String> = ids
+            .iter()
+            .filter(|id| !addon_storage::game_dir(&self.game.dir, id).is_dir())
+            .collect();
         let kept = self.keep_storage(&ids, std::slice::from_ref(j), folders)?;
+        for id in gone {
+            if addon_storage::reload_lost(self.data, id)? {
+                eprintln!(
+                    "addon storage: {id}: its folder in the game folder is gone, so its storage is the copy saved \
+                     before the session"
+                );
+            }
+        }
         for id in &ids {
             addon_storage::save_current(self.data, id)?;
         }
@@ -322,10 +335,6 @@ impl<'a> Installer<'a> {
         Ok((report, kept))
     }
 
-    /// Move what the addons `ids` wrote through the storage API out of their
-    /// game folders to `addon-storage/` in the data folder: every file there
-    /// that neither `placed.json` nor one of `open` records the launcher
-    /// placing.
     /// What removes the folders a restore of the `open` journals leaves empty.
     pub(super) fn folders_of(&self, open: &[Journal]) -> Folders<'_> {
         let made = open
@@ -337,6 +346,10 @@ impl<'a> Installer<'a> {
         Folders::new().made_by_us(&self.game.dir, made)
     }
 
+    /// Move what the addons `ids` wrote through the storage API out of their
+    /// game folders to `addon-storage/` in the data folder: every file there
+    /// that neither `placed.json` nor one of `open` records the launcher
+    /// placing.
     pub(super) fn keep_storage(
         &self,
         ids: &BTreeSet<String>,

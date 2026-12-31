@@ -400,18 +400,21 @@ pub(crate) fn remove_placed(path: &std::path::Path) -> std::io::Result<()> {
     }
 }
 
-/// The error for `path` that stayed locked through every retry.
+/// The error for `path` that stayed locked.
 pub(crate) fn still_locked(path: &std::path::Path, e: &std::io::Error) -> Error {
     let shown = path.display().to_string();
-    let advice = if platform::onedrive::holds(path) {
-        platform::onedrive::locked_advice(&shown)
-    } else {
-        "Close F1 25 and the EA app if they are open; if Windows Defender or another antivirus is \
-         scanning the game folder it can hold the file. Add an exclusion for the game folder, then run \
-         `swofty restore` again."
-            .to_owned()
+    let game = path.ancestors().find(|a| a.join(GAME_EXE).is_file());
+    let advice = match game {
+        Some(game) if platform::onedrive::holds(game) => platform::onedrive::locked_advice(
+            path.strip_prefix(game)
+                .is_ok_and(|rel| rel.starts_with(install::LOADER_DIR)),
+        ),
+        _ => "Close F1 25 and the EA app if they are open; if Windows Defender or another antivirus is \
+              scanning the game folder it can hold the file. Add an exclusion for the game folder, then run \
+              `swofty restore` again."
+            .to_owned(),
     };
-    Error::Other(format!("{shown}: {e} -- still locked after 5 retries. {advice}"))
+    Error::Other(format!("{shown}: {e} -- still locked. {advice}"))
 }
 
 /// Run a filesystem mutation, retrying a locked-file error with growing backoff

@@ -28,19 +28,20 @@ fn within(path: &str, roots: &[String]) -> bool {
         })
 }
 
-/// What to do when `path`, inside OneDrive, stayed locked. The loader folder's files may be moved aside: a restore
-/// takes what add-ons saved from the renamed folder.
-pub(crate) fn locked_advice(path: &str) -> String {
-    let rename = if path.split(['/', '\\']).any(|p| p == "swofty") {
-        " If it still fails, rename the folder swofty inside the F1 25 folder to swofty-old and press Play again: \
-         what your add-ons saved there is copied back."
-    } else {
-        ""
-    };
-    format!(
-        "F1 25 is inside OneDrive, which is the likely cause. Quit OneDrive, then press Play again.{rename} Moving \
-         F1 25 out of OneDrive stops this for good."
-    )
+/// What to do when a file of a game folder inside OneDrive stayed locked, `in_loader` for one in its loader
+/// folder. Renaming that folder comes last: it holds what the add-ons saved, which the rename sets aside.
+pub(crate) fn locked_advice(in_loader: bool) -> String {
+    let mut advice =
+        "F1 25 is inside OneDrive, which is the likely cause. Quit OneDrive, then press Play again. \
+                      Moving F1 25 out of OneDrive stops this for good."
+            .to_owned();
+    if in_loader {
+        advice.push_str(
+            " Only if it still fails with OneDrive quit: rename the folder swofty inside the F1 25 folder to \
+             swofty-old, then press Play again. Keep swofty-old: it holds your add-ons' settings.",
+        );
+    }
+    advice
 }
 
 /// True the first time it is asked about a game folder inside OneDrive, for a hint shown once.
@@ -77,9 +78,11 @@ mod tests {
     }
 
     #[test]
-    fn the_rename_is_offered_only_for_the_loader_folder() {
-        assert!(locked_advice(r"C:\OneDrive\F1 25\swofty/ui").contains("swofty-old"));
-        assert!(!locked_advice(r"C:\OneDrive\F1 25\2025_asset_groups\a.erp").contains("swofty-old"));
+    fn the_rename_is_offered_last_and_only_for_the_loader_folder() {
+        assert!(!locked_advice(false).contains("swofty-old"));
+        let advice = locked_advice(true);
+        assert!(advice.find("Quit OneDrive") < advice.find("rename"));
+        assert!(advice.contains("Keep swofty-old"));
     }
 
     #[test]
