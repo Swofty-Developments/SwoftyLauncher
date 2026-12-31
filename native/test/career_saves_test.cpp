@@ -3,6 +3,7 @@
 #include "core/career/calendar_needs_logic.hpp"
 #include "core/career/career_look_logic.hpp"
 #include "core/career/career_saves_logic.hpp"
+#include "core/career/save_splice_logic.hpp"
 #include "core/career/sponsor_codes_logic.hpp"
 
 #include <swofty/fake_saves.hpp>
@@ -798,6 +799,89 @@ static void saving_reads_no_calendar()
            "they are read with guarded copies");
 }
 
+static void file_key(std::vector<uint8_t> &out, const std::string &key)
+{
+    out.push_back(uint8_t(key.size()));
+    out.insert(out.end(), key.begin(), key.end());
+    for (char c : std::string("pbag"))
+        out.push_back(uint8_t(c));
+}
+
+static std::vector<uint8_t> file_bag(const std::vector<std::pair<std::string, std::vector<uint8_t>>> &children)
+{
+    std::vector<uint8_t> out(16, 0);
+    out[0] = 1;
+    out[8] = uint8_t(children.size());
+    for (const auto &[name, body] : children) {
+        file_key(out, name);
+        out.insert(out.end(), body.begin(), body.end());
+    }
+    return out;
+}
+
+static std::vector<uint8_t> save_file(const std::vector<std::string> &containers)
+{
+    std::vector<std::pair<std::string, std::vector<uint8_t>>> children;
+    for (const std::string &name : containers)
+        children.push_back({name, file_bag({})});
+    return file_bag({{"containers", file_bag(children)}});
+}
+
+struct Session {
+    cs::Index index;
+    career::save_splice::Store store;
+
+    cs::ListResult load(const std::vector<uint8_t> &file, const std::vector<cs::SlotRead> &slots,
+                        const std::vector<uint8_t> &kept = {})
+    {
+        if (career::save_splice::other_saves_file(file.data(), file.size()))
+            return {};
+        store.begin_load();
+        if (!kept.empty())
+            store.add("gm_driver_career_c24", kept);
+        return index.apply_list(slots, ctx("s1", true));
+    }
+};
+
+static void mid_session_loads()
+{
+    const std::vector<uint8_t> profile = save_file({"gm_driver_career", "options_options", "gm_my_team"});
+    const std::vector<uint8_t> mid_session = save_file({"gm_driver_career", "gm_my_team"});
+    const std::vector<cs::SlotRead> both = {slot(1, 0xa1), slot(2, 0xb2)};
+    const std::vector<uint8_t> kept(100, 7);
+
+    Session s;
+    s.load(profile, both, kept);
+    const std::string before = s.index.to_json();
+    cs::ListResult r = s.load(mid_session, {});
+    expect(r.missing.empty() && r.deleted.empty() && !r.changed, "a mid-session load marks no career missing or deleted");
+    expect(s.index.to_json() == before, "and leaves the career list as the profile load left it");
+    expect(s.store.size() == 1 && s.store.total() == kept.size(), "and keeps the profile's kept containers");
+    expect(career::save_splice::pick(s.store.kept(), {"gm_driver_career", "options_options"}).size() == 1,
+           "a profile save after it writes them back");
+    r = s.index.apply_list(both, ctx("s1", false));
+    expect(r.missing.empty() && r.deleted.empty(), "and lists every career again");
+
+    r = s.load(profile, {slot(1, 0xa1)});
+    expect(r.deleted.size() == 1 && r.missing.empty(), "a profile load with one career gone still marks it");
+
+    Session later;
+    later.index.load(before);
+    r = later.index.apply_list({slot(1, 0xa1)}, ctx("s2", true));
+    expect(r.missing.size() == 1, "a later session's profile load with one career gone marks it missing");
+
+    Session none;
+    none.index.load(before);
+    r = none.load(profile, {});
+    expect(r.missing.size() + r.deleted.size() == 2, "a profile load with no careers marks every one");
+
+    const std::vector<uint8_t> no_containers = file_bag({});
+    expect(!career::save_splice::other_saves_file(no_containers.data(), no_containers.size()),
+           "a file without a containers bag counts as the profile");
+    expect(!career::save_splice::other_saves_file(mid_session.data(), mid_session.size() - 1),
+           "and so does one that does not read whole");
+}
+
 int main()
 {
     index_model();
@@ -814,6 +898,7 @@ int main()
     saving_reads_no_calendar();
     sponsor_list();
     sponsor_walk();
+    mid_session_loads();
     printf("career saves: %d failed\n", fails);
     return fails ? 1 : 0;
 }
