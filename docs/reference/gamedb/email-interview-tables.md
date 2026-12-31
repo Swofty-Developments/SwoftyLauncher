@@ -59,7 +59,7 @@ A group with several messages has several wordings of the same email.
 | `press_interviews.conversation_trigger_decisions.conversation_trigger_decision_N` | 10 | which decision starts which conversation |
 | `press_interviews.settings.settings_N` | 2 | `career_intro_myTeam` and `story` |
 
-The `outcome` of an answer moves the reputation or the performance: `REPUTATION_` or `PERFORMANCE_`, then `UP_` or `DOWN_`, then `SMALL`, `MEDIUM` or `LARGE`. 39 answers have none. `ui_gated_reason` locks 23 answers until `ui_gated_value` is reached, 12 by `Performance` and 11 by `Reputation`.
+The `outcome` of an answer moves the reputation, the performance or both: one or two entries with a comma between them, each `REPUTATION_` or `PERFORMANCE_`, then `UP_` or `DOWN_`, then `SMALL`, `MEDIUM` or `LARGE`. 39 answers have none. `ui_gated_reason` locks 23 answers until `ui_gated_value` is reached, 12 by `Performance` and 11 by `Reputation`.
 
 | Setting | `career_intro_myTeam` | `story` |
 |---|---|---|
