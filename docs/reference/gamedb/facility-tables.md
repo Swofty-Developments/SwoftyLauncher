@@ -8,7 +8,7 @@ Every value below is the stock value of the shipping database. Meanings come fro
 None of these values has been changed in game yet. A row counts for the whole game, so it also changes the modes your addon doesn't touch. For your own season add rows of its own, and leave the game's rows as they are.
 :::
 
-The game has two sets. `career.my_team_facilities` belongs to My Team as it is in this game. `facilities.facilities` holds three-level facilities. Its team list still uses labels like `forceindia` and `renault`, which suggests that it is left over from earlier games. Whether a career still reads it isn't known, so change the first set first.
+The game has two sets. `career.my_team_facilities` belongs to My Team as it is in this game. `facilities.facilities` holds three-level facilities. The rows of `facilities.facilities.Facilities` are labelled `base`, `2021` and `2022`, which suggests that the set is left over from earlier games. Whether a career still reads it isn't known, so change the first set first.
 
 ## My Team facilities
 
@@ -54,7 +54,7 @@ The choice for the money has a multiplier on the corporate income, in `Facilitie
 
 ## Three-level facilities
 
-`facilities.facilities.Facilities.Facility.groups.Group.areas.Area` holds the steps of the second set. The field `purchase_cost` is the price, and `install_duration` is 5, 10 and 15 for levels 1, 2 and 3 of every area:
+`facilities.facilities.Facilities.Facility.groups.Group.areas.Area` holds the steps of the second set. `chassis`, `maintenance`, `marketing`, `engine` and `aero` are in the `Facilities` row `base`, `personnel` is in the rows `2021` and `2022`, and only `2022` has the pit equipment. An `Area` row is labelled with the name in the table plus `_spec_1`, `_spec_2` or `_spec_3` for its level. The field `purchase_cost` is the price, and `install_duration` is 5, 10 and 15 for levels 1, 2 and 3 of every area:
 
 | Facility | Area | Level 1 | Level 2 | Level 3 |
 |---|---|---|---|---|
@@ -81,7 +81,7 @@ The choice for the money has a multiplier on the corporate income, in `Facilitie
 | `personnel` | `personnel_development_analysis_suite` | 600,000 | 2,000,000 | 5,500,000 |
 | `personnel` | `personnel_development_pit_equipment` | 800,000 | 2,500,000 | 5,500,000 |
 
-What an area gives is in `outcomes`, a list of labels from the `outcomes` tables:
+What an area gives is in `outcomes`, a list of effect labels. Some of them are rows of the `outcomes` tables:
 
 | Table | Effect |
 |---|---|
