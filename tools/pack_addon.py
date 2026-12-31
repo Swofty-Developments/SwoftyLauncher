@@ -150,6 +150,7 @@ def named_files(addon, rel):
 def collect(addon, rels):
     names = set()
     for rel in rels:
+        rel = os.path.normpath(rel.replace('\\', '/')).replace(os.sep, '/')
         path = os.path.join(addon, rel)
         if os.path.isdir(path):
             for d, dirs, files in os.walk(path):
