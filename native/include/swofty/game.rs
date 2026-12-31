@@ -4924,7 +4924,13 @@ pub type Game_Build_CustomisationCatalogue_t = unsafe extern "C" fn(catalogue: *
 pub type Game_Build_PassiveObjectiveKeyName_t =
     unsafe extern "C" fn(out: *mut c_void, index: c_int) -> *mut c_void;
 pub type Game_CameraHelicopter_Reset_t = unsafe extern "C" fn(self_: *mut c_void);
+pub type Game_CarSetupPopup_ApplySaveNameToSlot_t = unsafe extern "C" fn(vm: *mut c_void);
+pub type Game_CarSetupVm_ApplySelectedEntryIndex_t = unsafe extern "C" fn(vm: *mut c_void);
+pub type Game_CarSetupVm_ConfirmDeleteSetup_t =
+    unsafe extern "C" fn(vm: *mut c_void, answer: *mut *mut c_void);
 pub type Game_CarSetupVm_Destroy_t = unsafe extern "C" fn(self_: *mut c_void, flags: c_uint) -> *mut c_void;
+pub type Game_CarSetupVm_FinishLoadSetup_t = unsafe extern "C" fn(vm: *mut c_void, answer: *mut *mut c_void);
+pub type Game_CarSetupVm_HandleCommand_t = unsafe extern "C" fn(vm: *mut c_void, cmd: *mut *mut u32);
 pub type Game_CarSetup_SessionFuelLoad_t = unsafe extern "C" fn(setup: *mut c_void) -> f32;
 pub type Game_CareerActivities_AddActivity_t =
     unsafe extern "C" fn(calendar: *mut c_void, activity: *const c_void, day: u32);
@@ -5906,6 +5912,7 @@ pub type Ui_Build_DriverCustomisationWillThumb_t = unsafe extern "C" fn(
     f2: u8,
     out: *mut c_void,
 ) -> *mut c_void;
+pub type Ui_CarSetup_ConfirmSaveName_t = unsafe extern "C" fn(vm: *mut c_void, answer: *mut *mut c_void);
 pub type Ui_CareerSelectMyTeam_SetDriverIconActive_t = unsafe extern "C" fn(self_: *mut c_void, value: u32);
 pub type Ui_CareerSetup_BuildScreenBindings_t = unsafe extern "C" fn(screen: *mut c_void);
 pub type Ui_CareerWizard_BuildTeamPresetNames_t =
@@ -5955,6 +5962,13 @@ pub type Ui_Show_CareerSessionMessage_t =
 pub type Ui_TeamHq_BuildPerkIconBindings_t = unsafe extern "C" fn(self_: *mut c_void, perk: *mut c_void);
 pub type Ui_Video_FindResourceOrWarn_t =
     unsafe extern "C" fn(self_: *mut c_void, video_ref: *mut c_void) -> *mut c_void;
+pub type Ui_VmNode_GetOrCreateFloat_t = unsafe extern "C" fn(
+    registry: *mut c_void,
+    parent_handle: *mut *mut c_void,
+    name: *const c_char,
+    value: *const f32,
+    set_if_exists: i32,
+) -> *mut *mut c_void;
 pub type Ui_Walk_ElementSubtree_InvokeSlot35_t =
     unsafe extern "C" fn(element: *mut c_void, arg: *mut c_void, force: u8);
 pub type Vm_Advance_BuildCardBindings_t = unsafe extern "C" fn(vm: *mut c_void, card: *mut c_void);
@@ -5970,6 +5984,13 @@ pub type Vm_Init_UpgradeLoadoutSlot_t = unsafe extern "C" fn(self_: *mut c_void)
 pub type Vm_Invoke_IndexedVfunc1B8_UntilZero_t = unsafe extern "C" fn(obj: *mut c_void);
 pub type Vm_List_AppendChild_t = unsafe extern "C" fn(list: *mut c_void) -> *mut *mut c_void;
 pub type Vm_Node_Clear_t = unsafe extern "C" fn(unused: *mut c_void, node: *mut c_void) -> bool;
+pub type Vm_Node_GetOrCreateInt64_t = unsafe extern "C" fn(
+    store: *mut c_void,
+    parent_handle: *mut *mut c_void,
+    name: *const c_char,
+    value: *const i64,
+    set_if_exists: i32,
+) -> *mut *mut c_void;
 pub type Vm_Node_RemoveAllChildren_t = unsafe extern "C" fn(node: *mut c_void) -> bool;
 pub type Vm_NotificationButton_BuildNameCommand_t =
     unsafe extern "C" fn(out: *mut c_void, src: *mut c_void, a3: *mut c_void, a4: *mut c_void) -> *mut c_void;
@@ -10422,8 +10443,33 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Game_CarSetupPopup_ApplySaveNameToSlot: Binding = Binding {
+        id: "Game_CarSetupPopup_ApplySaveNameToSlot",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Game_CarSetupVm_ApplySelectedEntryIndex: Binding = Binding {
+        id: "Game_CarSetupVm_ApplySelectedEntryIndex",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Game_CarSetupVm_ConfirmDeleteSetup: Binding = Binding {
+        id: "Game_CarSetupVm_ConfirmDeleteSetup",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Game_CarSetupVm_Destroy: Binding = Binding {
         id: "Game_CarSetupVm_Destroy",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Game_CarSetupVm_FinishLoadSetup: Binding = Binding {
+        id: "Game_CarSetupVm_FinishLoadSetup",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Game_CarSetupVm_HandleCommand: Binding = Binding {
+        id: "Game_CarSetupVm_HandleCommand",
         kind: "func",
         status: Status::Experimental,
     };
@@ -22827,6 +22873,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Ui_CarSetup_ConfirmSaveName: Binding = Binding {
+        id: "Ui_CarSetup_ConfirmSaveName",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Ui_CareerContinueMyTeam_Flow: Binding = Binding {
         id: "Ui_CareerContinueMyTeam_Flow",
         kind: "func",
@@ -23462,6 +23513,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Ui_VmNode_GetOrCreateFloat: Binding = Binding {
+        id: "Ui_VmNode_GetOrCreateFloat",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Ui_Walk_ElementSubtree_InvokeSlot35: Binding = Binding {
         id: "Ui_Walk_ElementSubtree_InvokeSlot35",
         kind: "func",
@@ -23644,6 +23700,11 @@ pub mod bindings {
     };
     pub const Vm_Node_Clear: Binding = Binding {
         id: "Vm_Node_Clear",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Vm_Node_GetOrCreateInt64: Binding = Binding {
+        id: "Vm_Node_GetOrCreateInt64",
         kind: "func",
         status: Status::Experimental,
     };

@@ -56,6 +56,8 @@ inline constexpr address<"Vm_MyTeamWorkforce_Bind"> Vm_MyTeamWorkforce_Bind{}; /
 inline constexpr address<"Vm_NodeSet_Bool"> Vm_NodeSet_Bool{}; // L2 experimental
 using Vm_Node_Clear_t = bool(void *unused, void *node);
 inline constexpr fn<"Vm_Node_Clear", Vm_Node_Clear_t> Vm_Node_Clear{}; // L2 experimental
+using Vm_Node_GetOrCreateInt64_t = void **(void *store, void **parent_handle, const char *name, const int64_t *value, int32_t set_if_exists);
+inline constexpr fn<"Vm_Node_GetOrCreateInt64", Vm_Node_GetOrCreateInt64_t> Vm_Node_GetOrCreateInt64{}; // L2 experimental
 using Vm_Node_RemoveAllChildren_t = bool(void *node);
 inline constexpr fn<"Vm_Node_RemoveAllChildren", Vm_Node_RemoveAllChildren_t> Vm_Node_RemoveAllChildren{}; // L2 experimental
 using Vm_NotificationButton_BuildNameCommand_t = void *(void *out, void *src, void *a3, void *a4);

@@ -362,8 +362,18 @@ inline constexpr address<"Game_CarCustomisation_ApplyLiveryPreview"> Game_CarCus
 inline constexpr address<"Game_CarCustomisation_MarkCarDirtyOff"> Game_CarCustomisation_MarkCarDirtyOff{}; // L2 experimental
 inline constexpr address<"Game_CarCustomisation_SetupWritableCamera"> Game_CarCustomisation_SetupWritableCamera{}; // L2 experimental
 inline constexpr address<"Game_CarDecals_BuildList"> Game_CarDecals_BuildList{}; // L2 experimental
+using Game_CarSetupPopup_ApplySaveNameToSlot_t = void(void *vm);
+inline constexpr fn<"Game_CarSetupPopup_ApplySaveNameToSlot", Game_CarSetupPopup_ApplySaveNameToSlot_t> Game_CarSetupPopup_ApplySaveNameToSlot{}; // L2 experimental
+using Game_CarSetupVm_ApplySelectedEntryIndex_t = void(void *vm);
+inline constexpr fn<"Game_CarSetupVm_ApplySelectedEntryIndex", Game_CarSetupVm_ApplySelectedEntryIndex_t> Game_CarSetupVm_ApplySelectedEntryIndex{}; // L2 experimental
+using Game_CarSetupVm_ConfirmDeleteSetup_t = void(void *vm, void **answer);
+inline constexpr fn<"Game_CarSetupVm_ConfirmDeleteSetup", Game_CarSetupVm_ConfirmDeleteSetup_t> Game_CarSetupVm_ConfirmDeleteSetup{}; // L2 experimental
 using Game_CarSetupVm_Destroy_t = void *(void *self, unsigned int flags);
 inline constexpr fn<"Game_CarSetupVm_Destroy", Game_CarSetupVm_Destroy_t> Game_CarSetupVm_Destroy{}; // L2 experimental
+using Game_CarSetupVm_FinishLoadSetup_t = void(void *vm, void **answer);
+inline constexpr fn<"Game_CarSetupVm_FinishLoadSetup", Game_CarSetupVm_FinishLoadSetup_t> Game_CarSetupVm_FinishLoadSetup{}; // L2 experimental
+using Game_CarSetupVm_HandleCommand_t = void(void *vm, uint32_t **cmd);
+inline constexpr fn<"Game_CarSetupVm_HandleCommand", Game_CarSetupVm_HandleCommand_t> Game_CarSetupVm_HandleCommand{}; // L2 experimental
 inline constexpr address<"Game_CarSetupVm_Initialise"> Game_CarSetupVm_Initialise{}; // L3 stable
 inline constexpr address<"Game_CarSetupVm_OnDeactivate_Thunk"> Game_CarSetupVm_OnDeactivate_Thunk{}; // L2 experimental
 using Game_CarSetup_SessionFuelLoad_t = float(void *setup);
