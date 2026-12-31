@@ -92,22 +92,18 @@ pub const API: &str = "api";
 /// makes.
 pub const API_ENV: &str = "SWOFTY_F1M_API";
 
-#[cfg(test)]
 thread_local! {
     static TEST_API: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-#[cfg(test)]
-pub(crate) fn switch_api_on_for_test() {
+/// For tests, of this crate and of the ones using it: switches the API on for the calling thread alone.
+#[doc(hidden)]
+pub fn switch_api_on_for_test() {
     TEST_API.set(true);
 }
 
 pub fn api_on() -> bool {
-    #[cfg(test)]
-    if TEST_API.get() {
-        return true;
-    }
-    std::env::var(API_ENV).as_deref() == Ok("1")
+    TEST_API.get() || std::env::var(API_ENV).as_deref() == Ok("1")
 }
 /// The first and last id [`TRACK_SLOTS`] can add: 27 is `ERaceTrack::COUNT` and 28 `ERaceTrack_MAX`, both already
 /// names of the stock enum, and a save's header keeps the track id as a signed int8, so an id past 127 would read

@@ -402,7 +402,8 @@ SwoftyF1mStatus bridge_emit(const char *event, const char *json)
         return to_c(Status::refused("an event needs a name"));
     // The room's launcher and pages take the core's events for the game's.
     const Plugin *from = CALLER;
-    if (core().in_room() && !(from && (from->addon == ROOM_ADDON || std::string_view(event).starts_with(from->addon + "."))))
+    if (core().api_on() && core().in_room() &&
+        !(from && (from->addon == ROOM_ADDON || std::string_view(event).starts_with(from->addon + "."))))
         return to_c(Status::refused("not in a room: an addon sends only events that start with its id and a dot"));
     return to_c(core().emit(event, json ? json : ""));
 }

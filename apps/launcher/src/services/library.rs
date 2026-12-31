@@ -694,6 +694,7 @@ mod tests {
 
     #[test]
     fn an_f1_manager_library_lists_the_sections_of_the_addons_on() {
+        swofty_core::games::f1_manager_24::native::switch_api_on_for_test();
         let root = std::env::temp_dir().join(format!("swofty-launcher-f1m-sections-{}", std::process::id()));
         std::fs::remove_dir_all(&root).ok();
         let shelf = swofty_core::games::def(swofty_core::game::GameId::F1Manager24)
