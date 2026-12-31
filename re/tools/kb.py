@@ -439,7 +439,11 @@ def cmd_set(a):
         for c, v in sets.items():
             r[c] = v
         for c, v in appends.items():
-            r[c] = v if r[c] in ('', '-') else r[c] + (';' if c == 'evidence' and not v.startswith(';') else ' ') + v.lstrip(';')
+            if c == 'evidence':
+                prior = '' if r[c] in ('', '-') else r[c].rstrip(';') + ';'
+                r[c] = prior + v.lstrip(';')
+            else:
+                r[c] = v if r[c] in ('', '-') else r[c] + ' ' + v
         if 'subsystem' in r:
             owner_gate(a.agent, r['subsystem'], r.get('level'), a.force)
         e = validate_row(a.table, r) + uniqueness(a.table, rows, r)
