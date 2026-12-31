@@ -48,11 +48,11 @@ def shader_files(addon, m):
     shader pack's look, whose name can come from an option."""
     dirs = {os.path.dirname(p['shader']) for p in m.get('postfx', []) if p.get('shader')}
     lut = (m.get('shader') or {}).get('lut')
+    dirs.update(os.path.dirname(rel) for rel in m.get('effects', []))
     exts = {d: ('.hlsl', '.hlsli') for d in dirs}
     if lut:
-        exts[os.path.dirname(lut)] = ('.cube',)
-    for rel in m.get('effects', []):
-        exts[os.path.dirname(rel)] = ('.hlsl', '.hlsli')
+        folder = os.path.dirname(lut)
+        exts[folder] = exts.get(folder, ()) + ('.cube',)
     out = []
     for d, ext in exts.items():
         full = os.path.join(addon, d)
