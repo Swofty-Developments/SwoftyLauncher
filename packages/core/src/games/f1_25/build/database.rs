@@ -383,21 +383,13 @@ impl Pipeline<'_, '_> {
         Ok(rows)
     }
 
-    /// Applies the addons' database ops over the tracks' rows, and keeps the row ids they were given.
-    /// The kept vehicle package ids no add-on of this build and no career of the profile needs. A room
-    /// session takes the host's ids, so it gives none away.
     fn spare_ids(&self, row_ids: &crate::row_ids::Store, inputs: &Inputs) -> Vec<i64> {
         let run = self.run;
-        if inputs.lent_ids.is_some() {
-            return Vec::new();
-        }
-        let careers = crate::stdlib::careers::addons_in_use(&run.store.root, run.profile);
-        let (Some(in_use), Ok(installed)) = (careers, run.store.addons()) else {
-            return Vec::new();
-        };
-        row_ids.spare_package_ids(&installed.into_keys().collect(), &in_use)
+        let installed = run.store.addons().ok().map(|a| a.into_keys().collect());
+        row_ids.spare_ids_for_build(&run.store.root, run.profile, installed, inputs.lent_ids.is_some())
     }
 
+    /// Applies the addons' database ops over the tracks' rows, and keeps the row ids they were given.
     fn apply_db_ops(
         &mut self,
         db: &mut Database,

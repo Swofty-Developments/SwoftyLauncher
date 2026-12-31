@@ -42,13 +42,30 @@ pub fn read(path: &Path) -> Vec<Career> {
         .unwrap_or_default()
 }
 
-/// The add-ons the careers of `profile` in the index need, or None when the index does not read, so
-/// none of an add-on's things can be called unused.
+/// The add-ons the careers of `profile` in the index need. No index is no careers. None when it does not read
+/// whole, so none of an add-on's things can be called unused.
 pub fn addons_in_use(data: &Path, profile: &str) -> Option<BTreeSet<String>> {
-    let text = std::fs::read_to_string(data_path(data)).ok()?;
-    serde_json::from_str::<Value>(&text).ok()?;
+    let text = match std::fs::read_to_string(data_path(data)) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(BTreeSet::new()),
+        Err(_) => return None,
+    };
+    let doc: Value = serde_json::from_str(&text).ok()?;
+    let listed = match &doc {
+        Value::Array(list) => list.len(),
+        Value::Object(map) => match map.get("careers")? {
+            Value::Array(list) => list.len(),
+            Value::Object(map) => map.len(),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let careers = parse(&text);
+    if careers.len() != listed {
+        return None;
+    }
     Some(
-        parse(&text)
+        careers
             .into_iter()
             .filter(|c| !c.is_gone() && c.profile.as_deref().is_none_or(|p| p == profile))
             .flat_map(|c| c.addons)

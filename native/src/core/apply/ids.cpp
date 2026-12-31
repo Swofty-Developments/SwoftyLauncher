@@ -104,18 +104,28 @@ bool Store::spare_json(const std::string &text, std::string *why)
     return true;
 }
 
-int64_t Store::spare_locked(const std::string &registry, const std::string &record) const
+// A listed id no row and no live or lent record holds. A record of an add-on that is off gives it up, as in
+// reclaim_locked: ids.json is every profile's, so a borrowed id would else be lost to all the other sets.
+int64_t Store::spare_locked(const std::string &registry, const std::string &record)
 {
     auto pool = pools_.find(registry);
     auto spare = spare_.find(registry);
     if (pool == pools_.end() || spare == spare_.end())
         return -1;
+    auto &recs = ids_[registry];
     for (int64_t id : spare->second) {
-        if (taken_locked(registry, id, record))
+        if (db_locked(registry, id, {}, nullptr) || career_uses_locked(registry, id))
+            continue;
+        bool live = false;
+        for (auto &[rec, en] : recs)
+            live |= en.id == id && rec != record && (en.lent || live_locked(registry, rec));
+        if (live)
             continue;
         for (auto &[lo, hi] : pool->second.ranges)
-            if (id >= lo && id <= hi)
+            if (id >= lo && id <= hi) {
+                dirty_ = std::erase_if(recs, [&](const auto &r) { return r.second.id == id && r.first != record; }) || dirty_;
                 return id;
+            }
     }
     return -1;
 }

@@ -38,7 +38,7 @@ pub use self::rooms::{ROOMS_FILE, RoomIds, RoomStart, Rooms, note_start, rooms_p
 pub use self::scoped::Scoped;
 use self::seed::Seed;
 pub use self::seed::{LastBuild, last_build};
-pub use self::spare::SPARE_FILE;
+pub use self::spare::write_spare_ids;
 #[cfg(test)]
 pub use self::tracks::move_game_tracks;
 pub use self::tracks::{

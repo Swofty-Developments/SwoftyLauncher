@@ -334,6 +334,26 @@ int main()
         check(ids::store().get("vehicle.package", "c/two").id < 0, "which gives it up");
     }
     {
+        boot("", 61);
+        ids::store().reserve({{"vehicle.package", {60, 61}}});
+        check(ids::store().spare_json(R"({"vehicle.package":[60,61]})"), "two reserved ids are listed");
+        int got = 0;
+        for (int turn = 0; turn < 8; turn++) {
+            const std::string p = turn % 2 ? "b" : "a";
+            ids::store().set_live("vehicle.package", {p + "/one", p + "/two"});
+            const int64_t one = ids::store().allocate("vehicle.package", p + "/one", "2026-12-31").id;
+            const int64_t two = ids::store().allocate("vehicle.package", p + "/two", "2026-12-31").id;
+            got += (one == 60 || one == 61) && (two == 60 || two == 61) && one != two;
+        }
+        check(got == 8, "two profiles by turns each get the borrowed ids every time: " + std::to_string(got));
+        check(ids::store().ids_of("vehicle.package").size() == 2, "and ids.json never holds more than the two");
+        check(ids::store().allocate("vehicle.package", "c/more", "2026-12-31").id == 60,
+              "a record whose add-on is off gives its borrowed id to a new one");
+        ids::store().set_live("vehicle.package", {"b/two", "c/more", "d/late"});
+        check(ids::store().allocate("vehicle.package", "d/late", "2026-12-31").id < 0,
+              "while the borrowers that are on keep theirs");
+    }
+    {
         auto full = [&](const std::string &kept, const std::string &spare) {
             boot(kept, 63);
             ids::store().reserve({{"vehicle.package", {62, 63}}});

@@ -79,7 +79,40 @@ fn an_index_that_does_not_read_leaves_every_add_on_in_use() {
     assert_eq!(addons_in_use(&dir, "default"), Some(set(&["mine", "unstamped"])));
     std::fs::write(dir.join("careers/index.json"), "{").unwrap();
     assert_eq!(addons_in_use(&dir, "default"), None);
+    for wrong in [
+        "{}",
+        r#"{"careers":3}"#,
+        r#"{"careers":["a"]}"#,
+        r#"{"careers":[{"addons":[]}]}"#,
+        r#"{"careers":[{"career":"a","addons":"mine"}]}"#,
+        "7",
+    ] {
+        std::fs::write(dir.join("careers/index.json"), wrong).unwrap();
+        assert_eq!(addons_in_use(&dir, "default"), None, "{wrong}");
+    }
     std::fs::remove_file(dir.join("careers/index.json")).unwrap();
-    assert_eq!(addons_in_use(&dir, "default"), None);
+    assert_eq!(addons_in_use(&dir, "default"), Some(set(&[])));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_build_writes_the_ids_for_the_core_unless_a_room_lends_its_own() {
+    let dir = data("build", &[("registry/row-ids.json", &rows(&[("off", 182)]))]);
+    let (store, _) = Store::load(&dir, None, "default", None);
+    let installed = Some(set(&["off"]));
+    assert!(
+        store
+            .spare_ids_for_build(&dir, "default", installed.clone(), true)
+            .is_empty()
+    );
+    assert!(store.spare_ids_for_build(&dir, "default", None, false).is_empty());
+    let ids = store.spare_ids_for_build(&dir, "default", installed, false);
+    assert_eq!(ids, [182]);
+    let overlay = dir.join("overlay");
+    assert_eq!(write_spare_ids(&overlay, &[]).unwrap(), None);
+    let (rel, file) = write_spare_ids(&overlay, &ids).unwrap().unwrap();
+    assert!(rel.ends_with("/spare_ids.json"), "{rel}");
+    let written: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    assert_eq!(written, serde_json::json!({ "vehicle.package": [182] }));
     std::fs::remove_dir_all(&dir).ok();
 }

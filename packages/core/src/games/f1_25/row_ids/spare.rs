@@ -3,8 +3,11 @@
 //! another package under the add-on's own id.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 use super::{Store, addon_of, table_of};
+use crate::install::LOADER_DIR;
+use crate::{Result, io_err};
 
 pub const SPARE_FILE: &str = "spare_ids.json";
 pub(super) const PACKAGE_TABLE: &str = "entrants.vehicles.vehicle_packages.vehicle_package";
@@ -41,9 +44,23 @@ impl Store {
         spare.into_iter().map(|(_, id)| id).collect()
     }
 
-    /// The file the core reads the ids from.
-    pub fn spare_file(ids: &[i64]) -> serde_json::Value {
-        serde_json::json!({ PACKAGE_REGISTRY: ids })
+    /// [`Store::spare_package_ids`] of a build of `profile`. A room session takes the host's ids, so it gives none
+    /// away, and neither does a build that can't tell what is installed or what the careers need.
+    pub fn spare_ids_for_build(
+        &self,
+        data: &Path,
+        profile: &str,
+        installed: Option<BTreeSet<String>>,
+        lent: bool,
+    ) -> Vec<i64> {
+        if lent {
+            return Vec::new();
+        }
+        let careers = crate::stdlib::careers::addons_in_use(data, profile);
+        match (installed, careers) {
+            (Some(installed), Some(in_use)) => self.spare_package_ids(&installed, &in_use),
+            _ => Vec::new(),
+        }
     }
 
     /// A kept package row takes its id back from the registry record it was lent to: the core moves
@@ -55,4 +72,16 @@ impl Store {
             pinned.retain(|id, _| !kept.contains_key(id));
         }
     }
+}
+
+/// Writes the file the core reads `ids` from into `overlay`, for the loader to place as the returned game
+/// file. No file when there is no id.
+pub fn write_spare_ids(overlay: &Path, ids: &[i64]) -> Result<Option<(String, PathBuf)>> {
+    if ids.is_empty() {
+        return Ok(None);
+    }
+    let file = overlay.join(SPARE_FILE);
+    std::fs::create_dir_all(overlay).map_err(io_err(overlay))?;
+    crate::write_json(&file, &serde_json::json!({ PACKAGE_REGISTRY: ids }))?;
+    Ok(Some((format!("{LOADER_DIR}/{SPARE_FILE}"), file)))
 }
