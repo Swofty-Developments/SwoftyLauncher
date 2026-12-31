@@ -103,14 +103,23 @@ def from_ue(p):
 
 
 def read(path):
-    data = open(path, 'rb').read()
+    with open(path, 'rb') as f:
+        data = f.read()
+    if len(data) < 12:
+        raise ValueError(f'{path}: truncated GLB header')
     magic, version, length = struct.unpack_from('<III', data, 0)
     if magic != GLB_MAGIC or version != 2:
         raise ValueError(f'{path}: not a glTF 2.0 binary')
+    if length != len(data):
+        raise ValueError(f'{path}: GLB length differs from file size')
     i = 12
     doc, binary = None, b''
     while i < length:
+        if length - i < 8:
+            raise ValueError(f'{path}: truncated GLB chunk header')
         size, kind = struct.unpack_from('<II', data, i)
+        if size > length - i - 8:
+            raise ValueError(f'{path}: truncated GLB chunk')
         chunk = data[i + 8:i + 8 + size]
         if kind == JSON_CHUNK:
             doc = json.loads(chunk.decode('utf-8'))
