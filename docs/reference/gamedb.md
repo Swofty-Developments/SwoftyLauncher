@@ -20,6 +20,7 @@
 | [Key schema](/reference/gamedb/schema) | Fields, types and examples for the main tables (generated) |
 | [Objective and accolade tables](/reference/gamedb/objective-tables) | Objectives per race length and the career accolades of drivers and teams, with the stock values |
 | [Career money tables](/reference/gamedb/career-money-tables) | Start money, budgets, sponsor and contract money, team renown and driver recognition, with the stock values |
+| [Facility tables](/reference/gamedb/facility-tables) | My Team facilities, their workforce, and the prices and running costs of the three-level facilities, with the stock values |
 
 To change the database from an addon, follow [Game database](/reference/data/database); [Database operations](/reference/ops/database) lists every operation.
 
