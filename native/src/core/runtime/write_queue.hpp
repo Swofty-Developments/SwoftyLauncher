@@ -24,7 +24,13 @@
 // caller: the caller goes on, and until the job is done the file reads from memory (view). Each owner (an add-on) has
 // one ordered stream, so its operations land in the order given: a stuck or failing one holds the later ones back and
 // other owners' don't wait for it. A failing write is given up after its last try: later writes go on, later removals
-// are not made until the file has been written, so nothing is deleted that was to be replaced by it. No Windows calls, so the unit test runs on the host.
+// are not made until the file has been written, so nothing is deleted that was to be replaced by it. No Windows calls, so
+// the unit test runs on the host.
+//
+// Known limits: an operation a newer one superseded can return ok before the newer one is on disk; operations another
+// thread queued behind a newer write that fails still run on the old content; a file someone else changed on disk while
+// its write was failing blocks the add-on's other removals until it is written in full; and a two-copy removal that a
+// newer write replaces leaves the game folder's old copy under the data folder's, as any write in data mode does.
 namespace runtime::write_queue {
 
 enum class Kind { replace, append, remove };

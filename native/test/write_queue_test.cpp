@@ -100,10 +100,11 @@ static wq::Limits short_waits()
 }
 
 static wq::Outcome put(wq::Queue &q, const D &d, const std::wstring &path, const std::string &text,
-                       wq::Kind kind = wq::Kind::replace, const std::string &owner = "addon")
+                       wq::Kind kind = wq::Kind::replace, const std::string &owner = "addon",
+                       std::shared_ptr<std::atomic<bool>> landed = {})
 {
     auto data = std::make_shared<const std::string>(text);
-    auto job = [d, path, data, kind] {
+    auto job = [d, path, data, kind, landed] {
         d->tries++;
         d->wait(path);
         std::lock_guard<std::mutex> g(d->lock);
@@ -113,6 +114,9 @@ static wq::Outcome put(wq::Queue &q, const D &d, const std::wstring &path, const
             d->failures--;
             return wq::Result{3, "disk says no", true};
         }
+        // The disk took it; for a removal, also when there was nothing left to remove.
+        if (landed)
+            *landed = true;
         if (kind == wq::Kind::remove) {
             if (!d->files.erase(path))
                 return wq::Result{3, "missing", false, true};
@@ -340,6 +344,41 @@ static void newer_write_drops_between(wq::Kind between, bool by_run, bool other_
     expect(!other_file || (d->at(L"b") == "b" && d->at(L"c") == "c"), "and the other files are written");
 }
 
+// In data mode a removal is of two copies, the game folder's (g) and the data folder's (a), where writes go. Between two
+// writes of a it goes whole, so the game folder's copy stays, under the newer write: a plain write in data mode leaves it
+// there too.
+static void newer_write_drops_two_copy_removal(bool by_run)
+{
+    auto d = std::make_shared<Disk>();
+    d->files[L"a"] = "old";
+    d->files[L"g"] = "shipped";
+    d->stuck = {L"a"};
+    wq::Limits l = short_waits();
+    l.retry_ms = {60000, 60000, 60000};
+    auto q = queue_on(d, l);
+    put(*q, d, L"a", "first");
+    if (!by_run) {
+        d->failures = 1;
+        d->release();
+        expect(until([&] { return d->said("failed (disk says no)") == 1; }), "the write of A fails and waits");
+    }
+    auto removed = q->submit("addon", {{L"g", wq::Kind::remove, {}, {}}, {L"a", wq::Kind::remove, {}, {}}}, [d] {
+        std::lock_guard<std::mutex> g(d->lock);
+        d->files.erase(L"g");
+        d->files.erase(L"a");
+        return wq::Result{};
+    });
+    put(*q, d, L"a", "new");
+    if (by_run) {
+        d->failures = 1;
+        d->release();
+    }
+    until([&] { return !q->view(L"a") && !q->view(L"g"); });
+    expect(removed.state == wq::Outcome::pending && d->at(L"a") == "new" && read(*q, d, L"a") == "new" &&
+               d->at(L"g") == "shipped",
+           "a removal of both copies between two writes of one of them goes whole");
+}
+
 enum class While { stuck, waiting, failing_once, failed_and_waiting, gives_up, given_up };
 
 static std::optional<std::string> applied(std::optional<std::string> file, wq::Kind kind, const std::string &text)
@@ -352,8 +391,9 @@ static std::optional<std::string> applied(std::optional<std::string> file, wq::K
 }
 
 // Every pair of write, append and removal of one file, the first one failing, waiting, given up or stalled, against
-// running them in order. When that is not what comes out, an error was reported and nothing was mixed up: the file is as
-// it was, or holds what the second operation alone would give.
+// running them in order. When that is not what comes out, an error was reported and the file is as it was, which only an
+// append, or a second operation the disk never took (refused or given up), may leave. A removal the disk would take is
+// made.
 static void every_pair()
 {
     const wq::Kind kinds[] = {wq::Kind::replace, wq::Kind::append, wq::Kind::remove};
@@ -374,7 +414,8 @@ static void every_pair()
                     l.min_wait_ms = 5;
                     auto q = queue_on(d, l);
                     auto one = [&] { return put(*q, d, L"f", first == 2 ? "" : "1", kinds[first]); };
-                    auto two = [&] { return put(*q, d, L"f", second == 2 ? "" : "2", kinds[second]); };
+                    auto landed = std::make_shared<std::atomic<bool>>(false);
+                    auto two = [&] { return put(*q, d, L"f", second == 2 ? "" : "2", kinds[second], "addon", landed); };
                     auto lock = [&](auto change) {
                         std::lock_guard<std::mutex> g(d->lock);
                         change();
@@ -412,8 +453,10 @@ static void every_pair()
                         got = at;
                     // A removal of a file that is not there is an error the caller gets either way.
                     bool reported = o.state == wq::Outcome::refused || d->said("gave up") > 0;
-                    bool alone = kinds[second] != wq::Kind::append && got == applied(before, kinds[second], "2");
-                    bool fine = ended && (got == in_order || (reported && (got == before || alone)));
+                    bool may_stay = kinds[second] == wq::Kind::append || !*landed;
+                    if (kinds[second] == wq::Kind::remove && when != While::gives_up)
+                        may_stay = false;
+                    bool fine = ended && (got == in_order || (reported && may_stay && got == before));
                     run++;
                     if (!fine) {
                         wrong++;
@@ -423,6 +466,66 @@ static void every_pair()
                 }
     std::printf("%d pairs\n", run);
     expect(!wrong, "every pair ends as in order, or is reported without mixing the two up");
+}
+
+// Three operations on one file while the disk still works in the end: exactly what running them in order gives.
+static void every_three()
+{
+    const wq::Kind kinds[] = {wq::Kind::replace, wq::Kind::append, wq::Kind::remove};
+    const char *names[] = {"write", "append", "remove"};
+    const While states[] = {While::stuck, While::waiting, While::failing_once, While::failed_and_waiting};
+    const char *said[] = {"stalled", "waiting", "failing once", "failed and waiting"};
+    int wrong = 0, run = 0;
+    for (int state = 0; state < 4; state++)
+        for (int n = 0; n < 27; n++)
+            for (bool there : {false, true}) {
+                While when = states[state];
+                const int op[] = {n / 9, n / 3 % 3, n % 3};
+                auto d = std::make_shared<Disk>();
+                std::optional<std::string> before;
+                if (there)
+                    d->files[L"f"] = *(before = "old");
+                wq::Limits l = short_waits();
+                l.wait_ms = 20;
+                l.min_wait_ms = 5;
+                l.retry_ms = {50, 50, 50};
+                auto q = queue_on(d, l);
+                auto in_order = before;
+                auto next = [&](int i) {
+                    const std::string text = op[i] == 2 ? "" : std::to_string(i + 1);
+                    in_order = applied(in_order, kinds[op[i]], text);
+                    put(*q, d, L"f", text, kinds[op[i]]);
+                };
+                {
+                    std::lock_guard<std::mutex> g(d->lock);
+                    d->stuck = {when == While::waiting ? L"x" : L"f"};
+                }
+                if (when == While::waiting)
+                    put(*q, d, L"x", "x");
+                next(0);
+                if (when == While::failing_once)
+                    d->failures = 1;
+                if (when == While::failed_and_waiting) {
+                    d->failures = 1;
+                    d->release();
+                    until([&] { return d->tries >= 1 && d->failures == 0; });
+                }
+                next(1);
+                next(2);
+                d->release();
+                bool ended = until([&] { return !q->view(L"f") && !q->view(L"x"); });
+                std::optional<std::string> got;
+                if (std::string at = d->at(L"f"); at != "(none)")
+                    got = at;
+                run++;
+                if (!ended || got != in_order) {
+                    wrong++;
+                    std::printf("FAIL: %s, %s, %s, the first %s, file %s: got %s\n", names[op[0]], names[op[1]], names[op[2]],
+                                said[state], there ? "there" : "missing", got ? got->c_str() : "(none)");
+                }
+            }
+    std::printf("%d triples\n", run);
+    expect(!wrong, "every three operations end as in order");
 }
 
 static void allowance_used_up()
@@ -577,7 +680,10 @@ int main()
         for (bool by_run : {false, true})
             for (bool other_file : {false, true})
                 newer_write_drops_between(between, by_run, other_file);
+    for (bool by_run : {false, true})
+        newer_write_drops_two_copy_removal(by_run);
     every_pair();
+    every_three();
     allowance_used_up();
     three_stuck_add_ons();
     appends();
