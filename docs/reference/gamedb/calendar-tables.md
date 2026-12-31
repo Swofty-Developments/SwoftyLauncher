@@ -75,6 +75,12 @@ A `track_event_list` has one `fixed_event_reference` per race, with the label of
 | `F2_2024_8` | 8 |
 | `F2_2024_full` | 14 |
 
+The table also has `F2_2025_full` and `F2_2026_full`, with 14 races each. None of the season lengths below names them.
+
+::: warning
+A career keeps its rounds and its race dates in its save. Keep every row, label and `stat_id` that an earlier version of your add-on added, activities included, and don't renumber them. A saved race date can be lost when its row is gone, and a career with fewer race dates than rounds gets stuck before its last round.
+:::
+
 The lists whose name ends in `_full_plus` have three more races than the full ones: `rw_austria_reverse`, `rw_silverstone_reverse`, `rw_zandvoort_reverse` for 2025, and the matching `_26` rows for 2026. The short calendar for 2025 is: `rw_melbourne`, `rw_suzuka`, `rw_bahrain`, `rw_austria`, `rw_silverstone`, `rw_spa_francorchamps`, `rw_monza`, `rw_brazil`, `rw_las_vegas`, `rw_losail`.
 
 ## Season lengths
