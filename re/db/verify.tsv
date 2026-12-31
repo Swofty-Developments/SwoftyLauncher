@@ -18158,3 +18158,19 @@ date	verifier	kind	item	claimed	verdict	evidence	notes
 2026-12-31	ae88ee684a77230b6	struct	EnginePartHolder	L2	agree	decomp:own disasm 0x1411c95fc and 0x1411ccb32 allocate 0x48 bytes aligned 0x10, last field stored at +0x40	V300067 0x48 bytes
 2026-12-31	ae88ee684a77230b6	struct	EngineManagementComponent	L2	agree	decomp:own disasm 0x140d1439e allocates 0x348 aligned 0x10, 0x140d143c5-0x140d143e4 store vtables 0x1456c7680 and 0x1456c78f0	V300068 0x348 bytes
 2026-12-31	ae88ee684a77230b6	struct	UpgradesRegulationChangesComponent	L2	agree	decomp:own disasm 0x140d0786e allocates 0xd88 aligned 0x10, 0x140d07895-0x140d078a6 store vtables 0x1456ccd70 and 0x1456ccfe0	V300069 0xd88 bytes
+2026-12-31	ae88ee684a77230b6	struct	TyreSet	L2	agree	decomp:own disasm 0x142e8c2cb reserves count*0x6c, 0x142e8c9de and 0x142e8ca50 index the sets by imul 0x6c, 0x142e8c9cc-0x142e8c9d3 counts them as (end-begin)/0x6c	V300070 0x6c bytes
+2026-12-31	ae88ee684a77230b6	struct	TyreAllocationGroup	L2	agree	decomp:own disasm 0x142e8c97e-0x142e8c982 and 0x142e8c9b7-0x142e8c9bb index the groups by i*5*8, 0x142e8f130 steps add 0x28	V300071 0x28 bytes
+2026-12-31	ae88ee684a77230b6	struct	PenaltyRecord	L2	agree	decomp:own disasm 0x143564390-0x143564394 and 0x143566158 step the records by 0x30 while moving them, 0x143566165 pops one as end-0x30	V300072 0x30 bytes
+2026-12-31	ae88ee684a77230b6	struct	AiCarRecord	L2	agree	decomp:own disasm 0x140614de1-0x140614de8 and 0x1405efe56-0x1405efe5d index AiSystem+0xa8 by imul 0x508	V300073 0x508 bytes
+2026-12-31	ae88ee684a77230b6	struct	PitLaneCarSlot	L2	agree	decomp:own disasm 0x1434b829c and 0x1434b82b3-0x1434b82ba index the system's car slots at +0x68 by shl 4	V300074 0x10 bytes
+2026-12-31	ae88ee684a77230b6	struct	PitLaneVehicleSlot	L2	agree	decomp:own disasm 0x1434b829c-0x1434b82a0, 0x1434b75c6-0x1434b75ca and 0x1434b4d60-0x1434b4d64 index the slots at +0x938 by shl 4	V300075 0x10 bytes
+2026-12-31	ae88ee684a77230b6	struct	CarObfFloat	L2	agree	decomp:own disasm 0x142e882e1-0x142e882f4 index the samples at +0x98 by shl 4, value words at +0 and +8 and the next element at +0x10	V300076 0x10 bytes
+2026-12-31	ae88ee684a77230b6	struct	TrackDataSystem	L1	agree	decomp:own disasm 0x1407e70f8-0x1407e7114 allocates 0x230 aligned 8 and calls Game_TrackDataSystem_Ctor on it	V300077 0x230 bytes, from its one allocation
+2026-12-31	ae88ee684a77230b6	struct	DriverSetRef	L2	agree	decomp:own disasm 0x14c970d11-0x14c970d15 and 0x142463be4-0x142463bfb index EntrantsSystem.driver_sets at +0x260 by shl 4, slots at +8	V300078 0x10 bytes
+2026-12-31	ae88ee684a77230b6	struct	DriverSlot	L2	agree	decomp:own disasm 0x14c970d31-0x14c970d42 count DriverSlots by sar 4 and read element +8 after shl 4, 0x142463c40 steps add 0x10	V300079 0x10 bytes
+2026-12-31	ae88ee684a77230b6	struct	MarshalZoneSlot	L2	agree	decomp:own disasm 0x142cfb750-0x142cfb799 index zones_begin by shl 4, read +8 and count them by sar 4	V300080 0x10 bytes
+2026-12-31	ae88ee684a77230b6	struct	RelativeGapEntry	L2	agree	decomp:own disasm 0x142cfdbc2-0x142cfdc17 walk entries from +0x30 to +0x38 with next element 0x98 on	V300081 0x98 bytes
+2026-12-31	ae88ee684a77230b6	struct	TeamSetRef	L2	agree	decomp:own disasm 0x1417600c2-0x1417600c6 index EntrantsSystem.team_sets at +0x2c0 by shl 4, slots at +8	V300082 0x10 bytes
+2026-12-31	ae88ee684a77230b6	struct	TeamSlot	L2	agree	decomp:own disasm 0x1417600e5-0x1417600f9 count TeamSlots by sar 4 and read element +8 after shl 4	V300083 0x10 bytes
+2026-12-31	ae88ee684a77230b6	struct	TileEntry	L2	agree	decomp:own disasm 0x14b8fdb51 counts the items by sar 4 and 0x14b8fdbc0-0x14b8fdbda move them 0x10 bytes each	V300084 0x10 bytes
+2026-12-31	ae88ee684a77230b6	struct	TyreSlot	L2	agree	decomp:own disasm 0x14f463152-0x14f463164 write slot n at n*3*8 with fields at +0, +8 and +0x10, 0x1436adc20 steps add 0x18	V300085 0x18 bytes

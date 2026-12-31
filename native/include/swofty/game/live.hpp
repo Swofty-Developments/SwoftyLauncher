@@ -78,12 +78,14 @@ struct DriverSetRef {
     DriverSlots *slots; // L2 experimental
 };
 static_assert(offsetof(DriverSetRef, slots) == 0x8);
+static_assert(sizeof(DriverSetRef) == 0x10);
 
 struct DriverSlot {
     uint8_t _pad_0x0[0x8];
     DriverRecord *record; // L2 experimental
 };
 static_assert(offsetof(DriverSlot, record) == 0x8);
+static_assert(sizeof(DriverSlot) == 0x10);
 
 struct DriverSlots {
     uint8_t _pad_0x0[0x8];
@@ -98,6 +100,7 @@ struct TeamSetRef {
     TeamSlots *slots; // L2 experimental
 };
 static_assert(offsetof(TeamSetRef, slots) == 0x8);
+static_assert(sizeof(TeamSetRef) == 0x10);
 
 struct EntrantsSystem {
     uint8_t _pad_0x0[0x260];
@@ -169,6 +172,7 @@ struct MarshalZoneSlot {
     MarshalZone *zone; // L2 experimental
 };
 static_assert(offsetof(MarshalZoneSlot, zone) == 0x8);
+static_assert(sizeof(MarshalZoneSlot) == 0x10);
 
 struct MessageCarEnteredPitLane {
     void *vtable; // L2 experimental
@@ -229,11 +233,13 @@ struct PenaltyRecord {
     uint8_t infringement; // L2 experimental
     uint8_t _pad_0xb[0x1];
     int32_t time; // L2 experimental
+    uint8_t _pad_0x10[0x20];
 };
 static_assert(offsetof(PenaltyRecord, vehicle_id) == 0x8);
 static_assert(offsetof(PenaltyRecord, penalty_type) == 0x9);
 static_assert(offsetof(PenaltyRecord, infringement) == 0xa);
 static_assert(offsetof(PenaltyRecord, time) == 0xc);
+static_assert(sizeof(PenaltyRecord) == 0x30);
 
 struct PhysicalCompound {
     uint8_t stat_id; // L2 experimental
@@ -242,8 +248,10 @@ static_assert(offsetof(PhysicalCompound, stat_id) == 0x0);
 
 struct PitLaneCarSlot {
     PitLaneCarState *state; // L2 experimental
+    uint8_t _pad_0x8[0x8];
 };
 static_assert(offsetof(PitLaneCarSlot, state) == 0x0);
+static_assert(sizeof(PitLaneCarSlot) == 0x10);
 
 struct PitLaneCarState {
     uint8_t _pad_0x0[0x4];
@@ -265,8 +273,10 @@ static_assert(offsetof(PitLaneSystem, car_slots) == 0x68);
 
 struct PitLaneVehicleSlot {
     PitLaneVehicle *lane; // L2 experimental
+    uint8_t _pad_0x8[0x8];
 };
 static_assert(offsetof(PitLaneVehicleSlot, lane) == 0x0);
+static_assert(sizeof(PitLaneVehicleSlot) == 0x10);
 
 struct PitLaneTrack {
     uint8_t _pad_0x0[0x938];
@@ -340,12 +350,14 @@ struct RelativeGapEntry {
     uint8_t interval_valid; // L2 experimental
     uint8_t _pad_0x81[0xf];
     uint8_t vehicle_id; // L2 experimental
+    uint8_t _pad_0x91[0x7];
 };
 static_assert(offsetof(RelativeGapEntry, leader_gap_ms) == 0x58);
 static_assert(offsetof(RelativeGapEntry, leader_gap_valid) == 0x68);
 static_assert(offsetof(RelativeGapEntry, interval_ms) == 0x70);
 static_assert(offsetof(RelativeGapEntry, interval_valid) == 0x80);
 static_assert(offsetof(RelativeGapEntry, vehicle_id) == 0x90);
+static_assert(sizeof(RelativeGapEntry) == 0x98);
 
 struct RelativeGapHelper {
     uint8_t _pad_0x0[0x30];
@@ -433,6 +445,7 @@ struct TeamSlot {
     TeamRecord *record; // L2 experimental
 };
 static_assert(offsetof(TeamSlot, record) == 0x8);
+static_assert(sizeof(TeamSlot) == 0x10);
 
 struct TeamSlots {
     uint8_t _pad_0x0[0x8];
@@ -447,15 +460,16 @@ struct TyreAllocationGroup {
     uint8_t _pad_0x4[0xc];
     TyreSet *sets_begin; // L2 experimental
     TyreSet *sets_end; // L2 experimental
+    uint8_t _pad_0x20[0x8];
 };
 static_assert(offsetof(TyreAllocationGroup, compound) == 0x0);
 static_assert(offsetof(TyreAllocationGroup, sets_begin) == 0x10);
 static_assert(offsetof(TyreAllocationGroup, sets_end) == 0x18);
+static_assert(sizeof(TyreAllocationGroup) == 0x28);
 
 struct TyreAllocation {
     uint8_t _pad_0x0[0x10];
     TyreAllocationGroup groups[5]; // L2 experimental
-    uint8_t _pad_0xb0[0x28];
     uint64_t group_count; // L2 experimental
 };
 static_assert(offsetof(TyreAllocation, groups) == 0x10);
@@ -466,10 +480,12 @@ struct TyreSet {
     int32_t compound; // L2 experimental
     uint8_t _pad_0x8[0x1];
     uint8_t flags; // L2 experimental
+    uint8_t _pad_0xa[0x62];
 };
 static_assert(offsetof(TyreSet, tag) == 0x0);
 static_assert(offsetof(TyreSet, compound) == 0x4);
 static_assert(offsetof(TyreSet, flags) == 0x9);
+static_assert(sizeof(TyreSet) == 0x6c);
 
 struct TyreSlot {
     uint32_t option; // L2 experimental
@@ -480,6 +496,7 @@ struct TyreSlot {
 static_assert(offsetof(TyreSlot, option) == 0x0);
 static_assert(offsetof(TyreSlot, physical) == 0x8);
 static_assert(offsetof(TyreSlot, visual) == 0x10);
+static_assert(sizeof(TyreSlot) == 0x18);
 
 struct TyreSystem {
     uint8_t _pad_0x0[0x110];

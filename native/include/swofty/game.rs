@@ -583,6 +583,7 @@ pub struct AiCarRecord {
     _pad_0x190: [u8; 0xa0],
     pub handling_config: *mut c_void,
     pub driver_config: AiDriverConfig,
+    _pad_0x4d8: [u8; 0x30],
 }
 const _: () = assert!(core::mem::offset_of!(AiCarRecord, vehicle_index) == 0x0);
 const _: () = assert!(core::mem::offset_of!(AiCarRecord, driver_profile) == 0x20);
@@ -595,6 +596,7 @@ const _: () = assert!(core::mem::offset_of!(AiCarRecord, table60_cursor) == 0xf8
 const _: () = assert!(core::mem::offset_of!(AiCarRecord, radius_table_cursor) == 0x158);
 const _: () = assert!(core::mem::offset_of!(AiCarRecord, handling_config) == 0x230);
 const _: () = assert!(core::mem::offset_of!(AiCarRecord, driver_config) == 0x238);
+const _: () = assert!(core::mem::size_of::<AiCarRecord>() == 0x508);
 
 #[repr(C)]
 pub struct AiController {
@@ -942,9 +944,11 @@ pub struct CarObfFloat {
     pub a: u32,
     _pad_0x4: [u8; 0x4],
     pub b: u32,
+    _pad_0xc: [u8; 0x4],
 }
 const _: () = assert!(core::mem::offset_of!(CarObfFloat, a) == 0x0);
 const _: () = assert!(core::mem::offset_of!(CarObfFloat, b) == 0x8);
+const _: () = assert!(core::mem::size_of::<CarObfFloat>() == 0x10);
 
 #[repr(C)]
 pub struct CarEngine {
@@ -952,17 +956,16 @@ pub struct CarEngine {
     pub car: *mut CarLive,
     _pad_0x10: [u8; 0x8a0],
     pub vtf_limiter_rotation_rate: CarObfFloat,
-    _pad_0x8bc: [u8; 0x8ac],
+    _pad_0x8c0: [u8; 0x8a8],
     pub wear_ice_rate: CarObfFloat,
-    _pad_0x1174: [u8; 0x554],
+    _pad_0x1178: [u8; 0x550],
     pub wear_tc_rate: CarObfFloat,
-    _pad_0x16d4: [u8; 0x2ac],
+    _pad_0x16d8: [u8; 0x2a8],
     pub wear_mguh_rate: CarObfFloat,
-    _pad_0x198c: [u8; 0x554],
+    _pad_0x1990: [u8; 0x550],
     pub wear_ce_rate: CarObfFloat,
-    _pad_0x1eec: [u8; 0x62c],
+    _pad_0x1ef0: [u8; 0x628],
     pub max_torque: CarObfFloat,
-    _pad_0x2524: [u8; 0x4],
     pub limiter_rotation_rate: f32,
     _pad_0x252c: [u8; 0xc],
     pub rotation_rate: f32,
@@ -1125,37 +1128,21 @@ const _: () = assert!(core::mem::offset_of!(CarF1Aero, lift_scale) == 0x19a4);
 pub struct CarFuelEcu {
     _pad_0x0: [u8; 0x28],
     pub fuel_burn_scale_lean: CarObfFloat,
-    _pad_0x34: [u8; 0x4],
     pub fuel_burn_scale_standard: CarObfFloat,
-    _pad_0x44: [u8; 0x4],
     pub fuel_burn_scale_rich: CarObfFloat,
-    _pad_0x54: [u8; 0x4],
     pub fuel_burn_scale_max: CarObfFloat,
-    _pad_0x64: [u8; 0x4],
     pub fuel_power_scale_lean: CarObfFloat,
-    _pad_0x74: [u8; 0x4],
     pub fuel_power_scale_standard: CarObfFloat,
-    _pad_0x84: [u8; 0x4],
     pub fuel_power_scale_rich: CarObfFloat,
-    _pad_0x94: [u8; 0x4],
     pub fuel_power_scale_max: CarObfFloat,
-    _pad_0xa4: [u8; 0x4],
     pub fuel_revs_scale_lean: CarObfFloat,
-    _pad_0xb4: [u8; 0x4],
     pub fuel_revs_scale_standard: CarObfFloat,
-    _pad_0xc4: [u8; 0x4],
     pub fuel_revs_scale_rich: CarObfFloat,
-    _pad_0xd4: [u8; 0x4],
     pub fuel_revs_scale_max: CarObfFloat,
-    _pad_0xe4: [u8; 0x4],
     pub temperature_scale_lean: CarObfFloat,
-    _pad_0xf4: [u8; 0x4],
     pub temperature_scale_standard: CarObfFloat,
-    _pad_0x104: [u8; 0x4],
     pub temperature_scale_rich: CarObfFloat,
-    _pad_0x114: [u8; 0x4],
     pub temperature_scale_max: CarObfFloat,
-    _pad_0x124: [u8; 0x4],
     pub fuel_mode: i32,
 }
 const _: () = assert!(core::mem::offset_of!(CarFuelEcu, fuel_burn_scale_lean) == 0x28);
@@ -1182,7 +1169,7 @@ pub struct CarFuelTank {
     pub car: *mut CarLive,
     _pad_0x10: [u8; 0x88],
     pub fuel_capacity: CarObfFloat,
-    _pad_0xa4: [u8; 0x5c],
+    _pad_0xa8: [u8; 0x58],
     pub fuel_mass: f32,
     _pad_0x104: [u8; 0x4],
     pub fuel_flow: f32,
@@ -1198,27 +1185,17 @@ pub struct CarGearBox {
     pub car: *mut CarLive,
     _pad_0x10: [u8; 0x18],
     pub final_drive_ratio: CarObfFloat,
-    _pad_0x34: [u8; 0x4],
     pub gear_ratio_reverse: CarObfFloat,
-    _pad_0x44: [u8; 0x14],
+    _pad_0x48: [u8; 0x10],
     pub gear_ratio1st: CarObfFloat,
-    _pad_0x64: [u8; 0x4],
     pub gear_ratio2nd: CarObfFloat,
-    _pad_0x74: [u8; 0x4],
     pub gear_ratio3rd: CarObfFloat,
-    _pad_0x84: [u8; 0x4],
     pub gear_ratio4th: CarObfFloat,
-    _pad_0x94: [u8; 0x4],
     pub gear_ratio5th: CarObfFloat,
-    _pad_0xa4: [u8; 0x4],
     pub gear_ratio6th: CarObfFloat,
-    _pad_0xb4: [u8; 0x4],
     pub gear_ratio7th: CarObfFloat,
-    _pad_0xc4: [u8; 0x4],
     pub gear_ratio8th: CarObfFloat,
-    _pad_0xd4: [u8; 0x4],
     pub gear_ratio9th: CarObfFloat,
-    _pad_0xe4: [u8; 0x4],
     pub max_clutch_torque: f32,
     _pad_0xec: [u8; 0x454],
     pub use_setup_ratios: u8,
@@ -1916,6 +1893,7 @@ pub struct DriverSetRef {
     pub slots: *mut DriverSlots,
 }
 const _: () = assert!(core::mem::offset_of!(DriverSetRef, slots) == 0x8);
+const _: () = assert!(core::mem::size_of::<DriverSetRef>() == 0x10);
 
 #[repr(C)]
 pub struct DriverSlot {
@@ -1923,6 +1901,7 @@ pub struct DriverSlot {
     pub record: *mut DriverRecord,
 }
 const _: () = assert!(core::mem::offset_of!(DriverSlot, record) == 0x8);
+const _: () = assert!(core::mem::size_of::<DriverSlot>() == 0x10);
 
 #[repr(C)]
 pub struct DriverSlots {
@@ -2193,6 +2172,7 @@ pub struct TeamSetRef {
     pub slots: *mut TeamSlots,
 }
 const _: () = assert!(core::mem::offset_of!(TeamSetRef, slots) == 0x8);
+const _: () = assert!(core::mem::size_of::<TeamSetRef>() == 0x10);
 
 #[repr(C)]
 pub struct EntrantsSystem {
@@ -2583,6 +2563,7 @@ pub struct MarshalZoneSlot {
     pub zone: *mut MarshalZone,
 }
 const _: () = assert!(core::mem::offset_of!(MarshalZoneSlot, zone) == 0x8);
+const _: () = assert!(core::mem::size_of::<MarshalZoneSlot>() == 0x10);
 
 #[repr(C)]
 pub struct MessageCarEnteredPitLane {
@@ -2859,11 +2840,13 @@ pub struct PenaltyRecord {
     pub infringement: u8,
     _pad_0xb: [u8; 0x1],
     pub time: i32,
+    _pad_0x10: [u8; 0x20],
 }
 const _: () = assert!(core::mem::offset_of!(PenaltyRecord, vehicle_id) == 0x8);
 const _: () = assert!(core::mem::offset_of!(PenaltyRecord, penalty_type) == 0x9);
 const _: () = assert!(core::mem::offset_of!(PenaltyRecord, infringement) == 0xa);
 const _: () = assert!(core::mem::offset_of!(PenaltyRecord, time) == 0xc);
+const _: () = assert!(core::mem::size_of::<PenaltyRecord>() == 0x30);
 
 #[repr(C)]
 pub struct PhysJointDesc {
@@ -2904,8 +2887,10 @@ const _: () = assert!(core::mem::offset_of!(PhysicalCompound, stat_id) == 0x0);
 #[repr(C)]
 pub struct PitLaneCarSlot {
     pub state: *mut PitLaneCarState,
+    _pad_0x8: [u8; 0x8],
 }
 const _: () = assert!(core::mem::offset_of!(PitLaneCarSlot, state) == 0x0);
+const _: () = assert!(core::mem::size_of::<PitLaneCarSlot>() == 0x10);
 
 #[repr(C)]
 pub struct PitLaneCarState {
@@ -2930,8 +2915,10 @@ const _: () = assert!(core::mem::offset_of!(PitLaneSystem, car_slots) == 0x68);
 #[repr(C)]
 pub struct PitLaneVehicleSlot {
     pub lane: *mut PitLaneVehicle,
+    _pad_0x8: [u8; 0x8],
 }
 const _: () = assert!(core::mem::offset_of!(PitLaneVehicleSlot, lane) == 0x0);
+const _: () = assert!(core::mem::size_of::<PitLaneVehicleSlot>() == 0x10);
 
 #[repr(C)]
 pub struct PitLaneTrack {
@@ -3026,12 +3013,14 @@ pub struct RelativeGapEntry {
     pub interval_valid: u8,
     _pad_0x81: [u8; 0xf],
     pub vehicle_id: u8,
+    _pad_0x91: [u8; 0x7],
 }
 const _: () = assert!(core::mem::offset_of!(RelativeGapEntry, leader_gap_ms) == 0x58);
 const _: () = assert!(core::mem::offset_of!(RelativeGapEntry, leader_gap_valid) == 0x68);
 const _: () = assert!(core::mem::offset_of!(RelativeGapEntry, interval_ms) == 0x70);
 const _: () = assert!(core::mem::offset_of!(RelativeGapEntry, interval_valid) == 0x80);
 const _: () = assert!(core::mem::offset_of!(RelativeGapEntry, vehicle_id) == 0x90);
+const _: () = assert!(core::mem::size_of::<RelativeGapEntry>() == 0x98);
 
 #[repr(C)]
 pub struct RelativeGapHelper {
@@ -3591,6 +3580,7 @@ pub struct TeamSlot {
     pub record: *mut TeamRecord,
 }
 const _: () = assert!(core::mem::offset_of!(TeamSlot, record) == 0x8);
+const _: () = assert!(core::mem::size_of::<TeamSlot>() == 0x10);
 
 #[repr(C)]
 pub struct TeamSlots {
@@ -3614,6 +3604,7 @@ pub struct TileEntry {
     pub tile: *mut Tile,
 }
 const _: () = assert!(core::mem::offset_of!(TileEntry, tile) == 0x8);
+const _: () = assert!(core::mem::size_of::<TileEntry>() == 0x10);
 
 #[repr(C)]
 pub struct TileList {
@@ -3877,16 +3868,17 @@ pub struct TyreAllocationGroup {
     _pad_0x4: [u8; 0xc],
     pub sets_begin: *mut TyreSet,
     pub sets_end: *mut TyreSet,
+    _pad_0x20: [u8; 0x8],
 }
 const _: () = assert!(core::mem::offset_of!(TyreAllocationGroup, compound) == 0x0);
 const _: () = assert!(core::mem::offset_of!(TyreAllocationGroup, sets_begin) == 0x10);
 const _: () = assert!(core::mem::offset_of!(TyreAllocationGroup, sets_end) == 0x18);
+const _: () = assert!(core::mem::size_of::<TyreAllocationGroup>() == 0x28);
 
 #[repr(C)]
 pub struct TyreAllocation {
     _pad_0x0: [u8; 0x10],
     pub groups: [TyreAllocationGroup; 5],
-    _pad_0xb0: [u8; 0x28],
     pub group_count: u64,
 }
 const _: () = assert!(core::mem::offset_of!(TyreAllocation, groups) == 0x10);
@@ -3898,10 +3890,12 @@ pub struct TyreSet {
     pub compound: i32,
     _pad_0x8: [u8; 0x1],
     pub flags: u8,
+    _pad_0xa: [u8; 0x62],
 }
 const _: () = assert!(core::mem::offset_of!(TyreSet, tag) == 0x0);
 const _: () = assert!(core::mem::offset_of!(TyreSet, compound) == 0x4);
 const _: () = assert!(core::mem::offset_of!(TyreSet, flags) == 0x9);
+const _: () = assert!(core::mem::size_of::<TyreSet>() == 0x6c);
 
 #[repr(C)]
 pub struct TyreSlot {
@@ -3913,6 +3907,7 @@ pub struct TyreSlot {
 const _: () = assert!(core::mem::offset_of!(TyreSlot, option) == 0x0);
 const _: () = assert!(core::mem::offset_of!(TyreSlot, physical) == 0x8);
 const _: () = assert!(core::mem::offset_of!(TyreSlot, visual) == 0x10);
+const _: () = assert!(core::mem::size_of::<TyreSlot>() == 0x18);
 
 #[repr(C)]
 pub struct TyreStint {
@@ -25970,6 +25965,11 @@ pub mod bindings {
     pub const site_Game_Breakable_RopeJointCreate_B: Binding = Binding {
         id: "site_Game_Breakable_RopeJointCreate_B",
         kind: "call",
+        status: Status::Experimental,
+    };
+    pub const site_Game_CameraPosePublished: Binding = Binding {
+        id: "site_Game_CameraPosePublished",
+        kind: "site",
         status: Status::Experimental,
     };
     pub const site_Game_CameraTargetKeyReadA: Binding = Binding {

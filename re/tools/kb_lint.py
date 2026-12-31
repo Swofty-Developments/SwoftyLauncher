@@ -97,6 +97,27 @@ def parse_struct(path):
     return s
 
 
+def array_size_warnings(structs, verify):
+    """Exported structs that add-ons step through (an array element, or the target of a *_begin pointer) with no
+    confirmed size. bindgen pads and asserts a size only when it is L3, or L2 with an agree row; without one the
+    exported struct can end early, and [1] or ++ lands inside the first element."""
+    last = {(r['kind'], r['item']): r['verdict'] for r in verify}
+
+    def confirmed(level, kind, item):
+        return level == 'L3' or (level == 'L2' and last.get((kind, item)) == 'agree')
+
+    exported = {n: [f for f in s['fields'] if confirmed(f['level'], 'field', f'{n}.{f["name"]}')]
+                for n, s in structs.items()}
+    stepped = {}
+    for owner, fields in exported.items():
+        for f in fields:
+            if (f['array'] and not f['ptr']) or (f['ptr'] == 1 and (f['name'] == 'begin' or f['name'].endswith('_begin'))):
+                stepped.setdefault(f['type'], f'{owner}.{f["name"]}')
+    return [f'structs/{n}.h: {via} steps through {n}, which has no confirmed size: add its size: line and a struct verify row'
+            for n, via in sorted(stepped.items())
+            if exported.get(n) and not (structs[n]['size'] and confirmed(structs[n]['size_level'], 'struct', n))]
+
+
 class KbLint:
     """One lint run. `evidence_files` checks that decomp:, doc:, kb: and trace: tokens point at files that exist;
     `exe` reads work/exe/F1_25.exe."""
@@ -294,6 +315,7 @@ class KbLint:
                           + ', '.join(f'{r["verifier"]} {r["kind"]} {r["item"]}' for r in rows)
                           + '): two branches handed out the same id; renumber the rows that are not on main past the '
                             'highest id')
+        self.W += array_size_warnings(self.structs, t['verify'])
         self.E += kb.verify_range_errors(t['verify_ranges'], t['verify'])
         last = {}
         for r in t['verify']:

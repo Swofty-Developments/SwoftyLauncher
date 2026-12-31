@@ -1729,6 +1729,8 @@ typedef struct SwoftyStandings {
    until an offer is accepted. Accepting calls switch_team with flags. */
 #define SWOFTY_MY_TEAM_VERSION 2
 enum { SWOFTY_MY_TEAM_EXISTING = 1 };
+/* The other SwoftyMyTeamInfo flag. */
+enum { SWOFTY_MY_TEAM_COLOURS = 2 };
 /* switch_team flags. */
 enum { SWOFTY_MY_TEAM_RELEASE_OLD = 1 };
 
@@ -1742,6 +1744,13 @@ typedef struct SwoftyMyTeamInfo {
     char data_group[64];
     char team_label[64];
     char team_name[64];
+    /* The fields below are filled when size reaches them. A created team's team_name is the one typed in its setup, and
+       for a new team team_short_name is that same string; it is empty for a database team. Colours are 0xRRGGBB and
+       hold when flags has SWOFTY_MY_TEAM_COLOURS; menu_colour is the team's menu colour. */
+    char team_short_name[64];
+    uint32_t primary_colour;
+    uint32_t secondary_colour;
+    uint32_t menu_colour;
 } SwoftyMyTeamInfo;
 
 typedef struct SwoftyMyTeam {

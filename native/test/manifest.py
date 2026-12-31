@@ -152,6 +152,7 @@ UNITS = [
     Unit('native_ref', 'Streamline native interface reference unit test'),
     Unit('net_trace_buffer', 'Socket trace line buffer unit test'),
     Unit('my_team_adopt', 'My Team adoption line-up plan unit test'),
+    Unit('my_team_info', 'My Team team record unit test'),
     Unit('my_team_season_move', 'My Team season-end driver move guard unit test'),
     Unit('my_team_switch', 'My Team Team Principal move unit test'),
     Unit('myteam_partrates', 'My Team part rates guard unit test'),
