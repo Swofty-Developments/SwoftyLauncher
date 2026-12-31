@@ -89,6 +89,32 @@ pub(super) fn saves_excerpt(text: &str, cap: usize) -> Vec<String> {
         .collect()
 }
 
+pub(super) const LOBBY_LINES: usize = 12;
+
+/// The last lines a loader log has about a room lobby's flipping scenario and filling actor pool.
+pub(super) fn lobby_excerpt(text: &str, cap: usize) -> Vec<String> {
+    let lines: Vec<&str> = text.lines().filter(|l| l.contains(" [lobby] ")).collect();
+    lines[lines.len().saturating_sub(cap)..]
+        .iter()
+        .map(|l| format!("  {}", l.trim_end()))
+        .collect()
+}
+
+fn lobby_lines(logs: &[(String, PathBuf)]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (label, log) in logs {
+        let Ok(text) = read_ends(log, OVERLAY_READ, OVERLAY_READ) else {
+            continue;
+        };
+        let lines = lobby_excerpt(&String::from_utf8_lossy(&text), LOBBY_LINES);
+        if !lines.is_empty() {
+            out.push(label.clone());
+            out.extend(lines);
+        }
+    }
+    out
+}
+
 pub(super) fn saves_lines(logs: &[(String, PathBuf)]) -> Vec<String> {
     let mut out = Vec::new();
     for (label, log) in logs {
@@ -475,6 +501,14 @@ impl Bundle {
         for l in saves_lines(&sources) {
             s.push_str(&l);
             s.push('\n');
+        }
+        let lobby = lobby_lines(&sources);
+        if !lobby.is_empty() {
+            s.push_str("\nLobby\n");
+            for l in lobby {
+                s.push_str(&l);
+                s.push('\n');
+            }
         }
         s.push_str("\nGame files against Steam\n");
         s.push_str(&from.game_files_section());

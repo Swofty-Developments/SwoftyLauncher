@@ -2596,6 +2596,18 @@ fn saves_excerpt_keeps_the_save_source_and_slot_lines() {
 }
 
 #[test]
+fn lobby_excerpt_keeps_the_newest_lobby_lines() {
+    let text = "1 [core] up\n\
+        2 [lobby] scenario flips: 5 <-> 14\n\
+        3 [saves] profile load 1\n\
+        4 [lobby] ACTOR_MISC_POOL 50%: 32 of 64 MiB allocated\n";
+    let lines = super::summary::lobby_excerpt(text, 10);
+    assert_eq!(lines.len(), 2);
+    let newest = super::summary::lobby_excerpt(text, 1);
+    assert!(newest.len() == 1 && newest[0].contains("ACTOR_MISC_POOL"));
+}
+
+#[test]
 fn summary_names_the_stub_an_antivirus_blocked() {
     let root = tmp("stub-av");
     let (store, game) = fake_data(&root);
