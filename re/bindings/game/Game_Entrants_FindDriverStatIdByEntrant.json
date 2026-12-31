@@ -34,7 +34,9 @@
     "how": "static"
    }
   ],
-  "used_by": []
+  "used_by": [
+   "native/src/core/guards/career/cutscene_driver_guard.cpp"
+  ]
  },
  "verify": [
   {
