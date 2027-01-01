@@ -50,7 +50,7 @@ fn session(store: &Store, loc: &Location, stamp: &str, loader: &str, wrote: &[u8
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("request_id"), format!("req-{stamp}\n")).unwrap();
     std::fs::write(dir.join("loader.log"), loader).unwrap();
-    before.snapshot().unwrap().id.clone()
+    before.taken.snapshot().unwrap().id.clone()
 }
 
 #[test]
