@@ -358,12 +358,8 @@ using Ne_Crt_InvalidParameterAbort_Thunk_1411bc610_t = void();
 inline constexpr fn<"Ne_Crt_InvalidParameterAbort_Thunk_1411bc610", Ne_Crt_InvalidParameterAbort_Thunk_1411bc610_t> Ne_Crt_InvalidParameterAbort_Thunk_1411bc610{}; // L2 experimental
 using Ne_Crt_InvalidParameterAbort_Thunk_1412bafd0_t = void();
 inline constexpr fn<"Ne_Crt_InvalidParameterAbort_Thunk_1412bafd0", Ne_Crt_InvalidParameterAbort_Thunk_1412bafd0_t> Ne_Crt_InvalidParameterAbort_Thunk_1412bafd0{}; // L2 experimental
-using Ne_Crt_InvalidParameterAbort_Thunk_1412bc4c0_t = void();
-inline constexpr fn<"Ne_Crt_InvalidParameterAbort_Thunk_1412bc4c0", Ne_Crt_InvalidParameterAbort_Thunk_1412bc4c0_t> Ne_Crt_InvalidParameterAbort_Thunk_1412bc4c0{}; // L2 experimental
 using Ne_Crt_InvalidParameterAbort_Thunk_141e6a3b0_t = void();
 inline constexpr fn<"Ne_Crt_InvalidParameterAbort_Thunk_141e6a3b0", Ne_Crt_InvalidParameterAbort_Thunk_141e6a3b0_t> Ne_Crt_InvalidParameterAbort_Thunk_141e6a3b0{}; // L2 experimental
-using Ne_Crt_InvalidParameterAbort_Thunk_1424dcbb0_t = void();
-inline constexpr fn<"Ne_Crt_InvalidParameterAbort_Thunk_1424dcbb0", Ne_Crt_InvalidParameterAbort_Thunk_1424dcbb0_t> Ne_Crt_InvalidParameterAbort_Thunk_1424dcbb0{}; // L2 experimental
 using Ne_Crt_InvalidParameterAbort_Thunk_144347d60_t = void();
 inline constexpr fn<"Ne_Crt_InvalidParameterAbort_Thunk_144347d60", Ne_Crt_InvalidParameterAbort_Thunk_144347d60_t> Ne_Crt_InvalidParameterAbort_Thunk_144347d60{}; // L2 experimental
 using Ne_Crt_InvalidParameterAbort_Thunk_144382190_t = void();
@@ -382,9 +378,6 @@ using Ne_Crt_InvalidParameterAbort_Thunk_144773600_t = void();
 inline constexpr fn<"Ne_Crt_InvalidParameterAbort_Thunk_144773600", Ne_Crt_InvalidParameterAbort_Thunk_144773600_t> Ne_Crt_InvalidParameterAbort_Thunk_144773600{}; // L2 experimental
 using Ne_Crt_InvalidParameterAbort_Thunk_144775470_t = void();
 inline constexpr fn<"Ne_Crt_InvalidParameterAbort_Thunk_144775470", Ne_Crt_InvalidParameterAbort_Thunk_144775470_t> Ne_Crt_InvalidParameterAbort_Thunk_144775470{}; // L2 experimental
-using Ne_Crt_InvalidParameterAbort_Thunk_44349cf0_t = void();
-inline constexpr fn<"Ne_Crt_InvalidParameterAbort_Thunk_44349cf0", Ne_Crt_InvalidParameterAbort_Thunk_44349cf0_t> Ne_Crt_InvalidParameterAbort_Thunk_44349cf0{}; // L2 experimental
-inline constexpr address<"Ne_Crt_InvalidParameterAbort_Thunk_4625a0"> Ne_Crt_InvalidParameterAbort_Thunk_4625a0{}; // L2 experimental
 inline constexpr address<"Ne_Crt_InvalidParameterAbort_Thunk_5b0dd0"> Ne_Crt_InvalidParameterAbort_Thunk_5b0dd0{}; // L2 experimental
 inline constexpr address<"Ne_Crt_InvalidParameterAbort_Thunk_e7e250"> Ne_Crt_InvalidParameterAbort_Thunk_e7e250{}; // L2 experimental
 inline constexpr address<"Ne_Crt_InvalidParameterDispatch"> Ne_Crt_InvalidParameterDispatch{}; // L2 experimental
@@ -690,8 +683,6 @@ using Ne_Map_Emplace_U8Key_NodeD0_B_t = void *(void *map, void *out_iter_bool, v
 inline constexpr fn<"Ne_Map_Emplace_U8Key_NodeD0_B", Ne_Map_Emplace_U8Key_NodeD0_B_t> Ne_Map_Emplace_U8Key_NodeD0_B{}; // L2 experimental
 using Ne_Map_Emplace_U8Key_NodeD0_C_t = void *(void *map, void *out_iter_bool, void *value);
 inline constexpr fn<"Ne_Map_Emplace_U8Key_NodeD0_C", Ne_Map_Emplace_U8Key_NodeD0_C_t> Ne_Map_Emplace_U8Key_NodeD0_C{}; // L2 experimental
-using Ne_Map_EraseSubtree_NodeAlloc_t = void(void *unused, void **alloc_ref, void *node);
-inline constexpr fn<"Ne_Map_EraseSubtree_NodeAlloc", Ne_Map_EraseSubtree_NodeAlloc_t> Ne_Map_EraseSubtree_NodeAlloc{}; // L2 experimental
 inline constexpr address<"Ne_Map_FindOrDefaultWithErrorContext"> Ne_Map_FindOrDefaultWithErrorContext{}; // L2 experimental
 inline constexpr address<"Ne_Map_FindOrInsertSlot_StringKey"> Ne_Map_FindOrInsertSlot_StringKey{}; // L2 experimental
 using Ne_Map_InsertUnique_StringKey_t = void *(void *map, void *out_it, void *key_node);
@@ -1275,8 +1266,6 @@ using Ne_Vector_PushBack_U16U32Pair_Elem8_t = void(void *vec, uint16_t *a, uint3
 inline constexpr fn<"Ne_Vector_PushBack_U16U32Pair_Elem8", Ne_Vector_PushBack_U16U32Pair_Elem8_t> Ne_Vector_PushBack_U16U32Pair_Elem8{}; // L2 experimental
 using Ne_Vector_ReallocInsert_Elem40_NestedVec264_t = void(void *vec, void *pos, void *src);
 inline constexpr fn<"Ne_Vector_ReallocInsert_Elem40_NestedVec264", Ne_Vector_ReallocInsert_Elem40_NestedVec264_t> Ne_Vector_ReallocInsert_Elem40_NestedVec264{}; // L2 experimental
-using Ne_Vector_Reserve_Elem72_TwoInnerVecs_t = void(void *vec, uint64_t n);
-inline constexpr fn<"Ne_Vector_Reserve_Elem72_TwoInnerVecs", Ne_Vector_Reserve_Elem72_TwoInnerVecs_t> Ne_Vector_Reserve_Elem72_TwoInnerVecs{}; // L2 experimental
 inline constexpr address<"Ne_Vector_ResizeIntrusivePtrs"> Ne_Vector_ResizeIntrusivePtrs{}; // L2 experimental
 inline constexpr address<"Ne_VideoInstance_Close"> Ne_VideoInstance_Close{}; // L2 experimental
 inline constexpr address<"Ne_VideoManager_OpenVideo"> Ne_VideoManager_OpenVideo{}; // L2 experimental

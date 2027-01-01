@@ -377,7 +377,6 @@ inline constexpr fn<"Game_CarSetupVm_GetSelectedModelIndex", Game_CarSetupVm_Get
 using Game_CarSetupVm_HandleCommand_t = void(void *vm, uint32_t **cmd);
 inline constexpr fn<"Game_CarSetupVm_HandleCommand", Game_CarSetupVm_HandleCommand_t> Game_CarSetupVm_HandleCommand{}; // L2 experimental
 inline constexpr address<"Game_CarSetupVm_Initialise"> Game_CarSetupVm_Initialise{}; // L3 stable
-inline constexpr address<"Game_CarSetupVm_OnDeactivate_Thunk"> Game_CarSetupVm_OnDeactivate_Thunk{}; // L2 experimental
 using Game_CarSetup_SessionFuelLoad_t = float(void *setup);
 inline constexpr fn<"Game_CarSetup_SessionFuelLoad", Game_CarSetup_SessionFuelLoad_t> Game_CarSetup_SessionFuelLoad{}; // L2 experimental
 using Game_CareerActivities_AddActivity_t = void(void *calendar, const void *activity, uint32_t day);

@@ -34,9 +34,22 @@
     "how": "static"
    }
   ],
-  "used_by": []
+  "used_by": [
+   "native/src/core/guards/session/car_engine_guard.cpp"
+  ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-02",
+   "verifier": "ae88ee684a77230b6",
+   "kind": "global",
+   "item": "site_Sess_Load_VehicleAiConfig_EngineFind",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone 0x1425027e0-0x1425049e3, 0x1445a2bd0, 0x1445a2cf0 and map grow 0x1445a3b40 area;xref:0x142503df5",
+   "notes": "gh:ae88ee684a77230b6 Site, registers (r8 = engine label, rbp = vehicle row handle), pattern and unchecked reads derived from the exe before opening the record (note mp7/notes/verify-engine-lookup-ae88.md); KB and 26566308 instruction text identical. My blind note first called the miss handled; that was wrong. A miss in 0x1445a2cf0 returns the map's end slot, which is info bytes 8..15, so it faults unless those eight slots are all empty (not the case in either player crash)."
+  }
+ ],
  "proofs": [
   {
    "by": "Swofty-Developments",
@@ -75,6 +88,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "4a442b8f7a3af1d68dfcac0ebd0303505814d96b3675af36e58b4f21892f7e35"
+  },
+  {
+   "by": "ae88ee684a77230b6",
+   "date": "2027-01-02",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x142503de7",
+    "target": "0x142503dec"
+   },
+   "sigcheck": "passed",
+   "digest": "2df70eeb1520b9114eb97dd35b4e5039d1a95724c9f4af05b908d32b61ec7849"
   }
  ]
 }
