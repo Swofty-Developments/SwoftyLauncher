@@ -440,7 +440,7 @@ fn pit_lane_starters_are_let_go_the_hosts_distance_before_the_exit() {
     let line = line_of(&made);
     let ahead = line.fwd(idx(made.pit_lane_start_trigger), idx(made.pit_exit));
     assert!(
-        ahead >= before - 1e-3 && ahead < before + 40.0,
+        ahead >= before - 1e-3 && ahead < before + THIN_GAP,
         "{ahead} m before the exit, the host's is {before}"
     );
 }
