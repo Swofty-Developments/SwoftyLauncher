@@ -9,7 +9,9 @@ export function useProfileTotals({ call, me, game, acting }) {
     const mine = ++ticket;
     let found = null;
     try {
-      const out = await call(`/v1/publishers/${encodeURIComponent(acting.id.value)}?game=${encodeURIComponent(game.value)}`);
+      const out = await call(`/v1/publishers/${encodeURIComponent(acting.id.value)}?game=${encodeURIComponent(game.value)}`, {
+        cache: "no-store",
+      });
       found = out?.totals ?? null;
     } catch {}
     if (mine === ticket) totals.value = found;
