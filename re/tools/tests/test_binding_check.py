@@ -932,7 +932,8 @@ class ExportedRecord(Base):
         import binding, bindgen
         gate = bindgen.Gate()
         cls.exported = next(r for r in br.Store.get().records
-                            if r.table == 'functions' and binding.export_state(gate, r)[0] == 'experimental')
+                            if r.table == 'functions' and binding.export_state(gate, r)[0] == 'experimental'
+                            and not binding.core_names(r.name))
 
     def change(self, verdict):
         doc = copy.deepcopy(self.exported.doc)
