@@ -144,6 +144,17 @@ impl Addon {
         self.owner().is_some_and(|o| o.id == id) || self.publishers.iter().any(|p| p.id == id)
     }
 
+    /// Whether `account` publishes it, as themself or as a member of a group that does; `creators` says who is
+    /// in a group.
+    pub fn published_by_account(&self, account: &str, creators: &[Creator]) -> bool {
+        self.published_by(account)
+            || creators.iter().any(|c| {
+                c.kind == PublisherKind::Group
+                    && self.published_by(&c.id)
+                    && c.members.iter().any(|m| m.id == account)
+            })
+    }
+
     /// The manifest's author when it names none of the publishers.
     pub fn credit(&self) -> Option<&str> {
         let author = self.author.trim();
@@ -415,6 +426,25 @@ mod tests {
             .map(|c| c.kind)
             .collect();
         assert!(kinds.contains(&PublisherKind::Group) && kinds.contains(&PublisherKind::Person));
+    }
+
+    #[test]
+    fn a_member_publishes_what_their_group_does() {
+        let creators = parse(
+            r#"{"publishers":[{"id":"group:1","kind":"group","members":[{"id":"7"}]},
+            {"id":"group:2","kind":"group","members":[{"id":"8"}]}]}"#,
+        )
+        .unwrap();
+        let mut a = addon("x", "X", Some(publisher("2", "Jane")), 0);
+        a.publishers.push(publisher("group:1", "Venturi"));
+        assert!(a.published_by_account("2", &creators), "as themself");
+        assert!(a.published_by_account("group:1", &creators));
+        assert!(a.published_by_account("7", &creators), "as a member");
+        assert!(!a.published_by_account("8", &creators), "another group's member");
+        assert!(
+            !a.published_by_account("7", &[]),
+            "the list doesn't say who is in it"
+        );
     }
 
     #[test]

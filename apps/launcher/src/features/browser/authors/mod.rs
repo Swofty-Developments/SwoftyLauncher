@@ -161,6 +161,11 @@ fn stats_line(addons: u64, downloads: u64, stars: u64, p: Palette) -> Div {
 }
 
 impl Browser {
+    /// Whether `account` publishes `a`, as themself or through one of its groups.
+    pub(crate) fn publishes(&self, account: &str, a: &Addon) -> bool {
+        a.published_by_account(account, &self.creators)
+    }
+
     pub(super) fn all_creators(&self) -> Vec<Creator> {
         if self.creators.is_empty() {
             publishers::from_catalog(&self.addons)
