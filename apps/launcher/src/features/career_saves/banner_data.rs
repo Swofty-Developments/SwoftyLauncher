@@ -1,8 +1,8 @@
 use std::path::Path;
 
 use swofty_core::profile::VANILLA;
-use swofty_core::saves::stuck;
 use swofty_core::saves::vault::Vault;
+use swofty_core::saves::{race_dates, stuck};
 use swofty_i18n::{fill, tr, trf, trn};
 
 use super::ask_restore::copy_time;
@@ -50,9 +50,17 @@ pub(crate) struct Stuck {
     pub(super) snapshot_round: Option<i64>,
 }
 
+pub(crate) struct RaceDates {
+    pub(super) profile: String,
+    pub(super) source: String,
+    pub(super) snapshot: String,
+    pub(super) at: i64,
+}
+
 pub(crate) enum Banner {
     Dropped(Missing),
     Lost(Missing),
+    RaceDates(RaceDates),
     Stuck(Stuck),
 }
 
@@ -71,6 +79,7 @@ pub(super) struct Shown {
 pub(super) enum Kind {
     Dropped,
     Lost,
+    RaceDates,
     Stuck,
 }
 
@@ -78,6 +87,7 @@ impl Banner {
     pub(super) fn source(&self) -> &str {
         match self {
             Self::Dropped(m) | Self::Lost(m) => &m.source,
+            Self::RaceDates(r) => &r.source,
             Self::Stuck(s) => &s.source,
         }
     }
@@ -131,6 +141,21 @@ impl Banner {
                 kind: Kind::Lost,
                 generation: m.generation,
                 modes: m.modes.clone(),
+                sha256: String::new(),
+                restorable: true,
+            },
+            Self::RaceDates(r) => Shown {
+                text: fill(
+                    tr(
+                        "{whose} holds a career that lost its race dates, so don't go on with it. Restore puts back the version from {when}, from before they were lost. It replaces the whole profile, so every career in it goes back: Review the restore shows the season and round of each career in that version first.",
+                    ),
+                    &[("whose", whose_cap(&r.profile)), ("when", copy_time(r.at))],
+                ),
+                source: r.source.clone(),
+                snapshot: r.snapshot.clone(),
+                kind: Kind::RaceDates,
+                generation: 0,
+                modes: Vec::new(),
                 sha256: String::new(),
                 restorable: true,
             },
@@ -241,6 +266,14 @@ pub(super) fn banner_from(root: &Path, source: String, profile: String) -> Optio
             names: loss.names(),
             generation: loss.generation(),
             modes: loss.plain.modes(),
+        }));
+    }
+    if let Some(offer) = race_dates::offer(root, &source) {
+        return Some(Banner::RaceDates(RaceDates {
+            profile,
+            source,
+            snapshot: offer.snapshot,
+            at: offer.at,
         }));
     }
     stuck::offers(root)

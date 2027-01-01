@@ -399,7 +399,7 @@ $ swofty saves versions
 
 `swofty saves pin <snapshot>` adds the pin `pinned`; `unpin` removes only that pin. Pins from a backup, a restore or a missing career stay.
 
-The core counts the race dates in each career's own data at every profile load and save. When a session saves a career with none that had some when the profile loaded, the launcher pins the snapshot from before that session `race-dates-lost`, so retention keeps it. Nothing else happens by itself: restoring it is the player's choice.
+The core counts the race dates in each career's own data at every profile load and save. When a session saves a career with none that had some when the profile loaded, the launcher pins the snapshot from before that session `race-dates-lost`, so retention keeps it. The Career Saves page and the Addons page then show a banner that names that version, with **Restore**, **Review the restore** and **Dismiss**. The banner goes once the player has restored any version since, or dismissed it (kept in `$DATA/state/race-dates.json`). Nothing else happens by itself: restoring it is the player's choice.
 
 ### The plain store
 
