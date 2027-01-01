@@ -62,11 +62,36 @@ pub fn is_out_of_room(e: &std::io::Error) -> bool {
 /// the one it will be in.
 pub(crate) fn all_seekless<'a>(folders: impl IntoIterator<Item = &'a Path>) -> bool {
     let mut asked = std::collections::BTreeSet::new();
+    let folders = match cfg!(windows) {
+        true => turns(folders),
+        false => folders.into_iter().collect(),
+    };
     all_real(folders, |folder| {
         existing(folder)
             .and_then(sys::drive)
             .is_some_and(|drive| !asked.insert(drive) || sys::seekless(drive) == Some(true))
     })
+}
+
+/// The paths that say which drives `folders` are on, on Windows, where only a link leads from one drive to another: for
+/// each folder the nearest link on its path, or else the drive's own folder. A build has thousands of folders, and
+/// finding out where one really is takes far longer than whether it is a link.
+fn turns<'a>(folders: impl IntoIterator<Item = &'a Path>) -> Vec<&'a Path> {
+    let mut looked = std::collections::HashSet::new();
+    let mut turns = Vec::new();
+    for folder in folders {
+        if !folder.is_absolute() || folder.components().any(|c| c == std::path::Component::ParentDir) {
+            turns.push(folder);
+            continue;
+        }
+        for at in folder.ancestors().take_while(|at| looked.insert(*at)) {
+            if at.parent().is_none() || at.is_symlink() {
+                turns.push(at);
+                break;
+            }
+        }
+    }
+    turns
 }
 
 /// Whether the drive `path` is really on says it seeks, as a hard disk does. False where it doesn't say.
@@ -505,6 +530,100 @@ mod tests {
         let disk = real_path(&disk);
         assert_eq!(asked, [disk.join("addons"), disk.join("cache/maps")]);
         assert!(!all_real([data.as_path(), root.as_path()], |at| at != disk));
+        link::remove(&data).unwrap();
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn of_many_folders_only_the_links_and_the_drive_are_looked_up() {
+        use crate::data::relocate::link;
+        let root = std::env::temp_dir().join(format!("swofty-drive-turns-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let (disk, data) = (root.join("disk"), root.join("data"));
+        std::fs::create_dir_all(disk.join("maps/ring/ai")).unwrap();
+        link::create(&disk, &data).unwrap();
+        let behind = [
+            data.join("maps/ring/ai"),
+            data.join("maps/ring"),
+            data.join("not/made/yet"),
+            data.clone(),
+        ];
+        let paths = |of: &[PathBuf]| -> Vec<PathBuf> {
+            let turns = turns(of.iter().map(PathBuf::as_path));
+            turns.into_iter().map(Path::to_path_buf).collect()
+        };
+        assert_eq!(paths(&behind), std::slice::from_ref(&data));
+        let top = root.ancestors().last().unwrap().to_path_buf();
+        let plain = [disk.join("maps/ring"), disk.join("maps/ring/ai"), root.clone()];
+        assert_eq!(paths(&plain), std::slice::from_ref(&top));
+        assert_eq!(paths(&[data.join("maps"), disk.clone()]), [data.clone(), top]);
+        let odd = [PathBuf::new(), PathBuf::from("maps"), data.join("../maps")];
+        assert_eq!(paths(&odd), odd);
+        link::remove(&data).unwrap();
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A link on one volume to a folder on another, as a data folder moved off the Windows drive leaves: on Windows
+    /// the link is in the local app data folder and the folder it leads to with the temp files, which CI has on
+    /// another drive; on Linux they are in the temp folder and in `/dev/shm`.
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn a_folder_behind_a_link_is_on_the_volume_the_link_leads_to() {
+        use crate::data::relocate::link;
+        let name = format!("swofty-linked-volume-{}", std::process::id());
+        let (at, to) = if cfg!(windows) {
+            let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap());
+            (local, std::env::temp_dir())
+        } else {
+            (std::env::temp_dir(), PathBuf::from("/dev/shm"))
+        };
+        let (root, elsewhere) = (at.join(&name), to.join(format!("{name}-moved")));
+        std::fs::remove_dir_all(&root).ok();
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(elsewhere.join("cache/overlay")).unwrap();
+        let data = root.join("data");
+        link::create(&elsewhere, &data).unwrap();
+        println!(
+            "the link's own volume {:?}, the one it leads to {:?}",
+            volume(&root),
+            volume(&elsewhere)
+        );
+        if cfg!(windows) {
+            assert_ne!(volume(&root), volume(&elsewhere), "CI has two drives");
+        }
+        for at in [
+            data.clone(),
+            data.join("cache"),
+            data.join("cache/overlay/missing"),
+        ] {
+            let (found, real) = (volume(&at).unwrap(), volume(&elsewhere).unwrap());
+            assert_eq!(found.id, real.id, "{}", at.display());
+            assert_eq!(space(&at).map(|s| s.size), space(&elsewhere).map(|s| s.size));
+        }
+        link::remove(&data).unwrap();
+        std::fs::remove_dir_all(&root).ok();
+        std::fs::remove_dir_all(&elsewhere).ok();
+    }
+
+    /// An install links build output into the game folder through the data folder's link when both are on one volume.
+    #[cfg(any(windows, unix))]
+    #[test]
+    fn a_hard_link_made_through_a_folder_link_is_the_file_itself() {
+        use crate::data::relocate::link;
+        let root = std::env::temp_dir().join(format!("swofty-linked-hard-link-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let (moved, data, game) = (root.join("moved"), root.join("data"), root.join("game"));
+        std::fs::create_dir_all(moved.join("cache")).unwrap();
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::write(moved.join("cache/built.bin"), b"built").unwrap();
+        link::create(&moved, &data).unwrap();
+        std::fs::hard_link(data.join("cache/built.bin"), game.join("placed.bin")).unwrap();
+        assert!(file_id(&game.join("placed.bin")).is_some());
+        assert_eq!(
+            file_id(&game.join("placed.bin")),
+            file_id(&moved.join("cache/built.bin"))
+        );
         link::remove(&data).unwrap();
         std::fs::remove_dir_all(&root).ok();
     }

@@ -457,6 +457,9 @@ static void every_pair()
                     if (kinds[second] == wq::Kind::remove && when != While::gives_up)
                         may_stay = false;
                     bool fine = ended && (got == in_order || (reported && may_stay && got == before));
+                    // The disk works again by then: a full write given after the give-up lands.
+                    if (when == While::given_up && kinds[second] == wq::Kind::replace)
+                        fine = fine && got == in_order;
                     run++;
                     if (!fine) {
                         wrong++;
