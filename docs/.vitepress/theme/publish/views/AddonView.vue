@@ -12,7 +12,8 @@ import { addonHref, date, waiting } from "../format.js";
 import { liveMedia } from "../composables/useGallery.js";
 import { usePublish } from "../composables/context.js";
 
-const { call, route, game, account, store, browsing, leftAddon, creatorHref } = usePublish();
+const { call, route, game, account, store, browsing, leftAddon, creatorHref, addonProfile } = usePublish();
+const { finding } = addonProfile;
 const { gameInfo } = game;
 const { me, copublish } = account;
 const { errors, loading: addonsLoading } = store;
@@ -40,7 +41,7 @@ const addonTabs = computed(() =>
     <span aria-current="page">{{ addon?.name ?? route.id }}</span>
   </nav>
 
-  <p v-if="!addon && addonsLoading" class="pub-card pub-quiet">Loading {{ route.id }}...</p>
+  <p v-if="!addon && (addonsLoading || finding)" class="pub-card pub-quiet">Loading {{ route.id }}...</p>
   <p v-else-if="!addon" class="pub-empty">
     <Icon name="box" />
     <span>None of your {{ gameInfo.name }} addons is <code>{{ route.id }}</code>. <a href="#addons">See your addons</a>.</span>

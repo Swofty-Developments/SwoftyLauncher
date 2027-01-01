@@ -25,6 +25,7 @@ import { useActingProfile } from "./composables/useActingProfile.js";
 import { providePublish } from "./composables/context.js";
 import { message, useRegistry } from "./composables/registry.js";
 import { useAddonBrowsing } from "./composables/useAddonBrowsing.js";
+import { useAddonProfile } from "./composables/useAddonProfile.js";
 import { useAddonStore } from "./composables/useAddonStore.js";
 import { useAttention } from "./composables/useAttention.js";
 import { useAuthorCard } from "./composables/useAuthorCard.js";
@@ -72,6 +73,7 @@ const browsing = useAddonBrowsing({ game: game.game, store, route });
 const attention = useAttention({ store, form, acting });
 const leftAddon = useLeftAddon({ route, me, store, totals, reloadMine, acting });
 const creatorHref = useCreatorHref();
+const addonProfile = useAddonProfile({ call, route, state, me, acting });
 const { followHash } = useNavigationSync({ route, game: game.game, store, browsing, session: account, leftAddon, acting });
 
 const switchBlocked = computed(
@@ -91,12 +93,12 @@ function unsaved() {
   );
 }
 
-function forgetProfile() {
+function forgetProfile({ stay = false } = {}) {
   for (const part of [store, descriptions, availability, subcategories, gallery, upload, totals, picture, leftAddon]) part.clear();
   form.fill(null);
   card.avatarBroken.value = false;
   browsing.query.value = "";
-  if (route.view === "addon") window.location.hash = "addons";
+  if (!stay && route.view === "addon") window.location.hash = "addons";
 }
 
 async function reloadProfile() {
@@ -160,7 +162,7 @@ function signedOut() {
 
 providePublish({
   call, route, game, account, form, card, totals, store, descriptions, availability, subcategories, gallery, upload,
-  modPacks, browsing, attention, leftAddon, creatorHref, reloadMine, acting, picture, switchBlocked,
+  modPacks, browsing, attention, leftAddon, creatorHref, reloadMine, acting, picture, switchBlocked, addonProfile,
 });
 
 watch(game.game, () => totals.load());

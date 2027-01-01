@@ -57,10 +57,10 @@ export function useActingProfile({ me, call, unsaved, reset, reload }) {
 
   const mayLeave = () => !unsaved() || window.confirm("Switch publisher and lose your unsaved changes?");
 
-  async function move(next) {
+  async function move(next, stay = false) {
     switching.value = true;
     choose(next);
-    reset();
+    reset({ stay });
     try {
       await reload();
     } finally {
@@ -68,11 +68,11 @@ export function useActingProfile({ me, call, unsaved, reset, reload }) {
     }
   }
 
-  async function switchTo(next, { confirmed = false } = {}) {
+  async function switchTo(next, { confirmed = false, stay = false } = {}) {
     if (next === id.value) return true;
     if (!confirmed && !mayLeave()) return false;
     notice.value = "";
-    await move(next);
+    await move(next, stay);
     return true;
   }
 
