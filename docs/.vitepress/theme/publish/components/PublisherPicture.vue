@@ -13,7 +13,7 @@ const shown = computed(() => ({ name: acting.name.value, avatar: me.value?.profi
 
 <template>
   <span class="pub-label">Picture</span>
-  <p class="pub-hint">PNG, JPEG, WebP or GIF, up to 4 MB. It changes as soon as you choose it.</p>
+  <p class="pub-hint">PNG, JPEG, WebP or GIF, up to 8 MB. It changes as soon as you choose it.</p>
   <div class="pub-picture-row">
     <UserAvatar :user="shown" :size="56" />
     <label class="pub-text-btn mp-file">

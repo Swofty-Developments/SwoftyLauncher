@@ -2,7 +2,7 @@ import { ref } from "vue";
 import { sentence } from "../people.js";
 
 const TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
-const MAX = 4 * 1024 * 1024;
+const MAX = 8 * 1024 * 1024;
 
 export function usePicture({ call, me, acting }) {
   const busy = ref(false);
@@ -30,7 +30,7 @@ export function usePicture({ call, me, acting }) {
     if (!file) return;
     error.value = "";
     if (!TYPES.includes(file.type)) error.value = "Use a PNG, JPEG, WebP or GIF picture.";
-    else if (file.size > MAX) error.value = "The picture has to be 4 MB or less.";
+    else if (file.size > MAX) error.value = "The picture has to be 8 MB or less.";
     else request({ method: "PUT", headers: { "Content-Type": file.type }, body: file });
   }
 

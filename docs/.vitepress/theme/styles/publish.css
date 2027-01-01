@@ -1777,6 +1777,17 @@
     background: var(--glass);
   }
 
+  .dash-side-card .pub-avatar {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 9999px;
+    font-weight: 600;
+    object-fit: cover;
+  }
+
   .dash-side-who {
     display: flex;
     flex-direction: column;
