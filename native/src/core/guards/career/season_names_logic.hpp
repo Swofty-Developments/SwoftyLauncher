@@ -54,6 +54,23 @@ template <class Recorded> Year year_of(uint32_t season, uint32_t current, const 
     return {by_clock(season), true};
 }
 
+// Whether the championship the recorded years are counted by is in the season the screen calls current; `counted` is
+// -1 when it can't be read.
+inline bool same_season(int counted, uint32_t current) { return counted >= 0 && uint32_t(counted) == current; }
+
+// Whether `caller` may say how the loaded career's years run: only the addon that owns its data group, with a start
+// year that can be one.
+enum class ClockCall { ok, invalid, late, refused };
+
+inline ClockCall clock_call(std::string_view career, std::string_view owner, std::string_view caller, int start_year)
+{
+    if (start_year < 1950 || start_year > 2100)
+        return ClockCall::invalid;
+    if (career.empty())
+        return ClockCall::late;
+    return owner == caller && !owner.empty() ? ClockCall::ok : ClockCall::refused;
+}
+
 // The career slot, from 1, of a team key: a database team's (kind 0) stat id in the data group's slot table
 // (career::set_slots); 0 for none.
 inline int slot_of(uint32_t team_key, const std::vector<uint32_t> &slot_teams)

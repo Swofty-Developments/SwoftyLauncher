@@ -644,6 +644,11 @@ int career_season_year(int index)
 
 PastTeamName career_past_team_name(uint32_t season, uint32_t current, uint32_t team_key)
 {
+    int counted = -1;
+    std::string not_ready;
+    championship_season(counted, not_ready);
+    if (!season_names::same_season(counted, current))
+        return {};
     const sn::Season now = season_now(false);
     season_names::Year when{career_season_year(int(season)), false};
     if (sn::owner_reports(now)) {
@@ -697,15 +702,18 @@ PastTeamName career_past_team_name(uint32_t season, uint32_t current, uint32_t t
 
 int snapshots_set_career_clock(const std::string &caller, int start_year, bool single_season)
 {
-    if (start_year < 1950 || start_year > 2100)
-        return SWOFTY_ASSET_INVALID;
     const sn::Season s = season_now(false);
-    if (s.career.empty())
+    switch (season_names::clock_call(s.career, s.owner, caller, start_year)) {
+    case season_names::ClockCall::invalid:
+        return SWOFTY_ASSET_INVALID;
+    case season_names::ClockCall::late:
         return SWOFTY_ASSET_LATE;
-    if (s.owner != caller) {
+    case season_names::ClockCall::refused:
         swofty::log("[registry] career::set_career_clock from %s: refused, it does not own career %s's data group",
                     caller.c_str(), s.career.c_str());
         return SWOFTY_REFUSED;
+    case season_names::ClockCall::ok:
+        break;
     }
     std::lock_guard g(career_clocks_mu);
     season_names::Clock &c = career_clocks[s.career];

@@ -80,6 +80,17 @@ int main()
     years = {{2, 2012}};
     check(is(0, 2, &from2008, 0, false), "a clock the current year contradicts");
 
+    check(sn::same_season(1, 1), "the championship the years are counted by");
+    check(!sn::same_season(0, 1), "another championship's season");
+    check(!sn::same_season(-1, 0xffffffffu), "no championship read");
+
+    check(sn::clock_call("career", "pack", "pack", 2008) == sn::ClockCall::ok, "the data group's owner");
+    check(sn::clock_call("career", "pack", "other", 2008) == sn::ClockCall::refused, "another addon");
+    check(sn::clock_call("career", "", "", 2008) == sn::ClockCall::refused, "a career no addon owns");
+    check(sn::clock_call("", "pack", "pack", 2008) == sn::ClockCall::late, "no career loaded");
+    check(sn::clock_call("career", "pack", "pack", 1949) == sn::ClockCall::invalid, "a year before the first season");
+    check(sn::clock_call("career", "pack", "pack", 2101) == sn::ClockCall::invalid, "a year too far on");
+
     Value teams = Value::array();
     teams.push_back(team(1, "pack/old_one|game/mercedes|constructor/old_one?"));
     teams.push_back(team(2, "missing/pack|game/ferrari|constructor/two?"));
