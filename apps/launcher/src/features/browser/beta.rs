@@ -181,7 +181,7 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{GameId, Preview, about, of_game};
 
     fn preview(json: serde_json::Value) -> Preview {
         serde_json::from_value(json).unwrap()
