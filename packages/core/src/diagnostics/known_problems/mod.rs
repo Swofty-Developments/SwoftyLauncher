@@ -40,7 +40,7 @@ mod wording;
 #[cfg(test)]
 mod tests;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::diagnostics::{memory_end, start_memory};
 use crate::session::SessionRecord;
@@ -70,7 +70,6 @@ pub use evidence::{Evidence, copy_capped, read_capped};
 use evidence::{evidence, evidence_with};
 pub use game_version::{LATEST_GAME_VERSION, older_game, outdated_exe, outdated_game};
 use graphics::graphics_mods;
-pub(crate) use graphics::{frame_gen_on, froze_on_graphics};
 use hang::{hang, hang_watchdog};
 pub use logos::unbuilt_logos;
 pub use overlay_rival::hidden_overlay;
@@ -154,6 +153,16 @@ pub fn crash(session: &SessionRecord, game: Option<&Path>, store: &Store) -> Opt
 pub fn stall(session: &SessionRecord, game: Option<&Path>, store: &Store) -> Option<Diagnosis> {
     perf_start_screen(&read_perf(&session.dir)?).filter(|s| *s >= BOOT_STALL_SECS)?;
     stalled(&evidence(session, game, store))
+}
+
+/// The frame generation freeze the newest of `sessions`, newest first, ended in. Older sessions don't count.
+pub(crate) fn newest_frame_generation_freeze(
+    sessions: &[PathBuf],
+    game: Option<&Path>,
+    store: &Store,
+) -> Option<Diagnosis> {
+    let found = crash(&SessionRecord::read(sessions.first()?), game, store)?;
+    (found.id == "frame_generation_freeze").then_some(found)
 }
 
 /// Why the career of `session`, which ended without a crash, can't go on: it

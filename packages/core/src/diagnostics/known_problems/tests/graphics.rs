@@ -730,12 +730,14 @@ fn a_cleaned_report_still_places_a_module_in_the_game_folder() {
     assert_eq!(diagnose(&e).unwrap().id, "graphics_mods");
 }
 
-const FG_ON: &str = "\
+pub(super) const FG_ON: &str = "\
+2026-11-14 10:35:10.000 [12808] [stall] load-stall report 1 of at most 3: the session froze: the game has drawn no \
+frame for 6.1 s, 911.5 s after the session started running; written to swofty\\stall-20261114-103510.txt
 2026-11-14 10:35:11.303 [12808] [overlay] at start the game's hardware settings (x.xml) have frame generation on \
 (frame_gen mode 1, multi_frame_gen 3); drawing before frame generation is on
 ";
 
-const FENCE_STALL: &str = "\
+pub(super) const FENCE_STALL: &str = "\
 == Load stall report 1 of at most 3
 the session froze: the game has drawn no frame for 6.1 s, 911.5 s after the session started running
 
@@ -791,4 +793,58 @@ fn a_freeze_without_frame_generation_does_not_name_it() {
         ..frozen(FG_ON, FENCE_STALL)
     };
     assert!(!named(&recovered));
+}
+
+#[test]
+fn a_not_responding_close_with_a_removed_gpu_keeps_that_answer() {
+    let d = diagnose(&frozen(&format!("{FG_ON}{GPU}"), FENCE_STALL)).unwrap();
+    assert_eq!(d.id, "gpu_removed");
+}
+
+#[test]
+fn the_gpu_wait_counts_on_the_main_thread_only() {
+    let other = FENCE_STALL.replace(
+        "thread 8132,",
+        "thread 1, priority 8\n  #0  0 rsp=0 ntdll.dll+0x1\nthread 8132,",
+    );
+    assert!(diagnose(&frozen(FG_ON, &other)).is_none_or(|d| d.id != "frame_generation_freeze"));
+}
+
+#[test]
+fn a_freeze_the_game_came_back_from_is_not_named() {
+    let back = format!(
+        "{FG_ON}2026-11-14 10:36:00.000 [12808] [career] flow \"StateSession\" Updating -> Exiting\n"
+    );
+    assert!(diagnose(&frozen(&back, FENCE_STALL)).is_none_or(|d| d.id != "frame_generation_freeze"));
+}
+
+#[test]
+fn an_amd_card_is_told_its_upscaler_can_stay_on() {
+    let amd = format!(
+        "2026-11-14 10:35:00.000 [1] [system] gpu 0: AMD Radeon (vendor 0x1002 device 0x7590), driver 1\n{FG_ON}"
+    );
+    let d = diagnose(&frozen(&amd, FENCE_STALL)).unwrap();
+    assert!(d.steps[0].contains("Your upscaler can stay on"), "{}", d.steps[0]);
+}
+
+#[test]
+fn only_the_newest_session_says_it_froze() {
+    let root = std::env::temp_dir().join(format!("swofty-fg-freeze-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let store = crate::store::Store::new(&root);
+    let session = |name: &str, loader: &str, code: u32| {
+        let dir = root.join("sessions").join(name);
+        std::fs::create_dir_all(dir.join("game-logs")).unwrap();
+        std::fs::write(dir.join("loader.log"), loader).unwrap();
+        std::fs::write(dir.join("exit_code"), (code as i32).to_string()).unwrap();
+        dir
+    };
+    let froze = session("20270101-150622", FG_ON, 0xcfff_ffff);
+    std::fs::write(froze.join("game-logs/stall-20261114-103510.txt"), FENCE_STALL).unwrap();
+    let first = session("20270102-100000", "", 0);
+    let second = session("20270102-101900", "", 0);
+    let found = |sessions: &[std::path::PathBuf]| newest_frame_generation_freeze(sessions, None, &store);
+    assert!(found(std::slice::from_ref(&froze)).is_some());
+    assert!(found(&[second, first, froze]).is_none());
+    std::fs::remove_dir_all(&root).ok();
 }
