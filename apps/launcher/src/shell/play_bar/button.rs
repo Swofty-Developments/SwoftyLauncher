@@ -287,7 +287,7 @@ impl Shell {
                         .top(px(-4.))
                         .right(px(-4.))
                         .bottom(px(-4.))
-                        .rounded(px(14.))
+                        .rounded(px(12.))
                         .border_2()
                         .border_color(p.accent)
                         .with_animation(
