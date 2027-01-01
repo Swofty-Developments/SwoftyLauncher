@@ -10,11 +10,11 @@ None of these values has been changed in game yet. A row counts for the whole ga
 
 How to add a brand is in [Adding a sponsor](/reference/data/sponsors), and the money of the goals in [Career money tables](/reference/gamedb/career-money-tables).
 
-The tables are in `career.my_team_sponsors`. `MyTeamSponsorsDataGroup` has one row for 2025 (`f1_career_2025`) and one for 2026 (`f1_career_2026`). The values below are the same in both.
+The tables are in `career.my_team_sponsors`. `career.my_team_sponsors.MyTeamSponsorsDataGroup` has one row for 2025 (`f1_career_2025`) and one for 2026 (`f1_career_2026`). The values below are the same in both, unless the text says otherwise.
 
 ## Places for decals
 
-`slot_unlocks.MyTeamSponsorsProjectionAreaSlotUnlocks` says how many decals fit on a part of the car. The ten numbers are ten levels, probably those of the team, from the first to the last:
+`career.my_team_sponsors.MyTeamSponsorsDataGroup.slot_unlocks.MyTeamSponsorsProjectionAreaSlotUnlocks` says how many decals fit on a part of the car. The ten numbers are ten levels, probably those of the team, from the first to the last:
 
 | Row | `slots_per_level` |
 |---|---|
@@ -39,7 +39,7 @@ The tables are in `career.my_team_sponsors`. `MyTeamSponsorsDataGroup` has one r
 
 ## Income per decal
 
-`weekly_income_per_decal_thresholds.MyTeamSponsorsWeeklyIncomePerDecalThreshold` pays less for each further decal:
+`career.my_team_sponsors.weekly_income_per_decal_thresholds.MyTeamSponsorsWeeklyIncomePerDecalThreshold` pays less for each further decal:
 
 | Decals | `income` per week |
 |---|---|
@@ -51,6 +51,8 @@ The tables are in `career.my_team_sponsors`. `MyTeamSponsorsDataGroup` has one r
 The last row ends at 90 (`num_decals`). What a decal after that pays hasn't been looked at.
 
 ## Title sponsors
+
+The rows are in `career.my_team_sponsors.MyTeamSponsorsDataGroup.my_team_sponsors.title_sponsor`:
 
 | Row | `tier` | `core_belief` | `signing_bonus` | `lump_sum` |
 |---|---|---|---|---|
@@ -74,7 +76,7 @@ The last row ends at 90 (`num_decals`). What a decal after that pays hasn't been
 
 ## Loyalty levels
 
-A sponsor has a table `sponsor_loyalty_track` with ten levels for a title sponsor. `required_xp` is the loyalty it takes to reach one:
+A title sponsor has ten levels, in `career.my_team_sponsors.MyTeamSponsorsDataGroup.my_team_sponsors.title_sponsor.sponsor_loyalty_track.sponsor_loyalty_level`. `required_xp` is the loyalty it takes to reach one:
 
 | `tier` | Sponsors | Level 1 | Level 2 | Level 3 | Level 4 | Level 5 | Level 6 | Level 7 | Level 8 | Level 9 | Level 10 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -84,7 +86,7 @@ A sponsor has a table `sponsor_loyalty_track` with ten levels for a title sponso
 | 3 | 4 | 0 | 431 | 1035 | 1811 | 2674 | 3623 | 4658 | 5779 | 6987 | 8281 |
 | 4 | 2 | 0 | 544 | 1305 | 2284 | 3372 | 4568 | 5873 | 7287 | 8810 | 10441 |
 
-A level can bring a `decal` or `rewards`. `xformig`, as an example:
+A level can bring a `decal`, a `livery` or `rewards`. The `livery` is at level 6, for every title sponsor except `butler_global`, and its label differs between 2025 and 2026. The other two for `xformig`, as an example:
 
 | Level | `required_xp` | `decal` | `rewards` |
 |---|---|---|---|
@@ -103,7 +105,7 @@ A level can bring a `decal` or `rewards`. `xformig`, as an example:
 
 ## What changes the loyalty and the income
 
-These rows name an [attribute](/reference/gamedb/schema) of My Team that multiplies the loyalty or the income:
+The rows of `career.my_team_sponsors.loyalty_attributes.MyTeamSponsorsLoyaltyAttribute` and `career.my_team_sponsors.income_attributes.MyTeamSponsorsIncomeAttribute` name an [attribute](/reference/gamedb/schema) of My Team that multiplies the loyalty or the income:
 
 | Row | `attribute` |
 |---|---|
@@ -119,7 +121,7 @@ These rows name an [attribute](/reference/gamedb/schema) of My Team that multipl
 
 ## Sponsors of the other teams
 
-`team_primary_sponsors.team_primary_sponsor` gives every team its main sponsor in the career. `initial_secondary_sponsors` holds the 7 secondary sponsors a new My Team starts with in 2025: `avolo`, `venus`, `euterpe`, `af`, `slingshot_fuel`, `monomic`, `octonic`.
+`career.my_team_sponsors.MyTeamSponsorsDataGroup.team_primary_sponsors.team_primary_sponsor` gives every team its main sponsor in the career. `career.my_team_sponsors.MyTeamSponsorsDataGroup.initial_secondary_sponsors` holds the 7 secondary sponsors a new My Team starts with in 2025: `avolo`, `venus`, `euterpe`, `af`, `slingshot_fuel`, `monomic`, `octonic`. In 2026 `azimuth` replaces `avolo`.
 
 ## Example
 

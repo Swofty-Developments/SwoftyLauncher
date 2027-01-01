@@ -41,7 +41,7 @@ The room itself is a file of the game. A row only says which room, camera and li
 | `RTTVehicle` | `rtt_vehicle` | `NightTimeOvercast` | 1 | 0 |
 | `RTTTrophy` | `rtt_trophy` | `NightTimeOvercast` | 1 | 0 |
 
-Scenes and places of the online modes are left out on this page. A scene has places in `Subscene`, one per screen or corner of the room. Each place has its cameras (`Camera`):
+Scenes and places of other modes are left out on this page. A scene has places in `Subscene`, one per screen or corner of the room. 49 of the 83 places here have cameras of their own (`Camera`):
 
 | Field | What it says |
 |---|---|
@@ -53,9 +53,9 @@ Scenes and places of the online modes are left out on this page. A scene has pla
 
 ## The rooms
 
-`second_worlds.second_world` has 39 rows. `wep` and `asset_group` are the files. The room keeps its light in `sun_override`, with a row per name used above.
+`second_worlds.second_world` has 39 rows. `wep` and `asset_group` are the files. 22 rooms have rows for their light in `sun_override`, most of them `DayTimeClear`. The rooms of the six scenes above with `NightTimeOvercast` have no row of that name.
 
-These rooms are in no scene of the table: `f1_showroom_intro`, `career_hub_short`, `driver_test_world`, `autostage`, `cyclorama`, `exterior`, `marmoset`, `painter`, `photobox`, `studio`, `submission`, `videobox`, `vis_id_studio`, `rtt_suite`. Some of them belong to the press, the podium or a picture the game makes itself, by their names.
+These rooms are in no scene of the table: `f1_showroom_intro`, `career_hub_short`, `driver_test_world`, `autostage`, `cyclorama`, `exterior`, `marmoset`, `painter`, `photobox`, `studio`, `submission`, `videobox`, `vis_id_studio`, `rtt_suite`. By their names some of them are for pictures or videos, such as `photobox` and `videobox`.
 
 ## The places of a menu
 
@@ -63,13 +63,13 @@ These rooms are in no scene of the table: `f1_showroom_intro`, `career_hub_short
 
 | Menu | Rows | Names |
 |---|---|---|
-| `career_wizard` | 8 | `CareerRoom`, `SPResume`, `TeamSelect`, `ConfirmCareer`, `Academy`, `Generic`, `Drivertype`, `DriverSelect` |
-| `driver_career_hq` | 6 | `ContractsTeamSelect`, `Ratings`, `Rivalries`, `Accolades`, `Corporate`, `Overview` |
-| `my_team` | 8 | `TeamSetup`, `Foyer`, `Unused`, `Ratings`, `Rivalries`, `Accolades`, `Abstract`, `DriverMarket` |
-| `rewards_room` | 1 | `Rewards` |
-| `customisation_rooms` | 6 | `StdVehicleCustomisation`, `StdDriverCustomisation`, `MyTeamOverview`, `MyTeamVehicleCustomisation`, `MyTeamDriverCustomisation`, `DriverCareerOverview` |
-| `generic_rooms` | 8 | `Customisation`, `DriverSelect`, `FECustomisationOverview`, `RTT`, `GenericRoom`, `MainMenu`, `TeamSelect`, `TrackSelect` |
-| `story_rooms` | 1 | `DriverSelect` |
+| `frontend_scene.scene_rooms_defines.career_rooms.career_wizard` | 8 | `CareerRoom`, `SPResume`, `TeamSelect`, `ConfirmCareer`, `Academy`, `Generic`, `Drivertype`, `DriverSelect` |
+| `frontend_scene.scene_rooms_defines.career_rooms.driver_career_hq` | 6 | `ContractsTeamSelect`, `Ratings`, `Rivalries`, `Accolades`, `Corporate`, `Overview` |
+| `frontend_scene.scene_rooms_defines.career_rooms.my_team` | 8 | `TeamSetup`, `Foyer`, `Unused`, `Ratings`, `Rivalries`, `Accolades`, `Abstract`, `DriverMarket` |
+| `frontend_scene.scene_rooms_defines.career_rooms.rewards_room` | 1 | `Rewards` |
+| `frontend_scene.scene_rooms_defines.customisation_rooms` | 6 | `StdVehicleCustomisation`, `StdDriverCustomisation`, `MyTeamOverview`, `MyTeamVehicleCustomisation`, `MyTeamDriverCustomisation`, `DriverCareerOverview` |
+| `frontend_scene.scene_rooms_defines.generic_rooms` | 8 | `Customisation`, `DriverSelect`, `FECustomisationOverview`, `RTT`, `GenericRoom`, `MainMenu`, `TeamSelect`, `TrackSelect` |
+| `frontend_scene.scene_rooms_defines.story_rooms` | 1 | `DriverSelect` |
 
 ## Poses
 
@@ -77,15 +77,15 @@ These rooms are in no scene of the table: `f1_showroom_intro`, `career_hub_short
 
 | Table | Rows |
 |---|---|
-| `DriverAnimation` | 106 |
-| `assetgroups.AnimationAssetgroup` | 2 |
-| `emotes.DriverAnimation` | 52 |
-| `extraScenes.ExtraScene` | 31 |
-| `poses.idle_versions.DriverAnimation` | 65 |
-| `sequences.emote_sequences.Sequence` | 52 |
-| `sequences.general_sequences.Sequence` | 97 |
-| `sequences.mannequin_sequences.Sequence` | 6 |
-| `sequences.pose_sequences.pose_idle_sequences.Sequence` | 75 |
+| `frontend_scene.driver.animations.DriverAnimation` | 106 |
+| `frontend_scene.driver.animations.assetgroups.AnimationAssetgroup` | 2 |
+| `frontend_scene.driver.animations.emotes.DriverAnimation` | 52 |
+| `frontend_scene.driver.animations.extraScenes.ExtraScene` | 31 |
+| `frontend_scene.driver.animations.poses.idle_versions.DriverAnimation` | 65 |
+| `frontend_scene.driver.animations.sequences.emote_sequences.Sequence` | 52 |
+| `frontend_scene.driver.animations.sequences.general_sequences.Sequence` | 97 |
+| `frontend_scene.driver.animations.sequences.mannequin_sequences.Sequence` | 6 |
+| `frontend_scene.driver.animations.sequences.pose_sequences.pose_idle_sequences.Sequence` | 75 |
 
 A row names a sequence of the game. Which files a pose needs hasn't been looked at.
 

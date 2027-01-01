@@ -8,7 +8,7 @@ Every value below is the stock value of the shipping database. Meanings come fro
 None of these values has been changed in game yet. A row counts for the whole game, so it also changes the modes your addon doesn't touch. For your own season add rows of its own, and leave the game's rows as they are.
 :::
 
-What a driver or a sponsor pays is in [Career money tables](/reference/gamedb/career-money-tables), and which driver moves to which team is in [Driver market tables](/reference/gamedb/driver-market-tables).
+What a sponsor pays and what a missed performance clause costs is in [Career money tables](/reference/gamedb/career-money-tables), and which driver moves to which team is in [Driver market tables](/reference/gamedb/driver-market-tables).
 
 ## The offer
 
@@ -34,7 +34,7 @@ For sponsors:
 
 ## Counteroffers
 
-A counteroffer makes one part better and others worse. The amounts are shares, so 0.3 is 30 %. For drivers:
+In `career.generic_contracts.ContractProvider.CounterofferDefinition`, a counteroffer makes some parts better and others worse. The amounts look like shares, so 0.6 would be 60 %. The clause level and the season goal have whole numbers, probably steps. For drivers:
 
 | Row | `MakeBetter` | `MakeWorse` |
 |---|---|---|
@@ -66,15 +66,15 @@ For sponsors:
 | The renown a driver wants | 0.2 x `experience` | 1 | 10 |
 | The staff in Engineering a driver wants | 1 x `experience` | 160 | 700 |
 
-The values count for a driver of `age_baseline` 25.
+The tables are `career.leverage.performance_index`, `career.leverage.preferred_renown` and `career.leverage.preferred_max_eng_workforce`, in this order. The first two have an `age_baseline` of 25, probably the age the values count for.
 
-The leverage itself, the strength of the team in the talks, changes with what happens in the career. The amounts are in [Career money tables](/reference/gamedb/career-money-tables), together with the clauses by which a driver can leave.
+The leverage itself, the strength of the team in the talks, changes with what happens in the career. The amounts are in [Career money tables](/reference/gamedb/career-money-tables), together with the performance clauses.
 
-Two curves turn the leverage into a chance: `driver_leverage_to_success_modifier_map` in `career.my_team_driver_contracts.contract_values.success_chance` and `driver_leverage_to_clause_penalty_modifier_map` in `….penalty_clause`. The format of a curve is in [File format](/reference/gamedb/format).
+Two curves use the leverage, by their names one for the chance of success and one for the penalty of a clause: `career.my_team_driver_contracts.contract_values.success_chance.driver_leverage_to_success_modifier_map` and `career.my_team_driver_contracts.contract_values.penalty_clause.driver_leverage_to_clause_penalty_modifier_map`. The format of a curve is in [File format](/reference/gamedb/format).
 
 ## Quick practice
 
-`career.quick_practice.QuickPracticeConfig` is the practice the player skips. A riskier choice takes less time:
+`career.quick_practice.QuickPracticeConfig` is probably the practice that the game simulates for the player. A riskier choice takes less time:
 
 | Choice | `min_chance` | `max_chance` | `time_modifier` |
 |---|---|---|---|
@@ -94,7 +94,7 @@ Two curves turn the leverage into a chance: `driver_leverage_to_success_modifier
 
 ## Academies
 
-`driver_academies.driver_academy_group` has a row per season, and in it the academies with the teams that share one:
+`driver_academies.driver_academy_group` has a row per season, and in it the academies with their teams:
 
 | Academy | Teams 2025 | Teams 2026 |
 |---|---|---|
@@ -107,7 +107,7 @@ Two curves turn the leverage into a chance: `driver_leverage_to_success_modifier
 | `sauber_driver_academy` | `sauber` | `sauber_26` |
 | `gm_cadillac_driver_academy` | - | `gm_cadillac_26` |
 
-`career.f1_entry_requirements.matching_teams.MatchingTeams` joins an F1 team to an F2 team for a career that starts in F2:
+`career.f1_entry_requirements.matching_teams.MatchingTeams` joins an F1 team to an F2 team, probably for a career that starts in F2:
 
 | `f1_team` | `f2_teams` |
 |---|---|

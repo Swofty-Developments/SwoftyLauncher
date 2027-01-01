@@ -12,7 +12,7 @@ How hard a penalty is, and what a contact costs, is in [Race tables](/reference/
 
 ## The profiles
 
-`rules.rule_manager_settings.settings_profile` has one row per kind of session and setting of the option for rules and flags. Rows and switches for the online modes are left out here:
+`rules.rule_manager_settings.settings_profile` has one row per kind of session and setting of the option for rules and flags. Some rows and switches are left out here:
 
 `Time_Trial`, `Practice`, `Qualifying`, `Race`, `OSQ`, `Practice_Rules_Off`, `Qualifying_Rules_Off`, `Race_Rules_Off`, `OSQ_Rules_Off`, `Practice_Corner_Cutting_Only`, `Qualifying_Corner_Cutting_Only`, `Race_Corner_Cutting_Only`, `OSQ_Corner_Cutting_Only`, `Formation_Lap`, `Race_Red_Flag`, `Practice_WarmUp`
 
@@ -58,7 +58,7 @@ A switch whose name starts with `ignore_` turns a check off, so on means the gam
 
 ## The names of the infringements
 
-`rules.types.infringement_types.infringement_type` holds names only. A condition in another table picks from them with a field such as `infringement_types`:
+`rules.types.infringement_types.infringement_type` holds names only. A condition in another table picks from them, for example in the field `game_value_conditions.game_values.game_value_num_penalties.infringement_types`. Some rows are left out here:
 
 | Subject | Names |
 |---|---|

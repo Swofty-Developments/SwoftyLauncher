@@ -93,9 +93,9 @@ So the stock game only uses engine and tyre faults here. The others are at 0.
 | `MinDuration` | 0.5 | 0.5 | 0.5 |
 | `MaxDuration` | 1.3 | 1.3 | 1.3 |
 
-`Pressure` is for a car with another one close to it, `Random` for all others. `can_lock_up_in_pits` is `True` on 20 of 44 tracks.
+By the names `Pressure` is probably for a car under pressure from another one, and `Random` for all others. `can_lock_up_in_pits` is `True` on 20 of 44 tracks.
 
-`RaceLengthPercentages` makes all of this rarer in a short race:
+`canned_events.Accidents.RaceLengthPercentages`, `canned_events.Failures.RaceLengthPercentages` and `canned_events.Faults.RaceLengthPercentages` probably make these rarer in a short race:
 
 | Race length | `Accidents` | `Failures` | `Faults` |
 |---|---|---|---|
@@ -103,10 +103,6 @@ So the stock game only uses engine and tyre faults here. The others are at 0.
 | 10 laps | 0.4 | 0.4 | 0.4 |
 | 15 laps | 0.4 | 0.4 | 0.4 |
 | 20 laps | 0.5 | 0.6 | 0.4 |
-
-## Faults of the player's car
-
-`canned_events.player_data.fault_data.attributes.FaultChanceAttribute` joins a fault of the player's car to an attribute that holds its chance: `Gearbox`, `DRS`, `ERSInaccessibleModes`, `EngineLeanFuel`. The attributes are in `attributes.Attributes`.
 
 ## Other
 

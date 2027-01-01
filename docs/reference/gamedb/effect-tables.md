@@ -15,7 +15,7 @@ A `mod` here is the game's own word for a bonus. It has nothing to do with an ad
 1. An **attribute** is a number, with a start value and limits.
 2. An **effect** changes an attribute.
 3. A **trigger** is something that happens, such as a race win.
-4. A **mod** starts its effects when its trigger comes.
+4. A **mod** starts its effects. 60 of the 222 mods of My Team name a trigger for it, the others have none.
 
 One chain of My Team, as an example:
 
@@ -33,7 +33,7 @@ One chain of My Team, as an example:
 | `DriverCareer` | 6 | 0 | 10 | 10 |
 | `MyTeam` | 180 | 222 | 41 | 222 |
 
-A set counts for one part of the game. The table leaves out the sets of the online modes.
+A set counts for one part of the game. The table has only the sets of the story mode and the careers.
 
 ## Attributes
 
@@ -44,7 +44,7 @@ A set counts for one part of the game. The table leaves out the sets of the onli
 | `default_value` | The value at the start |
 | `min_value`, `max_value` | The limits |
 | `use_clamp_min`, `use_clamp_max` | Whether a limit counts |
-| `upgrade_type` | The upgrade type it belongs to, for the car |
+| `upgrade_type` | The upgrade type it belongs to. Empty in all the sets above |
 | `statId` | Its number in the save. Never change it |
 
 All 180 attributes of My Team:
@@ -234,7 +234,7 @@ All 180 attributes of My Team:
 
 ## Effects
 
-`effect_definitions.EffectDefinition` names an `attribute`, an `effect_type` and a `default_value`. An `EffectTimer` inside it ends the effect after `duration` seconds. The types:
+`attributes.Attributes.effect_definitions.EffectDefinition` names an `attribute`, an `effect_type` and a `default_value`. An `EffectTimer` inside it has a `duration`, but no effect of My Team has one. The types:
 
 | `effect_type` | Effects | What it does |
 |---|---|---|

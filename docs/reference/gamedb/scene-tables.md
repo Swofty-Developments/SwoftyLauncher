@@ -70,7 +70,7 @@ Every other person needs a model of their own. Not every scene has to show the b
 | `champagne_Seq` | `champagne_seq01`, `champagne_seq02` |
 | `flyover_Seq` | `flyover_seq01`, `flyover_seq02` |
 
-A selection is a row of `random_asset_group_selections`. `track_specific_asset_groups` can give a track a scene of its own. The stock game does that for Monaco only.
+A selection is a row of `animation.random_asset_group_selections.randomAssetGroupSelection`. `animation.track_specific_asset_groups.trackSpecificAssetGroups` can give a track a scene of its own. The stock game does that for Monaco only.
 
 ## What a scene loads
 

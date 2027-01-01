@@ -27,7 +27,7 @@ For a display of your own use [HUD operations](/reference/ops/hud).
 | `bounding_circle_width` | 0.28 | Width of the circle on the screen |
 | `bounding_circle_height` | 0.14 | Height of the circle on the screen |
 
-The distances are probably in metres. All cars use the same row, so a longer or shorter car doesn't change the arrows.
+The distances are probably in metres. All cars use the same row, so a longer or shorter car probably doesn't change the arrows.
 
 ## Warnings on the screen
 
@@ -55,7 +55,7 @@ The distances are probably in metres. All cars use the same row, so a longer or 
 | `danger` | #DC0000 | #C600C6 | #BCBCBC | #DC0000 |
 | `pit` | #0099D4 | #FFCC66 | #0099D4 | #0099D4 |
 
-`normal` is where you accelerate, `warn` where you lift and `danger` where you brake. Each has a brighter colour in `…_highlight`.
+`normal` is probably where you accelerate, `warn` where you lift and `danger` where you brake. Each has a second colour in `…_highlight`, brighter in all but one case (`danger` of `deuteranopia`).
 
 The database holds a colour as one signed number. `-65536` is `0xFFFF0000`, full red: the first byte is the opacity. `drl.ai_difficulty` is 0.95, probably the AI strength at which the line brakes.
 
@@ -89,7 +89,7 @@ The database holds a colour as one signed number. `-65536` is `0xFFFF0000`, full
 
 | Field | Stock | What it says |
 |---|---|---|
-| `critically_low_fuel_expected_speed_scalar_easy` | 0.8 | Speed the game expects of a car that is out of fuel, with the option `low_fuel_mode` on `easy` |
+| `critically_low_fuel_expected_speed_scalar_easy` | 0.8 | Speed the game expects of a car that is critically low on fuel, with the option `low_fuel_mode` on `easy` |
 | `critically_low_fuel_expected_speed_scalar_hard` | 0.35 | The same on `hard` |
 | `formation_lap_extra_time_to_get_up_to_speed` | 2 | Extra seconds to get up to speed on the formation lap |
 | `frontWingDamageForYellow` | 1 | Front wing damage that brings a yellow flag |

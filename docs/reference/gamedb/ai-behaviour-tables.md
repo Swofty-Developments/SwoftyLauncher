@@ -49,7 +49,7 @@ All fields are in the [Key schema](/reference/gamedb/schema). The tables below h
 
 ## Battery
 
-Most of the values that differ between the cars of 2025 and those of 2026 are here. A battery of 1 is full:
+Most of the values that differ between the cars of 2025 and those of 2026 are here. The `…_2026_equal_performance` cars have the values of 2025, and the `…_story` cars have three of their own. A battery of 1 is full:
 
 | Field | 2025 | 2026 | What it says |
 |---|---|---|---|
@@ -64,7 +64,7 @@ Most of the values that differ between the cars of 2025 and those of 2026 are he
 | `ai_vehicle_config.ers_use.switch_from_none_to_medium_in_race_battery_level` | 0.45 | 0.2 | Battery from which it deploys again in a race |
 | `ai_vehicle_config.ers_use.switch_from_medium_to_none_in_race_battery_level` | 0.1 | 0.01 | Battery at which it stops to charge |
 
-The groups `ai_vehicle_config.ers_use.xmode_enabled` and `ai_vehicle_config.ers_use.xmode_passive` hold the battery values once more for the straight mode.
+The groups `ai_vehicle_config.ers_use.xmode_enabled` and `ai_vehicle_config.ers_use.xmode_passive` hold battery levels of their own for the straight mode.
 
 ## Slipstream
 
@@ -115,7 +115,7 @@ From 3.5 seconds before a braking zone it no longer starts a slipstream (`ai_veh
 | `ai_vehicle_config.race_start.rev_time_max` | 3.7 | Longest time |
 | `ai_vehicle_config.race_start.poor_traction_max_speed` | 92 | Speed up to which a bad start can slow it down |
 
-The engine speed on the grid is `ai_vehicle_config.race_start.min_rpm` and `ai_vehicle_config.race_start.max_rpm`: 3800 to 17200 for the cars up to 2025 and 8200 to 13500 for those of 2026. The curves `ai_vehicle_config.race_start.random_to_traction_scalar_mod` and `ai_vehicle_config.race_start.random_to_traction_scalar_mod_wet` turn a random number into a better or a worse start.
+The engine speed on the grid is `ai_vehicle_config.race_start.min_rpm` and `ai_vehicle_config.race_start.max_rpm`: 8200 to 13500 for the F1 cars of 2026 and 3800 to 17200 for all others. The curves `ai_vehicle_config.race_start.random_to_traction_scalar_mod` and `ai_vehicle_config.race_start.random_to_traction_scalar_mod_wet` turn a random number into a better or a worse start.
 
 For a season with old engines set the two rpm values to fit the engine.
 

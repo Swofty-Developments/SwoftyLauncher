@@ -19,7 +19,7 @@ A row can't bring a new scene, voice or screen: those are files of the game. The
 | `BrakingPoint` | 16 | 21 |
 | `Zenith` | 7 | 7 |
 
-A chapter is a row `config.StoryModeContentConfig.chapters.ChapterContent`. It holds races (`EventContent`) and visits (`HubContent`), the parts between two races. `config.StoryModeWeekendSetup` has the weekend settings of a story race.
+A chapter is a row `story_mode.StoryModeSaga.config.StoryModeContentConfig.chapters.ChapterContent`. It holds races (`EventContent`) and visits (`HubContent`), the parts between two races. `story_mode.StoryModeSaga.config.StoryModeWeekendSetup` has the entrant list and the setup mode of a story weekend.
 
 ## A race
 
@@ -37,7 +37,7 @@ A chapter is a row `config.StoryModeContentConfig.chapters.ChapterContent`. It h
 
 ## Objectives
 
-A race has a table per kind of objective. The counts include the bonus objectives, which are in `bonus_objectives`:
+A race has a table per kind of objective. The counts include the bonus objectives, which are in `story_mode.StoryModeSaga.bonus_objectives`:
 
 | Table | Rows | Fields of its own |
 |---|---|---|
@@ -61,7 +61,7 @@ A modifier changes the race while its condition is true:
 | Table | Rows | What it does | Fields |
 |---|---|---|---|
 | `EventModifierAIDifficulty` | 202 | Sets the AI strength of a driver | `ai_level`, `drivers`, `vehicle_mass` |
-| `EventModifierDistanceBasedAIDifficulty` | 55 | AI strength by the distance to a driver | `difficulty_at_max_distance`, `difficulty_at_min_distance`, `driver`, `max_distance`, `min_distance`, `vehicle_mass_at_max_distance` |
+| `EventModifierDistanceBasedAIDifficulty` | 55 | AI strength by the distance to a driver | `difficulty_at_max_distance`, `difficulty_at_min_distance`, `driver`, `max_distance`, `min_distance`, `vehicle_mass_at_max_distance`, `vehicle_mass_at_min_distance` |
 | `EventModifierVOLine` | 40 | Plays a voice line | `trigger_once`, `vo_line` |
 | `EventModifierDisableDamage` | 13 | No damage | `drivers`, `restrict_damage_option` |
 | `EventModifierDisableDisqualifications` | 11 | No disqualification | `drivers` |
@@ -79,9 +79,9 @@ The conditions are tables inside a modifier:
 
 | Table | Rows | When | Fields |
 |---|---|---|---|
-| `EventModifierConditionObjectiveCompleted` | 113 | An objective is done | `condition`, `delay`, `objective_index` |
-| `EventModifierConditionProgressReached` | 86 | A share of the race is over | `condition`, `progress` |
-| `EventModifierConditionProximityToDriver` | 56 | A driver is close | `condition`, `direction`, `distance`, `driver` |
+| `EventModifierConditionObjectiveCompleted` | 113 | Before or after an objective is done, by `condition` | `condition`, `delay`, `objective_index` |
+| `EventModifierConditionProgressReached` | 86 | Before or after a share of the race, by `condition` | `condition`, `progress` |
+| `EventModifierConditionProximityToDriver` | 56 | A driver is close or far, by `condition` | `condition`, `direction`, `distance`, `driver` |
 | `EventModifierConditionElapsedTime` | 23 | A time has passed | `time` |
 | `EventModifierConditionAfterMidRaceCutscene` | 12 | After the scene in the race | `delay` |
 
