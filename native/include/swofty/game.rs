@@ -5573,6 +5573,8 @@ pub type Game_SessionStateTalkingPoints_ParseParams_Thunk_t =
     unsafe extern "C" fn(state: *mut c_void, params: *mut c_void) -> u64;
 pub type Game_Set_VehicleController_Thunk_t =
     unsafe extern "C" fn(system: *mut c_void, vehicle: u64, ai: u32, flag: i32);
+pub type Game_SoloTeamSelect_ResolveSelectedTeamAndEntrant_t =
+    unsafe extern "C" fn(self_: *mut c_void, out_pair: *mut *mut c_void) -> *mut *mut c_void;
 pub type Game_SpeechSystem_PostLine_t =
     unsafe extern "C" fn(speech: *mut c_void, line: *mut c_void, retrigger: u8);
 pub type Game_StatEvent_SumTransactionAmountsBySide_t =
@@ -6213,6 +6215,7 @@ pub type Ui_F1World_UpdateUpgradeCardEntry_t =
     unsafe extern "C" fn(self_: *mut c_void, a2: *mut c_void, entry: *mut *mut c_void) -> u64;
 pub type Ui_Fill_SpawnDesc_CustomisationFromEntrant_t =
     unsafe extern "C" fn(self_: *mut c_void, entrant_key: *mut u32, spawn_desc: *mut c_void);
+pub type Ui_Find_EntryByHandleKey_Stride6980_t = unsafe extern "C" fn(self_: *mut c_void) -> *mut c_void;
 pub type Ui_Format_NumberText_KMSuffix_t = unsafe extern "C" fn(
     fmt: *mut c_void,
     out: *mut c_void,
@@ -6242,6 +6245,8 @@ pub type Ui_Setup_DriverFrontendForPerkAcclaim_t =
     unsafe extern "C" fn(vm: *mut c_void, node: *mut *mut c_void);
 pub type Ui_Show_CareerSessionMessage_t =
     unsafe extern "C" fn(self_: *mut c_void, msg: *mut c_void, listener: *mut c_void);
+pub type Ui_SpecialLiveryModel_SetCurrentVehicle_Thunk_t =
+    unsafe extern "C" fn(model: *mut c_void, entrant: *const c_void);
 pub type Ui_TeamHq_BuildPerkIconBindings_t = unsafe extern "C" fn(self_: *mut c_void, perk: *mut c_void);
 pub type Ui_Video_FindResourceOrWarn_t =
     unsafe extern "C" fn(self_: *mut c_void, video_ref: *mut c_void) -> *mut c_void;
@@ -13125,6 +13130,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Game_GrandPrixContinueVm_SpawnDriverCareerVehicle: Binding = Binding {
+        id: "Game_GrandPrixContinueVm_SpawnDriverCareerVehicle",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Game_GridCutSceneScript_SetupDriverTalkToPress: Binding = Binding {
         id: "Game_GridCutSceneScript_SetupDriverTalkToPress",
         kind: "func",
@@ -14935,6 +14945,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Game_SceneSpawnParams_CopyConstruct: Binding = Binding {
+        id: "Game_SceneSpawnParams_CopyConstruct",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Game_Scene_FindByName: Binding = Binding {
         id: "Game_Scene_FindByName",
         kind: "func",
@@ -15167,6 +15182,11 @@ pub mod bindings {
     };
     pub const Game_SoloTeamSelectVm_HandleCommand: Binding = Binding {
         id: "Game_SoloTeamSelectVm_HandleCommand",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Game_SoloTeamSelect_ResolveSelectedTeamAndEntrant: Binding = Binding {
+        id: "Game_SoloTeamSelect_ResolveSelectedTeamAndEntrant",
         kind: "func",
         status: Status::Experimental,
     };
@@ -23370,6 +23390,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Ui_Find_EntryByHandleKey_Stride6980: Binding = Binding {
+        id: "Ui_Find_EntryByHandleKey_Stride6980",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Ui_Format_NumberText_KMSuffix: Binding = Binding {
         id: "Ui_Format_NumberText_KMSuffix",
         kind: "func",
@@ -23782,6 +23807,11 @@ pub mod bindings {
     };
     pub const Ui_Show_CareerSessionMessage: Binding = Binding {
         id: "Ui_Show_CareerSessionMessage",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Ui_SpecialLiveryModel_SetCurrentVehicle_Thunk: Binding = Binding {
+        id: "Ui_SpecialLiveryModel_SetCurrentVehicle_Thunk",
         kind: "func",
         status: Status::Experimental,
     };

@@ -910,6 +910,7 @@ inline constexpr address<"Game_GhostLapsStorageSystem_OnSessionRestart"> Game_Gh
 inline constexpr address<"Game_GhostRivalFinder_Finish"> Game_GhostRivalFinder_Finish{}; // L2 experimental
 inline constexpr address<"Game_GhostRivalFinder_OnEnumerateRivalsCompleted"> Game_GhostRivalFinder_OnEnumerateRivalsCompleted{}; // L2 experimental
 inline constexpr address<"Game_GhostRivalFinder_SetState"> Game_GhostRivalFinder_SetState{}; // L2 experimental
+inline constexpr address<"Game_GrandPrixContinueVm_SpawnDriverCareerVehicle"> Game_GrandPrixContinueVm_SpawnDriverCareerVehicle{}; // L2 experimental
 inline constexpr address<"Game_GridCutSceneScript_SetupDriverTalkToPress"> Game_GridCutSceneScript_SetupDriverTalkToPress{}; // L2 experimental
 inline constexpr address<"Game_GridDriverAdjustGloves_Initialise"> Game_GridDriverAdjustGloves_Initialise{}; // L2 experimental
 inline constexpr address<"Game_GridDriverTalkToEngineer_Initialise"> Game_GridDriverTalkToEngineer_Initialise{}; // L2 experimental
@@ -1354,6 +1355,7 @@ inline constexpr address<"Game_SceneManagerSpawn_MergeScene"> Game_SceneManagerS
 using Game_SceneManagerSpawn_SpawnScene_t = void *(void *mgr, const uint8_t *opts, void *scene, const float *mtx44, void *ov_a, void *ov_b, uint64_t p7);
 inline constexpr fn<"Game_SceneManagerSpawn_SpawnScene", Game_SceneManagerSpawn_SpawnScene_t> Game_SceneManagerSpawn_SpawnScene{}; // L2 experimental
 inline constexpr address<"Game_SceneManager_DestroyScene"> Game_SceneManager_DestroyScene{}; // L2 experimental
+inline constexpr address<"Game_SceneSpawnParams_CopyConstruct"> Game_SceneSpawnParams_CopyConstruct{}; // L2 experimental
 using Game_Scene_FindByName_t = void *(void *scene_mgr, const char *name, bool log_on_miss);
 inline constexpr fn<"Game_Scene_FindByName", Game_Scene_FindByName_t> Game_Scene_FindByName{}; // L2 experimental
 using Game_Scene_UpdateInstanceTransformsBatch_t = void(void *scene, uint8_t actor_update_flag);
@@ -1409,6 +1411,8 @@ inline constexpr address<"Game_SocialHubFriendsVM_OnInviteResult"> Game_SocialHu
 inline constexpr address<"Game_SocialNotifications_Update"> Game_SocialNotifications_Update{}; // L2 experimental
 inline constexpr address<"Game_Social_OnFriendSearchDone"> Game_Social_OnFriendSearchDone{}; // L2 experimental
 inline constexpr address<"Game_SoloTeamSelectVm_HandleCommand"> Game_SoloTeamSelectVm_HandleCommand{}; // L2 experimental
+using Game_SoloTeamSelect_ResolveSelectedTeamAndEntrant_t = void **(void *self, void **out_pair);
+inline constexpr fn<"Game_SoloTeamSelect_ResolveSelectedTeamAndEntrant", Game_SoloTeamSelect_ResolveSelectedTeamAndEntrant_t> Game_SoloTeamSelect_ResolveSelectedTeamAndEntrant{}; // L2 experimental
 inline constexpr address<"Game_Sort_SponsorEntries_AdjustHeap"> Game_Sort_SponsorEntries_AdjustHeap{}; // L2 experimental
 inline constexpr address<"Game_Sort_SponsorEntries_Introsort"> Game_Sort_SponsorEntries_Introsort{}; // L2 experimental
 inline constexpr address<"Game_Sort_SponsorEntries_MedianPivot"> Game_Sort_SponsorEntries_MedianPivot{}; // L2 experimental
