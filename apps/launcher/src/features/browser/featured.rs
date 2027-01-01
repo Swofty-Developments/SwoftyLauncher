@@ -12,6 +12,7 @@ use swofty_core::manifest::Category;
 use swofty_i18n::tr;
 
 use super::authors::text_link;
+use super::beta::{Fresh, of_game, with_betas};
 use super::offer::got;
 use super::sidebar::shelf_tint;
 use super::tiles::section_head;
@@ -24,7 +25,7 @@ use crate::ui::kit::{Btn, DisplayText, Look};
 use crate::ui::scale::{font_px, px};
 use crate::ui::theme::Palette;
 
-const ROW_LEN: usize = 20;
+pub(super) const ROW_LEN: usize = 20;
 /// How many of one publisher's addons the New row shows.
 const NEW_EACH: usize = 2;
 /// The categories with a row of their own, in the order they show.
@@ -186,9 +187,17 @@ impl Shell {
             });
         }
         let picks = self::strip(&self.browser.addons, &shown, strip);
-        if picks.is_empty() {
+        let betas = strip == Strip::New && self.beta_here(false);
+        let items: Vec<Fresh> = if betas {
+            let previews = of_game(&self.store_page.previews, self.browser.game);
+            with_betas(&self.browser.addons, &picks, previews)
+        } else {
+            picks.into_iter().map(Fresh::Addon).collect()
+        };
+        if items.is_empty() {
             return div().into_any_element();
         }
+        let plus = self.store_page.plus();
         let rail = self.browser.rails.entry(Some(strip)).or_default().clone();
         let id = strip.id();
         let query = Query::default();
@@ -196,7 +205,11 @@ impl Shell {
         let cards = h_flex()
             .items_stretch()
             .gap(px(GAP))
-            .children(picks.iter().enumerate().filter_map(|(rank, &i)| {
+            .children(items.iter().enumerate().filter_map(|(rank, item)| {
+                let i = match *item {
+                    Fresh::Addon(i) => i,
+                    Fresh::Beta(x) => return Some(self.beta_card(x, true, plus, card_w, p, cx)),
+                };
                 let a = self.browser.addons.get(i)?;
                 Some(if strip == Strip::Trending {
                     self.trending_card(rank + 1, a, card_w, p, cx)

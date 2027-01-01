@@ -1,14 +1,15 @@
-//! Discover's In Beta Testing row: the addons Supporter+ members can test before they come out.
+//! The addons Supporter+ members can test before they come out, in Discover's In Beta Testing and New rows.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use swofty_core::catalog::{Addon, epoch};
 use swofty_core::game::GameId;
 use swofty_core::online::server::support::Preview;
 use swofty_i18n::{tr, trf};
 
-use super::featured::{arrows, rail_card};
+use super::featured::{ROW_LEN, arrows, rail_card};
 use super::tiles::colored_head;
 use super::*;
 use crate::features::store::{PLUS_NAME, web_link};
@@ -21,8 +22,35 @@ use crate::ui::theme::Palette;
 const ID: &str = "browser-row-beta";
 
 /// The previews of `game`'s addons, in the order the server sent them.
-fn of_game(previews: &[Preview], game: GameId) -> impl Iterator<Item = &Preview> {
+pub(super) fn of_game(previews: &[Preview], game: GameId) -> impl Iterator<Item = &Preview> {
     previews.iter().filter(move |x| x.game_id() == Some(game))
+}
+
+/// A card of the New row: a published addon, by its place in the catalog, or one in beta testing.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Fresh<'a> {
+    Addon(usize),
+    Beta(&'a Preview),
+}
+
+/// The New row: `picks`, which are addons newest first, with the previews among them by when they were posted.
+/// A preview of an addon the catalog lists is left to that addon's card, and one without a date out.
+pub(super) fn with_betas<'a>(
+    addons: &[Addon],
+    picks: &[usize],
+    previews: impl Iterator<Item = &'a Preview>,
+) -> Vec<Fresh<'a>> {
+    let mut row: Vec<(i64, Fresh<'a>)> = picks
+        .iter()
+        .filter_map(|&i| Some((epoch(&addons.get(i)?.created_at).unwrap_or(0), Fresh::Addon(i))))
+        .collect();
+    row.extend(
+        previews
+            .filter(|x| !addons.iter().any(|a| x.addons.contains(&a.id)))
+            .filter_map(|x| Some((i64::try_from(x.posted?).ok()?, Fresh::Beta(x)))),
+    );
+    row.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+    row.into_iter().take(ROW_LEN).map(|(_, card)| card).collect()
 }
 
 /// Whether Discover carries the row. A catalog that is empty, loading or out of reach shows its own view with
@@ -77,8 +105,7 @@ impl Shell {
         let card_w = rail_card(width);
         let cards = h_flex().items_stretch().gap(px(GAP)).children(
             of_game(&self.store_page.previews, self.browser.game)
-                .enumerate()
-                .map(|(i, x)| self.beta_card(i, x, plus, card_w, p, cx)),
+                .map(|x| self.beta_card(x, false, plus, card_w, p, cx)),
         );
         let lilac: Hsla = rgb(PLUS_NAME).into();
         let donate = (way(plus, None) == Way::Donate).then(|| {
@@ -107,10 +134,11 @@ impl Shell {
             .into_any_element()
     }
 
-    fn beta_card(
+    /// A preview's card. In a row of published addons it says that this one is in beta testing.
+    pub(super) fn beta_card(
         &self,
-        i: usize,
         x: &Preview,
+        among_addons: bool,
         plus: bool,
         width: f32,
         p: Palette,
@@ -123,9 +151,10 @@ impl Shell {
             Way::Discord(url) => (false, Some(url)),
             Way::Nowhere => (false, None),
         };
+        let row = if among_addons { "new" } else { "beta" };
         let link = link.map(|url| {
             Btn::new(
-                SharedString::from(format!("browser-beta-link-{i}")),
+                SharedString::from(format!("browser-{row}-beta-link-{}", x.id)),
                 tr("View in Discord"),
                 p,
             )
@@ -134,7 +163,7 @@ impl Shell {
             .on_click(move |_, _, cx| cx.open_url(&url))
         });
         v_flex()
-            .id(SharedString::from(format!("browser-beta-{i}")))
+            .id(SharedString::from(format!("browser-{row}-beta-{}", x.id)))
             .w(px(width))
             .min_h(px(236.))
             .flex_none()
@@ -186,6 +215,14 @@ impl Shell {
                     .child(line)
             }))
             .child(div().flex_1().min_h(px(4.)))
+            .when(among_addons, |d| {
+                d.child(
+                    div()
+                        .text_size(font_px(13.))
+                        .text_color(rgb(PLUS_NAME))
+                        .child(tr("In Beta Testing (Supporter+)")),
+                )
+            })
             .child(
                 h_flex()
                     .flex_wrap()
@@ -207,7 +244,7 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::{GameId, Preview, Way, about, carries, of_game, way};
+    use super::{Addon, Fresh, GameId, Preview, Way, about, carries, of_game, way, with_betas};
 
     fn preview(json: serde_json::Value) -> Preview {
         serde_json::from_value(json).unwrap()
@@ -229,6 +266,60 @@ mod tests {
         assert_eq!(ids("f1_25"), ["old", "new"]);
         assert_eq!(ids("overcooked_2"), ["oc"]);
         assert_eq!(ids("f1_manager_24"), ["f1m"]);
+    }
+
+    fn addon(id: &str, created: &str) -> Addon {
+        serde_json::from_value(serde_json::json!({ "id": id, "name": id, "created_at": created })).unwrap()
+    }
+
+    /// The row's cards by id, over the addons `picks`.
+    fn row(addons: &[Addon], picks: &[usize], previews: &[Preview], game: &str) -> Vec<String> {
+        let game = GameId::parse(game).unwrap();
+        with_betas(addons, picks, of_game(previews, game))
+            .into_iter()
+            .map(|card| match card {
+                Fresh::Addon(i) => addons[i].id.clone(),
+                Fresh::Beta(x) => x.id.clone(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn previews_sit_among_the_new_addons_by_when_they_were_posted() {
+        let addons = [
+            addon("a.newest", "2026-12-20T00:00:00Z"),
+            addon("a.older", "2026-12-10T00:00:00Z"),
+        ];
+        let at = |id: &str, posted: Option<u64>, extra: &str| {
+            preview(serde_json::json!({ "id": id, "posted": posted, "addons": [extra], "game": "f1_25" }))
+        };
+        // 2026-12-25, 2026-12-15 and 2026-12-01.
+        let previews = [
+            at("old", Some(1_796_083_200), "b.old"),
+            at("middle", Some(1_797_292_800), "b.middle"),
+            at("front", Some(1_798_156_800), "b.front"),
+            at("published", Some(1_798_156_800), "a.older"),
+            at("undated", None, "b.undated"),
+        ];
+        assert_eq!(
+            row(&addons, &[0, 1], &previews, "f1_25"),
+            ["front", "a.newest", "middle", "a.older", "old"]
+        );
+        assert_eq!(
+            row(&addons, &[0, 1], &previews, "overcooked_2"),
+            ["a.newest", "a.older"]
+        );
+        assert_eq!(row(&addons, &[], &previews, "f1_25"), ["front", "middle", "old"]);
+    }
+
+    #[test]
+    fn the_new_row_keeps_its_length_with_previews_in_it() {
+        let previews: Vec<Preview> = (0..30)
+            .map(|i| preview(serde_json::json!({ "id": format!("p{i}"), "posted": 1_798_000_000u64 + i })))
+            .collect();
+        let got = row(&[], &[], &previews, "f1_25");
+        assert_eq!(got.len(), 20);
+        assert_eq!(got[0], "p29");
     }
 
     #[test]
