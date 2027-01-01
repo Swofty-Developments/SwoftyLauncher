@@ -36,12 +36,13 @@ export function useMenu() {
     show(event.key === "ArrowUp");
   }
 
+  function escape(event) {
+    if (!open.value) return;
+    event.stopPropagation();
+    close({ refocus: true });
+  }
+
   function menuKey(event) {
-    if (event.key === "Escape") {
-      event.stopPropagation();
-      close({ refocus: true });
-      return;
-    }
     const step = STEPS[event.key];
     if (!step) return;
     event.preventDefault();
@@ -49,8 +50,9 @@ export function useMenu() {
     all[step(all.indexOf(document.activeElement), all.length)]?.focus();
   }
 
-  const left = (event) => {
-    if (open.value && !root.value?.contains(event.relatedTarget)) close();
+  // Safari doesn't focus a button on click, so a blur to nothing isn't leaving: `outside` sees those clicks.
+  const left = ({ relatedTarget }) => {
+    if (open.value && relatedTarget && !root.value?.contains(relatedTarget)) close();
   };
   const outside = (event) => {
     if (open.value && !root.value?.contains(event.target)) close();
@@ -59,5 +61,5 @@ export function useMenu() {
   onMounted(() => document.addEventListener("pointerdown", outside));
   onBeforeUnmount(() => document.removeEventListener("pointerdown", outside));
 
-  return { root, button, open, toggle, close, buttonKey, menuKey, left };
+  return { root, button, open, toggle, close, buttonKey, menuKey, escape, left };
 }

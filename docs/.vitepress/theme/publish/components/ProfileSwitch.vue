@@ -5,26 +5,31 @@ import { Icon } from "../parts.js";
 import { usePublish } from "../composables/context.js";
 import { useMenu } from "../composables/useMenu.js";
 
-const { acting, switchBlocked } = usePublish();
+const { account, acting, switchBlocked } = usePublish();
+const { me } = account;
 const { id, profiles, switching } = acting;
-const { root, button, open, toggle, close, buttonKey, menuKey, left } = useMenu();
+const { root, button, open, toggle, close, buttonKey, menuKey, escape, left } = useMenu();
 
 const held = computed(() => switching.value || switchBlocked.value);
 const current = computed(() => profiles.value.find((p) => p.id === id.value) ?? profiles.value[0]);
 
 const kind = (p) => (p.kind === "group" ? "Publisher account" : "Your own profile");
-const addons = (p) => (p.addons === 1 ? "1 addon" : `${p.addons} addons`);
+function addons(p) {
+  const count = p.id === id.value ? me.value.addons.length : p.addons;
+  return count === 1 ? "1 addon" : `${count} addons`;
+}
 
 function choose(next) {
+  if (held.value) return;
   close({ refocus: true });
-  if (!held.value) acting.switchTo(next);
+  acting.switchTo(next);
 }
 </script>
 
 <template>
   <div v-if="current" class="dash-acting">
     <span id="dash-acting-label" class="dash-side-label">Publishing as</span>
-    <div ref="root" class="dash-acting-menu" @focusout="left">
+    <div ref="root" class="dash-acting-menu" @focusout="left" @keydown.esc="escape">
       <button
         ref="button"
         type="button"
@@ -32,9 +37,8 @@ function choose(next) {
         aria-haspopup="menu"
         :aria-expanded="open"
         aria-labelledby="dash-acting-label dash-acting-name"
-        :aria-disabled="held || undefined"
-        @click="held || toggle()"
-        @keydown="held || buttonKey($event)"
+        @click="toggle"
+        @keydown="buttonKey"
       >
         <UserAvatar :user="current" :size="40" />
         <span class="dash-acting-who">
@@ -54,6 +58,7 @@ function choose(next) {
               role="menuitemradio"
               tabindex="-1"
               :aria-checked="p.id === id"
+              :aria-disabled="held || undefined"
               @click="choose(p.id)"
             >
               <UserAvatar :user="p" :size="36" />
@@ -64,7 +69,7 @@ function choose(next) {
               <Icon v-if="p.id === id" name="check" />
             </button>
           </div>
-          <a class="dash-acting-item dash-acting-new" href="#new-publisher" role="menuitem" tabindex="-1" @click="close()">
+          <a class="dash-acting-item dash-acting-new" href="#new-publisher" role="menuitem" tabindex="-1" @click="close({ refocus: true })">
             <span class="dash-acting-plus"><Icon name="plus" /></span>
             <span class="dash-acting-name">Create a publisher</span>
           </a>
