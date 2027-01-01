@@ -8,6 +8,7 @@
 | [How the game reads it](/reference/gamedb/reading) | The lookup API in `F1_25.exe`, row counts, label lookups, missing-key crashes |
 | [Tools](/reference/gamedb/tools) | The formats crate, the launcher's database stage, the Python tools |
 | [Modding recipes](/reference/gamedb/recipes) | Editing values, adding rows, grid size, adding a track, checking a build |
+| [Checklist for your own content](/reference/gamedb/checklist-tables) | Which tables name a driver, team, car, engine, track or line-up, how many of the game's own rows stand there, and what the standard library already writes for you |
 | [Limits you can change](/reference/gamedb/limit-tables) | Limits of the game that are plain values in the database, with the stock values and what else a higher limit needs |
 | [Table catalogue](/reference/gamedb/catalogue) | Every table family with row counts and scope (generated) |
 | [Key schema](/reference/gamedb/schema) | Fields, types and examples for the main tables (generated) |
