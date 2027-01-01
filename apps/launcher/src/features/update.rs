@@ -206,6 +206,14 @@ impl Updates {
         Some((version, self.launcher.tag.clone()?, reason.as_str()))
     }
 
+    /// Puts a failed update back to one that waits, also for the next check.
+    fn dismiss_failure(&mut self) {
+        if matches!(self.phase, Phase::Failed(_)) {
+            self.phase = Phase::Idle;
+            self.expected = None;
+        }
+    }
+
     pub(crate) fn gate(&self, busy: bool) -> Gate {
         updater::gate(&self.phase, !self.plan().is_empty(), busy)
     }
@@ -294,6 +302,12 @@ impl Shell {
     pub(crate) fn update_beside(&self, state: &PlayState) -> Option<Gate> {
         let gate = self.install_gate(state);
         (gate != self.update_gate(state)).then_some(gate)
+    }
+
+    /// The gate the line under the bar tells about: what takes the place of Play, or an update beside it that
+    /// failed. Only a `quiet` line tells of that one, so it never hides what Play itself has to say.
+    pub(crate) fn told_gate(&self, state: &PlayState, quiet: bool) -> Gate {
+        told_gate(self.install_gate(state), self.prefs.update_before_play, quiet)
     }
 
     /// Whether F1 25, another game or the addon queue holds updates back.
@@ -444,7 +458,17 @@ impl Shell {
                                         .build(window, cx)
                                 }),
                         )
-                        .when(gate == Gate::Retry, |d| {
+                        .when(gate == Gate::Retry && !self.prefs.update_before_play, |d| {
+                            d.child(
+                                link("update-failed-dismiss", tr("Dismiss"), p)
+                                    .flex_shrink_0()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.updates.dismiss_failure();
+                                        cx.notify();
+                                    })),
+                            )
+                        })
+                        .when(gate == Gate::Retry && self.prefs.update_before_play, |d| {
                             d.child(
                                 link("play-anyway", "Play without updating", p)
                                     .flex_shrink_0()
@@ -709,6 +733,13 @@ fn plays_side(side_active: bool) -> bool {
 }
 
 /// The play states and the addon queue an update waits for.
+fn told_gate(install: Gate, before_play: bool, quiet: bool) -> Gate {
+    match install {
+        Gate::Retry if quiet => install,
+        install => updater::play_gate(install, before_play),
+    }
+}
+
 fn update_held(state: &PlayState, addons_updating: bool) -> bool {
     addons_updating || holds_updates(state)
 }
@@ -1089,6 +1120,31 @@ mod tests {
             0,
         );
         u
+    }
+
+    #[test]
+    fn a_failed_update_beside_play_is_told_where_nothing_else_is() {
+        for quiet in [true, false] {
+            assert_eq!(told_gate(Gate::Retry, true, quiet), Gate::Retry);
+            assert_eq!(told_gate(Gate::Update, true, quiet), Gate::Update);
+            assert_eq!(told_gate(Gate::Update, false, quiet), Gate::Play);
+            assert_eq!(told_gate(Gate::Installing, false, quiet), Gate::Installing);
+            assert_eq!(told_gate(Gate::Play, false, quiet), Gate::Play);
+        }
+        assert_eq!(told_gate(Gate::Retry, false, true), Gate::Retry);
+        assert_eq!(told_gate(Gate::Retry, false, false), Gate::Play);
+    }
+
+    #[test]
+    fn a_dismissed_failure_leaves_the_update_waiting_and_a_running_one_alone() {
+        let mut u = Updates::new();
+        u.phase = Phase::Failed("no".into());
+        u.expected = Some("v999.0.0".into());
+        u.dismiss_failure();
+        assert_eq!((&u.phase, &u.expected), (&Phase::Idle, &None));
+        u.phase = Phase::Installing;
+        u.dismiss_failure();
+        assert_eq!(u.phase, Phase::Installing);
     }
 
     #[test]

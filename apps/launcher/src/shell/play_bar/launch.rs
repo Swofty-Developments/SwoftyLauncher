@@ -510,6 +510,16 @@ impl Shell {
             .into_any_element()
     }
 
+    /// The gate the status line tells about for F1 25.
+    pub(super) fn status_gate(&self, state: &PlayState) -> Gate {
+        self.told_gate(state, matches!(state, PlayState::Ready))
+    }
+
+    /// The gate the status line tells about for a game beside F1 25.
+    fn side_status_gate(&self, side: &Side) -> Gate {
+        self.told_gate(&self.play_state(), !self.side_needs_you(side))
+    }
+
     /// Whether Play's state needs the player, so the strip under the bar says it.
     fn status_needs_you(&self, state: &PlayState) -> bool {
         if self.launching.game_edited.is_some()
@@ -518,7 +528,7 @@ impl Shell {
         {
             return true;
         }
-        let gate = self.update_gate(state);
+        let gate = self.status_gate(state);
         if gate != Gate::Play && gate != Gate::Installing && gate != Gate::Restarting {
             return true;
         }
@@ -549,7 +559,7 @@ impl Shell {
     /// The strip under the bar while Play needs the player: a crash, a failed launch, a missing game, lost careers.
     pub(crate) fn status_strip(&self, p: Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         let row = if let Some(side) = self.games.side() {
-            let gate = self.update_gate(&self.play_state());
+            let gate = self.side_status_gate(side);
             let waits = !matches!(gate, Gate::Play | Gate::Installing | Gate::Restarting);
             if !waits && !self.side_needs_you(side) {
                 return None;
@@ -587,7 +597,7 @@ impl Shell {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let gate = self.update_gate(&self.play_state());
+        let gate = self.side_status_gate(side);
         let needs_updates = side.state() == SideState::Ready && self.manager_updates_take_play();
         match self.update_status(gate, status_row(), p, cx) {
             Some(row) => row.into_any_element(),

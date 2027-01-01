@@ -158,7 +158,7 @@ impl Shell {
                 )
             });
         }
-        if let Some(row) = self.update_status(self.update_gate(state), status_row(), p, cx) {
+        if let Some(row) = self.update_status(self.status_gate(state), status_row(), p, cx) {
             return row;
         }
         if let Some(row) = self.addon_update_status(state, status_row(), p, cx) {
