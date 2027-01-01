@@ -1,4 +1,4 @@
-use crate::dialogs::data_move::delete_old_copy;
+use crate::dialogs::data_move::{check_old_copy, delete_old_copy};
 use crate::dialogs::game_edited::Edited;
 use crate::features::browser::Browser;
 use crate::features::multiplayer::kept_line;
@@ -458,7 +458,7 @@ impl Shell {
                 .background_executor()
                 .spawn(async move {
                     // Before anything below records or prunes saves, which would read as files missing from a move.
-                    let old_copy = delete_old_copy();
+                    let old_copy = check_old_copy();
                     let stuck = restore_unfinished(&stale);
                     game::vault_at_start(&stale);
                     swofty_core::games::f1_manager_24::tracks::careers::remove_leftovers(&stale.root);
@@ -469,9 +469,6 @@ impl Shell {
                 })
                 .await;
             this.update_in(cx, |s, window, cx| {
-                if let Some((to, old)) = old_copy {
-                    s.say_old_copy_left(to, old, window, cx);
-                }
                 let Some((why, folder_moved)) = stuck else {
                     return;
                 };
@@ -483,6 +480,15 @@ impl Shell {
                 }
             })
             .ok();
+            // Last, since a large folder takes long to delete and nothing above has to wait for it.
+            let left = cx
+                .background_executor()
+                .spawn(async move { delete_old_copy(old_copy) })
+                .await;
+            if let Some(left) = left {
+                this.update_in(cx, |s, window, cx| s.say_old_copy_left(left, window, cx))
+                    .ok();
+            }
         })
         .detach();
     }
@@ -716,17 +722,22 @@ fn restore_unfinished(store: &Store) -> Option<(String, bool)> {
 
 #[cfg(test)]
 mod start_order_tests {
-    /// Saves pruned or recorded before the comparison would keep a moved folder's old copy for ever.
+    /// Saves pruned or recorded before the comparison would keep a moved folder's old copy for ever. The delete can be
+    /// long, so the rest of a start doesn't wait for it.
     #[test]
-    fn a_start_deletes_a_moved_folders_old_copy_before_it_touches_the_saves() {
+    fn a_start_compares_a_moved_folders_old_copy_first_and_deletes_it_last() {
         let source = include_str!("startup.rs");
         let task = &source[source.find("fn recover_in_background(").unwrap()..];
         let at = |what: &str| {
             task.find(what)
                 .unwrap_or_else(|| panic!("{what} is not in the task"))
         };
-        let delete = at("delete_old_copy();");
-        assert!(delete < at("restore_unfinished(&stale)"));
-        assert!(delete < at("game::vault_at_start(&stale)"));
+        let check = at("check_old_copy();");
+        let delete = at("delete_old_copy(old_copy)");
+        for other in ["restore_unfinished(&stale)", "game::vault_at_start(&stale)"] {
+            assert!(check < at(other));
+            assert!(at(other) < delete);
+        }
+        assert!(at("clear_logs_at_start") < delete);
     }
 }

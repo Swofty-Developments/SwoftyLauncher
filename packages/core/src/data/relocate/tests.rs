@@ -1182,6 +1182,25 @@ fn the_deferred_delete_never_touches_the_new_folder() {
 }
 
 /// A finished move whose old folder is still to be deleted.
+/// The check and the delete in one: `None` when nothing is waiting or the folder is kept, `Some(None)` when it is
+/// gone, `Some(Some(old))` when it could not be deleted.
+fn finish_delete(default: &Path) -> Option<Option<PathBuf>> {
+    let waited = delete_pending(default) && !journal_pending(default);
+    match check_old(default) {
+        Err(_) => None,
+        Ok(Some(checked)) => match checked.delete() {
+            None => Some(None),
+            Some(Left::Stuck(old)) => Some(Some(old)),
+            Some(Left::Kept(_)) => None,
+        },
+        Ok(None) => (waited && !delete_pending(default)).then_some(None),
+    }
+}
+
+fn checked(default: &Path) -> Checked {
+    check_old(default).unwrap().unwrap()
+}
+
 fn switched_move(name: &str) -> (PathBuf, PathBuf, PathBuf) {
     let (default, to, old) = copied_move(name);
     recover(&default, &OTHER_DRIVE).unwrap().unwrap();
@@ -1327,6 +1346,7 @@ fn folders_a_swap_left_do_not_keep_the_old_folder() {
         "games/f1_manager_24/addons/.staging-a.other",
         "games/f1_manager_24/addons/.gone-a.other-7-1",
         "games/overcooked_2/addons/.unpack-7-0",
+        "games/overcooked_2/addons/.prev-a.other-7-0",
     ] {
         write(&old.join(folder).join("swofty.json"), "{}");
     }
@@ -1342,6 +1362,59 @@ fn the_old_folder_stays_while_the_new_one_lacks_a_career_snapshot() {
     kept(&default, &old);
     logged(&default, "career-vault");
     write(&to.join(snapshot), "{}");
+    assert_eq!(finish_delete(&default), Some(None));
+    assert!(!old.exists());
+}
+
+#[test]
+fn a_kept_folder_is_told_of_once() {
+    let (default, _, old) = switched_move("kept-told-once");
+    write(&old.join("saves/career/two.bin"), "two");
+    assert_eq!(check_old(&default).unwrap_err(), Left::Kept(old.clone()));
+    assert!(check_old(&default).unwrap().is_none());
+    assert!(old.exists() && delete_pending(&default));
+}
+
+#[test]
+fn saves_thinned_out_after_the_comparison_do_not_keep_the_old_folder() {
+    let (default, to, old) = switched_move("delete-after-pruning");
+    write(&old.join("saves/career/two.bin"), "two");
+    write(&to.join("saves/career/two.bin"), "two");
+    let checked = checked(&default);
+    std::fs::remove_file(to.join("saves/career/two.bin")).unwrap();
+    assert_eq!(checked.delete(), None);
+    assert!(!old.exists() && !delete_pending(&default));
+}
+
+#[test]
+fn a_drive_gone_after_the_comparison_keeps_the_old_folder() {
+    let (default, to, old) = switched_move("delete-drive-gone-late");
+    let checked = checked(&default);
+    std::fs::rename(&to, to.with_file_name("unplugged")).unwrap();
+    assert_eq!(checked.delete(), Some(Left::Kept(old.clone())));
+    whole(&old);
+    assert!(delete_pending(&default));
+}
+
+#[test]
+fn another_record_since_the_comparison_keeps_the_old_folder() {
+    let (default, to, old) = switched_move("delete-record-changed");
+    let checked = checked(&default);
+    let mut other = waiting(&default).unwrap();
+    other.to = to.with_file_name("Again");
+    other.save().unwrap();
+    assert_eq!(checked.delete(), None);
+    whole(&old);
+    assert!(delete_pending(&default));
+}
+
+#[test]
+fn a_delete_that_had_begun_is_finished_without_comparing_again() {
+    let (default, _, old) = switched_move("delete-begun");
+    write(&old.join("saves/career/two.bin"), "two");
+    let mut pending = waiting(&default).unwrap();
+    pending.deleting = true;
+    pending.save().unwrap();
     assert_eq!(finish_delete(&default), Some(None));
     assert!(!old.exists());
 }

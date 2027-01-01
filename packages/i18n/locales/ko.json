@@ -3,6 +3,7 @@
   "An earlier Swofty session ended without putting the F1 25 folder back, and it can't be put back from here: {why}. Put that F1 25 folder back where it was, or choose the right one, then start Swofty Launcher again.": "이전 Swofty 세션이 F1 25 폴더를 되돌리지 않은 채 끝났고, 여기서는 되돌릴 수 없습니다: {why}. 그 F1 25 폴더를 원래 위치로 옮기거나 올바른 폴더를 선택한 다음 Swofty Launcher를 다시 시작하세요.",
   "An earlier Swofty session ended without putting the F1 25 folder back, and putting it back just now did not finish: {why}. Close F1 25, then use Restore game folder below.": "이전 Swofty 세션이 F1 25 폴더를 되돌리지 않은 채 끝났고, 방금 되돌리기도 마치지 못했습니다: {why}. F1 25를 종료한 다음 아래의 게임 폴더 복원을 사용하세요.",
   "An earlier session was not put back": "이전 세션이 원래대로 되돌려지지 않았습니다",
+  "Kept your old data folder, as not everything in it seems to be in the new one: {folder} ({size}). Check it before you delete it.": "이전 데이터 폴더의 일부가 새 폴더에 없는 것 같아 이전 폴더를 남겨 두었습니다: {folder} ({size}). 삭제하기 전에 확인하세요.",
   "Reinstalled {name}": "{name} 다시 설치됨",
   "Some of its files were gone, so the launcher installed {name} {version} again.": "일부 파일이 없어 런처가 {name} {version}을(를) 다시 설치했습니다.",
   "_language": "한국어",

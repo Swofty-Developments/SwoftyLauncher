@@ -13,7 +13,7 @@ use crate::ui::scale::{Hit, font_px, px};
 use gpui_kit::component::button::Button;
 use gpui_kit::component::{WindowExt, h_flex, v_flex};
 use gpui_kit::*;
-use swofty_core::data::relocate::{self as data_move, Location, Moved, Ops, Plan};
+use swofty_core::data::relocate::{self as data_move, Checked, Left, Location, Moved, Ops, Plan};
 use swofty_core::game_folder::busy::Busy;
 use swofty_core::launcher::Progress;
 use swofty_i18n::{tr, trf};
@@ -375,21 +375,20 @@ impl Shell {
         Some(overlay.render("data-move-lock", p))
     }
 
-    pub(crate) fn say_old_copy_left(
-        &mut self,
-        to: PathBuf,
-        old: PathBuf,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        window.notify(
-            Notification::warning(trf!(
+    pub(crate) fn say_old_copy_left(&mut self, left: OldCopy, window: &mut Window, cx: &mut Context<Self>) {
+        let text = match left {
+            OldCopy::Kept { old, bytes } => trf!(
+                "Kept your old data folder, as not everything in it seems to be in the new one: {folder} ({size}). Check it before you delete it.",
+                folder = old.display(),
+                size = size(bytes)
+            ),
+            OldCopy::Stuck { to, old } => trf!(
                 "Your addons and saves moved to {to}, but the old copy in {old} could not be deleted. You can delete it yourself.",
                 to = to.display(),
                 old = old.display()
-            )),
-            cx,
-        );
+            ),
+        };
+        window.notify(Notification::warning(text).autohide(false), cx);
     }
 
     pub(crate) fn show_data_move_result(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -516,19 +515,44 @@ impl Shell {
     }
 }
 
-/// Deletes the old folder a finished move left. It compares the two folders first, so it runs before anything at a
-/// start thins out saves in the new one. The new folder and the old one, when the old one could not be deleted.
-pub(crate) fn delete_old_copy() -> Option<(PathBuf, PathBuf)> {
-    let default = swofty_core::data::paths::platform_data_dir();
-    if !data_move::delete_pending(&default) {
-        return None;
-    }
-    let to = data_move::link::target(&default).unwrap_or(default);
-    let left = data_move::finish_delete_at_start();
+/// An old folder that stays after a start, as the notice gives it.
+pub(crate) enum OldCopy {
+    Kept { old: PathBuf, bytes: u64 },
+    Stuck { to: PathBuf, old: PathBuf },
+}
+
+/// Compares the old folder a finished move left with the new one. Run it before anything at a start thins out saves in
+/// the new one.
+pub(crate) fn check_old_copy() -> Result<Option<Checked>, Left> {
+    let checked = data_move::check_old(&swofty_core::data::paths::platform_data_dir());
+    note_moves();
+    checked
+}
+
+/// Deletes the old folder [`check_old_copy`] passed, and says what stays.
+pub(crate) fn delete_old_copy(checked: Result<Option<Checked>, Left>) -> Option<OldCopy> {
+    let left = match checked {
+        Ok(checked) => checked?.delete(),
+        Err(left) => Some(left),
+    };
+    note_moves();
+    Some(match left? {
+        Left::Kept(old) => OldCopy::Kept {
+            bytes: swofty_core::data::space::dir_size(&old),
+            old,
+        },
+        Left::Stuck(old) => {
+            let default = swofty_core::data::paths::platform_data_dir();
+            let to = data_move::link::target(&default).unwrap_or(default);
+            OldCopy::Stuck { to, old }
+        }
+    })
+}
+
+fn note_moves() {
     for line in data_move::take_log() {
         crate::app::app_log::note(&line);
     }
-    Some((to, left??))
 }
 
 /// What fits on one line of a dialog 560 wide.
