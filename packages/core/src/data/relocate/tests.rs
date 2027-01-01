@@ -1255,6 +1255,85 @@ fn the_old_folder_in_use_again_is_never_deleted() {
     assert!(!delete_pending(&default));
 }
 
+fn logged(default: &Path, what: &str) {
+    let log = read(&default.with_file_name("swofty-data-move.log"));
+    assert!(log.contains(what), "{what} missing from {log}");
+}
+
+#[test]
+fn the_old_folder_stays_while_the_new_one_has_only_some_of_its_files() {
+    let (default, _, old) = switched_move("delete-some-files");
+    write(&old.join("addons/second/swofty.json"), "{}");
+    write(&old.join("saves/career/two.bin"), "two");
+    kept(&default, &old);
+    logged(&default, "lacks 2 of its names");
+    logged(&default, "two.bin");
+}
+
+/// A folder that holds each kind of data, none of it the old folder's saves or add-ons.
+fn filled_with_other_data(to: &Path, profile: &str) {
+    std::fs::remove_dir_all(to).unwrap();
+    write(&to.join("config.json"), "{}");
+    write(&to.join("state/launcher-app.log"), "started");
+    write(&to.join("addons/other/swofty.json"), "{}");
+    write(&to.join("profiles").join(profile), "{}");
+    write(&to.join("saves/other/new.bin"), "new");
+}
+
+#[test]
+fn the_old_folder_stays_after_an_emptied_new_one_was_written_into_again() {
+    let (default, to, old) = switched_move("delete-refilled");
+    filled_with_other_data(&to, "default.json");
+    kept(&default, &old);
+    logged(&default, "lacks");
+}
+
+#[test]
+fn the_old_folder_stays_while_another_swofty_folder_is_at_the_new_place() {
+    let (default, to, old) = switched_move("delete-another-folder");
+    filled_with_other_data(&to, "friend.json");
+    kept(&default, &old);
+    logged(&default, "classic-seasons");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_old_folder_stays_while_a_file_cannot_be_read_or_listed() {
+    use std::os::unix::fs::PermissionsExt;
+    if is_root() {
+        return;
+    }
+    let (default, to, old) = switched_move("delete-unreadable");
+    let closed = |path: PathBuf, open: u32| {
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0)).unwrap();
+        assert_eq!(finish_delete(&default), None, "{}", path.display());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(open)).unwrap();
+        whole(&old);
+    };
+    closed(to.join("saves/career/one.bin"), 0o644);
+    closed(old.join("profiles/default.json"), 0o644);
+    closed(to.join("saves/career"), 0o755);
+    logged(&default, "can't be compared");
+    assert_eq!(finish_delete(&default), Some(None));
+}
+
+#[test]
+fn a_later_move_notes_the_old_folder_that_was_still_waiting() {
+    let (default, to, old) = switched_move("delete-replaced-record");
+    let again = to.with_file_name("Again");
+    let p = plan(&loc(&default), &again, &OTHER_DRIVE).unwrap();
+    move_data(&p, &OTHER_DRIVE, &Quiet, &no_cancel()).unwrap();
+    recover(&default, &OTHER_DRIVE).unwrap().unwrap();
+    let noted = history::entries(&default);
+    assert!(
+        noted
+            .iter()
+            .any(|e| same_path(&e.path, &old) && e.why.contains("another move")),
+        "{noted:?}"
+    );
+    whole(&old);
+}
+
 #[test]
 fn recovery_is_logged_next_to_the_journal() {
     let (default, _, _) = copied_move("logged");

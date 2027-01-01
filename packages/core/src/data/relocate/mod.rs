@@ -26,6 +26,9 @@ mod trail;
 
 pub use trail::take as take_log;
 
+use std::collections::BTreeSet;
+use std::ffi::OsString;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
@@ -849,6 +852,19 @@ fn cleanup(j: &Journal) -> Recovered {
             to: j.to.clone(),
             default: j.default.clone(),
         };
+        // A record still waiting gives way to this one: its folder is noted, so that it stays one that is offered.
+        if let Some(waiting) = std::fs::read_to_string(Pending::path(&j.default))
+            .ok()
+            .and_then(|t| serde_json::from_str::<Pending>(&t).ok())
+            && !same_path(&waiting.old, old)
+            && exists(&waiting.old)
+        {
+            history::record(
+                &j.default,
+                &waiting.old,
+                "old copy kept when another move followed",
+            );
+        }
         match pending.save() {
             Ok(()) => {
                 trail::note(
@@ -923,21 +939,123 @@ impl Pending {
         if holds(&self.old) && !holds(&self.to) {
             return Some(format!("{} is empty", self.to.display()));
         }
-        let has = |folder: &Path, names: &[&str]| {
-            names.iter().any(|name| {
-                let path = folder.join(name);
-                path.is_file() || holds(&path)
-            })
-        };
-        // An older launcher's addons are in `mods`, which this one moves to `addons`.
-        let parts: [&[&str]; 4] = [&["config.json"], &["profiles"], &["saves"], &["addons", "mods"]];
-        let lacks: Vec<&str> = parts
-            .into_iter()
-            .filter(|names| has(&self.old, names) && !has(&self.to, names))
-            .map(|names| names[0])
-            .collect();
-        (!lacks.is_empty()).then(|| format!("{} has no {}", self.to.display(), lacks.join(", ")))
+        match lacking(&self.old, &self.to) {
+            Ok(missing) if missing.is_empty() => None,
+            Ok(missing) => Some(format!(
+                "{} lacks {} of its names: {}{}",
+                self.to.display(),
+                missing.len(),
+                missing[..missing.len().min(NAMED)].join(", "),
+                if missing.len() > NAMED { ", …" } else { "" }
+            )),
+            Err(e) => Some(format!("the two folders can't be compared: {e}")),
+        }
     }
+}
+
+/// How many of the missing names the log gives.
+const NAMED: usize = 5;
+/// The folders whose files are the player's own, in the data folder and in each game's folder in it.
+const KEPT_FILES: [&str; 4] = ["profiles", "saves", "careers", "career-backups"];
+
+/// What of the player's `old` has that `new` doesn't, by name: config.json, every add-on folder, and every profile and
+/// save file at any depth. Contents aren't compared, since playing changes them. An error when either side can't be
+/// read in full. No link is followed.
+fn lacking(old: &Path, new: &Path) -> io::Result<Vec<String>> {
+    let mut missing = Vec::new();
+    if exists(&old.join("config.json")) {
+        readable(&old.join("config.json"))?;
+        if exists(&new.join("config.json")) {
+            readable(&new.join("config.json"))?;
+        } else {
+            missing.push("config.json".to_owned());
+        }
+    }
+    let games = Path::new(crate::games::store::GAMES_DIR);
+    let bases = std::iter::once(PathBuf::new()).chain(
+        children(&old.join(games))?
+            .into_iter()
+            .map(|name| games.join(name))
+            .filter(|base| std::fs::symlink_metadata(old.join(base)).is_ok_and(|m| m.is_dir())),
+    );
+    for base in bases {
+        let had = addon_folders(&old.join(&base))?;
+        let has = addon_folders(&new.join(&base))?;
+        missing.extend(
+            had.difference(&has)
+                .map(|name| base.join("addons").join(name).display().to_string()),
+        );
+        for part in KEPT_FILES {
+            let rel = base.join(part);
+            let had = files(&old.join(&rel))?;
+            let has = files(&new.join(&rel))?;
+            missing.extend(
+                had.difference(&has)
+                    .map(|file| rel.join(file).display().to_string()),
+            );
+        }
+    }
+    Ok(missing)
+}
+
+/// The names in `folder`, none when there is no such folder.
+fn children(folder: &Path) -> io::Result<BTreeSet<OsString>> {
+    match std::fs::read_dir(folder) {
+        Ok(read) => read.map(|e| e.map(|e| e.file_name())).collect(),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(BTreeSet::new()),
+        Err(e) => Err(named(folder, e)),
+    }
+}
+
+/// The add-on folders of the data or game folder `base`, each of which can be listed. An older launcher's add-ons are
+/// in `mods`, which this one moves to `addons`.
+fn addon_folders(base: &Path) -> io::Result<BTreeSet<OsString>> {
+    let mut out = BTreeSet::new();
+    for folder in ["addons", "mods"] {
+        let folder = base.join(folder);
+        for name in children(&folder)? {
+            let path = folder.join(&name);
+            let kind = std::fs::symlink_metadata(&path)
+                .map_err(|e| named(&path, e))?
+                .file_type();
+            if kind.is_dir() {
+                children(&path)?;
+            }
+            if kind.is_dir() || kind.is_symlink() {
+                out.insert(name);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The files below `folder` as a move lists them, each of which can be opened.
+fn files(folder: &Path) -> io::Result<BTreeSet<PathBuf>> {
+    if !exists(folder) {
+        return Ok(BTreeSet::new());
+    }
+    let mut out = BTreeSet::new();
+    for (rel, entry) in copy::listing(folder).map_err(|e| named(folder, e))? {
+        match entry {
+            copy::Entry::Dir => continue,
+            copy::Entry::File { .. } => readable(&folder.join(&rel))?,
+            copy::Entry::Link(_) => {}
+        }
+        out.insert(rel);
+    }
+    Ok(out)
+}
+
+fn readable(file: &Path) -> io::Result<()> {
+    // A link is a name like any other here, and is not followed.
+    if std::fs::symlink_metadata(file).is_ok_and(|m| m.is_symlink()) {
+        return Ok(());
+    }
+    std::fs::File::open(file).map(drop).map_err(|e| named(file, e))
+}
+
+fn named(path: &Path, e: io::Error) -> io::Error {
+    io::Error::new(e.kind(), format!("{}: {e}", path.display()))
 }
 
 /// Whether an old data folder is waiting to be deleted after a move.
