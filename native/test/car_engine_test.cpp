@@ -47,9 +47,14 @@ struct Mem {
 int main()
 {
     Mem mem;
-    mem.strings = {{0x1000, "entrants.vehicles"}, {0x1100, "vehicle_413"}, {0x2000, "entrants.vehicles"},
-                   {0x2100, "vehicle_414"},       {0x3000, "Mercedes"},    {0x3100, "mes_toyota"},
-                   {0x3200, "unread"},            {0x3300, ""}};
+    mem.strings = {{0x1000, "entrants.vehicles"},
+                   {0x1100, "vehicle_413"},
+                   {0x2000, "entrants.vehicles"},
+                   {0x2100, "vehicle_414"},
+                   {0x3000, "Mercedes"},
+                   {0x3100, "mes_toyota"},
+                   {0x3200, "unread"},
+                   {0x3300, ""}};
     mem.engines = {{"Mercedes", ce::Row::present},
                    {"Ferrari", ce::Row::present},
                    {"Ferrari_2026", ce::Row::present},
