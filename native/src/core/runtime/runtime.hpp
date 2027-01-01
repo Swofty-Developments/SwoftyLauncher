@@ -390,6 +390,11 @@ void weekend_exit_flow(uint32_t to, const char *name);
 void session_load_without_weekend(const std::string &mode);
 void hub_calendar_added(void *calendar, const void *activity, uint32_t day);
 void load_stall_flow(uint32_t hash, uint32_t to, const char *name);
+// The race finish and start stall lines (finish_stall.cpp): whether the flag is out, every flow change with its state
+// object, and a poll from the load-stall watchdog.
+void finish_stall_flag(bool out);
+void finish_stall_flow(uint32_t hash, uint32_t to, const char *name, uintptr_t object);
+void finish_stall_poll(bool loading);
 void session_job_probe_flow(uint32_t to, const char *name);
 // The tyre effect list guard (tyre_vfx_guard.cpp), run from the entry probe's hook. tyre_vfx_entry gives the address to
 // continue at when the call is to be skipped, else 0.

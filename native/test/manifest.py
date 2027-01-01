@@ -231,6 +231,7 @@ UNITS = [
     Unit('session_job_probe', 'Session job list scan probe unit test'),
     Unit('tyre_vfx', 'Tyre effect list guard unit test'),
     Unit('cutscene_wait', 'Cutscene asset wait log unit test'),
+    Unit('finish_stall', 'Race finish and start stall log unit test'),
     Unit('part_pool', 'Model part pool log unit test'),
     Unit('graphics_heap', 'Graphics heap log unit test'),
     Unit('spare_heap', 'Spare heap guard unit test'),
