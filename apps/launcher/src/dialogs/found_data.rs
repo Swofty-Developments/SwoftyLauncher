@@ -377,7 +377,6 @@ mod tests {
     use std::time::SystemTime;
     use swofty_core::data::relocate::find::{Found, Kind};
     use swofty_core::session::Config;
-    use swofty_core::store::Store;
 
     fn found(path: &str) -> Found {
         Found {
