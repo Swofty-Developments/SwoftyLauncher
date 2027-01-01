@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{journal_pending, link, trail};
+use super::{history, journal_pending, link, trail};
 use crate::data::paths;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -12,6 +12,8 @@ pub enum Refused {
     NotDead(PathBuf),
     #[error("A move of your addons and saves is not finished.")]
     MoveUnfinished,
+    #[error("Where that folder was couldn't be written down, so the link was left as it is: {0}")]
+    NotKept(String),
     #[error("{0}")]
     Io(String),
 }
@@ -23,11 +25,16 @@ pub fn find(root: &Path) -> Option<PathBuf> {
 }
 
 /// Replaces the dead link at `root` with an empty folder. Only the link is removed, and only while it still is a link
-/// to a folder that isn't there.
+/// to a folder that isn't there. Where it pointed is written to the history first, since the link may be the only
+/// record of it, so that the folder is offered again once it is back.
 pub fn start_fresh(root: &Path) -> Result<(), Refused> {
     if journal_pending(root) {
         return Err(Refused::MoveUnfinished);
     }
+    let target = find(root).ok_or_else(|| Refused::NotDead(root.to_path_buf()))?;
+    history::try_record(root, &target, "kept when starting fresh")
+        .map_err(|e| Refused::NotKept(e.to_string()))?;
+    // Looked at again right before: writing the history may have taken a while.
     if find(root).is_none() {
         return Err(Refused::NotDead(root.to_path_buf()));
     }
@@ -48,7 +55,7 @@ pub fn note(root: &Path, text: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Location, Ops, adopt, recover};
+    use super::super::{Location, Ops, adopt, find as finder, give_up, recover};
     use super::*;
 
     struct Temp(PathBuf);
@@ -75,6 +82,69 @@ mod tests {
         link::create(&target, &root).unwrap();
         std::fs::remove_dir(&target).unwrap();
         (root, target)
+    }
+
+    fn addons_in(folder: &Path) {
+        std::fs::create_dir_all(folder.join("addons/mine")).unwrap();
+        std::fs::write(
+            folder.join("addons/mine/swofty.json"),
+            br#"{"id":"a.mine","name":"Mine"}"#,
+        )
+        .unwrap();
+        std::fs::write(folder.join("config.json"), b"{}").unwrap();
+    }
+
+    fn location(root: &Path) -> Location {
+        Location {
+            default: root.to_path_buf(),
+            env: None,
+            install: None,
+            games: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn after_starting_fresh_the_folder_is_offered_once_it_is_back() {
+        let tmp = Temp::new("offered");
+        let (root, target) = dead(&tmp.0);
+        start_fresh(&root).unwrap();
+        addons_in(&target);
+        let found = finder::candidates(&location(&root), &[], &[]);
+        assert!(
+            found
+                .iter()
+                .any(|f| crate::platform::process::same_path(&f.path, &target)),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn the_link_stays_when_its_folder_cannot_be_written_down() {
+        let tmp = Temp::new("unwritten");
+        let (root, target) = dead(&tmp.0);
+        std::fs::create_dir(history::path(&root)).unwrap();
+        assert!(matches!(start_fresh(&root), Err(Refused::NotKept(_))));
+        assert_eq!(find(&root), Some(target));
+    }
+
+    #[test]
+    fn an_unfinished_move_is_given_up_before_starting_fresh() {
+        let tmp = Temp::new("unfinished");
+        let (root, target) = dead(&tmp.0);
+        let (from, to) = (tmp.0.join("from"), tmp.0.join("to"));
+        addons_in(&from);
+        addons_in(&to);
+        let journal = serde_json::json!({
+            "from": from, "to": to, "default": root, "linked": false, "aside": tmp.0.join("Swofty.old"),
+            "to_existed": false, "kind": "Move", "rename": false, "synced": true, "unfinished": true,
+        });
+        std::fs::write(super::super::Journal::path(&root), journal.to_string()).unwrap();
+        assert_eq!(start_fresh(&root), Err(Refused::MoveUnfinished));
+        assert_eq!(find(&root), Some(target));
+        give_up(&root).unwrap();
+        start_fresh(&root).unwrap();
+        assert!(from.join("addons/mine/swofty.json").is_file());
+        assert!(to.join("addons/mine/swofty.json").is_file());
     }
 
     #[test]
@@ -121,20 +191,8 @@ mod tests {
         let tmp = Temp::new("adopt");
         let (root, _) = dead(&tmp.0);
         let found = tmp.0.join("restored");
-        std::fs::create_dir_all(found.join("addons/mine")).unwrap();
-        std::fs::write(
-            found.join("addons/mine/swofty.json"),
-            br#"{"id":"a.mine","name":"Mine"}"#,
-        )
-        .unwrap();
-        std::fs::write(found.join("config.json"), b"{}").unwrap();
-        let location = Location {
-            default: root.clone(),
-            env: None,
-            install: None,
-            games: Vec::new(),
-        };
-        adopt(&location, &found, &[], &[]).unwrap();
+        addons_in(&found);
+        adopt(&location(&root), &found, &[], &[]).unwrap();
         recover(&root, &Ops::system()).unwrap().unwrap();
         assert_eq!(link::target(&root), Some(found));
         assert_eq!(find(&root), None);
