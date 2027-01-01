@@ -164,6 +164,7 @@ impl Shell {
     pub(super) fn page_name(&self) -> &'static str {
         match self.navigation.page {
             Page::Section(_) => "panel",
+            Page::Design(_) => "design",
             page => page.nav_label(),
         }
     }

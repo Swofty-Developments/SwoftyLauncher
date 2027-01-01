@@ -59,9 +59,34 @@ impl Shell {
         }
     }
 
+    /// Whether the open page has gone: a section or a Design page the profile no longer has.
+    pub(crate) fn page_vanished(&self) -> bool {
+        match self.navigation.page {
+            Page::Section(i) => i >= self.lib().sections.len(),
+            page => super::tabs::design_gone(page, self.lib().design().len()),
+        }
+    }
+
+    /// The section a Design page shows, by its place among the Design sections.
+    pub(crate) fn design_section(&self, k: usize) -> Option<usize> {
+        self.lib().design().get(k).copied()
+    }
+
+    /// The page that shows section `i`: its Design page on the Design tab, else its own page.
+    pub(crate) fn page_of_section(&self, i: usize) -> Page {
+        match self.lib().design().iter().position(|d| *d == i) {
+            Some(k) => Page::Design(k),
+            None => Page::Section(i),
+        }
+    }
+
     pub(crate) fn open_page(&mut self, page: Page, cx: &mut Context<Self>) {
         let allowed = after_access(self.signed_in(), self.nav_mp(), page);
         let page = super::games::page_for(self.games.active, allowed);
+        let page = match super::tabs::design_gone(page, self.lib().design().len()) {
+            true => Page::Addons,
+            false => page,
+        };
         if page == Page::Profile && self.navigation.page != Page::Profile {
             self.navigation.profile_from = self.navigation.page;
             self.navigation.profile_outside = false;

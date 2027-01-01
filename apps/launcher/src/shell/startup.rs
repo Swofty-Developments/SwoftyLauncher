@@ -89,6 +89,7 @@ impl Shell {
             "modpacks" => self.open_page(Page::Modpacks, cx),
             "setups" => self.open_page(Page::Setups, cx),
             "levels" => self.open_page(Page::Levels, cx),
+            "design" => self.open_page(Page::Design(0), cx),
             "db-editor" => self.open_page(Page::SaveEditor, cx),
             link if link == "account" || link.starts_with("settings") => {
                 crate::features::settings::open_link(self, link, cx)
@@ -128,7 +129,8 @@ impl Shell {
                     .iter()
                     .position(|s| format!("{}/{}", s.addon, s.spec.id) == section)
                 {
-                    self.open_page(Page::Section(i), cx);
+                    let page = self.page_of_section(i);
+                    self.open_page(page, cx);
                 }
             }
             _ => {}

@@ -8,6 +8,8 @@ pub enum Tab {
     Home,
     Library,
     Discover,
+    /// F1 25's Design tab, beside Library: shown only while an addon that is on places a section there.
+    Design,
     /// The custom levels of a game that has them; not one of F1 25's tabs.
     Levels,
     /// F1 Manager 2024's DB Editor for its career saves, right of Library.
@@ -36,6 +38,7 @@ impl Tab {
             Self::Home => tr("Home"),
             Self::Library => tr("Library"),
             Self::Discover => tr("Discover"),
+            Self::Design => tr("Design"),
             Self::Levels => tr("Levels"),
             Self::SaveEditor => tr("DB Editor"),
             Self::Store => tr("Donate"),
@@ -51,6 +54,7 @@ impl Tab {
             Self::Home => IconName::House,
             Self::Library => IconName::Puzzle,
             Self::Discover => IconName::Compass,
+            Self::Design => IconName::PencilRuler,
             Self::Levels => IconName::ChefHat,
             Self::SaveEditor => IconName::Database,
             Self::Store => IconName::Store,
@@ -66,6 +70,7 @@ impl Tab {
             Self::Home => p.tab_home,
             Self::Library => p.tab_library,
             Self::Discover => p.tab_discover,
+            Self::Design => p.tab_design,
             Self::Levels => p.tab_levels,
             Self::SaveEditor => p.tab_editor,
             Self::Store => p.tab_store,
@@ -92,6 +97,7 @@ impl Tab {
             Self::Home => Page::News,
             Self::Library => Page::Addons,
             Self::Discover => Page::Browser,
+            Self::Design => Page::Design(0),
             Self::Levels => Page::Levels,
             Self::SaveEditor => Page::SaveEditor,
             Self::Store => Page::Store,
@@ -118,6 +124,24 @@ pub fn group_split(tabs: &[Tab]) -> Option<usize> {
     tabs.iter().position(|t| t.online()).filter(|at| *at > 0)
 }
 
+/// The bar's tabs: `base`, with Design right of Library when `design` says an addon on has a design section.
+pub fn with_design(base: &[Tab], design: bool) -> Vec<Tab> {
+    let mut tabs = base.to_vec();
+    if design && !tabs.contains(&Tab::Design) {
+        let at = tabs
+            .iter()
+            .position(|t| *t == Tab::Library)
+            .map_or(tabs.len(), |i| i + 1);
+        tabs.insert(at, Tab::Design);
+    }
+    tabs
+}
+
+/// Whether `page` is a Design page the profile no longer has a section for, of `design` design sections.
+pub fn design_gone(page: Page, design: usize) -> bool {
+    matches!(page, Page::Design(k) if k >= design)
+}
+
 pub const ACTIONS: usize = 3;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -136,6 +160,7 @@ impl Page {
         match self {
             Self::News => Some(Tab::Home),
             Self::Browser | Self::Modpacks | Self::Setups => Some(Tab::Discover),
+            Self::Design(_) => Some(Tab::Design),
             Self::Levels => Some(Tab::Levels),
             Self::SaveEditor => Some(Tab::SaveEditor),
             Self::Online => Some(Tab::TimeTrial),
@@ -491,5 +516,28 @@ mod tests {
     fn down_skips_an_empty_link_row() {
         let mut c = Cursor::on_tab(Some(Tab::Home));
         assert_eq!(c.apply(Key::Down, TOP, 0), Step::IntoPage);
+    }
+
+    #[test]
+    fn design_sits_right_of_library_only_while_an_addon_places_a_section_there() {
+        assert_eq!(with_design(&Tab::ALL, false), Tab::ALL.to_vec());
+        let shown = with_design(&Tab::ALL, true);
+        assert_eq!(shown.len(), Tab::ALL.len() + 1);
+        assert_eq!((shown[1], shown[2]), (Tab::Library, Tab::Design));
+        assert_eq!(with_design(&shown, true), shown, "never shown twice");
+        assert!(!Tab::ALL.contains(&Tab::Design));
+        assert_eq!(Page::Design(1).tab(), Some(Tab::Design));
+        assert!(Tab::Design.home() == Page::Design(0));
+        assert_eq!(Tab::Design.label(), "Design");
+    }
+
+    #[test]
+    fn a_design_page_is_gone_once_the_profile_has_no_section_for_it() {
+        assert!(design_gone(Page::Design(0), 0));
+        assert!(!design_gone(Page::Design(0), 1));
+        assert!(!design_gone(Page::Design(1), 2));
+        assert!(design_gone(Page::Design(2), 2));
+        assert!(!design_gone(Page::Addons, 0));
+        assert!(!design_gone(Page::Section(3), 0));
     }
 }

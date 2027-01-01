@@ -764,13 +764,17 @@ impl Shell {
         self.games.tabs()
     }
 
-    /// The tabs in the top bar: the game's, less Friends, which is the dock.
+    /// The tabs in the top bar: the game's, less Friends, which is the dock, and Design beside Library while an
+    /// addon that is on has a design section.
     pub(crate) fn nav_tabs(&self) -> Vec<Tab> {
-        self.game_tabs()
+        let tabs: Vec<Tab> = self
+            .game_tabs()
             .iter()
             .copied()
             .filter(|t| *t != Tab::Friends)
-            .collect()
+            .collect();
+        let design = self.games.side().is_none() && !self.lib().design().is_empty();
+        super::tabs::with_design(&tabs, design)
     }
 
     /// The tab lit in the bar: the open page's. Under a profile it is the tab of the page the profile was opened
@@ -1974,7 +1978,7 @@ impl Shell {
         if let Some(before) = before {
             self.load_new_level_addons(&before, cx);
         }
-        if matches!(self.navigation.page, Page::Section(i) if i >= self.lib().sections.len()) {
+        if self.page_vanished() {
             self.navigation.page = Page::Addons;
         }
         crate::features::sections::AddonViews::refresh(self, cx);
@@ -2824,5 +2828,15 @@ mod tests {
         queue.finish("a.two", Ok(()));
         assert!(super::queue_emptied(&mut queued, queue.pending()));
         assert!(!super::queue_emptied(&mut queued, queue.pending()));
+    }
+
+    #[test]
+    fn only_f1_25_has_the_design_tab() {
+        for game in [GameId::F1Manager24, GameId::Overcooked2] {
+            assert!(!has_page(game, Page::Design(0)));
+            assert!(page_for(game, Page::Design(0)) == Page::News);
+            assert!(!tabs_of(game).contains(&Tab::Design));
+        }
+        assert!(has_page(GameId::F1_25, Page::Design(0)));
     }
 }

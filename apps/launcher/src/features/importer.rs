@@ -29,6 +29,7 @@ impl Shell {
     pub(crate) fn open_section(&self) -> Option<usize> {
         match self.navigation.page {
             Page::Section(i) => Some(i),
+            Page::Design(k) => self.design_section(k),
             Page::Importer => self.importer_section(),
             _ => None,
         }

@@ -183,6 +183,17 @@ impl Shell {
                 Link::new(Page::Modpacks, None),
                 Link::new(Page::Setups, None),
             ],
+            Tab::Design => {
+                let design = self.lib().design();
+                if design.len() < 2 {
+                    return None;
+                }
+                design
+                    .iter()
+                    .enumerate()
+                    .map(|(k, i)| Link::named(Page::Design(k), self.lib().sections[*i].spec.title.clone()))
+                    .collect()
+            }
             Tab::Multiplayer if self.tt_admin() && self.games.side().is_none() => {
                 online_pages(self.nav_mp(), true)
                     .into_iter()
@@ -224,7 +235,7 @@ impl Shell {
         // The Simplified Importer and the DB Editor are F1 25's own.
         let f1 = self.games.side().is_none();
         for (i, s) in self.lib().sections.iter().enumerate() {
-            if !s.is_simplified() || s.is_importer_tracks() {
+            if !s.is_simplified() || s.is_importer_tracks() || s.is_design() {
                 continue;
             }
             if s.is_importer() {
@@ -248,7 +259,7 @@ impl Shell {
             ));
         }
         for (i, s) in self.lib().sections.iter().enumerate() {
-            if s.is_simplified() {
+            if s.is_simplified() || s.is_design() {
                 continue;
             }
             links.push(Link {

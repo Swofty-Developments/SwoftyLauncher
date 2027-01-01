@@ -250,7 +250,7 @@ impl Shell {
             if s.is_importer_tracks() {
                 continue;
             }
-            if s.is_importer() {
+            if s.is_importer() || s.is_design() {
                 continue;
             }
             let icon = super::super::sections::icon(s.spec.icon);

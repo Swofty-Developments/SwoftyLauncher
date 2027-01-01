@@ -54,7 +54,7 @@ impl Shell {
         self.prefs.launch = config.launch;
         self.prefs.update_check = config.updates.check;
         self.prefs.update_before_play = config.updates.before_play;
-        if matches!(self.navigation.page, Page::Section(i) if i >= self.lib().sections.len()) {
+        if self.page_vanished() {
             self.navigation.page = Page::Addons;
         }
         if self.navigation.page == Page::Careers {

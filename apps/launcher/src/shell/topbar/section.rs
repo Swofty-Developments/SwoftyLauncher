@@ -146,6 +146,7 @@ impl Shell {
         let page = link.page;
         let key = match page {
             Page::Section(i) => i + 100,
+            Page::Design(k) => k + 1,
             _ => 0,
         };
         h_flex()

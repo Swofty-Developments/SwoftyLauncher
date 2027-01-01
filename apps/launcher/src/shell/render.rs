@@ -110,6 +110,10 @@ impl Render for Shell {
             Page::Friends => crate::features::social::friends_page(self, window, cx),
             Page::Profile => crate::features::social::profile_page(self, window, cx),
             Page::Section(i) => self.section_page(i, p, cx),
+            Page::Design(k) => match self.design_section(k) {
+                Some(i) => self.section_page(i, p, cx),
+                None => div().into_any_element(),
+            },
         };
         if self.overlays.dropping && !cx.has_active_drag() {
             self.overlays.dropping = false;
