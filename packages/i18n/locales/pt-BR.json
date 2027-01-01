@@ -2893,5 +2893,7 @@
   "If it is on a drive that isn't connected or is locked, connect or unlock it. If it was deleted, look in the Recycle Bin.": "Se ela está em uma unidade desconectada ou bloqueada, conecte-a ou desbloqueie-a. Se foi excluída, procure na Lixeira.",
   "If it is on a drive that isn't connected or is locked, connect or unlock it. If it was deleted, look in the trash.": "Se ela está em uma unidade desconectada ou bloqueada, conecte-a ou desbloqueie-a. Se foi excluída, procure na lixeira.",
   "A move of your addons and saves is not finished. Stop trying keeps both of its folders as they are.": "A mudança dos seus addons e saves não terminou. Parar de tentar mantém as duas pastas como estão.",
-  "Stop trying": "Parar de tentar"
+  "Stop trying": "Parar de tentar",
+  "Stop trying to copy them?": "Parar de tentar copiá-los?",
+  "Swofty Launcher keeps what is in {to} and stops copying from {from}. Nothing is deleted in either folder. Addons and saves that are only in {from} will not be in the launcher.": "O Swofty Launcher mantém o que está em {to} e para de copiar de {from}. Nada é excluído em nenhuma das pastas. Addons e saves que estão só em {from} não estarão no launcher."
 }

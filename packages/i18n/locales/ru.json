@@ -2850,5 +2850,7 @@
   "If it is on a drive that isn't connected or is locked, connect or unlock it. If it was deleted, look in the Recycle Bin.": "Если она на диске, который не подключён или заблокирован, подключите или разблокируйте его. Если её удалили, посмотрите в корзине.",
   "If it is on a drive that isn't connected or is locked, connect or unlock it. If it was deleted, look in the trash.": "Если она на диске, который не подключён или заблокирован, подключите или разблокируйте его. Если её удалили, посмотрите в корзине.",
   "A move of your addons and saves is not finished. Stop trying keeps both of its folders as they are.": "Перенос ваших аддонов и сохранений не завершён. Если прекратить попытки, обе папки останутся как есть.",
-  "Stop trying": "Больше не пытаться"
+  "Stop trying": "Больше не пытаться",
+  "Stop trying to copy them?": "Больше не пытаться их скопировать?",
+  "Swofty Launcher keeps what is in {to} and stops copying from {from}. Nothing is deleted in either folder. Addons and saves that are only in {from} will not be in the launcher.": "Swofty Launcher оставит то, что есть в {to}, и прекратит копирование из {from}. Ни в одной из папок ничего не удаляется. Аддоны и сохранения, которые есть только в {from}, не появятся в лаунчере."
 }

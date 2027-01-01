@@ -2850,5 +2850,7 @@
   "If it is on a drive that isn't connected or is locked, connect or unlock it. If it was deleted, look in the Recycle Bin.": "如果它位于未连接或已锁定的驱动器上，请连接或解锁该驱动器。如果已被删除，请到回收站中查找。",
   "If it is on a drive that isn't connected or is locked, connect or unlock it. If it was deleted, look in the trash.": "如果它位于未连接或已锁定的驱动器上，请连接或解锁该驱动器。如果已被删除，请到回收站中查找。",
   "A move of your addons and saves is not finished. Stop trying keeps both of its folders as they are.": "插件和存档的移动尚未完成。停止尝试后，两个文件夹都保持原样。",
-  "Stop trying": "停止尝试"
+  "Stop trying": "停止尝试",
+  "Stop trying to copy them?": "停止尝试复制它们吗？",
+  "Swofty Launcher keeps what is in {to} and stops copying from {from}. Nothing is deleted in either folder. Addons and saves that are only in {from} will not be in the launcher.": "Swofty Launcher 将保留 {to} 中的内容，并停止从 {from} 复制。两个文件夹中的内容都不会被删除。只存在于 {from} 的插件和存档不会出现在启动器中。"
 }

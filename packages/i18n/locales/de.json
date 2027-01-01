@@ -2899,5 +2899,7 @@
   "If it is on a drive that isn't connected or is locked, connect or unlock it. If it was deleted, look in the Recycle Bin.": "Liegt er auf einem Laufwerk, das nicht angeschlossen oder gesperrt ist, schließe es an oder entsperre es. Wurde er gelöscht, sieh im Papierkorb nach.",
   "If it is on a drive that isn't connected or is locked, connect or unlock it. If it was deleted, look in the trash.": "Liegt er auf einem Laufwerk, das nicht angeschlossen oder gesperrt ist, schließe es an oder entsperre es. Wurde er gelöscht, sieh im Papierkorb nach.",
   "A move of your addons and saves is not finished. Stop trying keeps both of its folders as they are.": "Ein Umzug deiner Add-ons und Spielstände ist nicht abgeschlossen. „Nicht mehr versuchen“ lässt beide Ordner, wie sie sind.",
-  "Stop trying": "Nicht mehr versuchen"
+  "Stop trying": "Nicht mehr versuchen",
+  "Stop trying to copy them?": "Nicht mehr versuchen, sie zu kopieren?",
+  "Swofty Launcher keeps what is in {to} and stops copying from {from}. Nothing is deleted in either folder. Addons and saves that are only in {from} will not be in the launcher.": "Swofty Launcher behält den Inhalt von {to} und kopiert nicht mehr aus {from}. In keinem der beiden Ordner wird etwas gelöscht. Add-ons und Spielstände, die nur in {from} liegen, sind nicht im Launcher."
 }

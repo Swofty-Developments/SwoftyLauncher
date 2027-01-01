@@ -16,7 +16,7 @@ use crate::app::{self, app_log, one_launcher};
 use crate::dialogs::data_move::install_folder;
 use crate::dialogs::found_data::bundled_ids;
 use crate::ui::format::{ago_since, size};
-use crate::ui::kit::Btn;
+use crate::ui::kit::{Btn, Look};
 use crate::ui::scale::{font_px, line_px, px};
 use crate::ui::theme::{self, Palette, ScrollArea, palette};
 
@@ -27,6 +27,7 @@ pub(crate) const LOG_LINE: &str = "SWOFTY_DATA_LINK_LOG";
 enum Stage {
     Asking,
     Confirming,
+    ConfirmingStop,
     Looking,
     Found(Vec<Found>),
     Starting,
@@ -151,7 +152,21 @@ impl DeadLink {
     /// of its folders stay as they are.
     fn stop_trying(&mut self, cx: &mut Context<Self>) {
         self.said = data_move::give_up(&self.root).err().map(|e| e.to_string().into());
+        self.stage = Stage::Asking;
         cx.notify();
+    }
+
+    /// What stopping means, in the words the launcher asks with once it has started.
+    fn stop_warning(&self) -> String {
+        let (from, to) = match data_move::startup().get() {
+            Some(Some(Err(data_move::Error::Unfinished { from, to, .. }))) => (from.clone(), to.clone()),
+            _ => (self.target.clone(), self.root.clone()),
+        };
+        trf!(
+            "Swofty Launcher keeps what is in {to} and stops copying from {from}. Nothing is deleted in either folder. Addons and saves that are only in {from} will not be in the launcher.",
+            from = from.display(),
+            to = to.display()
+        )
     }
 
     fn location() -> (Location, Vec<PathBuf>, Vec<String>) {
@@ -237,7 +252,11 @@ impl DeadLink {
                 Btn::new("dead-link-give-up", tr("Stop trying"), p)
                     .ghost()
                     .height(38.)
-                    .on_click(cx.listener(|this, _, _, cx| this.stop_trying(cx))),
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.stage = Stage::ConfirmingStop;
+                        this.said = None;
+                        cx.notify();
+                    })),
             ),
             Stage::Asking => row
                 .child(retry)
@@ -261,6 +280,14 @@ impl DeadLink {
                     Btn::new("dead-link-confirm", tr("Start fresh"), p)
                         .height(38.)
                         .on_click(cx.listener(|this, _, _, cx| this.start_fresh(cx))),
+                )
+                .child(self.back(p, cx)),
+            Stage::ConfirmingStop => row
+                .child(
+                    Btn::new("dead-link-stop", tr("Stop trying"), p)
+                        .look(Look::Danger)
+                        .height(38.)
+                        .on_click(cx.listener(|this, _, _, cx| this.stop_trying(cx))),
                 )
                 .child(self.back(p, cx)),
             Stage::Found(_) => row.child(self.back(p, cx)),
@@ -339,6 +366,14 @@ impl Render for DeadLink {
                 )
                 .into(),
             ),
+            Stage::ConfirmingStop => v_flex()
+                .gap(px(6.))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(tr("Stop trying to copy them?")),
+                )
+                .child(line(self.stop_warning().into())),
             _ if cfg!(windows) => line(
                 tr("If it is on a drive that isn't connected or is locked, connect or unlock it. If it was deleted, look in the Recycle Bin.")
                     .into(),
@@ -375,12 +410,15 @@ impl Render for DeadLink {
                                 )),
                         )
                         .child(body)
-                        .when(data_move::journal_pending(&self.root), |d| {
+                        .when(
+                            matches!(self.stage, Stage::Asking) && data_move::journal_pending(&self.root),
+                            |d| {
                             d.child(line(
                                 tr("A move of your addons and saves is not finished. Stop trying keeps both of its folders as they are.")
                                     .into(),
                             ))
-                        })
+                        },
+                        )
                         .when(matches!(self.stage, Stage::Looking), |d| {
                             d.child(line(tr("Looking…").into()))
                         })
