@@ -89,11 +89,15 @@ def parse_struct(path):
         array = cnt is not None
         try:
             cnt = int(cnt, 0) if cnt else 1
+            if cnt <= 0:
+                raise ValueError
         except ValueError:
             s['errors'].append(f'{n}: array count {cnt!r}')
             cnt = 1
         s['fields'].append({'line': n, 'off': int(off, 16), 'type': d.group('type'), 'ptr': len(d.group('ptr')), 'name': d.group('name'),
                             'count': cnt, 'array': array, 'level': lvl, 'evidence': ev})
+    if in_body:
+        s['errors'].append('missing closing }; for struct')
     return s
 
 

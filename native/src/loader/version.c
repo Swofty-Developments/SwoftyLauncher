@@ -98,6 +98,15 @@ static void emit(HANDLE h, const char *body)
         emit_line(h, body);
 }
 
+static void know_user(const wchar_t *variable)
+{
+    wchar_t wide[MAX_PATH];
+    char name[3 * MAX_PATH];
+    DWORD n = GetEnvironmentVariableW(variable, wide, MAX_PATH);
+    if (n && n < MAX_PATH && WideCharToMultiByte(CP_UTF8, 0, wide, -1, name, sizeof name, NULL, NULL))
+        scrub_know(name);
+}
+
 static void vlog(const char *fmt, va_list ap)
 {
     char body[2048];
@@ -1981,6 +1990,8 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved)
     apply_session_env();
     InitializeCriticalSection(&log_lock);
     alog_zone_refresh();
+    know_user(L"USERPROFILE");
+    know_user(L"WINEUSERNAME");
     open_log();
     {
         char sync[8] = {0};

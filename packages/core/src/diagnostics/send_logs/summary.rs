@@ -314,6 +314,12 @@ impl Bundle {
         line("F1 25", &self.game);
         if let Some(dir) = &report.game.dir {
             line("Game folder", &dir.display().to_string());
+            if crate::platform::onedrive::holds(dir) {
+                line(
+                    "OneDrive",
+                    "the game folder is inside it; on \"Access is denied\", quit OneDrive, then press Play",
+                );
+            }
             let sent = self.entries.iter().find(|e| e.path == super::hud::ENTRY);
             let said = match sent {
                 Some(e) => super::hud::check(&String::from_utf8_lossy(&e.data)),

@@ -42,6 +42,8 @@ int main()
     expect("\\Device\\HarddiskVolume3\\Users\\bob\\x.dll", "\\Device\\HarddiskVolume3\\Users\\<user>\\x.dll");
     expect("\\\\?\\C:\\Documents and Settings\\bob\\x", "\\\\?\\C:\\Documents and Settings\\<user>\\x");
 
+    expect("[/home/bob/a]\t/home/bob/b unix:/home/bob/c", "[/home/<user>/a]\t/home/<user>/b unix:/home/<user>/c");
+
     kept("C:\\users\\steamuser\\AppData\\Local\\Swofty");
     kept("C:\\Users\\Public\\Documents");
     kept("C:\\Users\\<user>\\x");
@@ -52,6 +54,16 @@ int main()
     kept("C:\\Users\\");
     kept("no path at all");
     kept("");
+
+    kept("state in E:\\Stuff\\jane\\Swofty");
+    scrub_know("C:\\Users\\Jane Doe\\");
+    scrub_know("jane");
+    scrub_know("C:\\Users\\steamuser");
+    expect("C:\\Users\\Jane Doe is not writable", "C:\\Users\\<user> is not writable");
+    expect("state in E:\\Stuff\\JANE\\Swofty and E:\\Stuff\\jane, moved",
+           "state in E:\\Stuff\\<user>\\Swofty and E:\\Stuff\\<user>, moved");
+    kept("E:\\Stuff\\janet\\x and E:\\jane.txt and E:\\my-jane\\y");
+    kept("jane said: no path");
 
     std::string cut = scrubbed("C:\\Users\\ab\\file", 14);
     bool ok = cut == "C:\\Users\\<use";
