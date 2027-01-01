@@ -10,7 +10,7 @@ use gpui_kit::*;
 use swofty_i18n::{tr, trf};
 
 use crate::services::game::{self, Owner};
-use crate::ui::format::ago;
+use crate::ui::format::{ago, duration};
 
 use super::graphics_memory::Notice;
 use super::low_memory::MemoryLine;
@@ -200,9 +200,10 @@ impl Shell {
                     tr("Cancelling the build…").to_owned()
                 } else {
                     format!(
-                        "{} · {}",
+                        "{} · {} · {}",
                         b.profile,
-                        crate::ui::format::capitalised(&b.progress())
+                        crate::ui::format::capitalised(&b.progress()),
+                        duration(b.seconds())
                     )
                 };
                 row.child(dot(p.warning))
