@@ -47,7 +47,7 @@ Often the fault was seen in game and the cause only measured. The text says so e
 ### One-sided walls
 
 - **What you see:** cars leave the road through a wall and can't get back in.
-- **Why:** a collision wall stops a car from one side only. The order of a triangle's three corners decides which side.
+- **Why:** probably the wall faces away from the road. A collision wall seems to stop a car from one side only, and the order of a triangle's three corners decides which side.
 - **What to do:** turn the walls so that they face the road: swap two corners of each triangle before you make the collision from them. A wall between two carriageways needs both sides, so give it a second set of triangles.
 - **How it is known:** the fault was seen in game on one track. The cause is measured in files: 57 % of the wall area towards the road faced away there, against 3.5 to 13.3 % on 13 of the game's tracks. Turning the walls wasn't confirmed in game.
 
