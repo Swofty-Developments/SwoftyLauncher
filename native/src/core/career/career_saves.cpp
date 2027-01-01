@@ -918,6 +918,21 @@ void career_saves_renamed(const std::string &from, const std::string &to)
     }
 }
 
+void career_saves_season_reported(const std::string &career, int index, int year)
+{
+    std::lock_guard<std::mutex> g(mu);
+    read_index_locked();
+    if (index_.season_reported(career, index, year))
+        flush_locked();
+}
+
+int career_saves_season_year(const std::string &career, int index)
+{
+    std::lock_guard<std::mutex> g(mu);
+    read_index_locked();
+    return index_.season_year(career, index);
+}
+
 void career_saves_known(const std::string &career)
 {
     std::lock_guard<std::mutex> g(mu);
