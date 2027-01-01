@@ -1217,7 +1217,7 @@ fn the_old_folder_stays_while_the_new_one_is_empty_and_is_offered() {
     std::fs::remove_dir_all(&to).unwrap();
     std::fs::create_dir(&to).unwrap();
     kept(&default, &old);
-    let offered = find::candidates(&loc(&default), &[], &[]);
+    let offered = super::find::candidates(&loc(&default), &[], &[]);
     assert!(offered.iter().any(|f| same_path(&f.path, &old)), "{offered:?}");
     let log = read(&default.with_file_name("swofty-data-move.log"));
     assert!(log.contains("keeping the old folder"), "{log}");
