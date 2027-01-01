@@ -2838,12 +2838,14 @@
   "Removed you from {group}": "Удаляет вас из {group}",
   "Left {group}": "Покидает {group}",
   "Your addons and saves were in {folder}, but that folder isn't there any more.": "Ваши аддоны и сохранения были в {folder}, но этой папки больше нет.",
-  "If it is on a drive that isn't connected, connect it. If it was deleted, look in the Recycle Bin.": "Если она на диске, который не подключён, подключите его. Если её удалили, посмотрите в корзине.",
   "Start with an empty folder? The launcher stops pointing at {folder}. Nothing in it is deleted.": "Начать с пустой папки? Лаунчер перестанет ссылаться на {folder}. В ней ничего не удаляется.",
   "That folder is still not there.": "Этой папки всё ещё нет.",
-  "A move of your addons and saves is not finished. Connect the drive and try again.": "Перенос ваших аддонов и сохранений не завершён. Подключите диск и повторите попытку.",
   "Could not start fresh: {error}": "Не удалось начать заново: {error}",
   "Close Swofty Launcher and open it again. ({error})": "Закройте Swofty Launcher и откройте его снова. ({error})",
   "Find…": "Найти…",
-  "Start fresh": "Начать заново"
+  "Start fresh": "Начать заново",
+  "If it is on a drive that isn't connected or is locked, connect or unlock it. If it was deleted, look in the Recycle Bin.": "Если она на диске, который не подключён или заблокирован, подключите или разблокируйте его. Если её удалили, посмотрите в корзине.",
+  "If it is on a drive that isn't connected or is locked, connect or unlock it. If it was deleted, look in the trash.": "Если она на диске, который не подключён или заблокирован, подключите или разблокируйте его. Если её удалили, посмотрите в корзине.",
+  "A move of your addons and saves is not finished. Stop trying keeps both of its folders as they are.": "Перенос ваших аддонов и сохранений не завершён. Если прекратить попытки, обе папки останутся как есть.",
+  "Stop trying": "Больше не пытаться"
 }

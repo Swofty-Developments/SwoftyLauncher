@@ -2881,12 +2881,14 @@
   "Removed you from {group}": "회원님을 {group}에서 제외했습니다",
   "Left {group}": "{group}에서 나갔습니다",
   "Your addons and saves were in {folder}, but that folder isn't there any more.": "애드온과 저장 파일은 {folder}에 있었지만, 그 폴더가 더 이상 없습니다.",
-  "If it is on a drive that isn't connected, connect it. If it was deleted, look in the Recycle Bin.": "연결되지 않은 드라이브에 있다면 연결하세요. 삭제했다면 휴지통을 확인하세요.",
   "Start with an empty folder? The launcher stops pointing at {folder}. Nothing in it is deleted.": "빈 폴더로 새로 시작할까요? 런처는 더 이상 {folder}을(를) 가리키지 않습니다. 그 안의 항목은 삭제되지 않습니다.",
   "That folder is still not there.": "폴더가 아직 없습니다.",
-  "A move of your addons and saves is not finished. Connect the drive and try again.": "애드온과 저장 파일 이동이 끝나지 않았습니다. 드라이브를 연결하고 다시 시도하세요.",
   "Could not start fresh: {error}": "새로 시작할 수 없습니다: {error}",
   "Close Swofty Launcher and open it again. ({error})": "Swofty Launcher를 닫았다가 다시 여세요. ({error})",
   "Find…": "찾기…",
-  "Start fresh": "새로 시작"
+  "Start fresh": "새로 시작",
+  "If it is on a drive that isn't connected or is locked, connect or unlock it. If it was deleted, look in the Recycle Bin.": "연결되지 않았거나 잠긴 드라이브에 있다면 연결하거나 잠금을 해제하세요. 삭제했다면 휴지통을 확인하세요.",
+  "If it is on a drive that isn't connected or is locked, connect or unlock it. If it was deleted, look in the trash.": "연결되지 않았거나 잠긴 드라이브에 있다면 연결하거나 잠금을 해제하세요. 삭제했다면 휴지통을 확인하세요.",
+  "A move of your addons and saves is not finished. Stop trying keeps both of its folders as they are.": "애드온과 저장 파일 이동이 끝나지 않았습니다. 시도를 그만두면 두 폴더는 그대로 남습니다.",
+  "Stop trying": "시도 중단"
 }

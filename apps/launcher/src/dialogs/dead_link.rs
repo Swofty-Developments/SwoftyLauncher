@@ -140,17 +140,18 @@ impl DeadLink {
             ),
             Err(e) => {
                 dead::note(&self.root, &format!("data folder: start fresh failed: {e}"));
-                self.said = Some(match e {
-                    dead::Refused::MoveUnfinished => tr(
-                        "A move of your addons and saves is not finished. Connect the drive and try again.",
-                    )
-                    .into(),
-                    e => trf!("Could not start fresh: {error}", error = e).into(),
-                });
+                self.said = Some(trf!("Could not start fresh: {error}", error = e).into());
                 self.stage = Stage::Asking;
                 cx.notify();
             }
         }
+    }
+
+    /// Drops the record of a move that can't finish, which keeps finding and starting fresh from going ahead. Both
+    /// of its folders stay as they are.
+    fn stop_trying(&mut self, cx: &mut Context<Self>) {
+        self.said = data_move::give_up(&self.root).err().map(|e| e.to_string().into());
+        cx.notify();
     }
 
     fn location() -> (Location, Vec<PathBuf>, Vec<String>) {
@@ -227,14 +228,19 @@ impl DeadLink {
 
     fn actions(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let row = h_flex().flex_wrap().gap(px(10.));
+        let retry = Btn::new("dead-link-retry", tr("Try again"), p)
+            .go()
+            .height(38.)
+            .on_click(cx.listener(|this, _, _, cx| this.try_again(cx)));
         match &self.stage {
+            Stage::Asking if data_move::journal_pending(&self.root) => row.child(retry).child(
+                Btn::new("dead-link-give-up", tr("Stop trying"), p)
+                    .ghost()
+                    .height(38.)
+                    .on_click(cx.listener(|this, _, _, cx| this.stop_trying(cx))),
+            ),
             Stage::Asking => row
-                .child(
-                    Btn::new("dead-link-retry", tr("Try again"), p)
-                        .go()
-                        .height(38.)
-                        .on_click(cx.listener(|this, _, _, cx| this.try_again(cx))),
-                )
+                .child(retry)
                 .child(
                     Btn::new("dead-link-find", tr("Find…"), p)
                         .height(38.)
@@ -253,7 +259,6 @@ impl DeadLink {
             Stage::Confirming => row
                 .child(
                     Btn::new("dead-link-confirm", tr("Start fresh"), p)
-                        .go()
                         .height(38.)
                         .on_click(cx.listener(|this, _, _, cx| this.start_fresh(cx))),
                 )
@@ -334,8 +339,12 @@ impl Render for DeadLink {
                 )
                 .into(),
             ),
+            _ if cfg!(windows) => line(
+                tr("If it is on a drive that isn't connected or is locked, connect or unlock it. If it was deleted, look in the Recycle Bin.")
+                    .into(),
+            ),
             _ => line(
-                tr("If it is on a drive that isn't connected, connect it. If it was deleted, look in the Recycle Bin.")
+                tr("If it is on a drive that isn't connected or is locked, connect or unlock it. If it was deleted, look in the trash.")
                     .into(),
             ),
         };
@@ -366,6 +375,12 @@ impl Render for DeadLink {
                                 )),
                         )
                         .child(body)
+                        .when(data_move::journal_pending(&self.root), |d| {
+                            d.child(line(
+                                tr("A move of your addons and saves is not finished. Stop trying keeps both of its folders as they are.")
+                                    .into(),
+                            ))
+                        })
                         .when(matches!(self.stage, Stage::Looking), |d| {
                             d.child(line(tr("Looking…").into()))
                         })
@@ -380,6 +395,25 @@ impl Render for DeadLink {
 #[cfg(test)]
 mod tests {
     use super::language_of;
+
+    /// Nothing may write in the data folder before a start has looked at its link.
+    #[test]
+    fn a_start_looks_at_the_data_folder_link_before_anything_writes() {
+        let main = include_str!("../main.rs");
+        let main = &main[main.find("fn main()").unwrap()..];
+        let at = |what: &str| main.find(what).unwrap_or_else(|| panic!("{what} is not in main"));
+        let check = at("relocate::dead::find(");
+        assert!(at("dead_link::run(") > check);
+        for writer in [
+            "app_log::start()",
+            "register_current",
+            "Prepared::load",
+            "Presence::start",
+            "open_primary_window",
+        ] {
+            assert!(at(writer) > check, "{writer} comes before the check");
+        }
+    }
 
     #[test]
     fn the_system_locale_picks_the_language() {

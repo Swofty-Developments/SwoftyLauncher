@@ -2838,12 +2838,14 @@
   "Removed you from {group}": "Te eliminó de {group}",
   "Left {group}": "Salió de {group}",
   "Your addons and saves were in {folder}, but that folder isn't there any more.": "Tus addons y partidas guardadas estaban en {folder}, pero esa carpeta ya no está.",
-  "If it is on a drive that isn't connected, connect it. If it was deleted, look in the Recycle Bin.": "Si está en una unidad que no está conectada, conéctala. Si se borró, mira en la Papelera de reciclaje.",
   "Start with an empty folder? The launcher stops pointing at {folder}. Nothing in it is deleted.": "¿Empezar con una carpeta vacía? El launcher deja de apuntar a {folder}. No se borra nada de ella.",
   "That folder is still not there.": "Esa carpeta sigue sin estar.",
-  "A move of your addons and saves is not finished. Connect the drive and try again.": "Un traslado de tus addons y partidas no ha terminado. Conecta la unidad e inténtalo de nuevo.",
   "Could not start fresh: {error}": "No se pudo empezar de cero: {error}",
   "Close Swofty Launcher and open it again. ({error})": "Cierra Swofty Launcher y ábrelo de nuevo. ({error})",
   "Find…": "Buscar…",
-  "Start fresh": "Empezar de cero"
+  "Start fresh": "Empezar de cero",
+  "If it is on a drive that isn't connected or is locked, connect or unlock it. If it was deleted, look in the Recycle Bin.": "Si está en una unidad desconectada o bloqueada, conéctala o desbloquéala. Si se borró, mira en la Papelera de reciclaje.",
+  "If it is on a drive that isn't connected or is locked, connect or unlock it. If it was deleted, look in the trash.": "Si está en una unidad desconectada o bloqueada, conéctala o desbloquéala. Si se borró, mira en la papelera.",
+  "A move of your addons and saves is not finished. Stop trying keeps both of its folders as they are.": "Un traslado de tus addons y partidas no ha terminado. Dejar de intentarlo deja las dos carpetas como están.",
+  "Stop trying": "Dejar de intentarlo"
 }
