@@ -56,7 +56,7 @@ private:
     bool instanced(Platform &p, const Reflection &r, uintptr_t cls);
     // Looks at the object in slot `index`; true when it is an instanced static mesh component.
     bool look(Platform &p, const Reflection &r, int32_t index, uintptr_t object, const Log &log);
-    void report(Platform &p, const Reflection &r, uintptr_t object, uintptr_t controller, uintptr_t found, const Log &log);
+    void report(const Reflection &r, uintptr_t object, uintptr_t controller, uintptr_t found, const Log &log);
 
     Micros micros_;
     bool on_ = false, first_pass_logged_ = false;

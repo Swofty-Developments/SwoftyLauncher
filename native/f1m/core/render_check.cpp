@@ -78,12 +78,11 @@ bool RenderCheck::look(Platform &p, const Reflection &r, int32_t index, uintptr_
     uintptr_t again = 0, second = 0;
     if (r.object(index) == object && ready(r.object_flags(object)) && p.get(object + render_check::CONTROLLER, &again) &&
         again == controller && p.get(controller, &second) && second != table_)
-        report(p, r, object, controller, second, log);
+        report(r, object, controller, second, log);
     return true;
 }
 
-void RenderCheck::report(Platform &p, const Reflection &r, uintptr_t object, uintptr_t controller, uintptr_t found,
-                         const Log &log)
+void RenderCheck::report(const Reflection &r, uintptr_t object, uintptr_t controller, uintptr_t found, const Log &log)
 {
     std::string name = r.class_name(object) + " " + r.object_name(object);
     for (uintptr_t outer = r.outer_of(object), depth = 0; outer && depth < 3; outer = r.outer_of(outer), depth++)
