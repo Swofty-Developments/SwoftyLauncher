@@ -30,6 +30,7 @@ export function useProfileForm({ call, me, route, baseName, acting }) {
     for (const key of Object.keys(touched)) delete touched[key];
     tried.value = false;
     error.value = "";
+    savedNote.value = false;
   }
 
   const dirty = computed(() => {
