@@ -22,7 +22,7 @@ use super::plugins::{PLUGINS_DIR, PLUGINS_FILE, PluginsFile, SCHEMA as PLUGINS_S
 use crate::{Error, Result, io_err};
 
 /// The capabilities of std-native 1.0, in the order the core lists them.
-pub const CAPABILITIES: [&str; 22] = [
+pub const CAPABILITIES: [&str; 23] = [
     "game",
     "career.live",
     "career.import_file",
