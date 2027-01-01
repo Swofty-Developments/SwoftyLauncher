@@ -5737,7 +5737,9 @@ pub type Ne_Crt_InvalidParameterAbort_Thunk_1411bb7c0_t = unsafe extern "C" fn()
 pub type Ne_Crt_InvalidParameterAbort_Thunk_1411bbf90_t = unsafe extern "C" fn();
 pub type Ne_Crt_InvalidParameterAbort_Thunk_1411bc610_t = unsafe extern "C" fn();
 pub type Ne_Crt_InvalidParameterAbort_Thunk_1412bafd0_t = unsafe extern "C" fn();
+pub type Ne_Crt_InvalidParameterAbort_Thunk_1412bc4c0_t = unsafe extern "C" fn();
 pub type Ne_Crt_InvalidParameterAbort_Thunk_141e6a3b0_t = unsafe extern "C" fn();
+pub type Ne_Crt_InvalidParameterAbort_Thunk_1424dcbb0_t = unsafe extern "C" fn();
 pub type Ne_Crt_InvalidParameterAbort_Thunk_144347d60_t = unsafe extern "C" fn();
 pub type Ne_Crt_InvalidParameterAbort_Thunk_144382190_t = unsafe extern "C" fn();
 pub type Ne_Crt_InvalidParameterAbort_Thunk_144383ce0_t = unsafe extern "C" fn();
@@ -5747,6 +5749,7 @@ pub type Ne_Crt_InvalidParameterAbort_Thunk_144391bb0_t = unsafe extern "C" fn()
 pub type Ne_Crt_InvalidParameterAbort_Thunk_1443947d0_t = unsafe extern "C" fn();
 pub type Ne_Crt_InvalidParameterAbort_Thunk_144773600_t = unsafe extern "C" fn();
 pub type Ne_Crt_InvalidParameterAbort_Thunk_144775470_t = unsafe extern "C" fn();
+pub type Ne_Crt_InvalidParameterAbort_Thunk_44349cf0_t = unsafe extern "C" fn();
 pub type Ne_DataArray_GetElem_AsU64_t =
     unsafe extern "C" fn(arr: *mut c_void, index: u64, out: *mut u64) -> c_int;
 pub type Ne_Detach_ChildNode_t = unsafe extern "C" fn(parent: *mut c_void, child: *mut c_void) -> c_int;
@@ -5820,6 +5823,8 @@ pub type Ne_Map_Emplace_U8Key_NodeD0_B_t =
     unsafe extern "C" fn(map: *mut c_void, out_iter_bool: *mut c_void, value: *mut c_void) -> *mut c_void;
 pub type Ne_Map_Emplace_U8Key_NodeD0_C_t =
     unsafe extern "C" fn(map: *mut c_void, out_iter_bool: *mut c_void, value: *mut c_void) -> *mut c_void;
+pub type Ne_Map_EraseSubtree_NodeAlloc_t =
+    unsafe extern "C" fn(unused: *mut c_void, alloc_ref: *mut *mut c_void, node: *mut c_void);
 pub type Ne_Map_InsertUnique_StringKey_t =
     unsafe extern "C" fn(map: *mut c_void, out_it: *mut c_void, key_node: *mut c_void) -> *mut c_void;
 pub type Ne_MemoryHeap_GetLargestFreeBlock_t = unsafe extern "C" fn(heap: *mut c_void, align: u64) -> u64;
@@ -6004,6 +6009,7 @@ pub type Ne_Vector_PushBack_U16U32Pair_Elem8_t =
     unsafe extern "C" fn(vec: *mut c_void, a: *mut u16, b: *mut u32);
 pub type Ne_Vector_ReallocInsert_Elem40_NestedVec264_t =
     unsafe extern "C" fn(vec: *mut c_void, pos: *mut c_void, src: *mut c_void);
+pub type Ne_Vector_Reserve_Elem72_TwoInnerVecs_t = unsafe extern "C" fn(vec: *mut c_void, n: u64);
 pub type Ne_Wwise_ConvolutionReverb_InitImpl_t =
     unsafe extern "C" fn(fx: *mut c_void, a2: u32, a3: u32) -> u64;
 pub type Render_VfxJob_RunParallelForEach_t = unsafe extern "C" fn(
@@ -10824,6 +10830,11 @@ pub mod bindings {
         id: "Game_CarSetupVm_Initialise",
         kind: "func",
         status: Status::Stable,
+    };
+    pub const Game_CarSetupVm_OnDeactivate_Thunk: Binding = Binding {
+        id: "Game_CarSetupVm_OnDeactivate_Thunk",
+        kind: "func",
+        status: Status::Experimental,
     };
     pub const Game_CarSetup_SessionFuelLoad: Binding = Binding {
         id: "Game_CarSetup_SessionFuelLoad",
@@ -16670,8 +16681,18 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Ne_Crt_InvalidParameterAbort_Thunk_1412bc4c0: Binding = Binding {
+        id: "Ne_Crt_InvalidParameterAbort_Thunk_1412bc4c0",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Ne_Crt_InvalidParameterAbort_Thunk_141e6a3b0: Binding = Binding {
         id: "Ne_Crt_InvalidParameterAbort_Thunk_141e6a3b0",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Ne_Crt_InvalidParameterAbort_Thunk_1424dcbb0: Binding = Binding {
+        id: "Ne_Crt_InvalidParameterAbort_Thunk_1424dcbb0",
         kind: "func",
         status: Status::Experimental,
     };
@@ -16717,6 +16738,16 @@ pub mod bindings {
     };
     pub const Ne_Crt_InvalidParameterAbort_Thunk_144775470: Binding = Binding {
         id: "Ne_Crt_InvalidParameterAbort_Thunk_144775470",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Ne_Crt_InvalidParameterAbort_Thunk_44349cf0: Binding = Binding {
+        id: "Ne_Crt_InvalidParameterAbort_Thunk_44349cf0",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Ne_Crt_InvalidParameterAbort_Thunk_4625a0: Binding = Binding {
+        id: "Ne_Crt_InvalidParameterAbort_Thunk_4625a0",
         kind: "func",
         status: Status::Experimental,
     };
@@ -18052,6 +18083,11 @@ pub mod bindings {
     };
     pub const Ne_Map_Emplace_U8Key_NodeD0_C: Binding = Binding {
         id: "Ne_Map_Emplace_U8Key_NodeD0_C",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Ne_Map_EraseSubtree_NodeAlloc: Binding = Binding {
+        id: "Ne_Map_EraseSubtree_NodeAlloc",
         kind: "func",
         status: Status::Experimental,
     };
@@ -20547,6 +20583,11 @@ pub mod bindings {
     };
     pub const Ne_Vector_ReallocInsert_Elem40_NestedVec264: Binding = Binding {
         id: "Ne_Vector_ReallocInsert_Elem40_NestedVec264",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Ne_Vector_Reserve_Elem72_TwoInnerVecs: Binding = Binding {
+        id: "Ne_Vector_Reserve_Elem72_TwoInnerVecs",
         kind: "func",
         status: Status::Experimental,
     };
