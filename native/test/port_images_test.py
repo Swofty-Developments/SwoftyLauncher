@@ -1,11 +1,9 @@
 """Every capacity port (native/src/core/capacity/ports_*.inc) against the KB build and Steam 1.0.145.
 
-Runs hooks/port_images_test.cpp's program with the executables sigverify_test.py finds: the KB build is
-$SWOFTY_STEAM_EXE, else work/exe/F1_25.exe of this checkout or of the repository a worktree belongs to; Steam 1.0.145
-is $SWOFTY_STEAM_1_0_145_EXE, else sigverify.py's Steam path. Each must carry its PE timestamp from
-native/src/core/runtime/build_proof.hpp; the ports of a build with no such executable are skipped, and with neither the
-test skips. It fails first when a ports_*.inc is not included by port_images_test.cpp, so every new port file joins
-the check.
+Runs hooks/port_images_test.cpp's program with the KB build and Steam 1.0.145 that game_images.py names. Each must
+carry its PE timestamp from native/src/core/runtime/build_proof.hpp; the ports of a build with no such executable are
+skipped, and the test fails on the PC that keeps the images. It fails first when a ports_*.inc is not included by
+port_images_test.cpp, so every new port file joins the check.
 
     python3 -I native/test/port_images_test.py <port_images_test program>
 """
@@ -16,6 +14,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import game_images  # noqa: E402
 import sigverify_test  # noqa: E402
 
 CAPACITY = os.path.join(sigverify_test.ROOT, 'native', 'src', 'core', 'capacity')
@@ -31,20 +30,14 @@ def uncovered():
 def images():
     stamps = sigverify_test.known_timestamps()
     found, notes = [], []
-    kb = next((p for p in sigverify_test.kb_candidates() if os.path.isfile(p)), None)
-    if not kb:
-        notes.append('no KB build F1_25.exe (set SWOFTY_STEAM_EXE)')
-    elif sigverify_test.pe_timestamp(kb) != stamps.get('kb'):
-        notes.append(f'{kb} is not the KB build')
-    else:
-        found.append(f'kb={kb}')
-    steam = sigverify_test.port_candidate()
-    if not steam or not os.path.isfile(steam):
-        notes.append('no Steam 1.0.145 F1_25.exe (set SWOFTY_STEAM_1_0_145_EXE)')
-    elif sigverify_test.pe_timestamp(steam) != stamps.get('steam_1_0_145'):
-        notes.append(f'{steam} is not Steam 1.0.145')
-    else:
-        found.append(f'steam_1_0_145={steam}')
+    for label, build in (('kb', 'kb'), ('steam-1.0.145', 'steam_1_0_145')):
+        path = game_images.path(label)
+        if not os.path.isfile(path):
+            notes.append(f'no {label} F1_25.exe at {path}')
+        elif sigverify_test.pe_timestamp(path) != stamps.get(build):
+            notes.append(f'{path} is not {label}')
+        else:
+            found.append(f'{build}={path}')
     return found, notes
 
 
@@ -60,10 +53,11 @@ def main():
     found, notes = images()
     for note in notes:
         print('note: ' + note)
-    if not found:
-        print('skipped: no executable for either build')
-        return 0
-    return subprocess.run([sys.argv[1]] + found).returncode
+    line, ok = game_images.verdict(len(found), 2, game_images.kept_here())
+    print(line)
+    if not ok:
+        return 1
+    return subprocess.run([sys.argv[1]] + found).returncode if found else 0
 
 
 if __name__ == '__main__':
