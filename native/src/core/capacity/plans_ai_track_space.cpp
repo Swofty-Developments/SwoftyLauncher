@@ -45,7 +45,7 @@ namespace cap = swofty_core::capacity;
 
 constexpr const char *ENV = "SWOFTY_CAP_AI_TRACK_SPACE";
 constexpr const char *TEST_CAP_ENV = "SWOFTY_CAP_AI_TRACK_SPACE_TEST_CAP";
-constexpr const char *RESET = "Ai_BehaviourTestAvailableTrackSpace_Reset";
+constexpr const char *RESET = "site_Ai_BehaviourTestAvailableTrackSpace_ResetEntry";
 
 constexpr uint32_t STOCK_SIZE = 0x200;
 constexpr uint32_t STOCK_SLOTS = 27;

@@ -1,0 +1,94 @@
+{
+ "schema": 1,
+ "name": "site_Ai_BehaviourTestAvailableTrackSpace_ResetEntry",
+ "table": "globals",
+ "author": "gt3-core",
+ "row": {
+  "addr": "0x1406232e0",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "ai",
+  "evidence": "decomp:re/decomp/1406232e0.c;xref:0x145634da8,0x14062340f",
+  "notes": "Entry of Ai_BehaviourTestAvailableTrackSpace_Reset, slot 5 of the vtable 0x145634d80, a leaf with no .pdata entry: rcx is the test; sets the four float[27] arrays at test+0x50/+0xbc/+0x128/+0x194 to 0x7e967699 (1e38) and returns."
+ },
+ "signature": {
+  "id": "ai.behaviour_test_available_track_space_reset_entry",
+  "section": ".xtls",
+  "pattern": "C7 41 50 99 76 96 7E C4 E2 79 18 05",
+  "match": "0x1406232e0",
+  "anchor": "0x0",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1406232e0",
+  "kind": "mid",
+  "expect": "C7 41 50 99 76 96 7E",
+  "names": [
+   "site_Ai_BehaviourTestAvailableTrackSpace_ResetEntry"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2027-01-01",
+    "by": "gt3-core",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/capacity/plans_ai_track_space.cpp"
+  ],
+  "func_start": "0x1406232e0"
+ },
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "core-blind",
+   "kind": "global",
+   "item": "site_Ai_BehaviourTestAvailableTrackSpace_ResetEntry",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 1.0.141 0x1406232e0 and 1.0.145 0x140623320;xref:0x145634da8",
+   "notes": "gh:core-blind vtable slot 5 on both builds, leaf with no .pdata, rcx only, fills +0x50..+0x1ff with 0x7e967699 and returns; first instruction is 7 bytes and not rip-relative, so a mid hook at entry is safe; no rel32 branch into the window"
+  }
+ ],
+ "proofs": [
+  {
+   "by": "gt3-core",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1406232e0",
+    "target": "0x1406232e0"
+   },
+   "sigcheck": "passed",
+   "digest": "61f22663e068c5df9f307a71e21fc14fe130f2699e26e0e0d4c70373f7f11e77"
+  },
+  {
+   "by": "core-blind",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1406232e0",
+    "target": "0x1406232e0"
+   },
+   "sigcheck": "passed",
+   "digest": "61f22663e068c5df9f307a71e21fc14fe130f2699e26e0e0d4c70373f7f11e77"
+  }
+ ]
+}
