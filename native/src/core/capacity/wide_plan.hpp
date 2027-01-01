@@ -31,8 +31,14 @@ template <size_t N> constexpr bool rows_ok(const Accessor (&rows)[N])
     return true;
 }
 
-// The plan's switch (p.env) is exactly "1" and the game is Steam 1.0.145. A plan switched on for another build logs
-// that it is refused.
+// The switch `env` is on (env_switch::read: set to "1", or unset while an installed addon's field turns it on);
+// otherwise logs that `plan` is refused for it.
+bool asked(const char *plan, const char *env);
+
+// The game is Steam 1.0.145; otherwise logs that `plan` is refused.
+bool on_steam(const char *plan);
+
+// asked(p.name, p.env) and on_steam(p.name).
 bool steam_only(const Plan &p);
 
 // A disabled mid hook at the signature, which must resolve to its RVA on this build, overwrite exactly `length` bytes

@@ -1,3 +1,4 @@
+#include "core/capacity/wide_plan.hpp"
 #include "core/runtime/env_switch.hpp"
 #include "core/capacity/plans_vehicle_caches.hpp"
 
@@ -107,11 +108,11 @@ constexpr cache_plan::Reset FORMATION_RESETS[] = {{&FORMATION_RESET, 11, clear_f
                                                   {&FORMATION_THIS_RESET, 5, clear_formation_this},
                                                   {&FORMATION_GLOBAL_RESET, 5, clear_formation_global}};
 
-bool switched(const char *name) { return runtime::env_switch::on(name) && runtime::running_build() == STEAM; }
+bool switched(const char *plan, const char *name) { return wide_plan::asked(plan, name) && wide_plan::on_steam(plan); }
 
-bool prepare_tether() { return switched("SWOFTY_CAP_TETHER_CACHE"); }
+bool prepare_tether() { return switched("safety car tether cache", "SWOFTY_CAP_TETHER_CACHE"); }
 
-bool prepare_formation() { return switched("SWOFTY_CAP_FORMATION_CACHE"); }
+bool prepare_formation() { return switched("formation lap cache", "SWOFTY_CAP_FORMATION_CACHE"); }
 
 bool finish_tether(uint64_t, uint64_t)
 {

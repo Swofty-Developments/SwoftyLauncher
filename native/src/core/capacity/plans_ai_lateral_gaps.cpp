@@ -1,3 +1,4 @@
+#include "core/capacity/wide_plan.hpp"
 #include "core/runtime/env_switch.hpp"
 #include "core/capacity/plans_ai_lateral_gaps.hpp"
 
@@ -151,7 +152,7 @@ bool requested(const char *name) { return runtime::env_switch::on(name); }
 
 bool prepare()
 {
-    if (!requested(ENV))
+    if (!wide_plan::asked("ai lateral gaps", ENV))
         return false;
     if (runtime::running_build() != STEAM) {
         swofty::log("[cap] ai lateral gaps: Steam 1.0.145 only, so the plan is refused");

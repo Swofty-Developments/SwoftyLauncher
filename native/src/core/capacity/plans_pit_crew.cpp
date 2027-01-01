@@ -46,11 +46,7 @@ bool finish_crew(uint64_t, uint64_t)
 
 }
 
-bool crew_ports_enabled()
-{
-    char value[2] = {};
-    return GetEnvironmentVariableA(CREW_PORTS_ENV, value, sizeof value) == 1 && value[0] == '1';
-}
+bool crew_ports_enabled() { return runtime::env_switch::on(CREW_PORTS_ENV); }
 
 constexpr cap::Extension CREW_EXTENSIONS[] = {
     {.name = "car cache", .base = CREW_CACHE, .stride = 8, .cap = CREW_CACHE_SLOTS},

@@ -1,3 +1,4 @@
+#include "core/capacity/wide_plan.hpp"
 #include "core/runtime/env_switch.hpp"
 #include "core/capacity/plans_engine_modes.hpp"
 
@@ -86,7 +87,7 @@ bool census = false;
 
 bool prepare()
 {
-    if (!runtime::env_switch::on(ENV) || runtime::running_build() != STEAM)
+    if (!wide_plan::asked("engine mode records", ENV) || !wide_plan::on_steam("engine mode records"))
         return false;
     census = runtime::field_census::requested();
     return true;

@@ -1,3 +1,4 @@
+#include "core/capacity/wide_plan.hpp"
 #include "core/runtime/env_switch.hpp"
 #include "core/capacity/plans_pit.hpp"
 
@@ -167,18 +168,34 @@ constexpr uint8_t CALL_REL32 = 0xe8;
 
 bool switched_on(const char *name)
 {
-    if (!runtime::env_switch::on(name))
+    if (!wide_plan::asked("pit lane", name))
         return false;
     runtime::build_proof::Build b = runtime::running_build();
-    return b == runtime::build_proof::Build::steam_1_0_145 || b == runtime::build_proof::Build::kb;
+    if (b == runtime::build_proof::Build::steam_1_0_145 || b == runtime::build_proof::Build::kb)
+        return true;
+    swofty::log("[cap] pit lane: this game build is not supported, so the %s plan is refused", name);
+    return false;
 }
 
-bool prepare_system() { return switched_on("SWOFTY_CAP_PIT_SYSTEM") && system_hooks_ready(); }
+bool prepare_system()
+{
+    if (!switched_on("SWOFTY_CAP_PIT_SYSTEM"))
+        return false;
+    if (!system_hooks_ready()) {
+        swofty::log("[cap] pit system: its constructor, crew ready and release hooks are not in place");
+        return false;
+    }
+    return true;
+}
 
 bool prepare_manager()
 {
-    if (!switched_on("SWOFTY_CAP_PIT_MANAGER") || !manager_hooks_ready())
+    if (!switched_on("SWOFTY_CAP_PIT_MANAGER"))
         return false;
+    if (!manager_hooks_ready()) {
+        swofty::log("[cap] pit manager: its unsubscribe hook is not in place");
+        return false;
+    }
     if (!cap::applied(vehicle_helper::plan)) {
         swofty::log("[cap] pit manager: needs the vehicle helper plan (SWOFTY_CAP_VEHICLE_HELPER=1), whose cache "
                     "UpdateMovement reads for every id once the bounds are raised");
@@ -187,7 +204,16 @@ bool prepare_manager()
     return true;
 }
 
-bool prepare_manager_masks() { return switched_on("SWOFTY_CAP_PIT_MANAGER") && cap::applied(manager_plan); }
+bool prepare_manager_masks()
+{
+    if (!switched_on("SWOFTY_CAP_PIT_MANAGER"))
+        return false;
+    if (!cap::applied(manager_plan)) {
+        swofty::log("[cap] pit manager masks: needs the pit manager plan, which was not applied");
+        return false;
+    }
+    return true;
+}
 
 using BoxWriterFn = void(void *mgr, uint32_t box);
 using SpeedLimiterFn = void(void *mgr, uint8_t id);

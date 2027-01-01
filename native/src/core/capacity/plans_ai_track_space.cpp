@@ -1,3 +1,4 @@
+#include "core/capacity/wide_plan.hpp"
 #include "core/runtime/env_switch.hpp"
 #include "core/capacity/plans_ai_track_space.hpp"
 
@@ -183,7 +184,7 @@ void on_reset(safetyhook::Context &c)
 
 bool prepare()
 {
-    if (!runtime::env_switch::on(ENV))
+    if (!wide_plan::asked("ai track space", ENV))
         return false;
     char value[16] = {};
     DWORD n = GetEnvironmentVariableA(TEST_CAP_ENV, value, sizeof value);

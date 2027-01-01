@@ -1,3 +1,4 @@
+#include "core/capacity/wide_plan.hpp"
 #include "core/runtime/env_switch.hpp"
 #include "core/capacity/plans_steering_wheel.hpp"
 
@@ -135,7 +136,7 @@ bool census = false;
 
 bool prepare()
 {
-    if (!runtime::env_switch::on(ENV) || runtime::running_build() != STEAM)
+    if (!wide_plan::asked("steering wheel records", ENV) || !wide_plan::on_steam("steering wheel records"))
         return false;
     census = runtime::field_census::requested();
     return true;

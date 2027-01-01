@@ -1,3 +1,4 @@
+#include "core/capacity/wide_plan.hpp"
 #include "core/runtime/env_switch.hpp"
 #include "core/capacity/plans_misconduct_pairs.hpp"
 
@@ -192,7 +193,7 @@ safetyhook::MidHook *hooks[std::size(STRIDES)] = {};
 
 bool prepare()
 {
-    if (!runtime::env_switch::on(ENV) || runtime::running_build() != STEAM)
+    if (!wide_plan::asked("misconduct pair matrix", ENV) || !wide_plan::on_steam("misconduct pair matrix"))
         return false;
     char check[2] = {};
     checking = GetEnvironmentVariableA(CHECK_ENV, check, sizeof check) == 1 && check[0] == '1';

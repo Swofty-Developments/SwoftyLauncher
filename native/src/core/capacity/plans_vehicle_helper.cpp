@@ -1,3 +1,4 @@
+#include "core/capacity/wide_plan.hpp"
 #include "core/runtime/env_switch.hpp"
 #include "core/capacity/plans_vehicle_helper.hpp"
 
@@ -76,7 +77,10 @@ void clear_timing(safetyhook::Context &context)
 
 constexpr cache_plan::Reset RESETS[] = {{&PRIMARY_RESET, 5, clear_primary}, {&TIMING_RESET, 11, clear_timing}};
 
-bool prepare() { return runtime::env_switch::on("SWOFTY_CAP_VEHICLE_HELPER") && runtime::running_build() == STEAM; }
+bool prepare()
+{
+    return wide_plan::asked("vehicle helper", "SWOFTY_CAP_VEHICLE_HELPER") && wide_plan::on_steam("vehicle helper");
+}
 
 bool finish(uint64_t, uint64_t)
 {

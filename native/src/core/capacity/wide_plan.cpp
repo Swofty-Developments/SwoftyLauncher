@@ -1,6 +1,7 @@
 #include "core/capacity/wide_plan.hpp"
 
 #include "core/capacity/relocate.hpp"
+#include "core/runtime/env_switch.hpp"
 
 #include <swofty/mixin.hpp>
 
@@ -12,17 +13,24 @@
 
 namespace swofty_core::capacity::wide_plan {
 
-bool steam_only(const Plan &p)
+bool asked(const char *plan, const char *env)
 {
-    char value[2] = {};
-    if (GetEnvironmentVariableA(p.env, value, sizeof value) != 1 || value[0] != '1')
-        return false;
-    if (runtime::running_build() != Build::steam_1_0_145) {
-        swofty::log("[cap] %s: Steam 1.0.145 only, so the plan is refused", p.name);
-        return false;
-    }
-    return true;
+    char value[runtime::env_switch::VALUE];
+    if (runtime::env_switch::read(env, value))
+        return true;
+    swofty::log("[cap] %s: %s is %s, not 1, so the plan is refused", plan, env, value);
+    return false;
 }
+
+bool on_steam(const char *plan)
+{
+    if (runtime::running_build() == Build::steam_1_0_145)
+        return true;
+    swofty::log("[cap] %s: Steam 1.0.145 only, so the plan is refused", plan);
+    return false;
+}
+
+bool steam_only(const Plan &p) { return asked(p.name, p.env) && on_steam(p.name); }
 
 std::optional<safetyhook::MidHook> mid(const Plan &p, const runtime::Sig &sig, size_t length, safetyhook::MidHookFn fn)
 {
