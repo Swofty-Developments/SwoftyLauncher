@@ -1,3 +1,4 @@
+#include "core/runtime/env_switch.hpp"
 #include "core/boxes/picker/picker.hpp"
 
 #include "core/apply/moments.hpp"
@@ -176,10 +177,7 @@ bool extended_grand_prix_components(uintptr_t ctx, uintptr_t begin, uintptr_t en
 {
     namespace cap = swofty_core::capacity;
     namespace moments = swofty_core::apply::moments;
-    static const bool enabled = [] {
-        char value[2] = {};
-        return GetEnvironmentVariableA("SWOFTY_CAP_OFFLINE_GP_COMPONENTS", value, sizeof value) == 1 && value[0] == '1';
-    }();
+    static const bool enabled = runtime::env_switch::on("SWOFTY_CAP_OFFLINE_GP_COMPONENTS");
     if (!enabled || !ctx || !begin || end <= begin || count <= logic::TT_TABLE || count >= cap::VEHICLES ||
         end - begin != count * logic::VEHICLE_SLOT || !cap::block_of(cap::vehicle_table_plan) ||
         !cap::ext::latest(cap::vehicle_system::plan) || !cap::ext::latest(cap::vehicle_helper::plan) ||
@@ -190,8 +188,7 @@ bool extended_grand_prix_components(uintptr_t ctx, uintptr_t begin, uintptr_t en
     std::string mode;
     if (!mem::read(ctx + MODE_SETUP, holder) || !holder || !mem::read(holder + MODE_NAME, name) ||
         !mem::c_string(name, mode, 64) || mode != "grand_prix_23" || !mem::read(holder + SETUP_MODES, setup) || !setup ||
-        !mem::read(setup + SELECTED_LIST, list) || !list ||
-        !mem::read(setup + logic::MGR_SESSION_BEGIN, entrants_begin) ||
+        !mem::read(setup + SELECTED_LIST, list) || !list || !mem::read(setup + logic::MGR_SESSION_BEGIN, entrants_begin) ||
         !mem::read(setup + logic::MGR_SESSION_END, entrants_end))
         return false;
 

@@ -1,3 +1,4 @@
+#include "core/runtime/env_switch.hpp"
 #include "core/capacity/pit_lane_logic.hpp"
 #include "core/capacity/plans_pit.hpp"
 #include "core/capacity/pit_system_pairs.hpp"
@@ -627,8 +628,7 @@ namespace runtime {
 
 void pit_lane_capacity_setup()
 {
-    char m[2] = {};
-    if (GetEnvironmentVariableA("SWOFTY_CAP_PIT_MANAGER", m, sizeof m) == 1 && m[0] == '1') {
+    if (runtime::env_switch::on("SWOFTY_CAP_PIT_MANAGER")) {
         if (place(h_unsubscribe, UNSUBSCRIBE, reinterpret_cast<void *>(&unsubscribe_entry)))
             swofty::log("[pit] capacity hook placed on %s; it frees extension records once the pit manager plan applies",
                         UNSUBSCRIBE);

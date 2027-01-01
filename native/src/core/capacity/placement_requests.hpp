@@ -14,7 +14,6 @@ namespace swofty_core::capacity::placement {
 // The extended rows retain the native 0x100-byte pitch. The stock rows and the stock grid message stay in place.
 // The Steam placement preflight verifies the matching sites and layout before a loader can publish this tail.
 inline constexpr std::string_view STEAM_SHA = "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389";
-inline constexpr std::string_view FIXTURE_WORLD = "gt3_capacity";
 inline constexpr std::string_view FIXTURE_LIST = "swy_gt3";
 inline constexpr std::size_t STOCK_SLOTS = 32;
 inline constexpr std::size_t KINDS = 9;
@@ -96,13 +95,9 @@ struct FixtureScope {
     bool sites_verified = false;
 };
 
-// A grid past the stock 32 slots is an offline, single-player Grand Prix of 33 to VEHICLES entrants on a box that owns
-// the capacity world (its archive holds the high grid slots, which the launcher refuses as world edits). Unknown or
-// partial session facts refuse it.
-inline constexpr bool capacity_world(std::string_view world)
-{
-    return world == FIXTURE_WORLD;
-}
+// A grid past the stock 32 slots is an offline, single-player Grand Prix of 33 to VEHICLES entrants on a box that owns a
+// world (content.package world), whose archives hold its garages and grid. Unknown or partial session facts refuse it.
+inline constexpr bool capacity_world(std::string_view world) { return !world.empty(); }
 
 inline constexpr bool capacity_archive_ready(std::string_view track, std::span<const std::string> installed_tracks)
 {

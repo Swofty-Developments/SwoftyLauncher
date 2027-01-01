@@ -1,3 +1,4 @@
+#include "core/runtime/env_switch.hpp"
 #include "core/capacity/plans_ai_track_space.hpp"
 
 #include "core/capacity/relocate.hpp"
@@ -50,8 +51,8 @@ constexpr uint32_t STOCK_SIZE = 0x200;
 constexpr uint32_t STOCK_SLOTS = 27;
 constexpr uint32_t LEFT = 0x50, RIGHT = 0xbc, LEFT_B = 0x128, RIGHT_B = 0x194;
 constexpr uint32_t NO_LIMIT = 0x7e967699;
-static_assert(LEFT + STOCK_SLOTS * 4 == RIGHT && RIGHT + STOCK_SLOTS * 4 == LEFT_B &&
-              LEFT_B + STOCK_SLOTS * 4 == RIGHT_B && RIGHT_B + STOCK_SLOTS * 4 == STOCK_SIZE);
+static_assert(LEFT + STOCK_SLOTS * 4 == RIGHT && RIGHT + STOCK_SLOTS * 4 == LEFT_B && LEFT_B + STOCK_SLOTS * 4 == RIGHT_B &&
+              RIGHT_B + STOCK_SLOTS * 4 == STOCK_SIZE);
 
 constinit Extension EXTENSIONS[] = {
     {.name = "left space", .base = LEFT, .stride = 4, .cap = STOCK_SLOTS},
@@ -92,44 +93,75 @@ constexpr cap::FnAt SS_4CF[] = {{Build::kb, 0x4cf, "c4 01 7a 10 64 95 50"},
 constexpr cap::FnAt SS_51A[] = {{Build::kb, 0x51a, "c4 01 7a 10 74 95 50"},
                                 {Build::steam_1_0_145, 0x51a, "c4 01 7a 10 74 95 50"}};
 static_assert(cap::fn_table_ok(EV_88) && cap::fn_table_ok(EV_A4) && cap::fn_table_ok(EV_C3) && cap::fn_table_ok(EV_E2) &&
-              cap::fn_table_ok(EV_163) && cap::fn_table_ok(EV_180) && cap::fn_table_ok(EV_1A0) &&
-              cap::fn_table_ok(EV_1C0) && cap::fn_table_ok(CC_8B) && cap::fn_table_ok(CC_98) &&
-              cap::fn_table_ok(SS_2D3) && cap::fn_table_ok(SS_3D2) && cap::fn_table_ok(SS_460) &&
-              cap::fn_table_ok(SS_4AD) && cap::fn_table_ok(SS_4CF) && cap::fn_table_ok(SS_51A));
+              cap::fn_table_ok(EV_163) && cap::fn_table_ok(EV_180) && cap::fn_table_ok(EV_1A0) && cap::fn_table_ok(EV_1C0) &&
+              cap::fn_table_ok(CC_8B) && cap::fn_table_ok(CC_98) && cap::fn_table_ok(SS_2D3) && cap::fn_table_ok(SS_3D2) &&
+              cap::fn_table_ok(SS_460) && cap::fn_table_ok(SS_4AD) && cap::fn_table_ok(SS_4CF) && cap::fn_table_ok(SS_51A));
 
 constexpr Accessor ACCESSORS[] = {
     {"site_Ai_BehaviourTestAvailableTrackSpace_AllocSize", Field::imm, STOCK_SIZE},
-    {.site = "Ai_BehaviourTestAvailableTrackSpace_Evaluate+0x88", .field = Field::ext_scaled, .old_value = LEFT,
+    {.site = "Ai_BehaviourTestAvailableTrackSpace_Evaluate+0x88",
+     .field = Field::ext_scaled,
+     .old_value = LEFT,
      .fn = {"Ai_BehaviourTestAvailableTrackSpace_Evaluate", EV_88}},
-    {.site = "Ai_BehaviourTestAvailableTrackSpace_Evaluate+0xa4", .field = Field::ext_scaled, .old_value = RIGHT,
+    {.site = "Ai_BehaviourTestAvailableTrackSpace_Evaluate+0xa4",
+     .field = Field::ext_scaled,
+     .old_value = RIGHT,
      .fn = {"Ai_BehaviourTestAvailableTrackSpace_Evaluate", EV_A4}},
-    {.site = "Ai_BehaviourTestAvailableTrackSpace_Evaluate+0xc3", .field = Field::ext_scaled, .old_value = LEFT_B,
+    {.site = "Ai_BehaviourTestAvailableTrackSpace_Evaluate+0xc3",
+     .field = Field::ext_scaled,
+     .old_value = LEFT_B,
      .fn = {"Ai_BehaviourTestAvailableTrackSpace_Evaluate", EV_C3}},
-    {.site = "Ai_BehaviourTestAvailableTrackSpace_Evaluate+0xe2", .field = Field::ext_scaled, .old_value = RIGHT_B,
+    {.site = "Ai_BehaviourTestAvailableTrackSpace_Evaluate+0xe2",
+     .field = Field::ext_scaled,
+     .old_value = RIGHT_B,
      .fn = {"Ai_BehaviourTestAvailableTrackSpace_Evaluate", EV_E2}},
-    {.site = "Ai_BehaviourTestAvailableTrackSpace_Evaluate+0x163", .field = Field::ext_scaled, .old_value = LEFT,
+    {.site = "Ai_BehaviourTestAvailableTrackSpace_Evaluate+0x163",
+     .field = Field::ext_scaled,
+     .old_value = LEFT,
      .fn = {"Ai_BehaviourTestAvailableTrackSpace_Evaluate", EV_163}},
-    {.site = "Ai_BehaviourTestAvailableTrackSpace_Evaluate+0x180", .field = Field::ext_scaled, .old_value = RIGHT,
+    {.site = "Ai_BehaviourTestAvailableTrackSpace_Evaluate+0x180",
+     .field = Field::ext_scaled,
+     .old_value = RIGHT,
      .fn = {"Ai_BehaviourTestAvailableTrackSpace_Evaluate", EV_180}},
-    {.site = "Ai_BehaviourTestAvailableTrackSpace_Evaluate+0x1a0", .field = Field::ext_scaled, .old_value = LEFT_B,
+    {.site = "Ai_BehaviourTestAvailableTrackSpace_Evaluate+0x1a0",
+     .field = Field::ext_scaled,
+     .old_value = LEFT_B,
      .fn = {"Ai_BehaviourTestAvailableTrackSpace_Evaluate", EV_1A0}},
-    {.site = "Ai_BehaviourTestAvailableTrackSpace_Evaluate+0x1c0", .field = Field::ext_scaled, .old_value = RIGHT_B,
+    {.site = "Ai_BehaviourTestAvailableTrackSpace_Evaluate+0x1c0",
+     .field = Field::ext_scaled,
+     .old_value = RIGHT_B,
      .fn = {"Ai_BehaviourTestAvailableTrackSpace_Evaluate", EV_1C0}},
-    {.site = "Ai_BehaviourTestOvertake_ComputeCandidateCost+0x8b", .field = Field::ext_scaled, .old_value = LEFT,
+    {.site = "Ai_BehaviourTestOvertake_ComputeCandidateCost+0x8b",
+     .field = Field::ext_scaled,
+     .old_value = LEFT,
      .fn = {"Ai_BehaviourTestOvertake_ComputeCandidateCost", CC_8B}},
-    {.site = "Ai_BehaviourTestOvertake_ComputeCandidateCost+0x98", .field = Field::ext_scaled, .old_value = RIGHT,
+    {.site = "Ai_BehaviourTestOvertake_ComputeCandidateCost+0x98",
+     .field = Field::ext_scaled,
+     .old_value = RIGHT,
      .fn = {"Ai_BehaviourTestOvertake_ComputeCandidateCost", CC_98}},
-    {.site = "Ai_BehaviourTestSpaceSeeking_Evaluate+0x2d3", .field = Field::ext_scaled, .old_value = RIGHT,
+    {.site = "Ai_BehaviourTestSpaceSeeking_Evaluate+0x2d3",
+     .field = Field::ext_scaled,
+     .old_value = RIGHT,
      .fn = {"Ai_BehaviourTestSpaceSeeking_Evaluate", SS_2D3}},
-    {.site = "Ai_BehaviourTestSpaceSeeking_Evaluate+0x3d2", .field = Field::ext_scaled, .old_value = RIGHT,
+    {.site = "Ai_BehaviourTestSpaceSeeking_Evaluate+0x3d2",
+     .field = Field::ext_scaled,
+     .old_value = RIGHT,
      .fn = {"Ai_BehaviourTestSpaceSeeking_Evaluate", SS_3D2}},
-    {.site = "Ai_BehaviourTestSpaceSeeking_Evaluate+0x460", .field = Field::ext_scaled, .old_value = RIGHT,
+    {.site = "Ai_BehaviourTestSpaceSeeking_Evaluate+0x460",
+     .field = Field::ext_scaled,
+     .old_value = RIGHT,
      .fn = {"Ai_BehaviourTestSpaceSeeking_Evaluate", SS_460}},
-    {.site = "Ai_BehaviourTestSpaceSeeking_Evaluate+0x4ad", .field = Field::ext_scaled, .old_value = RIGHT,
+    {.site = "Ai_BehaviourTestSpaceSeeking_Evaluate+0x4ad",
+     .field = Field::ext_scaled,
+     .old_value = RIGHT,
      .fn = {"Ai_BehaviourTestSpaceSeeking_Evaluate", SS_4AD}},
-    {.site = "Ai_BehaviourTestSpaceSeeking_Evaluate+0x4cf", .field = Field::ext_scaled, .old_value = LEFT,
+    {.site = "Ai_BehaviourTestSpaceSeeking_Evaluate+0x4cf",
+     .field = Field::ext_scaled,
+     .old_value = LEFT,
      .fn = {"Ai_BehaviourTestSpaceSeeking_Evaluate", SS_4CF}},
-    {.site = "Ai_BehaviourTestSpaceSeeking_Evaluate+0x51a", .field = Field::ext_scaled, .old_value = LEFT,
+    {.site = "Ai_BehaviourTestSpaceSeeking_Evaluate+0x51a",
+     .field = Field::ext_scaled,
+     .old_value = LEFT,
      .fn = {"Ai_BehaviourTestSpaceSeeking_Evaluate", SS_51A}},
 };
 
@@ -151,11 +183,10 @@ void on_reset(safetyhook::Context &c)
 
 bool prepare()
 {
-    char value[16] = {};
-    DWORD n = GetEnvironmentVariableA(ENV, value, sizeof value);
-    if (n != 1 || value[0] != '1')
+    if (!runtime::env_switch::on(ENV))
         return false;
-    n = GetEnvironmentVariableA(TEST_CAP_ENV, value, sizeof value);
+    char value[16] = {};
+    DWORD n = GetEnvironmentVariableA(TEST_CAP_ENV, value, sizeof value);
     if (!n)
         return true;
     unsigned held = 0;
@@ -193,8 +224,7 @@ bool hook_reset(uint64_t, uint64_t)
         return false;
     }
     reset_hook = h;
-    swofty::log("[cap] ai track space: %s resets the extension slots of ids %u to %u", RESET, EXTENSIONS[0].cap,
-                VEHICLES - 1);
+    swofty::log("[cap] ai track space: %s resets the extension slots of ids %u to %u", RESET, EXTENSIONS[0].cap, VEHICLES - 1);
     return true;
 }
 

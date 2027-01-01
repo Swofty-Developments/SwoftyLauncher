@@ -120,11 +120,7 @@ uintptr_t release(void *request, void *world)
     return reinterpret_cast<Release>(base + COMPONENT_RELEASE)(request, world);
 }
 
-bool permitted()
-{
-    char value[2]{};
-    return GetEnvironmentVariableA("SWOFTY_CAP_GT3_PLACEMENT", value, sizeof value) == 1 && value[0] == '1';
-}
+bool permitted() { return runtime::env_switch::on("SWOFTY_CAP_GT3_PLACEMENT"); }
 
 void install()
 {

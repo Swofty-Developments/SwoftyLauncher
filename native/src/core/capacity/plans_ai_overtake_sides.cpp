@@ -1,3 +1,4 @@
+#include "core/runtime/env_switch.hpp"
 #include "core/capacity/plans_ai_overtake_sides.hpp"
 
 #include "core/capacity/cache_plan.hpp"
@@ -64,19 +65,34 @@ constexpr uint64_t STACK_SIDES = 0xd4;
 static_assert(SIDES + STOCK_SLOTS * sizeof(uint32_t) == STOCK_SIZE);
 
 constexpr cap::Build STEAM = cap::Build::steam_1_0_145;
-constexpr runtime::Sig SIDE_STORE{"overtake side store", "4C 8B 54 24 68 42 89 94 94 D4 00 00 00 49 8B 4D 00",
-                                  0x64efb5, runtime::Sig::addr, 0, 5, 0, ".tls$"};
+constexpr runtime::Sig SIDE_STORE{
+    "overtake side store", "4C 8B 54 24 68 42 89 94 94 D4 00 00 00 49 8B 4D 00", 0x64efb5, runtime::Sig::addr, 0, 5, 0, ".tls$"};
 constexpr runtime::Sig SIDE_OVERRIDE{"overtake side override",
-                                     "01 C0 39 D0 0F 84 0F E9 FF FF 42 89 84 94 D4 00 00 00 E9 3C FB FF FF", 0x64f01e,
-                                     runtime::Sig::addr, 0, 0xa, 0, ".tls$"};
+                                     "01 C0 39 D0 0F 84 0F E9 FF FF 42 89 84 94 D4 00 00 00 E9 3C FB FF FF",
+                                     0x64f01e,
+                                     runtime::Sig::addr,
+                                     0,
+                                     0xa,
+                                     0,
+                                     ".tls$"};
 constexpr runtime::Sig SIDES_COPIED{"overtake sides copied",
                                     "8B 84 24 3C 01 00 00 41 89 83 EC 00 00 00 31 C0 C5 F8 28 B4 24 40 01 00 00",
-                                    0x64f4c0, runtime::Sig::addr, 0, 0xe, 0, ".tls$"};
-constexpr runtime::Sig RESET_JUMP{"overtake test reset", "E9 9B 6C 9D 07 0F 8D 1A FF 41 00 8C", 0x64d670, runtime::Sig::addr,
-                             0, 0, 0, ".tls$"};
+                                    0x64f4c0,
+                                    runtime::Sig::addr,
+                                    0,
+                                    0xe,
+                                    0,
+                                    ".tls$"};
+constexpr runtime::Sig RESET_JUMP{
+    "overtake test reset", "E9 9B 6C 9D 07 0F 8D 1A FF 41 00 8C", 0x64d670, runtime::Sig::addr, 0, 0, 0, ".tls$"};
 constexpr runtime::Sig RESTORE_FILL{"overtake test restore fill",
-                               "49 B8 04 00 00 00 04 00 00 00 4C 89 81 E4 00 00 00 C7 81 EC 00 00 00 04 00 00 00",
-                               0x64fdf2, runtime::Sig::addr, 0, 0x11, 0, ".tls$"};
+                                    "49 B8 04 00 00 00 04 00 00 00 4C 89 81 E4 00 00 00 C7 81 EC 00 00 00 04 00 00 00",
+                                    0x64fdf2,
+                                    runtime::Sig::addr,
+                                    0,
+                                    0x11,
+                                    0,
+                                    ".tls$"};
 constexpr size_t STORE_LENGTH = 8;
 constexpr size_t COPIED_LENGTH = 11;
 constexpr size_t RESET_LENGTH = 5;
@@ -117,8 +133,8 @@ void store(safetyhook::Context &c, uint32_t side, uint64_t resume)
             swofty::log("[cap] ai overtake sides: id %llu's side stored past the stack's %u slots (logged once)",
                         (unsigned long long)id, held);
     } else if (!unbounded_seen.exchange(true)) {
-        swofty::log("[cap] ai overtake sides: id %llu is past %u; its side is left out (logged once)",
-                    (unsigned long long)id, VEHICLES);
+        swofty::log("[cap] ai overtake sides: id %llu is past %u; its side is left out (logged once)", (unsigned long long)id,
+                    VEHICLES);
     }
     c.rip = resume;
 }
@@ -177,11 +193,7 @@ void on_restore(safetyhook::Context &c) { refill(c.rcx, restore_seen, "restore")
 
 void owner_ready(void *owner, uint32_t) { fill_grown(reinterpret_cast<uint64_t>(owner)); }
 
-bool requested(const char *name)
-{
-    char value[2] = {};
-    return GetEnvironmentVariableA(name, value, sizeof value) == 1 && value[0] == '1';
-}
+bool requested(const char *name) { return runtime::env_switch::on(name); }
 
 bool prepare()
 {
@@ -210,9 +222,8 @@ bool prepare()
 }
 
 constexpr cache_plan::Reset HOOKS[] = {
-    {&SIDE_STORE, STORE_LENGTH, on_store},     {&SIDE_OVERRIDE, STORE_LENGTH, on_override},
-    {&SIDES_COPIED, COPIED_LENGTH, on_copied}, {&RESET_JUMP, RESET_LENGTH, on_reset},
-    {&RESTORE_FILL, RESTORE_LENGTH, on_restore},
+    {&SIDE_STORE, STORE_LENGTH, on_store}, {&SIDE_OVERRIDE, STORE_LENGTH, on_override}, {&SIDES_COPIED, COPIED_LENGTH, on_copied},
+    {&RESET_JUMP, RESET_LENGTH, on_reset}, {&RESTORE_FILL, RESTORE_LENGTH, on_restore},
 };
 
 bool finish(uint64_t, uint64_t)

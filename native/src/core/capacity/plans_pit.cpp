@@ -1,3 +1,4 @@
+#include "core/runtime/env_switch.hpp"
 #include "core/capacity/plans_pit.hpp"
 
 #include "core/capacity/cache_plan.hpp"
@@ -166,8 +167,7 @@ constexpr uint8_t CALL_REL32 = 0xe8;
 
 bool switched_on(const char *name)
 {
-    char value[2] = {};
-    if (GetEnvironmentVariableA(name, value, sizeof value) != 1 || value[0] != '1')
+    if (!runtime::env_switch::on(name))
         return false;
     runtime::build_proof::Build b = runtime::running_build();
     return b == runtime::build_proof::Build::steam_1_0_145 || b == runtime::build_proof::Build::kb;

@@ -1,3 +1,4 @@
+#include "core/runtime/env_switch.hpp"
 #include "core/capacity/pit_lane_logic.hpp"
 #include "core/capacity/plans_pit.hpp"
 #include "core/capacity/relocate.hpp"
@@ -404,9 +405,7 @@ private:
                   {MOVE_DOWN_SPLINE, SWOFTY_MIXIN_WRAP, 100, (void *)&move_down_entry, (void **)&orig_move_down}}});
         }
         census_at_init = runtime::field_census::requested();
-        char native_ids[2] = {};
-        native_ids_at_init =
-            GetEnvironmentVariableA("SWOFTY_PIT_NATIVE_IDS", native_ids, sizeof native_ids) == 1 && native_ids[0] == '1';
+        native_ids_at_init = runtime::env_switch::on("SWOFTY_PIT_NATIVE_IDS");
         char manager_trace[2] = {};
         if (GetEnvironmentVariableA("SWOFTY_PIT_MANAGER_TRACE", manager_trace, sizeof manager_trace) == 1 &&
             manager_trace[0] == '1') {

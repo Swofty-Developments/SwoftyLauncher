@@ -1,3 +1,4 @@
+#include "core/runtime/env_switch.hpp"
 #include "core/capacity/plans_misconduct_pairs.hpp"
 
 #include "core/capacity/relocate.hpp"
@@ -191,8 +192,7 @@ safetyhook::MidHook *hooks[std::size(STRIDES)] = {};
 
 bool prepare()
 {
-    char value[2] = {};
-    if (GetEnvironmentVariableA(ENV, value, sizeof value) != 1 || value[0] != '1' || runtime::running_build() != STEAM)
+    if (!runtime::env_switch::on(ENV) || runtime::running_build() != STEAM)
         return false;
     char check[2] = {};
     checking = GetEnvironmentVariableA(CHECK_ENV, check, sizeof check) == 1 && check[0] == '1';

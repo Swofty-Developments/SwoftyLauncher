@@ -37,8 +37,7 @@ static void steam_calls_are_checked_before_cleanup()
     };
     // These facts come from the local normal-menu Grand Prix entry. Unknown facts and online modes refuse.
     assert(placement::fixture_scope(scope));
-    assert(placement::capacity_world("gt3_capacity"));
-    assert(!placement::capacity_world("gt3_garage"));
+    assert(placement::capacity_world("gt3"));
     assert(!placement::capacity_world({}));
     const std::array<std::string, 1> bahrain_world{"bahrain"};
     assert(placement::capacity_archive_ready("bahrain", bahrain_world));

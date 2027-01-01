@@ -1551,6 +1551,13 @@ size_t seats_for_box(const std::string &entrant_list)
     return package_seats(entrant_list, p.list);
 }
 
+size_t largest_box_field()
+{
+    Packages p;
+    collect_packages(p);
+    return largest_field(p.list);
+}
+
 std::string world_name_for_box(const std::string &entrant_list)
 {
     Packages p;

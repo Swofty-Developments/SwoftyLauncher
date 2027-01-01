@@ -3,6 +3,7 @@
 #include "core/apply/content/lower.hpp"
 #include "core/boxes/box_grid_logic.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -78,6 +79,28 @@ inline size_t package_seats(const std::string &entrant_list, const std::vector<s
     for (size_t t = 0; t < teams.size(); t++)
         seats += teams[t]["drivers"].size();
     return seats;
+}
+
+// The most cars any package's box fields, read from the records with the addons' option layers applied: the seats of
+// the lists a composed box takes in place of its own (from_lists), else its own.
+inline size_t largest_field(const std::vector<std::pair<std::string, const Value *>> &packages)
+{
+    size_t largest = 0;
+    for (auto &[id, rec] : packages) {
+        if (!rec)
+            continue;
+        size_t composed = 0;
+        const Value &lists = (*rec)["from_lists"];
+        for (size_t i = 0; i < lists.size(); i++)
+            if (lists[i].is_string())
+                composed += package_seats(std::string(lists[i].as_string()), packages);
+        size_t own = 0;
+        const Value &teams = (*rec)["teams"];
+        for (size_t t = 0; t < teams.size(); t++)
+            own += teams[t]["drivers"].size();
+        largest = std::max(largest, composed ? composed : own);
+    }
+    return largest;
 }
 
 }

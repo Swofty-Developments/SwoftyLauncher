@@ -1,3 +1,4 @@
+#include "core/runtime/env_switch.hpp"
 #include "core/capacity/plans_ai_lateral_gaps.hpp"
 
 #include "core/capacity/cache_plan.hpp"
@@ -63,12 +64,22 @@ constexpr uint32_t PASS_END = PASS + PASS_SLOTS * sizeof(float);
 static_assert(GAPS + STOCK_SLOTS * sizeof(float) + sizeof(float) == STOCK_SIZE);
 
 constexpr cap::Build STEAM = cap::Build::steam_1_0_145;
-constexpr runtime::Sig GAP_STORE{
-    "lateral nearby gap store", "48 8B 4C 24 68 C5 FA 5F 7C 81 08 C5 FA 11 BC 84 B0 00 00 00", 0x66793d,
-    runtime::Sig::addr, 0, 0xb, 0, ".tls$"};
-constexpr runtime::Sig WRITEBACK{
-    "lateral nearby gap writeback", "48 8B 4C 24 68 C5 F8 11 49 18 C5 F8 11 41 08 C5 F8 11 59 38 C5 F8 11 51 28",
-    0x667c4a, runtime::Sig::addr, 0, 5, 0, ".tls$"};
+constexpr runtime::Sig GAP_STORE{"lateral nearby gap store",
+                                 "48 8B 4C 24 68 C5 FA 5F 7C 81 08 C5 FA 11 BC 84 B0 00 00 00",
+                                 0x66793d,
+                                 runtime::Sig::addr,
+                                 0,
+                                 0xb,
+                                 0,
+                                 ".tls$"};
+constexpr runtime::Sig WRITEBACK{"lateral nearby gap writeback",
+                                 "48 8B 4C 24 68 C5 F8 11 49 18 C5 F8 11 41 08 C5 F8 11 59 38 C5 F8 11 51 28",
+                                 0x667c4a,
+                                 runtime::Sig::addr,
+                                 0,
+                                 5,
+                                 0,
+                                 ".tls$"};
 constexpr size_t STORE_LENGTH = 9;
 constexpr size_t WRITEBACK_LENGTH = 5;
 
@@ -89,8 +100,8 @@ void check(uint64_t id, float port, float game)
     if (std::memcmp(&port, &game, sizeof port)) {
         uint64_t d = differed.fetch_add(1, std::memory_order_relaxed) + 1;
         if (d <= 4)
-            swofty::log("[cap] ai lateral gaps check: id %llu differs: game %g, hook %g", (unsigned long long)id,
-                        double(game), double(port));
+            swofty::log("[cap] ai lateral gaps check: id %llu differs: game %g, hook %g", (unsigned long long)id, double(game),
+                        double(port));
     }
     if (n == 1 || n == 1000 || n == 100000 || n == 10000000)
         swofty::log("[cap] ai lateral gaps check: %llu stores compared, %llu differ", (unsigned long long)n,
@@ -117,8 +128,8 @@ void on_store(safetyhook::Context &c)
     if (slot) {
         pass_of(owner)[id - held] = value;
         if (!past_capacity_seen.exchange(true))
-            swofty::log("[cap] ai lateral gaps: id %llu stored past the table's %u slots (logged once)",
-                        (unsigned long long)id, held);
+            swofty::log("[cap] ai lateral gaps: id %llu stored past the table's %u slots (logged once)", (unsigned long long)id,
+                        held);
     } else if (!unbounded_seen.exchange(true)) {
         swofty::log("[cap] ai lateral gaps: id %llu is past %u; its gap is left out of the pass (logged once)",
                     (unsigned long long)id, VEHICLES);
@@ -138,11 +149,7 @@ void on_writeback(safetyhook::Context &c)
     std::memset(from, 0, (VEHICLES - held) * sizeof(float));
 }
 
-bool requested(const char *name)
-{
-    char value[2] = {};
-    return GetEnvironmentVariableA(name, value, sizeof value) == 1 && value[0] == '1';
-}
+bool requested(const char *name) { return runtime::env_switch::on(name); }
 
 bool prepare()
 {

@@ -1,3 +1,4 @@
+#include "core/runtime/env_switch.hpp"
 #include "core/capacity/plans_engine_modes.hpp"
 
 #include "core/capacity/port.hpp"
@@ -85,8 +86,7 @@ bool census = false;
 
 bool prepare()
 {
-    char value[2] = {};
-    if (GetEnvironmentVariableA(ENV, value, sizeof value) != 1 || value[0] != '1' || runtime::running_build() != STEAM)
+    if (!runtime::env_switch::on(ENV) || runtime::running_build() != STEAM)
         return false;
     census = runtime::field_census::requested();
     return true;

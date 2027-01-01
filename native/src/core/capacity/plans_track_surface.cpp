@@ -1,3 +1,4 @@
+#include "core/runtime/env_switch.hpp"
 #include "core/capacity/plans_track_surface.hpp"
 
 #include "core/capacity/cache_plan.hpp"
@@ -85,10 +86,7 @@ static_assert(cap::fn_table_ok(CTOR_FIRST) && cap::fn_table_ok(CTOR_END) && cap:
 
 constexpr Accessor ACCESSORS[] = {
     {"site_Game_TrackInformationGameSystem_AllocSize", Field::imm, STOCK_SIZE},
-    {.site = "Game_GameConfig_AddAllSystems+0x7b0b",
-     .field = Field::disp8,
-     .old_value = RECORDS,
-     .fn = {"<image>", CTOR_FIRST}},
+    {.site = "Game_GameConfig_AddAllSystems+0x7b0b", .field = Field::disp8, .old_value = RECORDS, .fn = {"<image>", CTOR_FIRST}},
     {.site = "Game_GameConfig_AddAllSystems+0x7b12",
      .field = Field::imm,
      .old_value = RECORDS_END,
@@ -107,10 +105,7 @@ constexpr Accessor ACCESSORS[] = {
      .old_value = RECORDS,
      .value = NEW_RECORDS,
      .fn = {"<image>", UPDATE_RECORD}},
-    {.site = "Game_TrackSurface_UpdateWheelRecords+0xc1e",
-     .field = Field::disp,
-     .old_value = PASS,
-     .fn = {"<image>", PASS_READ}},
+    {.site = "Game_TrackSurface_UpdateWheelRecords+0xc1e", .field = Field::disp, .old_value = PASS, .fn = {"<image>", PASS_READ}},
     {.site = "Game_TrackSurface_UpdateWheelRecords+0xd52",
      .field = Field::imm,
      .old_value = PASS,
@@ -127,9 +122,14 @@ constexpr runtime::Sig SAMPLE_BASE{"track surface sample record base",
                                    0,
                                    ".tls$"};
 constexpr size_t SAMPLE_BASE_LENGTH = 8;
-constexpr runtime::Sig UPDATE_ENTRY{
-    "track surface wheel record update", "48 8B 81 48 0F 00 00 80 B8 7F 0A 3F 00 00 0F 84 7F 0D 00 00 48 89 CE 48 8B B9 88 0F 00 00",
-    0x37cefc5, runtime::Sig::addr, 0, 0x14, 0, ".tls$"};
+constexpr runtime::Sig UPDATE_ENTRY{"track surface wheel record update",
+                                    "48 8B 81 48 0F 00 00 80 B8 7F 0A 3F 00 00 0F 84 7F 0D 00 00 48 89 CE 48 8B B9 88 0F 00 00",
+                                    0x37cefc5,
+                                    runtime::Sig::addr,
+                                    0,
+                                    0x14,
+                                    0,
+                                    ".tls$"};
 constexpr size_t UPDATE_ENTRY_LENGTH = 10;
 
 bool checking = false;
@@ -167,11 +167,7 @@ void on_update(safetyhook::Context &c)
                     (unsigned long long)n, (unsigned long long)changed);
 }
 
-bool requested(const char *name)
-{
-    char value[2] = {};
-    return GetEnvironmentVariableA(name, value, sizeof value) == 1 && value[0] == '1';
-}
+bool requested(const char *name) { return runtime::env_switch::on(name); }
 
 bool prepare()
 {

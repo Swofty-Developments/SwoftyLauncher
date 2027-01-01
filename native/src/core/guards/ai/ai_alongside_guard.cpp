@@ -1,3 +1,4 @@
+#include "core/runtime/env_switch.hpp"
 #include "core/capacity/plans_ai_neighbours.hpp"
 #include "core/guards/ai/ai_alongside_logic.hpp"
 #include "core/guards/guard.hpp"
@@ -131,12 +132,7 @@ uint64_t evaluate(void *test, void *unused, void *sys)
     return 0;
 }
 
-bool requested(const char *name)
-{
-    char v[16] = {};
-    DWORD n = GetEnvironmentVariableA(name, v, sizeof v);
-    return n == 1 && v[0] == '1';
-}
+bool requested(const char *name) { return runtime::env_switch::on(name); }
 
 class AlongsidePort final : public guards::SiteGuard {
 public:

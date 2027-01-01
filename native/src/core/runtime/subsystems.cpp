@@ -26,6 +26,7 @@ constexpr Subsystem SUBSYSTEMS[] = {
     {"perf", Start::attach, perf::attach},
     {"team logo slices ahead of the database load", Start::attach, swofty_core::apply::content::encode_logos_ahead},
     {"shared functions", Start::code_first, find_shared_functions},
+    {"capacity: field size", Start::code_first, field_size_setup},
     {"capacity: pit lane hooks", Start::code_first, pit_lane_capacity_setup},
     {"capacity relocations", Start::code_first, capacity_setup},
     {"crash: Ne_ReportMemoryError hook", Start::attach_code, crash_game_hooks},

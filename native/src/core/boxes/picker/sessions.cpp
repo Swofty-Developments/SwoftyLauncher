@@ -235,13 +235,14 @@ std::string other_mode_list(uintptr_t ctx, std::string &what)
 
 bool uses_capacity_world(const std::string &list)
 {
-    return !list.empty() && placement::capacity_world(content::world_name_for_box(list));
+    return !list.empty() && content::seats_for_box(list) > placement::STOCK_SLOTS &&
+           placement::capacity_world(content::world_name_for_box(list));
 }
 
 void refuse_capacity_list(const std::string &list)
 {
     if (uses_capacity_world(list))
-        stop_session_load("the experimental GT3 capacity world is restricted to the normal Grand Prix menu");
+        stop_session_load("a box past 32 cars is restricted to the normal Grand Prix menu");
 }
 
 std::string grand_prix_load(uintptr_t ctx, std::string &what, bool room_set)
@@ -264,7 +265,7 @@ std::string grand_prix_load(uintptr_t ctx, std::string &what, bool room_set)
     if (!mem::read(ctx + MODE_SETUP, holder) || !holder || !mem::read(holder + SETUP_MODES, setup) || !setup ||
         !mem::read(setup + SELECTED_LIST, list)) {
         if (fixture_installed)
-            stop_session_load("the experimental GT3 capacity world requires verifiable Grand Prix setup metadata");
+            stop_session_load("the installed box past 32 cars requires verifiable Grand Prix setup metadata");
         if (!track_why.empty())
             stop_session_load(logic::continue_stop(track_why, {}, false));
         return {};
@@ -316,7 +317,7 @@ std::string grand_prix_load(uintptr_t ctx, std::string &what, bool room_set)
         if (const char *n = name_of(reinterpret_cast<void *>(list), LIST_NAME))
             chosen = n;
     if (fixture_installed && chosen.empty())
-        stop_session_load("the experimental GT3 capacity world requires a verifiable Grand Prix entrant list");
+        stop_session_load("the installed box past 32 cars requires a verifiable Grand Prix entrant list");
     const bool capacity_world = uses_capacity_world(chosen);
     if (capacity_world || chosen == placement::FIXTURE_LIST || swofty_core::capacity::placement_requested()) {
         const bool known_list = mem::read(setup + SELECTED_LIST, list) && list;
@@ -324,7 +325,7 @@ std::string grand_prix_load(uintptr_t ctx, std::string &what, bool room_set)
         if (capacity_world || entrants > int64_t(placement::STOCK_SLOTS)) {
             if (!capacity_world || entrants <= int64_t(placement::STOCK_SLOTS) ||
                 entrants > int64_t(swofty_core::capacity::VEHICLES))
-                stop_session_load("a Grand Prix past 32 cars requires a box that owns the experimental GT3 capacity world "
+                stop_session_load("a Grand Prix past 32 cars requires a box that owns a world "
                                   "and 33 to 64 verified entrants");
             const auto package = swofty_core::apply::scheduler().find_package(chosen);
             const auto box = swofty_core::apply::tracks::box_info(swofty_core::registry::store(), package, chosen);
@@ -335,7 +336,7 @@ std::string grand_prix_load(uintptr_t ctx, std::string &what, bool room_set)
                 std::string tracks;
                 for (const auto &t : box.world_tracks)
                     tracks += (tracks.empty() ? "" : ",") + t;
-                stop_session_load("a Grand Prix past 32 cars requires its box's capacity world installed for this track, "
+                stop_session_load("a Grand Prix past 32 cars requires its box's world installed for this track, "
                                   "with box-owned worlds enabled (package '" +
                                   package + "', season '" + box.season + "', world '" + box.own_world + "' " +
                                   (box.world_checked ? "checked" : "unchecked") + " on tracks [" + tracks + "], session track '" +
@@ -842,91 +843,90 @@ void session_load_held(LoadSeen &seen)
     if (!slot || !mem::read(slot, mgr) || !mgr || !mem::read(mgr + offsetof(swofty::game::GameManager, mode_context), ctx) ||
         !ctx) {
         if (uses_capacity_world(std::string(placement::FIXTURE_LIST)))
-            stop_session_load("the installed GT3 capacity fixture requires verifiable Game Mode Context metadata");
+            stop_session_load("the installed box past 32 cars requires verifiable Game Mode Context metadata");
         return;
-    seen.setup_mode = note_setup_mode(ctx);
-    if (!time_trial(reinterpret_cast<void *>(ctx))) {
-        CareerSession career = career_session(ctx, seen.room_set);
-        leave_front_end(ctx, career.kept, seen.room_set);
+        seen.setup_mode = note_setup_mode(ctx);
+        if (!time_trial(reinterpret_cast<void *>(ctx))) {
+            CareerSession career = career_session(ctx, seen.room_set);
+            leave_front_end(ctx, career.kept, seen.room_set);
+            replay_load(ctx);
+            seen.ctx = ctx;
+            seen.list = grand_prix_load(ctx, seen.what, seen.room_set);
+            note_list(seen.list);
+            seen.virtual_label = filled.label;
+            if (career.career)
+                apply_career_rules();
+            room_career_line(ctx, seen.room_set);
+            return;
+        }
         replay_load(ctx);
+        seen.time_trial = true;
+        refuse_capacity_list("swy_gt3_tt");
         seen.ctx = ctx;
-        seen.list = grand_prix_load(ctx, seen.what, seen.room_set);
-        note_list(seen.list);
+        seen.pressed = picker.last_press;
         seen.virtual_label = filled.label;
-        if (career.career)
-            apply_career_rules();
-        room_career_line(ctx, seen.room_set);
-        return;
-    }
-    replay_load(ctx);
-    seen.time_trial = true;
-    refuse_capacity_list("swy_gt3_tt");
-    seen.ctx = ctx;
-    seen.pressed = picker.last_press;
-    seen.virtual_label = filled.label;
-    uintptr_t holder = 0, entrant_setup = 0, list = 0;
-    if (!mem::read(ctx + MODE_SETUP, holder) || !holder || !mem::read(holder + SETUP_MODES, setup) || !setup)
-        return;
-    const std::string setup_mode = seen.setup_mode.empty() ? "?" : seen.setup_mode;
-    if (!mem::read(setup + SETUP_ENTRANT_SETUP, entrant_setup) || !entrant_setup || !mem::read(setup + SELECTED_LIST, list))
-        return;
-    std::vector<void *> ptrs;
-    auto lists = lists_of(reinterpret_cast<const uint8_t *>(entrant_setup), ptrs);
-    logic::ListCars selected = list ? list_cars(reinterpret_cast<void *>(list)) : logic::ListCars{};
-    logic::ListCars first = lists.empty() ? logic::ListCars{} : lists[0];
-    std::string line = setup_mode + "/" + selected.name + "/" + std::to_string(selected.cars);
-    if (line != last_seen && lines.time_trial_list.note())
-        swofty::log("[era] Time Trial session loads list %s (%lld cars) of setup mode %s (box pressed: %s)",
-                    selected.name.empty() ? "?" : selected.name.c_str(), (long long)selected.cars, setup_mode.c_str(),
-                    picker.last_press.empty() ? "none" : picker.last_press.c_str());
-    last_seen = line;
-    seen.setup_mode = setup_mode;
-    seen.list = selected.name;
-    note_list(selected.name);
-    if (!logic::oversized(selected.cars) && !logic::oversized(first.cars)) {
-        refuse_capacity_list(selected.name);
-        refuse_capacity_list(first.name);
+        uintptr_t holder = 0, entrant_setup = 0, list = 0;
+        if (!mem::read(ctx + MODE_SETUP, holder) || !holder || !mem::read(holder + SETUP_MODES, setup) || !setup)
+            return;
+        const std::string setup_mode = seen.setup_mode.empty() ? "?" : seen.setup_mode;
+        if (!mem::read(setup + SETUP_ENTRANT_SETUP, entrant_setup) || !entrant_setup || !mem::read(setup + SELECTED_LIST, list))
+            return;
+        std::vector<void *> ptrs;
+        auto lists = lists_of(reinterpret_cast<const uint8_t *>(entrant_setup), ptrs);
+        logic::ListCars selected = list ? list_cars(reinterpret_cast<void *>(list)) : logic::ListCars{};
+        logic::ListCars first = lists.empty() ? logic::ListCars{} : lists[0];
+        std::string line = setup_mode + "/" + selected.name + "/" + std::to_string(selected.cars);
+        if (line != last_seen && lines.time_trial_list.note())
+            swofty::log("[era] Time Trial session loads list %s (%lld cars) of setup mode %s (box pressed: %s)",
+                        selected.name.empty() ? "?" : selected.name.c_str(), (long long)selected.cars, setup_mode.c_str(),
+                        picker.last_press.empty() ? "none" : picker.last_press.c_str());
+        last_seen = line;
+        seen.setup_mode = setup_mode;
+        seen.list = selected.name;
+        note_list(selected.name);
+        if (!logic::oversized(selected.cars) && !logic::oversized(first.cars)) {
+            refuse_capacity_list(selected.name);
+            refuse_capacity_list(first.name);
+            time_trial_budget(reinterpret_cast<void *>(ctx), setup);
+            return;
+        }
+        logic::ListCars bad = logic::oversized(selected.cars) ? selected : first;
+        std::vector<std::string> prefer{picker.last_press};
+        {
+            std::lock_guard<std::mutex> b(picker.lock);
+            for (const auto &box : picker.boxes)
+                if (box.entrant_list == picker.last_press)
+                    prefer.push_back(logic::list_for(box, true));
+        }
+        int64_t i = logic::time_trial_loaded(selected, first, lists, prefer);
+        const bool replace_first = logic::oversized(first.cars) && i > 0;
+        if (!replace_first)
+            refuse_capacity_list(first.name);
+        if (i < 0)
+            refuse_capacity_list(selected.name);
+        auto *esm = reinterpret_cast<uint8_t *>(entrant_setup);
+        hold.held = {};
+        hold.held.esm = esm;
+        if (i >= 0) {
+            void *fit = ptrs[size_t(i)];
+            refuse_capacity_list(lists[size_t(i)].name);
+            ref<void *>(reinterpret_cast<void *>(setup), SELECTED_LIST) = fit;
+            seen.list = lists[size_t(i)].name;
+            if (replace_first)
+                logic::swap_into_first(hold.held, esm, size_t(i));
+        }
+        int32_t limit = 0;
+        if (mem::read(entrant_setup + ENTRANT_SETUP_MAX_ENTRANTS, limit) && logic::time_trial_limit(limit) != limit) {
+            hold.held.limit_was = limit;
+            ref<int32_t>(esm, ENTRANT_SETUP_MAX_ENTRANTS) = logic::time_trial_limit(limit);
+        }
+        hold.holding = hold.held.first || hold.held.limit_was;
         time_trial_budget(reinterpret_cast<void *>(ctx), setup);
-        return;
+        if (lines.time_trial_swap.note())
+            swofty::log("[era] %s", logic::time_trial_swap(bad.name, bad.cars, setup_mode, i >= 0 ? lists[size_t(i)].name : "",
+                                                           hold.held.limit_was)
+                                        .c_str());
     }
-    logic::ListCars bad = logic::oversized(selected.cars) ? selected : first;
-    std::vector<std::string> prefer{picker.last_press};
-    {
-        std::lock_guard<std::mutex> b(picker.lock);
-        for (const auto &box : picker.boxes)
-            if (box.entrant_list == picker.last_press)
-                prefer.push_back(logic::list_for(box, true));
-    }
-    int64_t i = logic::time_trial_loaded(selected, first, lists, prefer);
-    const bool replace_first = logic::oversized(first.cars) && i > 0;
-    if (!replace_first)
-        refuse_capacity_list(first.name);
-    if (i < 0)
-        refuse_capacity_list(selected.name);
-    auto *esm = reinterpret_cast<uint8_t *>(entrant_setup);
-    hold.held = {};
-    hold.held.esm = esm;
-    if (i >= 0) {
-        void *fit = ptrs[size_t(i)];
-        refuse_capacity_list(lists[size_t(i)].name);
-        ref<void *>(reinterpret_cast<void *>(setup), SELECTED_LIST) = fit;
-        seen.list = lists[size_t(i)].name;
-        if (replace_first)
-            logic::swap_into_first(hold.held, esm, size_t(i));
-    }
-    int32_t limit = 0;
-    if (mem::read(entrant_setup + ENTRANT_SETUP_MAX_ENTRANTS, limit) && logic::time_trial_limit(limit) != limit) {
-        hold.held.limit_was = limit;
-        ref<int32_t>(esm, ENTRANT_SETUP_MAX_ENTRANTS) = logic::time_trial_limit(limit);
-    }
-    hold.holding = hold.held.first || hold.held.limit_was;
-    time_trial_budget(reinterpret_cast<void *>(ctx), setup);
-    if (lines.time_trial_swap.note())
-        swofty::log("[era] %s", logic::time_trial_swap(bad.name, bad.cars, setup_mode, i >= 0 ? lists[size_t(i)].name : "",
-                                                       hold.held.limit_was)
-                                    .c_str());
-}
-
 }
 
 using namespace era_picker;

@@ -1,3 +1,4 @@
+#include "core/runtime/env_switch.hpp"
 #include "core/capacity/plans_vehicle_caches.hpp"
 
 #include "core/capacity/cache_plan.hpp"
@@ -107,11 +108,7 @@ constexpr cache_plan::Reset FORMATION_RESETS[] = {{&FORMATION_RESET, 11, clear_f
                                                   {&FORMATION_THIS_RESET, 5, clear_formation_this},
                                                   {&FORMATION_GLOBAL_RESET, 5, clear_formation_global}};
 
-bool switched(const char *name)
-{
-    char value[2] = {};
-    return GetEnvironmentVariableA(name, value, sizeof value) == 1 && value[0] == '1' && runtime::running_build() == STEAM;
-}
+bool switched(const char *name) { return runtime::env_switch::on(name) && runtime::running_build() == STEAM; }
 
 bool prepare_tether() { return switched("SWOFTY_CAP_TETHER_CACHE"); }
 
