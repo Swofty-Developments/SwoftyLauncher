@@ -700,14 +700,6 @@ bool Scheduler::career_dated(int year, int index)
     return true;
 }
 
-bool Scheduler::career_year(int &year, int &index) const
-{
-    Lock g(mu_);
-    year = career_year_;
-    index = career_year_index_;
-    return year != 0;
-}
-
 Totals Scheduler::career_unloaded()
 {
     Lock g(mu_);

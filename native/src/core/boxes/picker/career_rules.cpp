@@ -240,9 +240,7 @@ void take_season_points(size_t season, size_t current, season_points::Swaps &hel
     const career_rebuild::Gate gate = Game{ctx}.gate();
     if (!gate.career || gate.off)
         return;
-    int year = 0, index = -1;
-    swofty_core::apply::scheduler().career_year(year, index);
-    const int past = season_points::finished_year(year, index, season, current);
+    const int past = season < current ? runtime::career_season_year(int(season)) : 0;
     std::string host;
     uint8_t *mode = past ? current_setup_mode(ctx, host) : nullptr;
     if (!mode)

@@ -602,6 +602,11 @@ SCRIPTS = [
                Program('scene_lighting_context_test.exe', [Objects(['test/scene_lighting_context_test.cpp'],
                                                                       ['-std=c++23', '-Isrc', '-I../packages/sdk/include'],
                                                                       WINDOWS)])]),
+    Script('season_points_restore', 'Finished season points restore Wine test (a throw and a raised exception)',
+           ['wine', '{out}/season_points_seh_wine_test.exe'], wine=True, programs=[
+               Program('season_points_seh_wine_test.exe', [
+                   Objects(['test/season_points_seh_wine_test.cpp', 'src/core/boxes/picker/season_points_seh.cpp'],
+                           ['-std=c++23', '-O2', '-Wall', '-Wextra', '-fms-extensions', '-Isrc'], WINDOWS)])]),
     Script('patch_set', 'Hook set Wine test (a site on a redirected call, rollback order, the original bytes)',
            ['wine', '{out}/patch_set_wine_test.exe'], wine=True, programs=[
                Program('patch_set_wine_test.exe', [

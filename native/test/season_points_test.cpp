@@ -35,13 +35,6 @@ static void restore(void *held) { static_cast<sp::Swaps *>(held)->restore(); }
 
 int main()
 {
-    expect(sp::finished_year(2009, 1, 0, 1) == 2008, "the season before 2009's is 2008");
-    expect(sp::finished_year(2012, 4, 1, 4) == 2009, "a season further back counts from the known year");
-    expect(sp::finished_year(2009, 1, 1, 2) == 2009, "a year known from before the season turned over still dates it");
-    expect(sp::finished_year(2009, 1, 1, 1) == 0, "the current season has no finished year");
-    expect(sp::finished_year(2009, 1, 2, 1) == 0, "nor has a season after it");
-    expect(sp::finished_year(0, 1, 0, 1) == 0 && sp::finished_year(2009, -1, 0, 1) == 0, "no year known, no past year");
-
     uint64_t race = 100, race_2 = 200;
     sp::Swaps held;
     expect(!held.swap(&race, 100) && held.size() == 0, "a session already on the preset is left alone");

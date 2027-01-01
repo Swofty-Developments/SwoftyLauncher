@@ -11,15 +11,6 @@
 
 namespace era_picker::season_points {
 
-// The year of season `season` of a championship whose current season is `current`, from a year known together with its
-// season index (the apply scheduler's). 0 for the current season and later ones, and while no year is known.
-inline int finished_year(int year, int year_index, size_t season, size_t current)
-{
-    if (!year || year_index < 0 || season >= current)
-        return 0;
-    return year - year_index + static_cast<int>(season);
-}
-
 class Swaps {
 public:
     bool swap(uint64_t *slot, uint64_t value)
