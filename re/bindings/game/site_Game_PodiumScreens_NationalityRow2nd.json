@@ -42,40 +42,10 @@
   "made_on_target": "0x140358e66",
   "twin": "made on steam-26566308; the target 0x140358e66 is KB 0x140358e26: Game_GarageCrewInstance_Hide (0x3553a0) and Game_Pod2019First_RequestPodiumThumbnails (0x3616b0) on either side both sit 0x40 above their KB addresses"
  },
- "verify": [
-  {
-   "date": "2027-01-02",
-   "verifier": "a4c23103a7acbe136",
-   "kind": "global",
-   "item": "site_Game_PodiumScreens_NationalityRow2nd",
-   "claimed": "L2",
-   "verdict": "agree",
-   "evidence": "decomp:objdump 0x140358d80-0x140358e84;xref:0x14035a27c,0x140364c2c",
-   "notes": "gh:a4c23103a7acbe136 Re-derived from Steam build 46009bd3 with objdump; addresses are Steam ones (KB is 0x40 lower, KB exe not checked). Reviewer had read the PR text, so not a blind row. 0x140358e66 shl rdx,4: rdx = byte +0xe of the place 1 record (rbx), same rcx; no bounds test, rdx overwritten by the load, no branch into the site."
-  }
- ],
+ "verify": [],
  "proofs": [
   {
    "by": "podium-nationality",
-   "date": "2027-01-02",
-   "tool": "binding.py verify",
-   "exe": {
-    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
-    "size": 391613312,
-    "pe_timestamp": 1794312636
-   },
-   "result": {
-    "result": "resolved",
-    "method": "scan",
-    "matches": 1,
-    "match": "0x140358e3c",
-    "target": "0x140358e66"
-   },
-   "sigcheck": "skipped (not the KB build)",
-   "digest": "78c3fa207274b6f30ef1610f944a2311c7cf1a353d8076f4197b25df4dfeb5eb"
-  },
-  {
-   "by": "a4c23103a7acbe136",
    "date": "2027-01-02",
    "tool": "binding.py verify",
    "exe": {
