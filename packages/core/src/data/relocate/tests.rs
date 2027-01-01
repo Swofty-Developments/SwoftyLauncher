@@ -1172,6 +1172,8 @@ fn the_deferred_delete_never_touches_the_new_folder() {
             old: bad,
             to: to.clone(),
             default: default.clone(),
+            deleting: false,
+            told: false,
         };
         pending.save().unwrap();
         assert_eq!(finish_delete(&default), Some(None));
