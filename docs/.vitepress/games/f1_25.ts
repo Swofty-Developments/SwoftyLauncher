@@ -271,6 +271,8 @@ export default {
             { text: "Track materials", link: "/reference/mods/track-materials", icon: "file" },
             { text: "How tracks are installed", link: "/reference/installing-tracks", icon: "file" },
             { text: "The light of a track", link: "/reference/mods/track-lighting", icon: "file" },
+            { text: "Faults of your own track", link: "/reference/mods/track-faults", icon: "file" },
+            { text: "AI and limits on a new layout", link: "/reference/mods/track-ai-limits", icon: "file" },
           ],
         },
         {
