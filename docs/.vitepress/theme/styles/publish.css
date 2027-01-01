@@ -3099,13 +3099,22 @@
     outline-offset: 1px;
   }
 
-  .dash-acting {
+  .dash-acting,
+  .dash-acting-pick {
     display: grid;
     gap: 0.35rem;
   }
 
+  .dash-acting > a {
+    justify-self: start;
+  }
+
   .dash-acting select {
     appearance: auto;
+  }
+
+  .dash-acting select[aria-disabled] {
+    opacity: 0.6;
   }
 
   .pub-picture-row {
