@@ -13,10 +13,7 @@ constexpr uint32_t NOT_READY = ue::RF_CLASS_DEFAULT | ue::RF_ARCHETYPE | ue::RF_
                                ue::RF_NEED_POST_LOAD | ue::RF_NEED_POST_LOAD_SUBOBJECTS | ue::RF_WILL_BE_LOADED |
                                ue::RF_BEGIN_DESTROYED | ue::RF_FINISH_DESTROYED;
 
-bool ready(uint32_t flags)
-{
-    return !(flags & NOT_READY) && (!(flags & ue::RF_WAS_LOADED) || (flags & ue::RF_LOAD_COMPLETED));
-}
+bool ready(uint32_t flags) { return !(flags & NOT_READY) && (!(flags & ue::RF_WAS_LOADED) || (flags & ue::RF_LOAD_COMPLETED)); }
 
 std::string hex(uintptr_t value)
 {
