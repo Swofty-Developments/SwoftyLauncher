@@ -60,13 +60,42 @@ fn the_version_from_before_a_session_that_lost_race_dates_is_pinned_once() {
     let loc = crate::saves::launcher::location(&s.root, PROFILE);
     put(&loc, &[1u8; 2_000]);
     let fine = session(&s, &loc, "20270101-112027", FINE, &[2u8; 2_001], T0);
+    assert!(sweep(&s, 1, T0 + 1_000).is_empty());
     let lost = session(&s, &loc, "20270101-163241", WARNED, &[3u8; 2_002], T0 + 3_000);
 
-    let lines = sweep(&s, T0 + 10_000);
+    let lines = sweep(&s, 1, T0 + 10_000);
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].contains("session 20270101-163241"), "{}", lines[0]);
     let v = Vault::of(&s.root, &loc).unwrap();
     assert_eq!(v.find(&lost).unwrap().pinned, [PIN]);
     assert!(v.find(&fine).unwrap().pinned.is_empty());
-    assert!(sweep(&s, T0 + 11_000).is_empty());
+    assert!(sweep(&s, AT_START, T0 + 11_000).is_empty());
+}
+
+#[test]
+fn only_the_newest_sessions_not_checked_yet_are_read() {
+    let root = tmp("limit");
+    let s = store(&root);
+    let loc = crate::saves::launcher::location(&s.root, PROFILE);
+    put(&loc, &[1u8; 2_000]);
+    let ids: Vec<String> = (0..5u8)
+        .map(|i| {
+            let stamp = format!("20270101-1{i}0000");
+            let at = T0 + i64::from(i) * 3_000;
+            session(&s, &loc, &stamp, WARNED, &[i + 2; 2_001], at)
+        })
+        .collect();
+
+    assert_eq!(sweep(&s, AT_START, T0 + 20_000).len(), AT_START);
+    let v = Vault::of(&s.root, &loc).unwrap();
+    let pinned: Vec<bool> = ids
+        .iter()
+        .map(|id| !v.find(id).unwrap().pinned.is_empty())
+        .collect();
+    assert_eq!(pinned, [false, false, true, true, true]);
+    assert!(sweep(&s, AT_START, T0 + 21_000).is_empty(), "older ones are left");
+
+    session(&s, &loc, "20270101-200000", WARNED, &[9u8; 2_001], T0 + 30_000);
+    session(&s, &loc, "20270101-210000", FINE, &[10u8; 2_001], T0 + 33_000);
+    assert!(sweep(&s, 1, T0 + 40_000).is_empty(), "only the one just ended");
 }

@@ -235,7 +235,6 @@ pub fn sweep(store: &Store, now: i64) -> Vec<String> {
     let before = ledger.clone();
     let mut out = rejudge(&mut ledger, store);
     out.extend(learn(&mut ledger, &played(store), now));
-    out.extend(crate::saves::race_dates::sweep(store, now));
     if ledger != before
         && let Err(e) = ledger.write(data)
     {

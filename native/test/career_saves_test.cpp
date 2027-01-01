@@ -912,6 +912,8 @@ static void saving_reads_no_calendar()
     };
     expect(!source.empty(), "career_saves.cpp is there to read");
     std::string saving = body("void career_saves_saving()"), loaded = body("int on_loaded(");
+    expect(body("void note_slot_weekends(").find("|| host_row_ids())") != std::string::npos,
+           "slot dates are not counted with a room host's row ids");
     expect(loaded.find("calendar_owners()") != std::string::npos, "a career's calendar is read when it loads");
     expect(!saving.empty() && saving.find("calendar_") == std::string::npos, "and not while it saves");
     std::string sponsors = body("bool loaded_sponsors(");
@@ -1069,6 +1071,22 @@ static void slot_weekends()
     expect(sw::count(data.data(), data.size() - 1, keys) == std::nullopt, "slot data: a cut bag is not read");
     const Bytes none = body({{"drivers", list({})}});
     expect(sw::count(none.data(), none.size(), keys) == std::optional<size_t>(0), "slot data: none");
+
+    sw::Counts counts;
+    expect(counts.of("k", data.data(), data.size(), keys) == std::optional<size_t>(2) && counts.walked == 1,
+           "counts: first read");
+    expect(counts.of("k", data.data(), data.size(), keys) == std::optional<size_t>(2) && counts.walked == 1,
+           "counts: the same bytes are not walked again");
+    Bytes other = data;
+    other.back() ^= 1;
+    counts.of("k", other.data(), other.size(), keys);
+    expect(counts.walked == 2, "counts: changed bytes of the same size are walked");
+    expect(counts.of("k", other.data(), other.size(), sw::Keys{}) == std::optional<size_t>(0) && counts.walked == 3,
+           "counts: other rows are walked");
+
+    bool said_time = false;
+    expect(sw::say_time(1, said_time) && !sw::say_time(19, said_time) && sw::say_time(21, said_time),
+           "count time: once, then only when slow");
 
     sw::Tracker t;
     auto said = [](const std::vector<std::string> &lines, const char *what) {

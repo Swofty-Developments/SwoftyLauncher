@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <optional>
 #include <set>
@@ -89,6 +90,58 @@ inline std::optional<size_t> count(const uint8_t *d, size_t n, const Keys &keys)
     Keys found;
     walk_bag(d, n, 0, keys, found);
     return found.size();
+}
+
+inline uint64_t digest(const uint8_t *d, size_t n)
+{
+    uint64_t h = 0xcbf29ce484222325ull;
+    for (; n >= 8; d += 8, n -= 8) {
+        uint64_t word = 0;
+        std::memcpy(&word, d, 8);
+        h = (h ^ word) * 0x100000001b3ull;
+        h ^= h >> 32;
+    }
+    for (; n; d++, n--)
+        h = (h ^ *d) * 0x100000001b3ull;
+    return h;
+}
+
+// count() for a slot whose bytes or rows changed since it was last counted; otherwise the count it gave then.
+class Counts {
+    struct Counted {
+        size_t size = 0;
+        uint64_t hash = 0;
+        std::optional<size_t> weekends;
+    };
+    std::map<std::string, Counted> slots;
+    Keys rows;
+
+public:
+    size_t walked = 0;
+
+    std::optional<size_t> of(const std::string &key, const uint8_t *d, size_t n, const Keys &keys)
+    {
+        if (keys != rows) {
+            slots.clear();
+            rows = keys;
+        }
+        const uint64_t hash = digest(d, n);
+        auto it = slots.find(key);
+        if (it != slots.end() && it->second.size == n && it->second.hash == hash)
+            return it->second.weekends;
+        ++walked;
+        return (slots[key] = {n, hash, count(d, n, keys)}).weekends;
+    }
+};
+
+constexpr double SLOW_MS = 20;
+
+// The time of a profile save's count is logged once a session, and again whenever it is slow.
+inline bool say_time(double ms, bool &said)
+{
+    const bool say = !said || ms > SLOW_MS;
+    said = true;
+    return say;
 }
 
 struct Slot {

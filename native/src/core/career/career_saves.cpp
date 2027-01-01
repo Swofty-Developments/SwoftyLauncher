@@ -491,14 +491,17 @@ std::mutex slot_weekends_mu;
 void note_slot_weekends(const std::vector<cs::SlotRead> &slots, bool at_load)
 {
     namespace sw = career::slot_weekends;
-    if (calendar_needs_off() || !runtime::verified_build())
+    if (calendar_needs_off() || !runtime::verified_build() || host_row_ids())
         return;
     std::lock_guard<std::mutex> g(slot_weekends_mu);
+    const auto started = std::chrono::steady_clock::now();
     const sw::Keys keys = sw::keys_of(weekend_rows());
     if (keys.empty())
         return;
     std::vector<sw::Slot> read;
     std::vector<uint8_t> bytes;
+    static sw::Counts counts;
+    const size_t walked = counts.walked;
     for (const cs::SlotRead &s : slots) {
         if (!cs::career_slot(s) || !s.data || !s.data_size || s.data_size > sw::MAX_DATA)
             continue;
@@ -509,9 +512,14 @@ void note_slot_weekends(const std::vector<cs::SlotRead> &slots, bool at_load)
         bytes.resize(size_t(s.data_size));
         std::optional<size_t> count;
         if (runtime::guarded_copy_bytes(uintptr_t(s.data), bytes.data(), bytes.size()))
-            count = sw::count(bytes.data(), bytes.size(), keys);
+            count = counts.of(s.container + "/" + key, bytes.data(), bytes.size(), keys);
         read.push_back({s.container + "/" + key, where, count});
     }
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+    static bool timed = false;
+    if (!at_load && sw::say_time(ms, timed))
+        swofty::log("[saves] career dates: the count at this profile save took %.1f ms (%zu career slot(s), %zu read again)", ms,
+                    read.size(), counts.walked - walked);
     static sw::Tracker tracker;
     for (const std::string &line : tracker.note(read, at_load))
         swofty::log("%s", line.c_str());
