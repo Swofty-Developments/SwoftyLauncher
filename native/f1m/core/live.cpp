@@ -2092,13 +2092,16 @@ void Live::on_sql_guard(uintptr_t site)
          (n == TRACK_GUARD_LOGGED ? " (not logged again)" : ""));
 }
 
-void Live::on_string_guard(int32_t num)
+void Live::on_string_guard(int32_t num, const StringSource &from)
 {
     uint32_t n = ++string_repairs_;
     if (n > TRACK_GUARD_LOGGED || !log_)
         return;
     log_("string.guard: a string variant was built from a string of length " + std::to_string(num) +
          " that cannot be copied; an empty one stands in" + (n == TRACK_GUARD_LOGGED ? " (not logged again)" : ""));
+    if (from.at && p_)
+        for (const auto &line : string_report::lines(*p_, from))
+            log_(line);
 }
 
 void Live::on_heap_guard(uintptr_t site, int kind)

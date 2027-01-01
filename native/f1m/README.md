@@ -81,6 +81,12 @@ controller was overwritten (`core/render_check.hpp`). While a race weekend is on
 2 s and again at each weekend stage change. The first difference is one `render data check: MISMATCH` line in
 `native.log`, and the check ends for that run. `SWOFTY_F1M_RENDER_CHECK=0` (or `off`) leaves it out.
 
+## What string.guard logs
+
+Beside the length of a string it would not copy, `native.log` has the string's data, length and capacity, the callers in
+the exe and the memory from 0x100 bytes before the string to 0x40 after it (`core/string_report.hpp`), for the first four
+of a run.
+
 ## Hooks and UE4SS
 
 UE4SS follows the jump at a hooked `UGameEngine::Tick` and reads the bytes of the address it lands on as an

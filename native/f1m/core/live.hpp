@@ -25,6 +25,7 @@
 #include "looks.hpp"
 #include "looks_guard.hpp"
 #include "render_check.hpp"
+#include "string_report.hpp"
 #include "race_rules.hpp"
 #include "orders.hpp"
 #include "platform.hpp"
@@ -151,7 +152,7 @@ public:
     void on_sql_guard(uintptr_t site);
     // string.guard: the string variant constructor got a source of `num` characters it cannot copy and an empty variant
     // was built instead. May run on any thread.
-    void on_string_guard(int32_t num);
+    void on_string_guard(int32_t num, const StringSource &from = {});
     uint32_t string_guard_repairs() const { return string_repairs_.load(); }
     uint32_t sql_guard_repairs() const { return sql_repairs_.load(); }
     void on_heap_guard(uintptr_t site, int kind);

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "render_check.hpp"
+#include "string_report.hpp"
 
 #include "check.hpp"
 
@@ -234,10 +235,31 @@ void a_pass_is_spread_over_ticks()
     expect(r.mismatches() == 1 && ticks > 4, "the clock bounds a tick and the pass goes on in the next");
 }
 
+void a_junk_string_is_reported_with_its_record_and_callers()
+{
+    Memory m;
+    const uintptr_t record = m.alloc(0x200), source = record + 0x100;
+    m.set(record, uint64_t(0x1122334455667788));
+    m.set(source, uint64_t(0x2088b1313c1c));
+    m.set(source + 8, int32_t(576037461));
+    m.set(source + 12, int32_t(0x3c29));
+    f1m::StringSource from{source, {0x500000, 0x141000, 0x142000}, 0x140000, 0x10000};
+    const auto lines = f1m::string_report::lines(m, from);
+    const auto has = [&](size_t i, const char *what) { return i < lines.size() && lines[i].find(what) != std::string::npos; };
+    expect(has(0, "data 0x2088b1313c1c num 576037461 max 15401"), "the string's three fields are logged");
+    expect(has(0, "called from exe+0x1000 exe+0x2000") && !has(0, "exe+0x3c0000"), "only callers in the exe, as offsets");
+    expect(lines.size() == 6 && has(1, "source-0x100: 1122334455667788") && has(5, "source+0x000: 00002088b1313c1c"),
+           "the bytes from 0x100 before the string to 0x40 after it");
+    m.gone = source;
+    expect(f1m::string_report::lines(m, {source, {}, 0x140000, 0x10000})[0].find("does not read") != std::string::npos,
+           "a source that does not read says so");
+}
+
 } // namespace
 
 int main()
 {
+    a_junk_string_is_reported_with_its_record_and_callers();
     wrong_table_stays_off();
     right_and_absent_pointers_are_quiet();
     first_difference_is_logged_once();
