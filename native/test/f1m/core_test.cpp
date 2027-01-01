@@ -306,7 +306,7 @@ static void table()
 {
     using namespace f1m;
     const auto &defs = capability_defs();
-    expect(defs.size() == 42,
+    expect(defs.size() == 43,
            "forty-three capabilities (std-native 1.0, race.control.release_cards, race.rules.ers_limit, career.import_file, "
            "career.import_in_place, "
            "race.control.no_pause, "

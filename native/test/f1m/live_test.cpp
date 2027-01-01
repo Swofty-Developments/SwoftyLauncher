@@ -406,8 +406,8 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 42,
-           "forty-two capabilities, with race.control.release_cards, race.rules.ers_limit, career.import_file, "
+    expect(capability_defs().size() == 43,
+           "forty-three capabilities, with race.control.release_cards, race.rules.ers_limit, career.import_file, "
            "career.import_in_place, race.control.no_pause, "
            "race.control.practice_drivers, race.control.line_up, race.control.session_setup, "
            "race.control.start_tyres, race.control.practice_setups, race.puppet.writes, "
