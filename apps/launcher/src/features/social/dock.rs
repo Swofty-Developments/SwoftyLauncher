@@ -490,7 +490,7 @@ impl Shell {
             None => self
                 .person_face(
                     "me",
-                    &self.account.display_name().unwrap_or_default(),
+                    &self.player_display_name().unwrap_or_default(),
                     None,
                     48.,
                     p,

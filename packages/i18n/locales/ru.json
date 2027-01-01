@@ -2813,5 +2813,7 @@
   "Some teams may drive a standard car": "Некоторые команды могут выступать на стандартной машине",
   "{addon}: {teams} may drive a standard car because the game has no free car slot; turn off a season you don't need right now to get its own car back.": ["{addon}: {teams} может выступать на стандартной машине, потому что в игре нет свободного слота для машин; отключите ненужный сейчас сезон, чтобы у команды снова была её машина.", "{addon}: {teams} могут выступать на стандартных машинах, потому что в игре нет свободного слота для машин; отключите ненужный сейчас сезон, чтобы у команд снова были их машины.", "{addon}: {teams} могут выступать на стандартных машинах, потому что в игре нет свободного слота для машин; отключите ненужный сейчас сезон, чтобы у команд снова были их машины."],
   "F1 25 is inside OneDrive": "F1 25 находится в OneDrive",
-  "OneDrive can lock the game's files and stop mods from being added or removed. Move F1 25 out of OneDrive, or quit OneDrive while you play.": "OneDrive может блокировать файлы игры и мешать добавлению и удалению модов. Переместите F1 25 из OneDrive или закройте OneDrive на время игры."
+  "OneDrive can lock the game's files and stop mods from being added or removed. Move F1 25 out of OneDrive, or quit OneDrive while you play.": "OneDrive может блокировать файлы игры и мешать добавлению и удалению модов. Переместите F1 25 из OneDrive или закройте OneDrive на время игры.",
+  "In Beta Testing (Supporter+)": "Сейчас в бета-тесте (Supporter+)",
+  "posted {when}": "опубликовано {when}"
 }

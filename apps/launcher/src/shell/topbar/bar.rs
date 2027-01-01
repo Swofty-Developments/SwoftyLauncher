@@ -31,8 +31,7 @@ impl Shell {
         let signed_in = self.signed_in();
         let status = self.account_status();
         let who = self
-            .account
-            .display_name()
+            .player_display_name()
             .map(|n| (fit::letters(&n), fit::letters(&status)));
         let parts = fit::Parts {
             labels: tabs.iter().map(|t| fit::letters(t.label())).collect(),
@@ -50,6 +49,7 @@ impl Shell {
         let units = (layout_width - window_controls_width(window)) / crate::ui::scale::current();
         let step = fit::choose(units, &parts);
         let update_word = fit::update_word(units, &parts);
+        let game_width = fit::game_text_width(units, &parts, step, update_word);
         let current = self.current_tab();
         let focus = self
             .navigation
@@ -145,7 +145,7 @@ impl Shell {
             .items_center()
             .gap(px(fit::GAP))
             .child(self.bell(notices, action_focus(0), p, cx))
-            .child(self.launch_control(step.game_name(), step.status(), update_word, p, cx))
+            .child(self.launch_control(game_width, step.status(), update_word, p, cx))
             .child(send_logs)
             .child(settings)
             .child(self.account_block(step, status, action_focus(2), p, cx));
@@ -342,7 +342,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let open = self.navigation.popover == Some(Popover::Account);
-        let Some(name) = self.account.display_name() else {
+        let Some(name) = self.player_display_name() else {
             let busy = self.account.busy;
             let game_busy = self.game_busy();
             return h_flex()
