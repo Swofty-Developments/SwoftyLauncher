@@ -65,7 +65,7 @@ The table doesn't say which objective each one rules out. Automatic ERS and an E
 | `max_verstappen` | `fastest_laps` | 33 | 5 | 7 | 9 |
 | `max_verstappen` | `championship_wins` | 4 | 5 | 6 | 8 |
 
-The tiers are levels, not counts: a driver with 63 wins has the tiers 6, 8 and 10. Where the count behind a level is stored hasn't been found.
+For most accolades the tiers are levels, not counts: a driver with 63 wins has the tiers 6, 8 and 10. Where the count behind a level is stored hasn't been found. `championship_wins`, `top_3_championship` and `top_5_championship` are different: their `first_tier` is always one above `initial_value`, so these tiers are probably counts. With 4 titles Verstappen has 5, 6 and 8.
 
 For a season of your own, `initial_value` is the field that gives a real driver the wins and poles they had at that time.
 

@@ -12,12 +12,14 @@ For a tree of your own use [Career](/std/systems/career).
 
 ## Four systems
 
-| System | Probably for | Aerodynamics | Chassis | Durability | Engine |
+| System | Used by | Aerodynamics | Chassis | Durability | Engine |
 |---|---|---|---|---|---|
 | `upgrades.2022` | Driver career, 2025 rules | 24 | 23 | 21 | 16 |
 | `upgrades.2026` | Driver career, 2026 rules | 25 | 23 | 18 | 17 |
 | `upgrades.myteam_2025` | My Team, 2025 rules | 24 | 23 | 21 | 16 |
 | `upgrades.myteam_om_xm` | My Team, 2026 rules | 25 | 23 | 18 | 17 |
+
+A career names its system in `championships.Championship.ComUpgrades.upgrades_path`. A driver career takes it from a row of `championships.shared_components.SharedComponents`.
 
 The numbers are the upgrades per department in the tree of one team. The tree `user_defined` of `upgrades.2022` and `upgrades.myteam_2025` has 17 engine upgrades instead of 16. Each system holds one tree per team in `trees.<team>`, with a table `upgrade` per department: `trees.mclaren.engine.upgrade`, for example. `trees.<team>.teams_linked_to` names the teams that use a tree, by season.
 

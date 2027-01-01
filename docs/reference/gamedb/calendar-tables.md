@@ -160,11 +160,11 @@ As an example, the recruitment drive for the corporate staff, `owner_start_recru
 | `requirement` | `not_pre_season` |
 | `in_progress_rewards` | `MediumCorporateGainRateMult` |
 
-`rewards` holds what an activity gives at its end, and `in_progress_rewards` what counts while it runs. `activity_tracks` is probably a bit mask of the lanes an activity takes up in the calendar. A race weekend has 15, so it would block all four.
+`rewards` holds what an activity gives at its end, and `in_progress_rewards` what counts while it runs. `activity_tracks` is probably a bit mask of the parts of the team an activity keeps busy. Going by the labels of the rows, 1 is the owner, 2 engineering, 4 personnel and 8 corporate. A race weekend has 15, so it would block all four.
 
 ## Outcomes
 
-`schedule.activity_outcomes` holds results that an activity can name in `outcome`. For money, `activity_outcome_cash`:
+`schedule.activity_outcomes` holds results that an activity could name in `outcome`. That field is empty in every activity of the game, so these rows don't seem to be in use. For money, `activity_outcome_cash`:
 
 | Row | `cash_facility_values` | `negative_cash_value` |
 |---|---|---|

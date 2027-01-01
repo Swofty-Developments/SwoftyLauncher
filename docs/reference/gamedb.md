@@ -17,14 +17,17 @@
 | Page | Contents |
 |---|---|
 | [Career calendar tables](/reference/gamedb/calendar-tables) | Race dates, season lengths, career seasons and activities, with the stock values |
+| [Career hub tables](/reference/gamedb/career-hub-tables) | Skipped practice, My Team activities, calendar buttons and the questions at the start of a career |
 | [Career money tables](/reference/gamedb/career-money-tables) | Start money, budgets, sponsor and contract money, team renown and driver recognition, with the stock values |
 | [Career start and form tables](/reference/gamedb/career-start-tables) | What a career has on its first day: start upgrades, last season's order, and how form and renown are worked out |
 | [Contract tables](/reference/gamedb/contract-tables) | Offers and counteroffers for drivers and sponsors, what a driver expects of a team, and quick practice, with the stock values |
 | [Driver market tables](/reference/gamedb/driver-market-tables) | Retirements, firings, free drivers, team ratings and secret meetings, with the stock values |
+| [Negotiation and transfer tables](/reference/gamedb/negotiation-tables) | What a driver expects of a team, what the leverage does in the talks, clause penalties, and the firings and retirements of a career from 2026 |
 | [Email and interview tables](/reference/gamedb/email-interview-tables) | Career emails, their moments and conditions, and the interview settings, with the stock values |
 | [Condition tables](/reference/gamedb/condition-tables) | The conditions behind emails, interviews and events, and every kind of game value they can ask for |
 | [Attribute and effect tables](/reference/gamedb/effect-tables) | The attributes a career keeps, and the triggers, mods and effects that change them |
 | [Objective and accolade tables](/reference/gamedb/objective-tables) | Objectives per race length and the career accolades of drivers and teams, with the stock values |
+| [Accolade and recognition tables](/reference/gamedb/accolade-tables) | Milestones of drivers and teams, how a team values its drivers, and the rows a new driver or team needs |
 | [Rivalry tables](/reference/gamedb/rivalry-tables) | When a career rivalry starts, how it grows and when it is won, with the stock values |
 | [Invitational event tables](/reference/gamedb/invitational-tables) | The invitational events of the career: kinds, tracks, time limits and settings, with the stock values |
 
@@ -35,6 +38,7 @@
 | [Team owner tables](/reference/gamedb/owner-tables) | The team owner of My Team: experience, perks, specialisations and background, with the stock values |
 | [Facility tables](/reference/gamedb/facility-tables) | My Team facilities, their workforce, and the prices and running costs of the three-level facilities, with the stock values |
 | [Upgrade tables](/reference/gamedb/upgrade-tables) | Research and development: the cost, time and effect of upgrades per team, rule changes and engine suppliers, with the stock values |
+| [Engine supplier tables](/reference/gamedb/engine-supplier-tables) | How the engine suppliers get better over a career: start ratings, upgrades, delivery dates and rule changes |
 | [Resource point tables](/reference/gamedb/resource-point-tables) | Start points per team, points per practice programme and driver perks, with the stock values |
 | [Department event tables](/reference/gamedb/department-event-tables) | The events of a career team's departments: how often they come, their outcomes and follow-ups |
 | [Specialist tables](/reference/gamedb/specialist-tables) | The six specialists of the career: perks, relationship and the success of the AI drivers, with the stock values |
@@ -49,6 +53,7 @@
 | [Race tables](/reference/gamedb/race-tables) | Penalties, safety car, red flag, damage, breakdowns, pit stops and tyre wear, with the stock values |
 | [Rule profile tables](/reference/gamedb/rule-profile-tables) | Which rules count in practice, qualifying, a race and a formation lap, and the names of all infringements and penalties |
 | [Track setting tables](/reference/gamedb/track-setting-tables) | Laps, fuel, pit stop, tyres and ERS per track, and how the data sets build on each other, with the stock values |
+| [Track facts and history tables](/reference/gamedb/fact-tables) | The facts, lap records, famous corners and times of day of a track, and the texts about teams, drivers and cars in the showroom |
 | [Tyre tables](/reference/gamedb/tyre-tables) | Tyre ranges, compounds per track, sets per session, required tyres and stops, with the stock values |
 | [Pit lane and pit crew tables](/reference/gamedb/pit-tables) | How cars drive in and out of their pit box on each track, and how the pit crew works, with the stock values |
 | [Damage and mistake tables](/reference/gamedb/damage-tables) | Damage levels, garage repairs, and the spins, lock-ups and faults of the AI per track, with the stock values |
@@ -59,6 +64,7 @@
 | Page | Contents |
 |---|---|
 | [Grid tables](/reference/gamedb/entrant-tables) | The line-ups of the game: how many cars, which drivers, and which line-up belongs to which mode |
+| [Driver gear and garage tables](/reference/gamedb/driver-gear-tables) | What a driver in a line-up wears, which kit the team has, the garage order, and the body and animations that go with it |
 | [Vehicle and engine tables](/reference/gamedb/vehicle-tables) | The cars of the game as rows: class, tier, engine, package and equal performance car, the F2 teams, and the rev lights of every engine |
 | [Driver and AI tables](/reference/gamedb/driver-ai-tables) | Ratings, how they become driving, AI form in a race, practice runs and assists, with the stock values |
 | [AI behaviour tables](/reference/gamedb/ai-behaviour-tables) | How an AI car overtakes, defends, uses its battery, starts a race and makes mistakes |
