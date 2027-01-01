@@ -157,8 +157,8 @@
 [myteam] vehicle keep %s%s%s%s
 
 [log career/podium_nationality_guard.cpp]
-[podium] nationality guard off: %s is not the code it reads
 [podium] nationality guard: %s%s
+[podium] nationality guard off: %s is not the code it reads
 
 [log career/resume_gate_guard.cpp]
 [career] resume gate: %s
