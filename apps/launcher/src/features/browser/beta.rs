@@ -5,7 +5,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::game::GameId;
-use swofty_core::online::server::support::{Preview, format_date};
+use swofty_core::online::server::support::Preview;
 use swofty_i18n::{tr, trf};
 
 use super::featured::{arrows, rail_card};
@@ -13,6 +13,7 @@ use super::tiles::colored_head;
 use super::*;
 use crate::features::store::{PLUS_NAME, web_link};
 use crate::shell::{Page, Shell};
+use crate::ui::format;
 use crate::ui::kit::{Btn, Look};
 use crate::ui::scale::{font_px, line_px, px};
 use crate::ui::theme::Palette;
@@ -116,7 +117,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let author = x.author.as_deref().map(str::trim).filter(|a| !a.is_empty());
-        let posted = x.posted.map(|at| format_date(&serde_json::Value::from(at)));
+        let posted = x.posted.map(|at| format::ago_since(at as f64));
         let (to_donate, link) = match way(plus, x.link.as_deref()) {
             Way::Donate => (true, None),
             Way::Discord(url) => (false, Some(url)),
@@ -196,7 +197,7 @@ impl Shell {
                         div()
                             .text_size(font_px(13.))
                             .text_color(p.text_placeholder)
-                            .children(posted.map(|date| trf!("posted {date}", date = date))),
+                            .children(posted.map(|when| trf!("posted {when}", when = when))),
                     )
                     .children(link.map(|link| div().ml_auto().child(link))),
             )

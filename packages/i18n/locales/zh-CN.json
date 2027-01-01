@@ -2813,5 +2813,5 @@
   "F1 25 is inside OneDrive": "F1 25 位于 OneDrive 中",
   "OneDrive can lock the game's files and stop mods from being added or removed. Move F1 25 out of OneDrive, or quit OneDrive while you play.": "OneDrive 可能会锁定游戏文件，导致无法添加或移除模组。请将 F1 25 移出 OneDrive，或在游戏时退出 OneDrive。",
   "In Beta Testing (Supporter+)": "Beta 测试中（Supporter+）",
-  "posted {date}": "发布于 {date}"
+  "posted {when}": "{when}发布"
 }

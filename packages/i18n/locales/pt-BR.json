@@ -2856,5 +2856,5 @@
   "F1 25 is inside OneDrive": "O F1 25 está dentro do OneDrive",
   "OneDrive can lock the game's files and stop mods from being added or removed. Move F1 25 out of OneDrive, or quit OneDrive while you play.": "O OneDrive pode bloquear os arquivos do jogo e impedir que mods sejam adicionados ou removidos. Mova o F1 25 para fora do OneDrive ou feche o OneDrive enquanto joga.",
   "In Beta Testing (Supporter+)": "Em teste beta (Supporter+)",
-  "posted {date}": "publicado em {date}"
+  "posted {when}": "publicado {when}"
 }
