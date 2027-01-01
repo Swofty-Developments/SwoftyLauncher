@@ -36,7 +36,18 @@
   ],
   "used_by": []
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-02",
+   "verifier": "ae88ee684a77230b6",
+   "kind": "global",
+   "item": "site_Render_MainViewParamsCall",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone 0x140157d90-0x140158a63;xref:0x140158168,0x1401583d0",
+   "notes": "gh:ae88ee684a77230b6 Derived blind from the exe before opening the record (note mp7/notes/verify-camera-view-ae88.md); KB and 26566308 instruction text identical. Agrees with the site, the per-view loop, rcx = camera%u_pr view object, the two description sources and the two 4x4 writes at +0x80 and +0xc0. Not confirmed: that this is the main view; what renders with camera%u_pr was not found, so the MainView part of the name is not covered."
+  }
+ ],
  "proofs": [
   {
    "by": "vogtmarcel07-cloud",
@@ -75,6 +86,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "000986b1f241911cd1a087b292ab2afec91087f3cc72381023907dc13298da90"
+  },
+  {
+   "by": "ae88ee684a77230b6",
+   "date": "2027-01-02",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1401583d0",
+    "target": "0x1401583d0"
+   },
+   "sigcheck": "passed",
+   "digest": "0956198cbfadb527da46b2b64d5c2bc3a002bacf5b2759c8bf83bed5e2458f45"
   }
  ]
 }
