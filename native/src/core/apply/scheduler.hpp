@@ -58,6 +58,8 @@ public:
     Totals career_season(int year, int index);
     // The year of a career loaded in a season that already started: the context takes it, no applier runs.
     bool career_dated(int year, int index);
+    // The career's year and the season index it was given with; false while no year is known.
+    bool career_year(int &year, int &index) const;
     Totals career_unloaded();
     Totals content_picked(const std::string &entrant_list);
     Totals content_picked(const std::string &entrant_list, const std::string &mode);

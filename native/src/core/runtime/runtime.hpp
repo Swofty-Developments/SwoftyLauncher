@@ -255,6 +255,9 @@ namespace standings_recount {
 enum class Rules;
 }
 standings_recount::Rules era_career_standings_rebuild(const char *what, bool season_changed = false);
+// Runs a season's standings rebuild (`rebuild`(arg)); a finished season of the career with box points of its own counts
+// with them, and the setup mode gets the current ones back. `season` and `current` are indexes into the championship.
+void era_career_season_points(size_t season, size_t current, void (*rebuild)(void *), void *arg);
 // Whether the loaded career's season points are in its setup mode now; never for an online career.
 bool era_career_points_in();
 // Whether the last career rules written held points: one load, for a check every frame.

@@ -1,0 +1,68 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <utility>
+#include <vector>
+
+// A career's finished seasons counted with their own points, without the game (career_rules.cpp). The game keeps the
+// results and not the totals: a championship standings rebuild counts every season again, each with whatever the
+// career's current setup mode names then, so the finished season's preset goes in for its rebuild alone.
+
+namespace era_picker::season_points {
+
+// The year of season `season` of a championship whose current season is `current`, from a year known together with its
+// season index (the apply scheduler's). 0 for the current season and later ones, and while no year is known.
+inline int finished_year(int year, int year_index, size_t season, size_t current)
+{
+    if (!year || year_index < 0 || season >= current)
+        return 0;
+    return year - year_index + static_cast<int>(season);
+}
+
+class Swaps {
+public:
+    bool swap(uint64_t *slot, uint64_t value)
+    {
+        if (*slot == value)
+            return false;
+        held_.emplace_back(slot, *slot);
+        *slot = value;
+        return true;
+    }
+
+    void restore()
+    {
+        for (size_t i = held_.size(); i-- > 0;)
+            *held_[i].first = held_[i].second;
+        held_.clear();
+    }
+
+    size_t size() const { return held_.size(); }
+
+private:
+    std::vector<std::pair<uint64_t *, uint64_t>> held_;
+};
+
+using Call = void (*)(void *);
+
+// Runs `call`, then `restore`, also when `call` throws.
+inline void restoring(Call call, void *arg, Call restore, void *held)
+{
+#ifdef _WIN32
+    __try {
+        call(arg);
+    } __finally {
+        restore(held);
+    }
+#else
+    struct Restore {
+        Call run;
+        void *held;
+        ~Restore() { run(held); }
+    } after{restore, held};
+    call(arg);
+#endif
+}
+
+}
