@@ -654,9 +654,12 @@ std::string career_past_team_name(uint32_t season, uint32_t team_key)
     ctx.has_year = true;
     static std::mutex lock;
     static std::map<std::pair<std::string, int>, reg::Value> seasons;
-    std::lock_guard<std::mutex> hold(lock);
-    reg::Value &found = seasons[{group, year}];
-    if (!found.is_object())
+    reg::Value found;
+    {
+        std::lock_guard<std::mutex> hold(lock);
+        found = seasons[{group, year}];
+    }
+    if (!found.is_object()) {
         for (auto &id : st.list("career.season", "")) {
             reg::Record r = st.get_live("career.season", id, ctx);
             if (r.status != reg::Status::ok || r.value["data_group"].as_string() != group || !r.value["year"].is_int() ||
@@ -665,6 +668,9 @@ std::string career_past_team_name(uint32_t season, uint32_t team_key)
             found = r.value;
             break;
         }
+        std::lock_guard<std::mutex> hold(lock);
+        seasons[{group, year}] = found;
+    }
     return season_names::name_of(found, slot, [&](const std::string &id) {
         reg::Record r = st.get_live("team.identity", id, ctx);
         return r.status == reg::Status::ok ? r.value : reg::Value();

@@ -48,11 +48,12 @@ int main()
     check(sn::slot_of(200u << 16, slots) == 0, "a team outside the table");
     check(sn::slot_of(169u << 16, {}) == 0, "a career with no slot table");
 
-    check(sn::past(false, 0, 1), "an earlier season");
-    check(!sn::past(true, 0, 1), "a row the game builds for the current season");
-    check(!sn::past(false, 1, 1), "the current season");
-    check(!sn::past(false, 2, 1), "a season not reached");
-    check(!sn::past(false, 0, 0xffffffffu), "a current season that cannot be one");
+    check(sn::past(false, false, 0, 1), "an earlier season");
+    check(!sn::past(true, false, 0, 1), "a row the game builds for the current season");
+    check(!sn::past(false, true, 0, 1), "a row the game writes no team name for");
+    check(!sn::past(false, false, 1, 1), "the current season");
+    check(!sn::past(false, false, 2, 1), "a season not reached");
+    check(!sn::past(false, false, 0, 0xffffffffu), "a current season that cannot be one");
 
     Value teams = Value::array();
     teams.push_back(team(1, "pack/old_one|game/mercedes|constructor/old_one?"));

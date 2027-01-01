@@ -17,9 +17,10 @@ using swofty::json::Value;
 
 constexpr uint32_t MOST_SEASONS = 128;
 
-inline bool past(bool shows_current_season, uint32_t season, uint32_t current)
+// Whether a row is one whose name may be replaced: an earlier season's, for which the game writes a team name.
+inline bool past(bool shows_current_season, bool writes_no_name, uint32_t season, uint32_t current)
 {
-    return !shows_current_season && season < current && current < MOST_SEASONS;
+    return !shows_current_season && !writes_no_name && season < current && current < MOST_SEASONS;
 }
 
 // The career slot, from 1, of a team key: a database team's (kind 0) stat id in the data group's slot table

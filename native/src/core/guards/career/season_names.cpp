@@ -14,6 +14,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <set>
 #include <string>
 
@@ -83,7 +84,9 @@ void show_name(uintptr_t node, uint32_t season)
     if (name.empty())
         return;
     frontend::vm::set_string(*swofty::game::g_Vm_Registry, reinterpret_cast<void *>(node), "team", name.c_str());
+    static std::mutex lock;
     static std::set<std::string> said;
+    std::lock_guard<std::mutex> hold(lock);
     if (said.insert(std::to_string(season) + " " + name).second)
         swofty::log("[career] season names: season %u's rows show %s", season + 1, name.c_str());
 }
@@ -92,7 +95,7 @@ uintptr_t nub_hook(uintptr_t out, uintptr_t node, uintptr_t entrant, uintptr_t e
                    uintptr_t season, uintptr_t flag)
 {
     const uint32_t index = static_cast<uint32_t>(season);
-    watching = sn::past((shows_current & 0xff) != 0, index, current_season(entity));
+    watching = sn::past((shows_current & 0xff) != 0, (flag & 0xff) != 0, index, current_season(entity));
     team_key = 0;
     const uintptr_t r = h_nub.call<uintptr_t>(out, node, entrant, entity, extra, shows_current, season, flag);
     if (watching && team_key)
