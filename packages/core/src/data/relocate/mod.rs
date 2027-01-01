@@ -956,7 +956,13 @@ impl Pending {
 /// How many of the missing names the log gives.
 const NAMED: usize = 5;
 /// The folders whose files are the player's own, in the data folder and in each game's folder in it.
-const KEPT_FILES: [&str; 4] = ["profiles", "saves", "careers", "career-backups"];
+const KEPT_FILES: [&str; 5] = [
+    "profiles",
+    "saves",
+    "careers",
+    "career-backups",
+    crate::games::f1_25::saves::vault::DIR,
+];
 
 /// What of the player's `old` has that `new` doesn't, by name: config.json, every add-on folder, and every profile and
 /// save file at any depth. Contents aren't compared, since playing changes them. An error when either side can't be
@@ -1007,6 +1013,18 @@ fn children(folder: &Path) -> io::Result<BTreeSet<OsString>> {
     }
 }
 
+/// What the names of the folders an install, update or removal works in start with. A start finishes or deletes the
+/// ones left behind, so a move's new folder may well lack them.
+const SWAPS: [&str; 7] = [
+    crate::store::swap::OLD_PREFIX,
+    crate::store::swap::STAGING_PREFIX,
+    crate::store::swap::SCRATCH_PREFIX,
+    crate::games::store::folders::LEGACY,
+    crate::games::store::folders::REMOVED,
+    crate::games::store::folders::STAGING,
+    crate::games::store::folders::UNPACK,
+];
+
 /// The add-on folders of the data or game folder `base`, each of which can be listed. An older launcher's add-ons are
 /// in `mods`, which this one moves to `addons`.
 fn addon_folders(base: &Path) -> io::Result<BTreeSet<OsString>> {
@@ -1014,6 +1032,12 @@ fn addon_folders(base: &Path) -> io::Result<BTreeSet<OsString>> {
     for folder in ["addons", "mods"] {
         let folder = base.join(folder);
         for name in children(&folder)? {
+            if SWAPS
+                .iter()
+                .any(|p| name.as_encoded_bytes().starts_with(p.as_bytes()))
+            {
+                continue;
+            }
             let path = folder.join(&name);
             let kind = std::fs::symlink_metadata(&path)
                 .map_err(|e| named(&path, e))?

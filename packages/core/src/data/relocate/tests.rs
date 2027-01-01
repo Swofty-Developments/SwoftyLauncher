@@ -1318,6 +1318,35 @@ fn the_old_folder_stays_while_a_file_cannot_be_read_or_listed() {
 }
 
 #[test]
+fn folders_a_swap_left_do_not_keep_the_old_folder() {
+    let (default, _, old) = switched_move("delete-swap-folders");
+    for folder in [
+        "addons/.old-a.mine-7-0",
+        "addons/.installing-a.mine",
+        "addons/.importing-7-0",
+        "games/f1_manager_24/addons/.staging-a.other",
+        "games/f1_manager_24/addons/.gone-a.other-7-1",
+        "games/overcooked_2/addons/.unpack-7-0",
+    ] {
+        write(&old.join(folder).join("swofty.json"), "{}");
+    }
+    assert_eq!(finish_delete(&default), Some(None));
+    assert!(!old.exists());
+}
+
+#[test]
+fn the_old_folder_stays_while_the_new_one_lacks_a_career_snapshot() {
+    let (default, to, old) = switched_move("delete-career-vault");
+    let snapshot = "career-vault/steam-1/snapshots/one.json";
+    write(&old.join(snapshot), "{}");
+    kept(&default, &old);
+    logged(&default, "career-vault");
+    write(&to.join(snapshot), "{}");
+    assert_eq!(finish_delete(&default), Some(None));
+    assert!(!old.exists());
+}
+
+#[test]
 fn a_later_move_notes_the_old_folder_that_was_still_waiting() {
     let (default, to, old) = switched_move("delete-replaced-record");
     let again = to.with_file_name("Again");
