@@ -1471,3 +1471,49 @@ fn missing_games_own_data_is_not_called_a_season_pack() {
     let why = left(2025, 2026, None);
     assert!(why.starts_with("the 2026 season pack is not built"), "{why}");
 }
+
+#[test]
+fn an_end_year_saved_as_a_decimal_still_ends_the_career_there() {
+    for (end, season, due) in [
+        (json!("2025.0"), 2025, true),
+        (json!("2025.0"), 2026, false),
+        (json!(2023.0), 2024, false),
+    ] {
+        let c = career(2022, season, false);
+        let marker = json!({ "start": 2022, "settings": { "end_year": end }, "applied": 2022 });
+        c.execute(
+            "UPDATE Swofty_Career SET Value = ?1 WHERE Key = ?2",
+            rusqlite::params![marker.to_string(), ROW],
+        )
+        .unwrap();
+        assert_eq!(
+            matches!(look(&c).unwrap(), Look::Due(_)),
+            due,
+            "{end} in {season}"
+        );
+    }
+}
+
+#[test]
+fn a_new_career_snapshots_options_the_addon_declares_as_records() {
+    let d = Dir::new("option-records");
+    std::fs::create_dir_all(d.0.join("registry")).unwrap();
+    std::fs::write(
+        d.0.join("registry/options.json"),
+        json!({ "records": [
+            { "registry": "option", "key": "progressive", "data": { "type": "toggle", "default": true } },
+            { "registry": "option", "key": "end_year", "data": { "type": "slider", "default": 2026 } },
+            { "registry": "option", "key": "market", "data": { "default": "game" } }
+        ] })
+        .to_string(),
+    )
+    .unwrap();
+    let mut declared = addon(&[("market", "real")], &[]);
+    declared.dir = d.0.clone();
+    declared.saved.insert("end_year".into(), json!(2025.0));
+    let marker = snapshot(&declared, 2022).unwrap();
+    assert_eq!(
+        marker["settings"],
+        json!({ "progressive": "true", "end_year": "2025.0", "market": "real" })
+    );
+}

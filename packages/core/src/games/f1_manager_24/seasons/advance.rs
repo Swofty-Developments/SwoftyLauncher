@@ -8,6 +8,7 @@ use serde_json::{Map, Value, json};
 use super::shift::{JUNIOR_TRIGGERS, columns, exists, fk_violations, one, sql, tables};
 use super::start::refresh;
 use super::{custom_team, dates, figures, juniors};
+use crate::games::f1_manager_24::addons::option_records;
 use crate::games::f1_manager_24::build::addons::{Folder, OnAddon, Source};
 use crate::games::f1_manager_24::build::{self, careers::TABLE as MARKER};
 use crate::games::f1_manager_24::career::db::{Db, quote};
@@ -70,11 +71,13 @@ fn row(conn: &Connection, key: &str) -> Result<Option<String>> {
 }
 
 fn year_setting(settings: &Map<String, Value>, key: &str) -> Option<i64> {
-    match settings.get(key)? {
-        Value::String(s) => s.parse().ok(),
-        Value::Number(n) => n.as_i64(),
-        _ => None,
-    }
+    // A slider's value is saved as a decimal, `2025.0`.
+    let year = match settings.get(key)? {
+        Value::String(s) => s.parse::<f64>().ok()?,
+        Value::Number(n) => n.as_f64()?,
+        _ => return None,
+    };
+    (year.fract() == 0.0).then_some(year as i64)
 }
 
 pub fn look(conn: &Connection) -> Result<Look> {
@@ -542,7 +545,13 @@ pub fn built_packs(root: &Path) -> impl Fn(i64) -> Option<PathBuf> {
 }
 
 pub fn snapshot(addon: &OnAddon, start: i64) -> Option<Value> {
-    if addon.id != ADDON || !matches!(addon.option(OPTION).as_deref(), Some("true" | "on")) {
+    if addon.id != ADDON {
+        return None;
+    }
+    // The options the add-on page lists: the manifest's, then the addon's own `option` records.
+    let mut addon = addon.clone();
+    addon.option_list.extend(option_records(&addon.dir));
+    if !matches!(addon.option(OPTION).as_deref(), Some("true" | "on")) {
         return None;
     }
     let settings: Map<String, Value> = addon
