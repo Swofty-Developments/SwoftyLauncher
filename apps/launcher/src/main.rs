@@ -140,7 +140,6 @@ impl Launcher {
                     s.restore_console(window, cx);
                     s.run_startup(window, cx);
                     s.show_data_move_result(window, cx);
-                    s.finish_data_move_delete(window, cx);
                     s.scan_for_lost_data(window, cx);
                     s.start_ui_mode(window, cx);
                 });

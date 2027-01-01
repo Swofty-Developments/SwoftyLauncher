@@ -1,3 +1,4 @@
+use crate::dialogs::data_move::delete_old_copy;
 use crate::dialogs::game_edited::Edited;
 use crate::features::browser::Browser;
 use crate::features::multiplayer::kept_line;
@@ -453,22 +454,27 @@ impl Shell {
     ) {
         let stale = store.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let stuck = cx
+            let (old_copy, stuck) = cx
                 .background_executor()
                 .spawn(async move {
+                    // Before anything below records or prunes saves, which would read as files missing from a move.
+                    let old_copy = delete_old_copy();
                     let stuck = restore_unfinished(&stale);
                     game::vault_at_start(&stale);
                     swofty_core::games::f1_manager_24::tracks::careers::remove_leftovers(&stale.root);
                     if clear_old_session_logs {
                         crate::features::settings::clear_logs_at_start(&stale.root);
                     }
-                    stuck
+                    (old_copy, stuck)
                 })
                 .await;
-            let Some((why, folder_moved)) = stuck else {
-                return;
-            };
             this.update_in(cx, |s, window, cx| {
+                if let Some((to, old)) = old_copy {
+                    s.say_old_copy_left(to, old, window, cx);
+                }
+                let Some((why, folder_moved)) = stuck else {
+                    return;
+                };
                 // A Play pressed in the meantime restores the game folder itself.
                 if s.launching.launch.is_none() && s.launching.game_edited.is_none() {
                     s.launching.game_edited = Some(Edited::Unfinished { why, folder_moved });
@@ -705,5 +711,22 @@ fn restore_unfinished(store: &Store) -> Option<(String, bool)> {
             note(&format!("could not restore after an unfinished session: {e}"));
             swofty_core::game_folder::recovery::session_left_open(&store.root).then_some((e, false))
         }
+    }
+}
+
+#[cfg(test)]
+mod start_order_tests {
+    /// Saves pruned or recorded before the comparison would keep a moved folder's old copy for ever.
+    #[test]
+    fn a_start_deletes_a_moved_folders_old_copy_before_it_touches_the_saves() {
+        let source = include_str!("startup.rs");
+        let task = &source[source.find("fn recover_in_background(").unwrap()..];
+        let at = |what: &str| {
+            task.find(what)
+                .unwrap_or_else(|| panic!("{what} is not in the task"))
+        };
+        let delete = at("delete_old_copy();");
+        assert!(delete < at("restore_unfinished(&stale)"));
+        assert!(delete < at("game::vault_at_start(&stale)"));
     }
 }
