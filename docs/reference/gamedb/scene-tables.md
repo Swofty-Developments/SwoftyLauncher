@@ -70,7 +70,7 @@ Every other person needs a model of their own. Not every scene has to show the b
 | `champagne_Seq` | `champagne_seq01`, `champagne_seq02` |
 | `flyover_Seq` | `flyover_seq01`, `flyover_seq02` |
 
-A selection is a row of `random_asset_group_selections`. `track_specific_asset_groups` can give a track a scene of its own. The stock game does that for Monaco only.
+A selection is a row of `animation.random_asset_group_selections.randomAssetGroupSelection`. `animation.track_specific_asset_groups.trackSpecificAssetGroups` can give a track a scene of its own. The stock game does that for Monaco only.
 
 ## What a scene loads
 
@@ -112,6 +112,8 @@ A selection is a row of `random_asset_group_selections`. `track_specific_asset_g
 | `uses_hans_device` | `True` | `False` |
 | `uses_tyre_warmers` | `False` | `True` |
 | `vehicle_packages` | `f2_2024,f2_2025,f2_2023` | `f1_classic` |
+
+The F1 cars have no row here. For a car of your own with an open cockpit, add a row with your package in `vehicle_packages` and `able_to_hide_incar_bodies` set to `False`. Without it, AI drivers were only a helmet and gloves, and with it they had a body (seen in game). [AI drivers without a body](/reference/mods/car-model-faults#ai-drivers-without-a-body) has the operation.
 
 ## Example
 

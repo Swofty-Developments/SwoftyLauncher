@@ -12,15 +12,14 @@ The tables hold keys, not text. A key such as `lng_hint_settings_001_body` is a 
 
 ## Hints
 
-`player_hints.hint` has 222 hints for the loading screens, without those for the online modes. A hint has a `title` and a `body`, and says where it can come up:
+`player_hints.hint` has 222 hints for the loading screens that matter here. Hints for other modes are left out. A hint has a `title` and a `body`, and says where it can come up:
 
 | Field | What it limits |
 |---|---|
 | `game_mode_setup` | The setup modes |
 | `game_mode_championship` | The careers and the Grand Prix mode |
-| `championships`, `championship_events` | The championships |
+| `championships`, `championship_events` | The championships. `championships` is empty in every hint |
 | `game_mode`, `game_mode_time_trial` | Other modes |
-| `meta_mode_must_be_active` | A mode such as the 2026 season |
 
 By the first part of the label:
 
@@ -37,7 +36,7 @@ A setup mode of your own isn't in any of these lists, so the hints for `f1` prob
 
 ## Tutorials
 
-`tutorials.tutorial` has 105 tutorials with 240 slides in `tutorialSlide`. A slide has a `title`, a `description`, a picture (`image`) and a voice line (`audio`). `show_in_tutorial_screen` and `tutorial_screen_order` put a tutorial in the list of the career's laptop.
+`tutorials.tutorial` has 105 tutorials with 240 slides in `tutorialSlide`. A slide has a `title` and a `description`. 52 slides name a picture (`image`) and 20 a voice line (`audio`). `show_in_tutorial_screen` and `tutorial_screen_order` put a tutorial in the list of the career's laptop.
 
 `tutorial_steps.tutorialSteppedCollection.tutorialStepped` holds the guided tours, in which the game explains a screen step by step:
 
@@ -52,7 +51,7 @@ A setup mode of your own isn't in any of these lists, so the hints for `f1` prob
 | `Flashbacks` | 5 |
 | `None` | 1 |
 
-A tour starts when all of its `tutorial_triggers` are true. The triggers are in `tutorial_steps.triggers.tutorialTrigger`.
+A tour probably starts when its `tutorial_triggers` are true. The triggers are in `tutorial_steps.triggers.tutorialTrigger`.
 
 ## Help pages
 
@@ -67,7 +66,7 @@ A tour starts when all of its `tutorial_triggers` are true. The triggers are in 
 
 `track_trivia.TrackTriviaTrack` has a row for 32 tracks, with 218 facts in `TrackTriviaTrivia`. The labels say what a fact is about: `TrackTrivia_…` the track and `CountryTrivia_…` the country.
 
-A track of your own needs a row with its code in `track`. Without one it has no facts.
+A track of your own needs a row with its code in `track`. Without one it probably has no facts.
 
 ## Example
 

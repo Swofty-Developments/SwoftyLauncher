@@ -87,9 +87,9 @@ The game keeps the `stat_id` of a setup mode in 0 to 31. More on that is in [Sta
 | `f1_custom_team_2026` | 2 | `season_2026` | 102 |
 | `f1_2026_driver_pool` | 17 | `season_2026` | 103 |
 
-Line-ups of the online modes are left out here, in both tables.
+Setup modes and line-ups of other modes are left out here, in both tables.
 
-A row with 0 seats takes them from the line-ups in `entrant_list_references`, as the careers do. `…_driver_pool` and `…_reserve_drivers` are drivers without a seat.
+A row with 0 seats takes them from the line-ups in `entrant_list_references`, as the careers do. `…_driver_pool` and `…_reserve_drivers` are drivers without a seat, apart from the two of `konnersport` in `f1_2025_driver_pool` and the two of `zenith_25` in `f1_career_2025_driver_pool`, who have a car.
 
 | Field | What it says |
 |---|---|
@@ -105,7 +105,7 @@ A row with 0 seats takes them from the line-ups in `entrant_list_references`, as
 |---|---|
 | `driver`, `team`, `vehicle` | Rows of `entrants.drivers`, `entrants.teams` and `entrants.vehicles` |
 | `car_number` | The number, 255 for none of its own |
-| `team_position` | The place in the team: 0 or 1 in most rows, -1 in others |
+| `team_position` | The place in the team: 0 or 1 in most rows, 2 or 3 for the reserve drivers, -1 in others |
 | `driver_customisation` | Helmet, suit and gloves |
 | `vehicle_customisation` | The livery |
 | `entrant_reference` | A row of `entrants.entrant_lists.entrants` that fills the empty fields |

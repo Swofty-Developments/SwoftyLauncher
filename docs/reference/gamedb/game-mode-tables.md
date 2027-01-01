@@ -12,7 +12,7 @@ For a mode of your own use [Sessions](/std/systems/sessions). It adds the rows a
 
 ## Setup modes
 
-A setup mode is the set of rules a weekend runs under. `game_setup.game_setup_modes.game_setup_mode` has a row per mode, such as `f1_26`, `f1`, `classic`, `f2`, `f1_beta`, `multiclass` and `solo_battle`. Rows for the online modes are left out on this page.
+A setup mode is the set of rules a weekend runs under. `game_setup.game_setup_modes.game_setup_mode` has a row per mode, such as `f1_26`, `f1`, `classic`, `f2`, `f1_beta`, `multiclass` and `solo_battle`. The table has more rows, which are left out on this page.
 
 Many of the fields are switches. This table shows where the stock value differs between the modes:
 
@@ -51,7 +51,7 @@ More fields that a new mode has to get right:
 | `race_length_for_strategy` | A race length for the strategy: `35_percent` in `f2`, `25_percent` in all others |
 | `stat_id` | The number of the mode. At most 31, see [Database operations](/reference/ops/database) |
 
-`tyre_regulations` holds a list of race lengths per race of the weekend. By the names these are the races with the rule on two dry compounds. In `f1` they are:
+`tyre_regulations` holds a list of race lengths per race of the weekend. By the names these are probably the race lengths at which the tyre rule counts. In `f1` they are:
 
 | Field | Value |
 |---|---|

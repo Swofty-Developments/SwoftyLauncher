@@ -81,7 +81,7 @@ A track is a row `TrackData` of a set, with a table per topic. From the set `f1`
 
 | Column | Field |
 |---|---|
-| Laps | `TrackGeneralData.number_of_laps`, three numbers that are the same on most tracks |
+| Laps | `TrackGeneralData.number_of_laps`, three numbers, all the same in this set. The sprint sets and the F2 sets have different ones |
 | Fuel per lap | `TrackGeneralData.fuel_burn_per_lap`, in kg |
 | Fuel | `TrackFuelSettings.RaceFuelSettings.percent_100` and so on, in kg |
 | Pit speed limit | `TrackPitData.pitSpeedLimit`, in km/h |
@@ -91,7 +91,7 @@ A track is a row `TrackData` of a set, with a table per topic. From the set `f1`
 
 ## Tyres in 2025
 
-`TyreData` of the set `f1_2025`: the three compounds, and how often the AI picks another preset, in percent:
+`TyreData` of the set `f1_2025`: the three compounds, and how often another preset is picked, probably by the AI and in percent:
 
 | Track | Harder | Medium | Softer | `chance_of_using_harder_preset` | `chance_of_using_softer_preset` |
 |---|---|---|---|---|---|
@@ -127,7 +127,7 @@ A track is a row `TrackData` of a set, with a table per topic. From the set `f1`
 | `zandvoort_reverse` | C2 | C3 | C4 | 23 | 45 |
 | `madrid` | C3 | C4 | C5 | 35 | 25 |
 
-More fields are `mandatory_tyres`, `number_of_wet_tyres`, `number_of_intermediate_tyres` and `enforce_pitstops_in_wet_weather`. A table `MandatoryPitstopsOverride` inside the row sets a number of stops that a race needs (`required_pitstops`).
+More fields are `mandatory_tyres`, `number_of_wet_tyres`, `number_of_intermediate_tyres` and `enforce_pitstops_in_wet_weather`. A table `MandatoryPitstopsOverride` inside the `TyreData` row sets a number of stops that a race needs (`required_pitstops`).
 
 ## Facts and ERS per track
 

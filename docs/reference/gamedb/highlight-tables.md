@@ -27,7 +27,7 @@ None of these values has been changed in game yet. A row counts for the whole ga
 
 ## How interesting a moment is
 
-A moment has a value, and the highest values probably make it into the highlights. For damage:
+A moment has a value, and the highest values probably make it into the highlights. For damage it is in `replay.highlights.ShotMonitors.HighlightShotMonitor_Event.InterestValueDamage`:
 
 | Row | `carToCarCollisionInterest` | `carToWorldCollisionInterest` | `rivalMultiplier` |
 |---|---|---|---|
@@ -36,9 +36,9 @@ A moment has a value, and the highest values probably make it into the highlight
 | `CarDamageHeavy` | 2.1 | 1.95 | 2 |
 | `SecondaryDamage` | 5 | 3 | 1 |
 
-An overtake by the player has 1 (`playerOvertakeInterestValue`), one against the player 0.5 (`overtakePlayerInterestValue`). A chase needs a gap below `chaseDelta` 1 for `chaseDuration` 3 seconds.
+In `replay.highlights.ShotMonitors.HighlightShotMonitor_Event.InterestValueOvertake` an overtake by the player has 1 (`playerOvertakeInterestValue`), one against the player 0.5 (`overtakePlayerInterestValue`). In `replay.highlights.ShotMonitors.HighlightShotMonitor_Event.ChaseProperties` a chase needs a gap below `chaseDelta` 1 for `chaseDuration` 3 seconds.
 
-`rivalMultiplier` counts for a moment with the player's rival. `raceProgressMultiplier` is a curve over the race, which makes the end more interesting. Its format is in [File format](/reference/gamedb/format).
+`rivalMultiplier` counts for a moment with the player's rival. `raceProgressMultiplier` is a curve over the race. In the stock rows it is about 1 at the start and at the end, and at most about 1.2 in between. Its format is in [File format](/reference/gamedb/format).
 
 ## How many of a kind
 

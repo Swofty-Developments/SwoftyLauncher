@@ -176,5 +176,5 @@ Never remove a row: the game reads them all and [crashes on a missing key](/refe
 
 - [Contract tables](/reference/gamedb/contract-tables) for the offers and counteroffers.
 - [Driver market tables](/reference/gamedb/driver-market-tables) for the careers that start in 2025.
-- [Career money tables](/reference/gamedb/career-money-tables) for salaries, clauses and recognition.
+- [Career money tables](/reference/gamedb/career-money-tables) for the targets of the clauses and recognition.
 - [Key schema](/reference/gamedb/schema) for the fields of the main tables, and `re/db/db_keys.tsv` for the code that reads a key.

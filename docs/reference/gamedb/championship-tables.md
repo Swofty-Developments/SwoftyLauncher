@@ -34,7 +34,7 @@ For a championship of your own use [Career](/std/systems/career).
 
 ## Careers
 
-`championships.Championship` has a row per career and story. `event_list` is its calendar, `game_setup_modes` the setup modes it can use. Rows for the online modes are left out here:
+`championships.Championship` has a row per career and story. `event_list` is its calendar, `game_setup_modes` the setup modes it can use. Rows for other modes are left out here:
 
 | Row | `statId` | `event_list` | `game_setup_modes` |
 |---|---|---|---|
@@ -55,7 +55,7 @@ For a championship of your own use [Career](/std/systems/career).
 | `F1_myteam_career_26` | 26 | `F1_career_26` | `f1_26` |
 | `F1_driver_career_26` | 27 | `F1_career_26` | `f1_26` |
 
-`statId` names the row in a save. Never change it, and give a row of your own a number that no other row has.
+`statId` probably names the row in a save. Never change it, and give a row of your own a number that no other row has.
 
 A career has a table `ComCareerSetup` inside its row, with the drivers, the cars and the team it offers:
 
@@ -73,7 +73,7 @@ A career has a table `ComCareerSetup` inside its row, with the drivers, the cars
 
 ## Trophies
 
-`trophies.trophy_definitions.TrophyDefinition` has 114 trophies. A trophy has a model (`model`), a picture (`image`) and a name (`list_name`). `statId` is its number in the save.
+`trophies.trophy_definitions.TrophyDefinition` has 114 trophies. A trophy has a model (`model`), a picture (`image`) and a name (`list_name`). `statId` is probably its number in the save.
 
 `trophies.championship_trophies.ChampionshipTrophy` says which trophy a champion gets:
 
@@ -86,9 +86,9 @@ A career has a table `ComCareerSetup` inside its row, with the drivers, the cars
 | `F1_2026_Championship_Season` | `Gold` | `F1GPChampion2026` |
 | `F2_2026_Championship_Season` | `Gold` | `F2GPChampion2026` |
 
-The trophy of a Grand Prix comes from the track instead: `trophyType` in `track_data.game_setup.TrackDataSet.TrackData.TrackGeneralData`.
+The trophies of the races are in `trophies.trophy_definitions.TrophyDefinition` too: 27 rows such as `CareerBahrain` have their track in `track_name`. `trophyType` in `track_data.game_setup.TrackDataSet.TrackData.TrackGeneralData` names none of these rows. Its values, such as `trophy_open_e`, are probably a kind of trophy for the podium.
 
-`trophies.favourite_trophy_count_new` is 15, the number of trophies a player can put in the front of the cabinet. `favourite_trophy_count_old` is 6.
+`trophies.favourite_trophy_count_new` is 15, by its name the number of trophies a player can pick as favourites. `favourite_trophy_count_old` is 6.
 
 ## Example
 
