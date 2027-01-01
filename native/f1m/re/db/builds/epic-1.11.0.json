@@ -942,6 +942,18 @@
   "race.puppet.restart": {
    "match": "0x1422df0f1",
    "target": "0x1422df0f1"
+  },
+  "career.season_rollover.preseason": {
+   "match": "0x141ffdaf0",
+   "target": "0x141ffdaf0"
+  },
+  "career.season_rollover.settings_call": {
+   "match": "0x141ffdb7a",
+   "target": "0x141f0fd80"
+  },
+  "career.season_rollover.current_season": {
+   "match": "0x141ffde46",
+   "target": "0x141f7a960"
   }
  },
  "unresolvable": {},
@@ -986,6 +998,7 @@
   "race.puppet.weather": true,
   "race.puppet.tyres": true,
   "race.puppet.stints": true,
-  "race.puppet.restart_camera": true
+  "race.puppet.restart_camera": true,
+  "career.season_rollover": true
  }
 }

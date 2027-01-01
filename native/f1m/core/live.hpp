@@ -156,6 +156,8 @@ public:
     void on_string_guard(int32_t num, const char *callers = "");
     bool string_callers_wanted() const;
     uint32_t string_guard_repairs() const { return string_repairs_.load(); }
+    // career.season_rollover: the pre-season start built the game's settings at `settings`, for the career behind `dbm`.
+    void on_preseason_settings(uintptr_t dbm, uintptr_t settings);
     uint32_t sql_guard_repairs() const { return sql_repairs_.load(); }
     void on_heap_guard(uintptr_t site, int kind);
     uint32_t heap_guard_repairs() const { return heap_repairs_.load(); }

@@ -103,6 +103,12 @@ enum class Hook {
     // string.guard.variant_fstring: the string variant constructor (variant, FString*), detoured so a source string that
     // cannot be copied gives an empty variant (Live::on_string_guard).
     string_guard,
+    // career.season_rollover.preseason: what the game runs for the pre-season start deadline (DatabaseManager, ...),
+    // detoured to say whose database the settings call below belongs to.
+    preseason_start,
+    // career.season_rollover.settings_call: the rel32 call in it that builds the game's settings, pointed at a relay
+    // that hands the built settings to Live::on_preseason_settings.
+    preseason_settings,
     heap_pop_rax,
     heap_pop_rsi,
     heap_owner,
@@ -146,7 +152,7 @@ public:
     virtual int64_t process_cpu_us() { return -1; }
     // The bytes the game's process has committed; 0 when that does not read.
     virtual uint64_t committed() { return 0; }
-    // Puts a hook in at `at` (a function, or for controller_for, ai_team_filter, team_data_build, team_row_copy and car_da_load the instruction's site with
+    // Puts a hook in at `at` (a function, or for controller_for, ai_team_filter, team_data_build, team_row_copy, preseason_settings and car_da_load the instruction's site with
     // `target` the function it reaches, or for track_guard the instruction it guards); "" once it is in, else why not.
     virtual std::string hook(Hook which, uintptr_t at, uintptr_t target, bool thunk) = 0;
     // For the ue and mixin tables: points the function at `at` to `detour` for the rest of the process. `*original` is what

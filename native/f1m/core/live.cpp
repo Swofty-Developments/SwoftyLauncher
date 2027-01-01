@@ -5,6 +5,7 @@
 #include <climits>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #include <utility>
@@ -16,6 +17,7 @@
 #include "crash.hpp"
 #include "database.hpp"
 #include "queue.hpp"
+#include "season_rollover.h"
 #include "ue.hpp"
 #include "ws.hpp"
 
@@ -122,6 +124,8 @@ const std::vector<Need> &needs()
         {Hook::track_fallback_autogen, "track.fallback.autogen", {"track.fallback"}},
         {Hook::sql_guard, "sql.guard.step_busy", {"sql.guard"}},
         {Hook::string_guard, "string.guard.variant_fstring", {"string.guard"}},
+        {Hook::preseason_start, "career.season_rollover.preseason", {"career.season_rollover"}},
+        {Hook::preseason_settings, "career.season_rollover.settings_call", {"career.season_rollover"}},
         {Hook::heap_pop_rax, "heap.guard.pop_rax", {"heap.guard"}},
         {Hook::heap_pop_rsi, "heap.guard.pop_rsi", {"heap.guard"}},
         {Hook::heap_owner, "heap.guard.owner", {"heap.guard"}},
@@ -136,6 +140,7 @@ const std::vector<Need> &needs()
 bool at_site(Hook h)
 {
     switch (h) {
+    case Hook::preseason_settings:
     case Hook::controller_for:
     case Hook::start_tyre:
     case Hook::practice_setup:
@@ -231,6 +236,10 @@ const char *hook_name(Hook h)
         return "the SQL step loop's statement holder load";
     case Hook::string_guard:
         return "the string variant constructor";
+    case Hook::preseason_start:
+        return "the pre-season start";
+    case Hook::preseason_settings:
+        return "the settings of the pre-season start";
     case Hook::heap_pop_rax:
         return "the allocator's first free-list pop";
     case Hook::heap_pop_rsi:
@@ -2107,6 +2116,28 @@ void Live::on_string_guard(int32_t num, const char *callers)
          " that cannot be copied; an empty one stands in" +
          (callers && *callers ? std::string("; called from") + callers : std::string()) +
          (n == TRACK_GUARD_LOGGED ? " (not logged again)" : ""));
+}
+
+void Live::on_preseason_settings(uintptr_t dbm, uintptr_t settings)
+{
+    auto say = [&](const std::string &s) {
+        if (log_)
+            log_("career.season_rollover: " + s);
+    };
+    if (season_rollover_off(std::getenv("SWOFTY_F1M_SEASON_ROLLOVER")))
+        return say("off (SWOFTY_F1M_SEASON_ROLLOVER); nothing changed");
+    uintptr_t get = row("career.season_rollover.current_season"), ret = 0;
+    int64_t season = 0;
+    if (!p_ || !get || !p_->call(get, reinterpret_cast<uintptr_t>(&season), dbm, 0, &ret))
+        return say("the current season could not be read; nothing changed");
+    if (!season_before_game(season))
+        return;
+    int64_t first = 0, none = 0;
+    uintptr_t at = settings + SETTINGS_FIRST_SEASON;
+    if (!p_->read(at, &first, sizeof first) || first != GAME_FIRST_SEASON || !p_->write(at, &none, sizeof none))
+        return say("the game's first season is not where it was; nothing changed");
+    say("pre-season start of a career in season " + std::to_string(season) +
+        ": the game's first season (2024) is set aside, so the season changes");
 }
 
 void Live::on_heap_guard(uintptr_t site, int kind)
