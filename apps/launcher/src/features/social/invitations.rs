@@ -25,6 +25,7 @@ impl Shell {
         };
         let text = |key: &str| note.data[key].as_str().unwrap_or_default().to_owned();
         let (invite, subject) = (text("invite_id"), text(invitation.subject_key()));
+        let group = text("group_name");
         let id = note.id.clone();
         if self.social.mock {
             self.social.read_notification(&id, cx);
@@ -50,7 +51,7 @@ impl Shell {
                     .answer_came(invitation, &invite, accept, outcome)
                 {
                     None if accept => {
-                        post(Notice::success(joined_text(invitation, &subject)), cx);
+                        post(Notice::success(joined_text(invitation, &subject, &group)), cx);
                         Browser::refetch_catalog(shell, cx);
                     }
                     None => {}
@@ -61,9 +62,14 @@ impl Shell {
     }
 }
 
-/// What to tell someone who accepted an invitation to `subject`.
-fn joined_text(invitation: Invitation, subject: &str) -> String {
+/// What to tell someone who accepted an invitation to `subject`, for themself or for their `group`.
+fn joined_text(invitation: Invitation, subject: &str, group: &str) -> String {
     match invitation {
+        Invitation::Copublish if !group.is_empty() => trf!(
+            "{group} is now a publisher of {addon}",
+            group = group,
+            addon = subject
+        ),
         Invitation::Copublish => trf!("You're now a publisher of {addon}", addon = subject),
         Invitation::Group => trf!("You're now a member of {group}", group = subject),
     }

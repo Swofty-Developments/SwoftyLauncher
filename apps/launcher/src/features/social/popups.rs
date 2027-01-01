@@ -156,6 +156,16 @@ pub(crate) fn popup_for(
                 NotificationKind::CopublishInvite | NotificationKind::GroupInvite if !answerable(n) => {
                     return None;
                 }
+                NotificationKind::CopublishInvite if !text("group_name").is_empty() => (
+                    prefs.requests,
+                    ToastKind::Publishing,
+                    trf!(
+                        "Invited {group} to publish {addon}",
+                        group = text("group_name"),
+                        addon = text("addon_name")
+                    ),
+                    Act::Invitation(n.clone()),
+                ),
                 NotificationKind::CopublishInvite => (
                     prefs.requests,
                     ToastKind::Publishing,
@@ -212,6 +222,16 @@ pub(crate) fn popup_for(
                     ToastKind::Publishing,
                     trf!(
                         "Declined your invitation to publish {addon}",
+                        addon = text("addon_name")
+                    ),
+                    Act::Comment(n.clone()),
+                ),
+                NotificationKind::CopublishRemoved if !text("group_name").is_empty() => (
+                    prefs.requests,
+                    ToastKind::Publishing,
+                    trf!(
+                        "Removed {group} as a publisher of {addon}",
+                        group = text("group_name"),
                         addon = text("addon_name")
                     ),
                     Act::Comment(n.clone()),

@@ -172,6 +172,15 @@ pub(super) fn words(n: &Notification) -> Option<Words> {
                 None,
             )
         }
+        NotificationKind::CopublishInvite if !group.is_empty() => (
+            trf!(
+                "{name} invited {group} to publish {addon} with them",
+                name = actor,
+                group = group,
+                addon = addon
+            ),
+            None,
+        ),
         NotificationKind::CopublishInvite => (
             trf!(
                 "{name} invited you to publish {addon} with them",
@@ -192,6 +201,15 @@ pub(super) fn words(n: &Notification) -> Option<Words> {
             trf!(
                 "{name} declined your invitation to publish {addon}",
                 name = actor,
+                addon = addon
+            ),
+            None,
+        ),
+        NotificationKind::CopublishRemoved if !group.is_empty() => (
+            trf!(
+                "{name} removed {group} as a publisher of {addon}",
+                name = actor,
+                group = group,
                 addon = addon
             ),
             None,
