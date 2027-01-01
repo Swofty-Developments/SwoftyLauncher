@@ -2,7 +2,7 @@
 #include "core/runtime/env_switch.hpp"
 #include "core/runtime/runtime.hpp"
 
-#include <swofty_api.h>
+#include <swofty/mixin.hpp>
 
 namespace runtime {
 
