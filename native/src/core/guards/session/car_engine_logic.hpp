@@ -34,9 +34,11 @@ inline const char *stand_in(std::string_view car)
 struct Miss {
     std::string car, engine;
     const char *stand_in = nullptr;
+    // False when neither the car's label nor its vehicle_package reads, so the 2025 engine stands in.
+    bool season_known = true;
 };
 
-// True when the car's engine has no row and its stand-in has one. `cursor` is the vehicle row the loader reads and
+// True when the car's engine has no row with a stat_id and its stand-in has one. `cursor` is the vehicle row the loader reads and
 // `label` the engine label it is about to look up; neither is written.
 template <class Mem> bool missing(Mem &mem, uint64_t cursor, uint64_t label, Miss &out)
 {
@@ -45,15 +47,19 @@ template <class Mem> bool missing(Mem &mem, uint64_t cursor, uint64_t label, Mis
         engine.clear();
     if (!engine.empty() && mem.engine_row(engine) != Row::missing)
         return false;
-    std::string table, row, car;
-    if (cursor && mem.text(cursor, table) && mem.text(cursor + CURSOR_ROW, row))
-        car = mem.row_label(table + "." + row);
-    const char *with = car_engine::stand_in(car);
+    std::string table, row, car, package;
+    if (cursor && mem.text(cursor, table) && mem.text(cursor + CURSOR_ROW, row)) {
+        car = mem.field(table + "." + row, "_metadata_");
+        if (car.empty())
+            package = mem.field(table + "." + row, "vehicle_package");
+    }
+    const char *with = car_engine::stand_in(car.empty() ? package : car);
     if (mem.engine_row(with) != Row::present)
         return false;
     out.car = car.empty() ? "(unnamed)" : car;
     out.engine = engine;
     out.stand_in = with;
+    out.season_known = !car.empty() || !package.empty();
     return true;
 }
 

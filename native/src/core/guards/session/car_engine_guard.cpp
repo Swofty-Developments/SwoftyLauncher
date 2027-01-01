@@ -16,11 +16,11 @@
 //
 // Sess_Load_VehicleAiConfig builds a car's AI config at boot, for every available entrants.vehicles row, and again when a
 // career loads its My Team cars. It looks the row's engine label up in entrants.engines and reads "stat_id" without
-// checking that either was found: a label with no row reads the table's miss slot as a pointer (ACCESS_VIOLATION at
-// F1_25.exe+0x2505a14). An engine supplier addon leaves such a car behind when the engine it names is switched off.
+// checking that either was found: a missing row reads the map's info bytes; that faults unless slots 8-15 are all empty
+// (ACCESS_VIOLATION at F1_25.exe+0x2505a14). A row without a stat_id reads the same. An engine supplier addon leaves such a car behind when the engine it names is switched off.
 //
 // site_Sess_Load_VehicleAiConfig_EngineFind is the lookup's argument setup (r8 = the label, rbp = the vehicle row). When
-// entrants.engines has no row for the label the guard points r8 at the stock Ferrari engine of the car's season, for this
+// entrants.engines has no row with a stat_id for the label the guard points r8 at the stock Ferrari engine of the car's season, for this
 // lookup only. No database record is written. The loader does put the stand-in's stat id into the car's AI config.
 // A career reads a team's supplier from its car each time and keeps none per team, so the car's own engine comes back with
 // its addon; department schedule and upgrade progress worked out meanwhile was not traced.
@@ -49,16 +49,20 @@ struct Game {
             return ce::Row::unknown;
         SwoftyDbCursor c{};
         int r = db->row("entrants.engines", label.c_str(), &c);
+        if (r == SWOFTY_ASSET_OK) {
+            SwoftyDbValue stat{};
+            r = db->cell(&c, "stat_id", &stat);
+        }
         if (r == SWOFTY_ASSET_OK)
             return ce::Row::present;
         return r == SWOFTY_ASSET_INVALID ? ce::Row::missing : ce::Row::unknown;
     }
 
-    std::string row_label(const std::string &row)
+    std::string field(const std::string &row, const char *name)
     {
         const SwoftyDb *db = runtime::db_table();
         const char *s = nullptr;
-        if (!db || db->string_at((row + "._metadata_").c_str(), &s) != SWOFTY_ASSET_OK || !s)
+        if (!db || db->string_at((row + "." + name).c_str(), &s) != SWOFTY_ASSET_OK || !s)
             return {};
         return s;
     }
@@ -80,11 +84,12 @@ void engine_find(SwoftyContext *c)
     c->r8 = reinterpret_cast<uintptr_t>(miss.stand_in);
     if (auto line = logged.note(miss.car)) {
         const std::string addon = owners_of(miss.car);
-        swofty::log("[session] car engine: vehicle '%s' (addon %s) needs engine '%s', which has no entrants.engines row (the "
-                    "addon or the engine is switched off); it runs with the stock '%s' engine's stat id. A career reads the "
-                    "supplier from the car, so its own engine comes back with it; engine upgrade progress made meanwhile may "
-                    "be affected%s",
-                    miss.car.c_str(), addon.empty() ? "unknown" : addon.c_str(), miss.engine.c_str(), miss.stand_in, line.tail);
+        swofty::log("[session] car engine: vehicle '%s' (addon %s) needs engine '%s', which has no entrants.engines row "
+                    "with a stat_id (the addon or the engine is switched off); it runs with the stock '%s' engine's stat "
+                    "id%s. A career reads the supplier from the car, so its own engine comes back with it; engine upgrade "
+                    "progress made meanwhile may be affected%s",
+                    miss.car.c_str(), addon.empty() ? "unknown" : addon.c_str(), miss.engine.c_str(), miss.stand_in,
+                    miss.season_known ? "" : " (the car's season could not be read)", line.tail);
     }
 }
 

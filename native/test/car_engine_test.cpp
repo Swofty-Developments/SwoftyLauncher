@@ -20,7 +20,7 @@ namespace ce = runtime::car_engine;
 struct Mem {
     std::map<uint64_t, std::string> strings;
     std::map<std::string, ce::Row> engines;
-    std::map<std::string, std::string> labels;
+    std::map<std::string, std::string> fields;
 
     bool text(uint64_t a, std::string &out)
     {
@@ -37,10 +37,10 @@ struct Mem {
         return it == engines.end() ? ce::Row::missing : it->second;
     }
 
-    std::string row_label(const std::string &row)
+    std::string field(const std::string &row, const char *name)
     {
-        auto it = labels.find(row);
-        return it == labels.end() ? std::string() : it->second;
+        auto it = fields.find(row + "." + name);
+        return it == fields.end() ? std::string() : it->second;
     }
 };
 
@@ -54,8 +54,8 @@ int main()
                    {"Ferrari", ce::Row::present},
                    {"Ferrari_2026", ce::Row::present},
                    {"unread", ce::Row::unknown}};
-    mem.labels = {{"entrants.vehicles.vehicle_413", "myteam_mes_toyota"},
-                  {"entrants.vehicles.vehicle_414", "myteam_mes_toyota_2026"}};
+    mem.fields = {{"entrants.vehicles.vehicle_413._metadata_", "myteam_mes_toyota"},
+                  {"entrants.vehicles.vehicle_414._metadata_", "myteam_mes_toyota_2026"}};
 
     ce::Miss miss;
     CHECK(!ce::missing(mem, 0x1000, 0x3000, miss), "an engine with a row runs the game's lookup");
@@ -69,6 +69,12 @@ int main()
     CHECK(ce::missing(mem, 0x1000, 0x3300, miss) && miss.engine.empty(), "an empty label is stood in for");
     CHECK(ce::missing(mem, 0x1000, 0, miss), "no label is stood in for");
     CHECK(ce::missing(mem, 0x9000, 0x3100, miss) && miss.car == "(unnamed)", "a car whose label does not read is stood in for");
+    CHECK(!miss.season_known, "a car that reads nothing is said to have an unknown season");
+    mem.strings[0x4000] = "entrants.vehicles";
+    mem.strings[0x4100] = "vehicle_415";
+    mem.fields["entrants.vehicles.vehicle_415.vehicle_package"] = "mes248_f1_2026";
+    CHECK(ce::missing(mem, 0x4000, 0x3100, miss) && miss.season_known && miss.stand_in == std::string("Ferrari_2026"),
+          "without a label the car's package says the season");
     mem.engines.erase("Ferrari");
     CHECK(!ce::missing(mem, 0x1000, 0x3100, miss), "without the stock engine the game's lookup runs");
 

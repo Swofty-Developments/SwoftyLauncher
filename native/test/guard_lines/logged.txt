@@ -585,7 +585,7 @@
 [session] track audio guard off: this build does not resolve the track audio update
 
 [log session/car_engine_guard.cpp]
-[session] car engine: vehicle '%s' (addon %s) needs engine '%s', which has no entrants.engines row (the addon or the engine is switched off); it runs with the stock '%s' engine's stat id. A career reads the supplier from the car, so its own engine comes back with it; engine upgrade progress made meanwhile may be affected%s
+[session] car engine: vehicle '%s' (addon %s) needs engine '%s', which has no entrants.engines row with a stat_id (the addon or the engine is switched off); it runs with the stock '%s' engine's stat id%s. A career reads the supplier from the car, so its own engine comes back with it; engine upgrade progress made meanwhile may be affected%s
 
 [log session/camera_target_key_guard.cpp]
 [camera] a camera event handler (%c) found a target table entry with no key, as happens right after a session ends; the entry is read as having no entity instead of faulting%s
