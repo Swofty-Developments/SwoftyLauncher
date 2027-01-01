@@ -206,29 +206,28 @@ mod tests {
 
     #[test]
     fn an_engine_is_named_as_the_addon_lists_it() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = std::env::temp_dir().join(format!("swofty-missing-engines-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
-            dir.path().join("presets.json"),
+            dir.join("presets.json"),
             r#"{"presets":[{"id":"toyota","names":["Toyota Racing","Toyota"]},{"id":"martin","names":["Martin"]},
                 {"id":"aston_martin","names":["Aston Martin"]}]}"#,
         )
         .unwrap();
+        assert_eq!(listed_name(&dir, "mes_toyota_2026").as_deref(), Some("Toyota"));
         assert_eq!(
-            listed_name(dir.path(), "mes_toyota_2026").as_deref(),
-            Some("Toyota")
-        );
-        assert_eq!(
-            listed_name(dir.path(), "mes_aston_martin").as_deref(),
+            listed_name(&dir, "mes_aston_martin").as_deref(),
             Some("Aston Martin")
         );
-        assert_eq!(listed_name(dir.path(), "mes_bmw"), None);
-        assert_eq!(listed_name(dir.path(), "toyota"), None);
-        let installed = BTreeMap::from([("mes".to_owned(), dir.path().to_path_buf())]);
+        assert_eq!(listed_name(&dir, "mes_bmw"), None);
+        assert_eq!(listed_name(&dir, "toyota"), None);
+        let installed = BTreeMap::from([("mes".to_owned(), dir.clone())]);
         assert_eq!(providers("mes_toyota", &BTreeMap::new(), &installed), ["mes"]);
         assert!(providers("mes_bmw", &BTreeMap::new(), &installed).is_empty());
         let owners = BTreeMap::from([("mes_bmw".to_owned(), BTreeSet::from(["mes".to_owned()]))]);
         assert_eq!(providers("mes_bmw", &owners, &installed), ["mes"]);
         assert!(providers("mes_bmw", &owners, &BTreeMap::new()).is_empty());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
