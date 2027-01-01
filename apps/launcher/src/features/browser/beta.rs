@@ -187,6 +187,7 @@ impl Shell {
             .child(div().flex_1().min_h(px(4.)))
             .child(
                 h_flex()
+                    .flex_wrap()
                     .gap(px(10.))
                     .items_center()
                     .justify_between()
@@ -197,7 +198,7 @@ impl Shell {
                             .text_color(p.text_placeholder)
                             .children(posted.map(|date| trf!("posted {date}", date = date))),
                     )
-                    .children(link),
+                    .children(link.map(|link| div().ml_auto().child(link))),
             )
             .into_any_element()
     }
