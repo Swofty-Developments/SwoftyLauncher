@@ -763,6 +763,8 @@
   "Needs a newer launcher": "최신 런처 필요",
   "Needs launcher {version}": "런처 {version} 필요",
   "New": "신규",
+  "row\u0004New": "신규",
+  "Trending this month": "이번 달 인기",
   "New addon": "새 애드온",
   "New config": "새 구성",
   "New folder": "새 폴더",
