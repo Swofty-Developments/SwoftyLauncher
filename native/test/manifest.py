@@ -206,6 +206,7 @@ UNITS = [
     Unit('ffb_reset', 'Force feedback reset guard unit test'),
     Unit('cutscene_car', 'Cutscene car guard unit test'),
     Unit('cutscene_driver', 'Cutscene driver guard unit test'),
+    Unit('podium_nationality', 'Podium nationality guard unit test'),
     Unit('red_flag_recompute', 'Red flag recompute guard unit test'),
     Unit('pit_stint', 'Pit strategy stint guard unit test'),
     Unit('empty_stints', 'Empty stint list guard unit test'),
