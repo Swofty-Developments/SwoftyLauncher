@@ -668,7 +668,8 @@ void apply_profiles(car_profile::FrameProfiles &profiles, uint32_t index, bool f
     }
     auto report = car_profile::Applier<Ops>::evaluate(entries, session_type(), within, car);
     if (report.parts.size() > car_parts::MAX_PARTS && g_logged.insert("parts").second)
-        swofty::log("[cars] a car has more than %zu moving parts; the first %zu move", car_parts::MAX_PARTS, car_parts::MAX_PARTS);
+        swofty::log("[cars] a car has more than %zu moving parts; the first %zu move", car_parts::MAX_PARTS,
+                    car_parts::MAX_PARTS);
     Parts::set(index, std::move(report.parts));
     if (index < 32)
         g_waiting = report.waiting.empty() ? g_waiting & ~(1u << index) : g_waiting | (1u << index);
@@ -1248,8 +1249,8 @@ static std::vector<CoreMixins> car_levers_mixins()
     else
         swofty::log("[ai] ai.<group>.<key> fields off: need AiSystem.records_begin, AiCarRecord.vehicle_index and "
                     "driver_config and site_Ai_BuildSystem_RecordPushed");
-    bool flow_armed = std::any_of(mixins.begin(), mixins.end(),
-                                  [](const SwoftyMixin &m) { return m.handler == (void *)&fuel_flow_store; });
+    bool flow_armed =
+        std::any_of(mixins.begin(), mixins.end(), [](const SwoftyMixin &m) { return m.handler == (void *)&fuel_flow_store; });
     swofty_core::hooks::bind_parts();
     if (flow_armed && swofty_core::hooks::Parts::env().find_node && swofty::api->resolve("Car_Chassis_UpdateWheelVisibility"))
         out.push_back({PARTS, {{"Car_Chassis_UpdateWheelVisibility", SWOFTY_MIXIN_SITE, 100, (void *)&car_drawn, nullptr}}});

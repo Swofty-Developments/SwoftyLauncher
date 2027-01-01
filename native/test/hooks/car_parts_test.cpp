@@ -27,7 +27,8 @@ struct Tag {};
 using Parts = pt::Ops<Tag>;
 using swofty::cars::MovingPart;
 
-static const char *NODES[] = {"Scene Root", "safetycell", "topcanopy_bm", "camera_wing", "wheel_bl", "wheel_br", "tether_bl", "tether_br"};
+static const char *NODES[] = {"Scene Root", "safetycell", "topcanopy_bm", "camera_wing",
+                              "wheel_bl",   "wheel_br",   "tether_bl",    "tether_br"};
 static constexpr int COUNT = 8;
 struct Model {
     pt::Matrix local[COUNT];
@@ -130,7 +131,8 @@ int main()
     b.profile.priority = 1;
     b.profile.moving_parts = {MovingPart{.node = "camera_wing", .axis = {0, 0, 1}, .throttle_angle = 0.4f}};
     auto rep = cp::Applier<Live>::evaluate({b, a}, "race", nullptr, cp::Car{5, true, nullptr});
-    expect(rep.parts.size() == 4 && rep.parts.back().throttle_angle == 0.4f, "a later profile replaces the part of the same node");
+    expect(rep.parts.size() == 4 && rep.parts.back().throttle_angle == 0.4f,
+           "a later profile replaces the part of the same node");
     rep = cp::Applier<Live>::evaluate({a}, "practice", nullptr, cp::Car{5, true, nullptr});
     expect(rep.parts.empty(), "a profile that does not match moves nothing");
 
@@ -151,7 +153,8 @@ int main()
     draw();
     expect(close(turned_x(models[0].local[2]), 1), "the pulley turns at half the engine's speed");
     expect(models[0].local[2].m[0][3] == 0.1f && models[0].local[2].m[1][3] == 0.5f, "a turning part keeps its place");
-    expect(close(std::atan2(models[0].local[3].m[1][0], models[0].local[3].m[0][0]), 0.45), "the throttle rod turns half way at half throttle");
+    expect(close(std::atan2(models[0].local[3].m[1][0], models[0].local[3].m[0][0]), 0.45),
+           "the throttle rod turns half way at half throttle");
     expect(close(turned_x(models[0].local[6]), 1) && close(turned_x(models[0].local[7]), 1), "both drive shafts roll forward");
     expect(models[0].pose[pt::POSE_FLAGS] == 0x81, "only the composed bit is cleared");
     models[0].pose[pt::POSE_FLAGS] = 0x83;
@@ -182,7 +185,8 @@ int main()
     models[0].local[3] = off;
     run(1);
     draw();
-    expect(!memcmp(&models[0].local[3], &off, sizeof off) && logged("camera_wing waits"), "a node something else moves is left alone");
+    expect(!memcmp(&models[0].local[3], &off, sizeof off) && logged("camera_wing waits"),
+           "a node something else moves is left alone");
     models[0].local[3] = place(-0.1f, 0.6f, -0.5f);
     draw();
     expect(models[0].local[3].m[0][0] != 1, "it moves again from its rest pose");
@@ -213,10 +217,11 @@ int main()
 
     said.clear();
     Parts::set(5, {MovingPart{.node = "nose_cone_x", .engine_spin = 1}, MovingPart{.node = "topcanopy_bm", .engine_spin = 90},
-                   MovingPart{.node = "camera_wing", .axis = {0, 0}, .engine_spin = 1}, MovingPart{.node = "tether_bl", .reach = "rear"}});
+                   MovingPart{.node = "camera_wing", .axis = {0, 0}, .engine_spin = 1},
+                   MovingPart{.node = "tether_bl", .reach = "rear"}});
     draw();
-    expect(logged("no such node") && logged("engine_spin is out of range") && logged("axis takes three") && logged("reach takes") &&
-               Parts::cars[5].rigs[0].bound.empty(),
+    expect(logged("no such node") && logged("engine_spin is out of range") && logged("axis takes three") &&
+               logged("reach takes") && Parts::cars[5].rigs[0].bound.empty(),
            "a wrong node, value, axis or wheel is refused and named");
 
     Parts::set(5, {MovingPart{.node = "topcanopy_bm", .axis = {0, 0, 1}, .throttle_slide = 0.04f, .shake_angle = 0.004f}});
@@ -235,7 +240,8 @@ int main()
         draw();
         high = std::max(high, std::fabs(double(models[0].local[2].m[1][0])));
     }
-    expect(most > 0.0035 && most <= 0.0041 && high > 0.0003 && high <= 0.00041, "the engine shakes at idle and settles with the revs");
+    expect(most > 0.0035 && most <= 0.0041 && high > 0.0003 && high <= 0.00041,
+           "the engine shakes at idle and settles with the revs");
     printf(fails ? "%d checks failed\n" : "all checks passed\n", fails);
     return fails != 0;
 }

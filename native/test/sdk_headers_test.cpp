@@ -307,9 +307,10 @@ static void unavailable_without_core()
     cars::Profile team_round;
     CHECK(from_json(to_json(team), team_round) && team_round.cars.team.size() == 1 && team_round.cars.driver.size() == 1 &&
           team_round.scope == cars::ProfileScope::global && cars::Profile{}.scope == cars::ProfileScope::automatic);
-    CHECK(cars::profiles.schema().find("\"x-version\":\"1.1\"") != std::string::npos &&
+    CHECK(cars::profiles.schema().find("\"x-version\":\"1.2\"") != std::string::npos &&
           cars::profiles.schema().find("\"automatic\"") != std::string::npos &&
-          cars::profiles.schema().find("\"driver\"") != std::string::npos);
+          cars::profiles.schema().find("\"driver\"") != std::string::npos &&
+          cars::profiles.schema().find("\"moving_parts\"") != std::string::npos);
     CHECK(detail::run_register(nullptr) == 1);
 }
 

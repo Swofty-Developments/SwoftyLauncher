@@ -34,7 +34,7 @@ constexpr uintptr_t RIG_MODEL = 0x38, RIG_CAR = 0x58, RIG_WHEELS = 0xb50, MATRIX
 constexpr uintptr_t POSE_LOCAL = 0x00, POSE_TABLE = 0x38, POSE_FLAGS = 0x40, TABLE_PARENTS = 0x10;
 constexpr uint8_t POSE_COMPOSED = 2;
 constexpr uintptr_t ENGINE_RATE = 0x2538, ENGINE_THROTTLE = 0x2574, SUSP_WHEELS = 0x70, WHEEL_SPIN_RATE = 0x188;
-constexpr float MAX_STEP = 0.1f;       // the physics runs at a fixed small step; a longer one is not followed
+constexpr float MAX_STEP = 0.1f;         // the physics runs at a fixed small step; a longer one is not followed
 constexpr float MAX_WHEEL_TRAVEL = 0.4f; // metres; a wheel farther from its place is off the car
 constexpr const char *WHEELS[] = {"bl", "br", "fl", "fr"};
 
@@ -155,8 +155,8 @@ inline Matrix pose(const MovingPart &p, const Matrix &rest, Vec axis, const Vec 
     double side = axis[0] < 0 ? -1 : 1;
     int w = wheel_index(p.wheel.empty() ? p.reach : p.wheel);
     double wheel = w >= 0 ? m.wheel[w] : (m.wheel[0] + m.wheel[1]) / 2;
-    double angle = m.engine * p.engine_spin + wheel * p.wheel_spin * side + double(m.throttle) * p.throttle_angle +
-                   shake(m, p.shake_angle);
+    double angle =
+        m.engine * p.engine_spin + wheel * p.wheel_spin * side + double(m.throttle) * p.throttle_angle + shake(m, p.shake_angle);
     Rot r = turn(axis, std::fmod(angle, 6.283185307179586));
     if (wheel_rest && wheel_now) {
         Vec from{}, to{};
