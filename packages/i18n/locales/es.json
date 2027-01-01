@@ -2860,5 +2860,13 @@
   "Turn on {name} to get it back.": "Activa {name} para recuperarlo.",
   "Until then the car runs with a standard engine, and engine upgrades in a career may be affected.": "Hasta entonces el coche usa un motor estándar, y las mejoras de motor de una trayectoria pueden verse afectadas.",
   "Until then these cars run with a standard engine, and engine upgrades in a career may be affected.": "Hasta entonces estos coches usan un motor estándar, y las mejoras de motor de una trayectoria pueden verse afectadas.",
-  "{count} more car has a missing engine.": ["A {count} coche más le falta el motor.", "A {count} coches más les falta el motor."]
+  "{count} more car has a missing engine.": ["A {count} coche más le falta el motor.", "A {count} coches más les falta el motor."],
+  "A car from {addon} needs the {engine} engine, which is missing.": "Un coche de {addon} necesita el motor {engine}, que falta.",
+  "A car needs the {engine} engine, which is missing.": "Un coche necesita el motor {engine}, que falta.",
+  "{car} ({addon}) needs an engine that is missing.": "{car} ({addon}) necesita un motor que falta.",
+  "{car} needs an engine that is missing.": "{car} necesita un motor que falta.",
+  "A car from {addon} needs an engine that is missing.": "Un coche de {addon} necesita un motor que falta.",
+  "A car needs an engine that is missing.": "Un coche necesita un motor que falta.",
+  "Turn on {engine} in {addon}'s settings.": "Activa {engine} en los ajustes de {addon}.",
+  "Turn the engine on in {addon}'s settings.": "Activa el motor en los ajustes de {addon}."
 }

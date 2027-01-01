@@ -3,11 +3,15 @@
 //! car a stock engine instead, and the player is told which car and which engine.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::path::{Path, PathBuf};
 
+use serde::Deserialize;
 use swofty_formats::gvdb::Gvdb;
 
 const ENGINES: (&str, &str) = ("entrants.engines", "engine");
 const CARS: (&str, &str) = ("entrants.vehicles", "vehicle");
+const ENTRANTS: (&str, &str) = ("entrants.entrants", "entrant");
+const TEAMS: (&str, &str) = ("entrants.teams", "team");
 const MAX_ROWS: usize = 4096;
 
 /// The tables as `row-ids.json` names them.
@@ -62,27 +66,77 @@ pub fn missing(db: &Gvdb, stock: &Gvdb) -> Vec<Missing> {
     found
 }
 
-/// What gets `engine` back: the name of an addon that adds it and is off, else the engine itself, which an addon that
-/// is on leaves out by its settings. `None` when no installed addon is on record for it.
-pub fn turn_on(
+/// The installed addons that add `engine`: the ones `row-ids.json` has on record, else the ones whose list of
+/// engines holds it.
+pub fn providers(
     engine: &str,
     owners: &BTreeMap<String, BTreeSet<String>>,
-    on: &[String],
-    installed: &dyn Fn(&str) -> bool,
-    name: &dyn Fn(&str) -> String,
-) -> Option<String> {
-    let adds: Vec<&String> = owners.get(engine)?.iter().filter(|id| installed(id)).collect();
-    match adds.iter().find(|id| !on.contains(id)) {
-        Some(off) => Some(name(off)),
-        None => (!adds.is_empty()).then(|| engine.to_owned()),
+    installed: &BTreeMap<String, PathBuf>,
+) -> Vec<String> {
+    let kept: Vec<String> = owners
+        .get(engine)
+        .into_iter()
+        .flatten()
+        .filter(|id| installed.contains_key(*id))
+        .cloned()
+        .collect();
+    if !kept.is_empty() {
+        return kept;
     }
+    installed
+        .iter()
+        .filter(|(_, dir)| listed_name(dir, engine).is_some())
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
+#[derive(Deserialize)]
+struct Presets {
+    #[serde(default)]
+    presets: Vec<Preset>,
+}
+
+#[derive(Deserialize)]
+struct Preset {
+    id: String,
+    #[serde(default)]
+    names: Vec<String>,
+}
+
+/// The name the addon in `dir` shows the switch for `engine` under: an engine supplier addon lists its engines in
+/// `presets.json`, and a row's label ends in the preset's id, with `_2026` for that season's row.
+pub fn listed_name(dir: &Path, engine: &str) -> Option<String> {
+    let file: Presets = crate::read_json(&dir.join("presets.json")).ok()?;
+    let label = engine.strip_suffix("_2026").unwrap_or(engine);
+    let preset = file
+        .presets
+        .into_iter()
+        .filter(|p| {
+            label
+                .strip_suffix(p.id.as_str())
+                .is_some_and(|rest| rest.ends_with('_'))
+        })
+        .max_by_key(|p| p.id.len())?;
+    preset.names.into_iter().min_by_key(String::len)
+}
+
+/// The name of the team that enters `car` in the finished database, when `english` has it.
+pub fn team_name(db: &Gvdb, car: &str, english: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    let team = rows(db, ENTRANTS)
+        .filter(|row| db.get_text(&format!("{row}.vehicle")).is_some_and(|v| v == car))
+        .find_map(|row| db.get_text(&format!("{row}.team")).filter(|t| !t.is_empty()))?;
+    let row = rows(db, TEAMS).find(|row| {
+        db.get_text(&format!("{row}._metadata_"))
+            .is_some_and(|label| label == team)
+    })?;
+    english(&db.get_text(&format!("{row}.display_name"))?).filter(|name| !name.trim().is_empty())
 }
 
 /// The build warning for one car.
-pub fn line(car: &str, addon: Option<&str>, engine: &str, turn_on: Option<&str>) -> String {
+pub fn line(car: &str, addon: Option<&str>, engine: &str, provider: Option<&str>) -> String {
     let by = addon.map(|a| format!(" ({a})")).unwrap_or_default();
-    let on = turn_on
-        .map(|x| format!(" Turn on {x} to get it back."))
+    let on = provider
+        .map(|x| format!(" Check {x} to get it back."))
         .unwrap_or_default();
     format!(
         "{car}{by} needs the {engine} engine, which is missing.{on} Until then the car runs with a standard engine, \
@@ -151,30 +205,59 @@ mod tests {
     }
 
     #[test]
-    fn the_player_turns_on_the_addon_that_is_off_else_the_engine() {
-        let owners = BTreeMap::from([("mes_toyota".to_owned(), BTreeSet::from(["mes".to_owned()]))]);
-        let name = |id: &str| id.to_uppercase();
-        let installed = |id: &str| id == "mes";
-        let on = vec!["mes".to_owned()];
+    fn an_engine_is_named_as_the_addon_lists_it() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("presets.json"),
+            r#"{"presets":[{"id":"toyota","names":["Toyota Racing","Toyota"]},{"id":"martin","names":["Martin"]},
+                {"id":"aston_martin","names":["Aston Martin"]}]}"#,
+        )
+        .unwrap();
         assert_eq!(
-            turn_on("mes_toyota", &owners, &[], &installed, &name).as_deref(),
-            Some("MES")
+            listed_name(dir.path(), "mes_toyota_2026").as_deref(),
+            Some("Toyota")
         );
         assert_eq!(
-            turn_on("mes_toyota", &owners, &on, &installed, &name).as_deref(),
-            Some("mes_toyota")
+            listed_name(dir.path(), "mes_aston_martin").as_deref(),
+            Some("Aston Martin")
         );
-        assert_eq!(turn_on("mes_toyota", &owners, &on, &|_| false, &name), None);
-        assert_eq!(turn_on("other", &owners, &on, &installed, &name), None);
+        assert_eq!(listed_name(dir.path(), "mes_bmw"), None);
+        assert_eq!(listed_name(dir.path(), "toyota"), None);
+        let installed = BTreeMap::from([("mes".to_owned(), dir.path().to_path_buf())]);
+        assert_eq!(providers("mes_toyota", &BTreeMap::new(), &installed), ["mes"]);
+        assert!(providers("mes_bmw", &BTreeMap::new(), &installed).is_empty());
+        let owners = BTreeMap::from([("mes_bmw".to_owned(), BTreeSet::from(["mes".to_owned()]))]);
+        assert_eq!(providers("mes_bmw", &owners, &installed), ["mes"]);
+        assert!(providers("mes_bmw", &owners, &BTreeMap::new()).is_empty());
+    }
+
+    #[test]
+    fn a_car_is_named_after_its_team() {
+        let mut r = Vec::new();
+        let mut put = |path: &str, value: &str| r.push(Record::new(path, 4, value));
+        put("entrants.entrants._entrant_instancecount_", "1");
+        put("entrants.entrants.entrant_0.vehicle", "williams_26");
+        put("entrants.entrants.entrant_0.team", "williams");
+        put("entrants.teams._team_instancecount_", "1");
+        put("entrants.teams.team_0._metadata_", "williams");
+        put("entrants.teams.team_0.display_name", "lng_williams");
+        let db = Gvdb::new(r);
+        let english = |key: &str| (key == "lng_williams").then(|| "Williams".to_owned());
+        assert_eq!(
+            team_name(&db, "williams_26", &english).as_deref(),
+            Some("Williams")
+        );
+        assert_eq!(team_name(&db, "myteam_mes_toyota", &english), None);
+        assert_eq!(team_name(&db, "williams_26", &|_| None), None);
     }
 
     #[test]
     fn the_line_leaves_out_what_is_not_known() {
         assert_eq!(
-            line("car", Some("Suppliers"), "mes_toyota", Some("Toyota")),
-            "car (Suppliers) needs the mes_toyota engine, which is missing. Turn on Toyota to get it back. Until then \
+            line("car", Some("Suppliers"), "mes_toyota", Some("Suppliers")),
+            "car (Suppliers) needs the mes_toyota engine, which is missing. Check Suppliers to get it back. Until then \\
              the car runs with a standard engine, and engine upgrades in a career may be affected."
         );
-        assert!(!line("car", None, "x", None).contains("Turn on"));
+        assert!(!line("car", None, "x", None).contains("Check"));
     }
 }

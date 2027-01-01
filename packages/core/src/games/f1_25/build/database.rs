@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use swofty_formats::gvdb::{Gvdb, Record};
 use swofty_formats::hash::fnv1a64;
@@ -112,7 +112,18 @@ fn missing_engines(run: Run, planner: &Planner, db: &Gvdb, shipped: &Gvdb) -> Ve
     let data = &run.store.root;
     let cars = crate::row_ids::label_owners(data, missing_engines::CAR_ROWS);
     let engines = crate::row_ids::label_owners(data, missing_engines::ENGINE_ROWS);
-    let installed = |id: &str| run.store.addons_dir().join(id).is_dir();
+    let installed: BTreeMap<String, PathBuf> = std::fs::read_dir(run.store.addons_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()))
+        .collect();
+    let english = crate::game_folder::baseline::original_lang(data, &run.game.dir, &run.game.identity, "eng")
+        .ok()
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|b| swofty_formats::lng::Lng::parse(&b).ok());
+    let text = |key: &str| -> Option<String> { english.as_ref()?.get(key).map(str::to_owned) };
     let name = |id: &str| run.name(id);
     missing
         .into_iter()
@@ -125,9 +136,15 @@ fn missing_engines(run: Run, planner: &Planner, db: &Gvdb, shipped: &Gvdb) -> Ve
                     owners.iter().find(|id| run.order.contains(id)).cloned()
                 })
                 .filter(|id| id != CORE_ID);
+            let adds = missing_engines::providers(&m.engine, &engines, &installed);
+            let off = adds.iter().find(|id| !run.order.contains(id));
+            let provider = off.or_else(|| adds.first());
             MissingEngine {
-                turn_on: missing_engines::turn_on(&m.engine, &engines, run.order, &installed, &name),
+                car_name: missing_engines::team_name(db, &m.car, &text),
                 addon: addon.as_deref().map(name),
+                engine_name: provider.and_then(|id| missing_engines::listed_name(&installed[id], &m.engine)),
+                provider_on: off.is_none() && provider.is_some(),
+                provider: provider.map(|id| name(id)),
                 car: m.car,
                 engine: m.engine,
             }
@@ -278,7 +295,7 @@ impl Pipeline<'_, '_> {
                 &m.car,
                 m.addon.as_deref(),
                 &m.engine,
-                m.turn_on.as_deref(),
+                m.provider.as_deref(),
             ));
         }
         edits.id_aliases = applied.id_aliases;

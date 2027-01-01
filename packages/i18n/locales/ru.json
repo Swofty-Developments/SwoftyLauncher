@@ -2860,5 +2860,13 @@
   "Turn on {name} to get it back.": "Включите {name}, чтобы вернуть его.",
   "Until then the car runs with a standard engine, and engine upgrades in a career may be affected.": "До этого машина ездит со стандартным двигателем, и это может повлиять на улучшения двигателя в карьере.",
   "Until then these cars run with a standard engine, and engine upgrades in a career may be affected.": "До этого эти машины ездят со стандартным двигателем, и это может повлиять на улучшения двигателя в карьере.",
-  "{count} more car has a missing engine.": ["Ещё у {count} машины нет двигателя.", "Ещё у {count} машин нет двигателя.", "Ещё у {count} машин нет двигателя."]
+  "{count} more car has a missing engine.": ["Ещё у {count} машины нет двигателя.", "Ещё у {count} машин нет двигателя.", "Ещё у {count} машин нет двигателя."],
+  "A car from {addon} needs the {engine} engine, which is missing.": "Машине из {addon} нужен двигатель {engine}, а его нет.",
+  "A car needs the {engine} engine, which is missing.": "Одной из машин нужен двигатель {engine}, а его нет.",
+  "{car} ({addon}) needs an engine that is missing.": "Машине {car} ({addon}) нужен двигатель, которого нет.",
+  "{car} needs an engine that is missing.": "Машине {car} нужен двигатель, которого нет.",
+  "A car from {addon} needs an engine that is missing.": "Машине из {addon} нужен двигатель, которого нет.",
+  "A car needs an engine that is missing.": "Одной из машин нужен двигатель, которого нет.",
+  "Turn on {engine} in {addon}'s settings.": "Включите {engine} в настройках {addon}.",
+  "Turn the engine on in {addon}'s settings.": "Включите двигатель в настройках {addon}."
 }

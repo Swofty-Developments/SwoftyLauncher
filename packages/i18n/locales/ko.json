@@ -2903,5 +2903,13 @@
   "Turn on {name} to get it back.": "다시 사용하려면 {name}을(를) 켜세요.",
   "Until then the car runs with a standard engine, and engine upgrades in a career may be affected.": "그전까지 차량은 표준 엔진으로 주행하며, 커리어의 엔진 업그레이드에 영향이 있을 수 있습니다.",
   "Until then these cars run with a standard engine, and engine upgrades in a career may be affected.": "그전까지 이 차량들은 표준 엔진으로 주행하며, 커리어의 엔진 업그레이드에 영향이 있을 수 있습니다.",
-  "{count} more car has a missing engine.": ["엔진이 없는 차량이 {count}대 더 있습니다."]
+  "{count} more car has a missing engine.": ["엔진이 없는 차량이 {count}대 더 있습니다."],
+  "A car from {addon} needs the {engine} engine, which is missing.": "{addon}의 차량에 필요한 {engine} 엔진이 없습니다.",
+  "A car needs the {engine} engine, which is missing.": "한 차량에 필요한 {engine} 엔진이 없습니다.",
+  "{car} ({addon}) needs an engine that is missing.": "{car} ({addon})에 필요한 엔진이 없습니다.",
+  "{car} needs an engine that is missing.": "{car}에 필요한 엔진이 없습니다.",
+  "A car from {addon} needs an engine that is missing.": "{addon}의 차량에 필요한 엔진이 없습니다.",
+  "A car needs an engine that is missing.": "한 차량에 필요한 엔진이 없습니다.",
+  "Turn on {engine} in {addon}'s settings.": "{addon} 설정에서 {engine}을(를) 켜세요.",
+  "Turn the engine on in {addon}'s settings.": "{addon} 설정에서 엔진을 켜세요."
 }

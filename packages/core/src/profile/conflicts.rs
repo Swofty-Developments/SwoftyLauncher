@@ -52,15 +52,23 @@ pub struct Report {
     pub missing_engines: Vec<MissingEngine>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MissingEngine {
+    /// The car's and the engine's database labels, for logs.
     pub car: String,
+    pub engine: String,
+    /// The name of the team that enters the car.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub car_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub addon: Option<String>,
-    pub engine: String,
-    /// The addon or engine to turn on to get the engine back, when one is known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub turn_on: Option<String>,
+    pub engine_name: Option<String>,
+    /// The installed addon that adds the engine, and whether it is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub provider_on: bool,
 }
 
 /// An imported mod whose database changes would leave line-ups without `entrants`, which closes the game at its start.

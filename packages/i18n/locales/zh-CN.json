@@ -2860,5 +2860,13 @@
   "Turn on {name} to get it back.": "启用 {name} 即可恢复。",
   "Until then the car runs with a standard engine, and engine upgrades in a career may be affected.": "在此之前，该赛车使用标准引擎，生涯中的引擎升级可能受到影响。",
   "Until then these cars run with a standard engine, and engine upgrades in a career may be affected.": "在此之前，这些赛车使用标准引擎，生涯中的引擎升级可能受到影响。",
-  "{count} more car has a missing engine.": ["还有 {count} 辆赛车缺少引擎。"]
+  "{count} more car has a missing engine.": ["还有 {count} 辆赛车缺少引擎。"],
+  "A car from {addon} needs the {engine} engine, which is missing.": "来自 {addon} 的一辆赛车需要引擎 {engine}，但它缺失。",
+  "A car needs the {engine} engine, which is missing.": "有一辆赛车需要引擎 {engine}，但它缺失。",
+  "{car} ({addon}) needs an engine that is missing.": "{car}（{addon}）需要的引擎缺失。",
+  "{car} needs an engine that is missing.": "{car} 需要的引擎缺失。",
+  "A car from {addon} needs an engine that is missing.": "来自 {addon} 的一辆赛车需要的引擎缺失。",
+  "A car needs an engine that is missing.": "有一辆赛车需要的引擎缺失。",
+  "Turn on {engine} in {addon}'s settings.": "请在 {addon} 的设置中启用 {engine}。",
+  "Turn the engine on in {addon}'s settings.": "请在 {addon} 的设置中启用该引擎。"
 }
