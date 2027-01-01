@@ -1855,8 +1855,9 @@ mod tests {
     #[test]
     fn a_missing_engine_is_warned_about_once() {
         use swofty_core::profile::conflicts::MissingEngine;
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::new(dir.path().to_path_buf());
+        let dir = std::env::temp_dir().join(format!("swofty-engine-told-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let store = Store::new(dir.clone());
         let mut p = swofty_core::profile::Profile::new("p");
         p.set_enabled("t.a", true).unwrap();
         let order: Vec<String> = p.enabled().map(str::to_owned).collect();
@@ -1865,6 +1866,7 @@ mod tests {
         last.missing_engines = vec![MissingEngine {
             car: "myteam_mes_toyota".into(),
             engine: "mes_toyota".into(),
+            car_data: false,
             car_name: Some("Williams".into()),
             addon: Some("Suppliers".into()),
             engine_name: Some("Toyota".into()),
@@ -1883,6 +1885,7 @@ mod tests {
         last.missing_engines[0].engine = "mes_bmw".into();
         assert!(fresh_missing_engines(&store, "p", Some(&last), 30.0).is_none());
         assert!(fresh_missing_engines(&store, "p", Some(&last), 10.0).is_some());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
