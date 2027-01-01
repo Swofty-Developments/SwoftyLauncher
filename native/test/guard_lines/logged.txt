@@ -219,7 +219,7 @@
 [career] scene key %s skipped: the career event has no world%s
 
 [log career/season_names.cpp]
-[career] season names: season %u's rows show %s
+[career] season names: season %u's rows show %s (%d, year %s)
 %s
 [career] season names off: this build does not resolve the view model's text
 [career] season names: not hooked: %s%s

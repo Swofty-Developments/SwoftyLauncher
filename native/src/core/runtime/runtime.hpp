@@ -284,8 +284,16 @@ void career_saves_season_reported(const std::string &career, int index, int year
 int career_saves_season_year(const std::string &career, int index);
 // Which year season `index` of the loaded career was (career/snapshots/clock.hpp); 0 when that isn't certain.
 int career_season_year(int index);
-// What the team of `team_key` was called in season `season` of the loaded career; empty when that isn't known.
-std::string career_past_team_name(uint32_t season, uint32_t team_key);
+// A past season's team name, with the year it was taken from and whether that year was worked out from the
+// career's clock rather than recorded.
+struct PastTeamName {
+    std::string name;
+    int year = 0;
+    bool worked_out = false;
+};
+// What the team of `team_key` was called in season `season` of the loaded career, which is in season `current`.
+// The name is empty when that isn't known.
+PastTeamName career_past_team_name(uint32_t season, uint32_t current, uint32_t team_key);
 // The team stat id of each career slot of a data group (career::set_slots); empty when none was set.
 std::vector<uint32_t> career_slot_teams(const std::string &data_group);
 std::string career_saves_id_for_slot(const std::string &key);
@@ -312,6 +320,8 @@ bool test_run_live();
 void snapshots_start(bool splice_live);
 // career::report_season from caller (an addon id): SWOFTY_ASSET_OK, _LATE, _INVALID or SWOFTY_REFUSED.
 int snapshots_report_season(const std::string &caller, int year, int season_index);
+// How the loaded career's years run, from the addon that owns its data group (SwoftyCareerOps set_career_clock).
+int snapshots_set_career_clock(const std::string &caller, int start_year, bool single_season);
 // The loaded career's id as the career snapshots know it (empty with none loaded); safe from any thread.
 std::string snapshots_career_now();
 // A data-only career's season start: sets the drivers' ratings from the career.driver_ratings records of the season of

@@ -382,6 +382,16 @@ int api_report_season(int32_t year, int32_t season_index)
     return runtime::snapshots_report_season(who, year, season_index);
 }
 
+int api_set_career_clock(int32_t start_year, uint32_t flags)
+{
+    std::string dll, who = settings_addon(__builtin_return_address(0), dll);
+    if (who.empty())
+        who = dll.empty() ? std::string("an unknown module") : dll;
+    if (!on_flow_thread())
+        return SWOFTY_ASSET_LATE;
+    return runtime::snapshots_set_career_clock(who, start_year, (flags & SWOFTY_CLOCK_SINGLE_SEASON) != 0);
+}
+
 void run_queued_reports()
 {
     if (!season_reports.pending())
@@ -948,6 +958,7 @@ const SwoftyCareerOps g_table = {
     api_team_stat,
     api_set_dropped_scores,
     api_standings,
+    api_set_career_clock,
 };
 
 void setup()

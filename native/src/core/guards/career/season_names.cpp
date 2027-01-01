@@ -78,9 +78,10 @@ void past_team_key(safetyhook::Context &c)
         team_key = static_cast<uint32_t>(c.rdx);
 }
 
-void show_name(uintptr_t node, uint32_t season)
+void show_name(uintptr_t node, uint32_t season, uint32_t current)
 {
-    const std::string name = runtime::career_past_team_name(season, team_key);
+    const runtime::PastTeamName past = runtime::career_past_team_name(season, current, team_key);
+    const std::string &name = past.name;
     if (name.empty())
         return;
     frontend::vm::set_string(*swofty::game::g_Vm_Registry, reinterpret_cast<void *>(node), "team", name.c_str());
@@ -88,18 +89,20 @@ void show_name(uintptr_t node, uint32_t season)
     static std::set<std::string> said;
     std::lock_guard<std::mutex> hold(lock);
     if (said.insert(std::to_string(season) + " " + name).second)
-        swofty::log("[career] season names: season %u's rows show %s", season + 1, name.c_str());
+        swofty::log("[career] season names: season %u's rows show %s (%d, year %s)", season + 1, name.c_str(), past.year,
+                    past.worked_out ? "worked out" : "recorded");
 }
 
 uintptr_t nub_hook(uintptr_t out, uintptr_t node, uintptr_t entrant, uintptr_t entity, uintptr_t extra, uintptr_t shows_current,
                    uintptr_t season, uintptr_t flag)
 {
     const uint32_t index = static_cast<uint32_t>(season);
-    watching = sn::past((shows_current & 0xff) != 0, (flag & 0xff) != 0, index, current_season(entity));
+    const uint32_t current = current_season(entity);
+    watching = sn::past((shows_current & 0xff) != 0, (flag & 0xff) != 0, index, current);
     team_key = 0;
     const uintptr_t r = h_nub.call<uintptr_t>(out, node, entrant, entity, extra, shows_current, season, flag);
     if (watching && team_key)
-        show_name(node, index);
+        show_name(node, index, current);
     watching = false;
     return r;
 }
