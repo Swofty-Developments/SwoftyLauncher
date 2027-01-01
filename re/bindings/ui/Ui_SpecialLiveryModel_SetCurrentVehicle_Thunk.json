@@ -44,7 +44,18 @@
    "native/src/core/frontend/team_groups.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "core-blind",
+   "kind": "func",
+   "item": "Ui_SpecialLiveryModel_SetCurrentVehicle_Thunk",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 1.0.141 thunk 0x141969d50 body 0x14bb8d450, 1.0.145 thunk 0x14196b530 body 0x14b848e90;xref:0x141bfeb46,0x141bfebbc",
+   "notes": "gh:core-blind (model, entrant key); u32 to model+0x120, walks the map at +0x70 setting each entry's bool property (object +0x6930, node pointer +0x6938), then current livery property +0x48 and show livery panel (node pointer +0x88); the tick passes vm+0x700 before the find and the turntable spawn"
+  }
+ ],
  "proofs": [
   {
    "by": "codex",
@@ -68,6 +79,25 @@
   {
    "by": "codex",
    "date": "2026-12-10",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x141bfc10b",
+    "target": "0x141969d50"
+   },
+   "sigcheck": "passed",
+   "digest": "222524cff3509078dec4ba462d2d7c3cba37637488b8148d04bd38620cae5a31"
+  },
+  {
+   "by": "core-blind",
+   "date": "2027-01-01",
    "tool": "binding.py verify",
    "exe": {
     "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",

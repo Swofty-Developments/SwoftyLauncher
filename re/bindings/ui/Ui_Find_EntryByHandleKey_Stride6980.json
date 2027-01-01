@@ -39,7 +39,18 @@
   "made_on_target": "0x14196b220",
   "twin": "made on steam-26566308; the target 0x14196b220 is KB 0x141969a40: Ne_Std_ThrowVectorSubscriptError (0x1952cb0) and Ui_Play_FacilityStageCutsceneByIndex (0x19707c0) on either side both sit 0x17e0 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "core-blind",
+   "kind": "func",
+   "item": "Ui_Find_EntryByHandleKey_Stride6980",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 1.0.141 0x141969a40 and 1.0.145 0x14196b220;xref:0x141bfeb7e,0x141bfebf4",
+   "notes": "gh:core-blind map at +0x70 keyed (u8 +0x120 << 14) | u16 +0x122, vector node+0x30 index node+0x50 times 0x6980, bounds checked (throws when out of range), 0 on miss; bodies identical on both builds"
+  }
+ ],
  "proofs": [
   {
    "by": "vogtmarcel07-cloud",
@@ -59,6 +70,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "456d1d3ab0d0f54ba7a47b087c7a0023edc3b0c72d5880e5325fef902f9bef09"
+  },
+  {
+   "by": "core-blind",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x141969a40",
+    "target": "0x141969a40"
+   },
+   "sigcheck": "passed",
+   "digest": "d05bcca71cb985209e1657e1d2dd1251aa21659eefe3bc2c884937fae18f71bc"
   }
  ]
 }

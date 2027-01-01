@@ -45,7 +45,37 @@
    "verdict": "agree",
    "evidence": "decomp:re/decomp/142e0a530.c;xref:0x140249915",
    "notes": "V7554 strings/offsets/constants and callers match decomp; hypothesis supported"
+  },
+  {
+   "date": "2027-01-01",
+   "verifier": "core-blind",
+   "kind": "func",
+   "item": "Game_SceneSpawnParams_CopyConstruct",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 1.0.141 0x142e0a530 and 1.0.145 0x142e0cac0 0x142e0d920;xref:0x141bfb75b",
+   "notes": "gh:core-blind ten arguments (this, src, u8, opt ptr, opt ptr, opt tail, ptr, ptr, u8, ptr), writes end at +0x6780, null tail handled; p7 is a pointer to 2 bytes copied to +0x5c3d and p8 a pointer to 8 bytes copied to +0x5c40 (the note's word flags reads as by value, it is not); row proto is still -; bodies identical on both builds"
   }
  ],
- "proofs": []
+ "proofs": [
+  {
+   "by": "core-blind",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x142e0a530",
+    "target": "0x142e0a530"
+   },
+   "sigcheck": "passed",
+   "digest": "78d05976b096185d3b676c948327561b7827877af6b91b4fb6293769aace3d1f"
+  }
+ ]
 }
