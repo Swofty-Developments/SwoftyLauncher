@@ -1460,7 +1460,7 @@ fn missing_games_own_data_is_not_called_a_season_pack() {
     };
     let why = left(2023, 2024, Some(2023));
     assert!(
-        why.starts_with("the game's own 2024 data is not prepared yet"),
+        why.starts_with("the game's own 2024 data could not be prepared"),
         "{why}"
     );
     let why = left(2024, 2025, Some(2025));

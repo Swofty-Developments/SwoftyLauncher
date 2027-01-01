@@ -103,7 +103,7 @@ pub fn stock_path(dir: &Path) -> PathBuf {
 }
 
 /// The game's own season made the way a season pack's career is: `base` with `shared`, then the marker.
-fn stock_career(
+pub(in crate::games::f1_manager_24) fn stock_career(
     dir: &Path,
     base: &[u8],
     shared: &[Named],

@@ -8,11 +8,14 @@ use serde_json::{Map, Value, json};
 use super::shift::{JUNIOR_TRIGGERS, columns, exists, fk_violations, one, sql, tables};
 use super::start::refresh;
 use super::{custom_team, dates, figures, juniors};
-use crate::games::f1_manager_24::addons::option_records;
+use crate::games::f1_manager_24::addons::{Store, option_records};
 use crate::games::f1_manager_24::build::addons::{Folder, OnAddon, Source};
+use crate::games::f1_manager_24::build::careers;
+use crate::games::f1_manager_24::build::stock::Stock;
 use crate::games::f1_manager_24::build::{self, careers::TABLE as MARKER};
 use crate::games::f1_manager_24::career::db::{Db, quote};
 use crate::games::f1_manager_24::saves::{self, Save};
+use crate::games::f1_manager_24::volta;
 use crate::{Error, Result, io_err};
 
 pub const ADDON: &str = "swofty.f1m-progressive";
@@ -486,9 +489,8 @@ pub(super) fn advance_save_while(
     let Some(season) = packs(due.year) else {
         return Ok(Outcome::Left(match due.year {
             STOCK_YEAR => format!(
-                "the game's own {STOCK_YEAR} data is not prepared yet, so the career stays on {}; {}",
-                due.from,
-                prepare_stock(due.year)
+                "the game's own {STOCK_YEAR} data could not be prepared from the game's files, so the career stays on {}",
+                due.from
             ),
             year => format!(
                 "the {year} season pack is not built, so the career stays on {}",
@@ -499,9 +501,8 @@ pub(super) fn advance_save_while(
     let Some(last) = packs(due.from) else {
         return Ok(Outcome::Left(match due.from {
             STOCK_YEAR => format!(
-                "the game's own {STOCK_YEAR} data the career was last on is not prepared yet, so {} is not applied; {}",
-                due.year,
-                prepare_stock(due.year)
+                "the game's own {STOCK_YEAR} data the career was last on could not be prepared from the game's files, so {} is not applied",
+                due.year
             ),
             from => format!(
                 "the {from} season pack the career was last on is not built, so {} is not applied",
@@ -523,25 +524,83 @@ pub(super) fn advance_save_while(
     Ok(Outcome::Applied(due.year))
 }
 
-fn prepare_stock(year: i64) -> String {
-    format!(
-        "the launcher prepares it when it builds the add-ons, so close the game before the first {year} round and press Play again"
-    )
-}
-
-/// The season database of each year in the last build: a season pack's career, or for [`STOCK_YEAR`] the game's own.
+/// The season database of each year in the last build: a season pack's career, or for [`STOCK_YEAR`] the game's own,
+/// which [`prepare_game_season`] makes where the build has none.
 pub fn built_packs(root: &Path) -> impl Fn(i64) -> Option<PathBuf> {
     let built = build::saved(&build::build_dir(root));
+    let own = careers::stock_path(&own_season_dir(root));
     move |year| {
         let id = season_id(year);
-        let built = built.as_ref()?;
-        built
-            .careers
-            .iter()
-            .find(|c| c.id == id)
-            .map(|c| c.path.clone())
-            .or_else(|| built.stock_career.clone().filter(|_| year == STOCK_YEAR))
+        let pack = built
+            .as_ref()
+            .and_then(|b| b.careers.iter().find(|c| c.id == id))
+            .map(|c| c.path.clone());
+        pack.or_else(|| {
+            (year == STOCK_YEAR)
+                .then(|| {
+                    built
+                        .as_ref()
+                        .and_then(|b| b.stock_career.clone())
+                        .or_else(|| own.is_file().then(|| own.clone()))
+                })
+                .flatten()
+        })
     }
+}
+
+/// Where the game's own season is made apart from a build, which only makes it along with season packs.
+fn own_season_dir(root: &Path) -> PathBuf {
+    Store::new(root).dir.join("game-season")
+}
+
+fn needs_game_season(folder: &Path) -> bool {
+    saves::list(folder).iter().any(|listed| {
+        let due = saves::read(&listed.path)
+            .ok()
+            .filter(|save| !save.db.is_empty())
+            .and_then(|save| Db::open(&save.db).ok())
+            .and_then(|db| look(&db.conn).ok());
+        matches!(due, Some(Look::Due(due)) if due.year == STOCK_YEAR || due.from == STOCK_YEAR)
+    })
+}
+
+fn make_game_season(root: &Path, stock: &dyn Stock) -> Result<()> {
+    let dir = own_season_dir(root);
+    let made = stock.package(volta::PACKAGE).and_then(|package| {
+        let base = volta::sqlite_range(&package).map(|r| package[r].to_vec())?;
+        careers::stock_career(&dir, &base, &[], None, &dir.join("work"))
+    });
+    if made.is_err() {
+        std::fs::remove_file(careers::stock_path(&dir)).ok();
+    }
+    made.map(drop)
+}
+
+/// Before the repairs: where a save in `folders` changes season into or out of [`STOCK_YEAR`] and the last build has
+/// no database of it, runs `rebuild`, and makes it from `stock` alone if that build has none either, as with no season
+/// pack on. Gives lines for the log.
+pub(in crate::games::f1_manager_24) fn prepare_game_season(
+    root: &Path,
+    folders: &[PathBuf],
+    stock: &dyn Stock,
+    rebuild: &dyn Fn() -> Result<()>,
+) -> Vec<String> {
+    let built = || build::saved(&build::build_dir(root)).and_then(|b| b.stock_career);
+    if built().is_some() || !folders.iter().any(|f| needs_game_season(f)) {
+        return Vec::new();
+    }
+    let mut log = Vec::new();
+    if let Err(e) = rebuild() {
+        log.push(format!(
+            "the add-ons were not built ahead of the {STOCK_YEAR} season change: {e}"
+        ));
+    }
+    if built().is_none()
+        && let Err(e) = make_game_season(root, stock)
+    {
+        log.push(format!("the game's own {STOCK_YEAR} data was not prepared: {e}"));
+    }
+    log
 }
 
 pub fn snapshot(addon: &OnAddon, start: i64) -> Option<Value> {
