@@ -93,11 +93,12 @@ int main()
 
     Value teams = Value::array();
     teams.push_back(team(1, "pack/old_one|game/mercedes|constructor/old_one?"));
-    teams.push_back(team(2, "missing/pack|game/ferrari|constructor/two?"));
+    teams.push_back(team(2, "missing/pack|constructor/two|game/ferrari?"));
     teams.push_back(team(3, "game/williams"));
     teams.push_back(team(4, "missing/pack?"));
     teams.push_back(team(6, "game/sauber|constructor/two?"));
     teams.push_back(team(7, "missing/pack|constructor/nobody|game/mercedes?"));
+    teams.push_back(team(8, "missing/pack|game/ferrari|constructor/two?"));
     Value season = Value::object();
     season["teams"] = teams;
 
@@ -117,6 +118,7 @@ int main()
     check(sn::name_of(season, 3, records) == "lng_team_today", "a game team as the season's own");
     check(sn::name_of(season, 6, records) == "lng_team_today", "the season's game team before its constructor");
     check(sn::name_of(season, 7, records).empty(), "a fallback slot row is not that year's team");
+    check(sn::name_of(season, 8, records) == "lng_team_today", "the season's game team when the pack is not there");
     check(sn::name_of(season, 4, records).empty(), "no identity there");
     check(sn::name_of(season, 5, records).empty(), "no such slot");
     check(sn::name_of(Value(), 1, records).empty(), "no season record");
