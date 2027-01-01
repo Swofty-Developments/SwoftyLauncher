@@ -222,6 +222,7 @@ The smaller helper is in [Your first addon](./first-addon).
 ```
 
 - A `sections/<id>.svg` in your addon replaces the page's icon on the **My tools** page and on rows without art. `icon` is one of the [fixed icons](./launcher-api/views#icons).
+- `"place": "design"` on a section puts it on the **Design** tab of F1 25 instead of **My tools**, while the addon is on. Other values, or none, mean **My tools**.
 - Simplified for Swofty's `mods` section shows as **Importer** on the **My tools** page. Every other addon's sections show there too, marked **Added by** the addon.
 - The block takes no other keys: an unknown key fails the manifest.
 

@@ -106,3 +106,27 @@ fn views_round_trip_through_json() {
         Effect::ShowAddon("you.okayama".into())
     );
 }
+
+#[test]
+fn a_section_is_on_the_tools_page_unless_it_says_design() {
+    let plain: SectionSpec =
+        serde_json::from_str(r#"{"id":"items","title":"Items","icon":"package"}"#).unwrap();
+    assert_eq!(plain.place, Place::Tools);
+    assert!(!serde_json::to_string(&plain).unwrap().contains("place"));
+    let design: SectionSpec =
+        serde_json::from_str(r#"{"id":"items","title":"Items","icon":"package","place":"design"}"#).unwrap();
+    assert_eq!(design.place, Place::Design);
+    assert!(
+        serde_json::to_string(&design)
+            .unwrap()
+            .contains(r#""place":"design""#)
+    );
+}
+
+#[test]
+fn an_unknown_place_reads_as_tools_and_keeps_the_manifest_valid() {
+    let spec: SectionSpec =
+        serde_json::from_str(r#"{"id":"items","title":"Items","icon":"package","place":"sidebar"}"#).unwrap();
+    assert_eq!(spec.place, Place::Tools);
+    assert_eq!(spec.id, "items");
+}

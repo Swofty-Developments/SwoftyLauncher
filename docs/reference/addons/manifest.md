@@ -626,7 +626,7 @@ Some operation types are still in development. Check [Current status](/design/#c
 ```
 
 - **`program`**: the plugin's path inside your addon for each OS.
-- **`sections`**: each `{ id, title, icon }` adds a page to the **My tools** page of the **Library**. Choose an `icon` from the launcher's [icon set](./launcher-api#views). To give a page an icon of your own, ship a one-colour `sections/<id>.svg`: the **My tools** page and the page's rows without art show it.
+- **`sections`**: each `{ id, title, icon }` adds a page to the **My tools** page of the **Library**. Choose an `icon` from the launcher's [icon set](./launcher-api#views). To give a page an icon of your own, ship a one-colour `sections/<id>.svg`: the **My tools** page and the page's rows without art show it. Add `"place": "design"` to put a section on the **Design** tab instead: it shows beside **Library** in F1 25 while the addon is on, and it is not listed under **My tools**. With two or more design sections the tab shows them as views. Any other `place` value, or none, means **My tools**.
 - **`imports`**: when someone drops a file with one of these extensions, the launcher routes it to your plugin. Each entry is non-empty and has no dot.
 - **`build`**: set to `true` when your plugin answers the `build` call.
 - **`commands`**: `{ name, about, args, subcommands }`. Each arg is `{ name, help, required, many }`.

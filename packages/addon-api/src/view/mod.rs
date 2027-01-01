@@ -30,6 +30,24 @@ pub struct SectionSpec {
     pub id: String,
     pub title: String,
     pub icon: Icon,
+    #[serde(default, skip_serializing_if = "Place::is_tools")]
+    pub place: Place,
+}
+
+/// Where the launcher lists a section: under My tools in the Library, or on the Design tab of F1 25.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Place {
+    Design,
+    #[default]
+    #[serde(other)]
+    Tools,
+}
+
+impl Place {
+    fn is_tools(&self) -> bool {
+        *self == Self::Tools
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
