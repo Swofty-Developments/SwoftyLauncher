@@ -140,8 +140,19 @@ impl Shell {
         }
         let (text, colour) = match self.play_state() {
             PlayState::Running => (tr("Running"), p.success),
-            PlayState::Launching | PlayState::Preparing => (tr("Starting…"), p.accent_hi),
-            PlayState::Building => (tr("Building…"), p.warning),
+            PlayState::Launching | PlayState::Preparing => {
+                let stage = self.launching.launch.as_ref().and_then(|l| l.stage.as_deref());
+                (stage.unwrap_or_else(|| tr("Starting…")), p.accent_hi)
+            }
+            PlayState::Building => {
+                if self.launching.cancelling {
+                    return (tr("Cancelling the build…").to_owned(), p.warning);
+                }
+                if let Some(build) = &self.game.build {
+                    return (crate::ui::format::capitalised(&build.progress()), p.warning);
+                }
+                (tr("Building…"), p.warning)
+            }
             PlayState::Restoring => (tr("Restoring…"), p.warning),
             PlayState::Crashed(_) => (tr("Crashed"), p.error),
             PlayState::Elsewhere(_) => (tr("Running elsewhere"), p.warning),
@@ -217,7 +228,7 @@ impl Shell {
     /// or as a dot on the game's picture where the bar is short.
     pub(crate) fn launch_control(
         &self,
-        name: bool,
+        game_width: Option<f32>,
         spot: StatusSpot,
         update_word: bool,
         p: Palette,
@@ -235,7 +246,7 @@ impl Shell {
         };
         let tone_dot = match &on_art {
             Some(s) => Some(s.colour),
-            None => (!name && tone != p.text_muted).then_some(tone),
+            None => (game_width.is_none() && tone != p.text_muted).then_some(tone),
         };
         let current = h_flex()
             .id("launch-game")
@@ -245,17 +256,17 @@ impl Shell {
             .items_center()
             .gap(px(11.))
             .pl(px(6.))
-            .pr(px(if name { 12. } else { 8. }))
+            .pr(px(if game_width.is_some() { 12. } else { 8. }))
             .rounded(px(10.))
             .cursor_pointer()
             .hover(move |s| s.bg(p.hover))
             .bg(if open { p.hover } else { p.elevated })
             .child(art(self.art_of(game), 40., p))
-            .when(name, |d| {
+            .when_some(game_width, |d, width| {
                 d.child(
                     v_flex()
                         .min_w_0()
-                        .max_w(px(170.))
+                        .w(px(width))
                         .gap(px(2.))
                         .child(
                             div()
@@ -270,8 +281,7 @@ impl Shell {
                                 .line_height(line_px(14.))
                                 .text_color(tone)
                                 .truncate()
-                                .child(line.clone())
-                                .enter(SharedString::from(format!("launch-line-{line}")), Enter::Fade),
+                                .child(line.clone()),
                         ),
                 )
             })
@@ -302,6 +312,9 @@ impl Shell {
                 this.navigation.cursor = None;
                 this.open_popover(Popover::Game, cx);
             }))
+            .when(on_art.is_none(), |d| {
+                d.tooltip(move |window, cx| Tooltip::new(line.clone()).build(window, cx))
+            })
             .when_some(on_art, |d, s| {
                 d.tooltip(move |window, cx| Tooltip::new(s.tip.clone()).build(window, cx))
             })
@@ -496,20 +509,6 @@ impl Shell {
                 v_flex()
                     .child(label(tr("Status")))
                     .child(div().px(px(6.)).pb(px(6.)).text_color(p.text_muted).child(status))
-                    .when(
-                        self.games.side().is_none() && matches!(state, PlayState::Building),
-                        |d| {
-                            // The current sample already appears in the status row.
-                            d.children(self.game.build_log.iter().rev().skip(1).map(|line| {
-                                div()
-                                    .px(px(6.))
-                                    .text_size(font_px(12.))
-                                    .text_color(p.text_muted)
-                                    .truncate()
-                                    .child(line.clone())
-                            }))
-                        },
-                    )
                     .enter_nth("game-panel-status", count + 1, Enter::Rise(6.)),
             )
             .child(div().h(px(1.)).mx(px(6.)).my(px(6.)).bg(p.border))
@@ -537,11 +536,7 @@ impl Shell {
             return true;
         }
         match state {
-            PlayState::Building
-            | PlayState::Launching
-            | PlayState::Elsewhere(_)
-            | PlayState::Crashed(_)
-            | PlayState::NotInstalled => true,
+            PlayState::Elsewhere(_) | PlayState::Crashed(_) | PlayState::NotInstalled => true,
             PlayState::Ready => {
                 let unsupported = self.game.install.as_ref().is_some_and(|i| {
                     super::unsupported_build::notice(&i.dir.join(swofty_core::GAME_EXE)).is_some()

@@ -119,6 +119,14 @@ pub(super) struct Parts {
     pub who: Option<(f32, f32)>,
 }
 
+/// Only grow the progress line into spare room. Its contents must not move the other controls.
+pub(super) fn game_text_width(bar: f32, parts: &Parts, step: Step, update_word: bool) -> Option<f32> {
+    step.game_name().then(|| {
+        let spare = (bar - width(parts, step, update_word)).max(0.);
+        ((parts.game * GAME_CHAR).max(GAME_TEXT_MIN) + spare).min(170.)
+    })
+}
+
 fn width(parts: &Parts, step: Step, update_word: bool) -> f32 {
     let logo = LOGO + if step.wordmark() { WORDMARK } else { 0. } + LOGO_MARGIN;
     let tabs = if step.nav_menu() {
@@ -250,6 +258,21 @@ mod tests {
         let chinese = ["主页", "库", "发现", "捐赠", "计时赛", "多人游戏", "合作模式"];
         let step = choose(first, &f1_in(chinese, Some((4., 4.))));
         assert!(step.nav_labels(), "{step:?}");
+    }
+
+    #[test]
+    fn progress_uses_only_the_room_left_by_navigation() {
+        let parts = f1(Some((6., 14.)));
+        let base = width(&parts, Step::Full, false);
+        assert_eq!(
+            game_text_width(base + 10., &parts, Step::Full, false),
+            Some(GAME_TEXT_MIN + 10.)
+        );
+        assert_eq!(
+            game_text_width(base + 300., &parts, Step::Full, false),
+            Some(170.)
+        );
+        assert_eq!(game_text_width(base, &parts, Step::GameArt, false), None);
     }
 
     #[test]
