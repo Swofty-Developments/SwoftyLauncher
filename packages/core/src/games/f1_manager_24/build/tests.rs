@@ -2817,8 +2817,35 @@ fn career_types_get_their_own_database_and_the_stock_volta_stays_byte_identical(
     assert_eq!(c.art.as_ref().unwrap().background, None);
     assert_eq!(c.teams[0].colour.as_deref(), Some("#1E41FF"));
 
+    let game = with.stock_career.as_deref().unwrap();
+    assert_eq!(game, dir.join("careers/game-2024.db"));
+    assert_eq!(
+        rows_of(
+            game,
+            "SELECT Key, Value FROM Swofty_Career WHERE Key <> 'version' ORDER BY Key"
+        ),
+        [
+            ("addon".into(), "swofty.f1m-seasons-2024".into()),
+            ("career".into(), "swofty.f1m-seasons-2024/2024".into()),
+            ("name".into(), "2024 Season".into()),
+            ("year".into(), "2024".into())
+        ]
+    );
+    assert_eq!(
+        rows_of(
+            game,
+            "SELECT Name, CAST(Laps AS TEXT) FROM Races_Tracks ORDER BY TrackID"
+        )[2]
+        .0,
+        "Bahrain Reverse",
+        "the tracks every season database has, and no season's own changes"
+    );
+
     let again = run_std(&t, &stock, &std_lib);
     assert!(again.reused);
+    std::fs::remove_file(game).unwrap();
+    assert!(!run_std(&t, &stock, &std_lib).reused);
+    assert!(game.is_file());
     std::fs::remove_file(db).unwrap();
     assert!(!run_std(&t, &stock, &std_lib).reused);
     assert!(db.is_file());

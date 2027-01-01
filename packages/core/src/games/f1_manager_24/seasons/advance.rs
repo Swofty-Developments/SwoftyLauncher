@@ -21,6 +21,8 @@ pub const ADVANCED: &str = "advance";
 const OPTION: &str = "progressive";
 const END_YEAR: &str = "end_year";
 const DEFAULT_END: i64 = 2026;
+/// The game's own season. No season pack is made for it: its data is the database the packs are built from.
+pub const STOCK_YEAR: i64 = 2024;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Due {
@@ -184,7 +186,10 @@ fn has_juniors(conn: &Connection) -> Result<bool> {
     Ok(exists(conn, "s", JUNIOR_LIST)?
         || one(
             conn,
-            "SELECT count(*) FROM s.Swofty_Career WHERE Key = 'year' AND CAST(Value AS INTEGER) >= 2026",
+            &format!(
+                "SELECT count(*) FROM s.Swofty_Career WHERE Key = 'year' \
+                 AND (CAST(Value AS INTEGER) = {STOCK_YEAR} OR CAST(Value AS INTEGER) >= 2026)"
+            ),
         )? > 0)
 }
 
@@ -255,7 +260,10 @@ pub fn policy(conn: &Connection, due: &Due) -> Result<Vec<&'static str>> {
         steps.push(MARKET);
     }
     if juniors {
-        steps.push(DUE);
+        // The game's own season has no list to hold back by, so only a career that already holds one has juniors due.
+        if listed || due.year != STOCK_YEAR || exists(conn, "main", JUNIOR_LIST)? {
+            steps.push(DUE);
+        }
         if !listed {
             steps.push(VISIBLE);
         }
@@ -473,16 +481,30 @@ pub(super) fn advance_save_while(
         Look::Due(due) => due,
     };
     let Some(season) = packs(due.year) else {
-        return Ok(Outcome::Left(format!(
-            "the {} season pack is not built, so the career stays on {}",
-            due.year, due.from
-        )));
+        return Ok(Outcome::Left(match due.year {
+            STOCK_YEAR => format!(
+                "the game's own {STOCK_YEAR} data is not prepared yet, so the career stays on {}; {}",
+                due.from,
+                prepare_stock(due.year)
+            ),
+            year => format!(
+                "the {year} season pack is not built, so the career stays on {}",
+                due.from
+            ),
+        }));
     };
     let Some(last) = packs(due.from) else {
-        return Ok(Outcome::Left(format!(
-            "the {} season pack the career was last on is not built, so {} is not applied",
-            due.from, due.year
-        )));
+        return Ok(Outcome::Left(match due.from {
+            STOCK_YEAR => format!(
+                "the game's own {STOCK_YEAR} data the career was last on is not prepared yet, so {} is not applied; {}",
+                due.year,
+                prepare_stock(due.year)
+            ),
+            from => format!(
+                "the {from} season pack the career was last on is not built, so {} is not applied",
+                due.year
+            ),
+        }));
     };
     let season = match custom_team::is_custom(&db.conn)? {
         true => Scratch(custom_team::neutral_season(&season, &last)?),
@@ -498,16 +520,24 @@ pub(super) fn advance_save_while(
     Ok(Outcome::Applied(due.year))
 }
 
+fn prepare_stock(year: i64) -> String {
+    format!(
+        "the launcher prepares it when it builds the add-ons, so close the game before the first {year} round and press Play again"
+    )
+}
+
+/// The season database of each year in the last build: a season pack's career, or for [`STOCK_YEAR`] the game's own.
 pub fn built_packs(root: &Path) -> impl Fn(i64) -> Option<PathBuf> {
     let built = build::saved(&build::build_dir(root));
     move |year| {
         let id = season_id(year);
+        let built = built.as_ref()?;
         built
-            .as_ref()?
             .careers
             .iter()
             .find(|c| c.id == id)
             .map(|c| c.path.clone())
+            .or_else(|| built.stock_career.clone().filter(|_| year == STOCK_YEAR))
     }
 }
 
