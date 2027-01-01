@@ -46,23 +46,19 @@ private:
 
 using Call = void (*)(void *);
 
-// Runs `call`, then `restore`, also when `call` throws.
+// Runs `call`, then `restore`, also when `call` throws. In the core it is season_points_seh.cpp.
+#ifdef _WIN32
+void restoring(Call call, void *arg, Call restore, void *held);
+#else
 inline void restoring(Call call, void *arg, Call restore, void *held)
 {
-#ifdef _WIN32
-    __try {
-        call(arg);
-    } __finally {
-        restore(held);
-    }
-#else
     struct Restore {
         Call run;
         void *held;
         ~Restore() { run(held); }
     } after{restore, held};
     call(arg);
-#endif
 }
+#endif
 
 }
