@@ -22,7 +22,9 @@
 // did not read, or for a round in progress in this season with no date of its own. At the end of a year the championship
 // is a season ahead of the calendar until the next year begins, so round 1 not started a season ahead says nothing. A new
 // season whose calendar has no race weekend at all yet says nothing either. Otherwise a calendar with no race weekend
-// while rounds are left has lost them (lost): the player is told at once to stop and restore. Career Mode Editor doesn't edit the rounds of
+// while rounds are left (wiped) is told at once. When its season is not ahead of the championship's the dates were lost
+// (lost). When the clock ran on into the next year, gone still names the round to go back to, and lost is said only when
+// there is none. Career Mode Editor doesn't edit the rounds of
 // a career with two players or of My Team, so without editor nobody is sent to the repair. unsure marks a shortage left
 // unsaid, which doesn't forget what the player was told before.
 //
@@ -42,6 +44,8 @@ struct Warning {
     uint32_t last = 0, rounds = 0;
     size_t without = 0;
     bool unsure = false;
+    // The calendar has no race weekend at all while rounds are left, which is told at once.
+    bool wiped = false;
 
     bool operator==(const Warning &) const = default;
 };
@@ -56,9 +60,11 @@ inline Warning judge(const hub_calendar::RaceDates &d, const hub_calendar::Weeke
     bool fresh = w.round == 1 && w.progress == hc::WEEKEND_NOT_STARTED;
     if (fresh && (championship == int(season) + 1 || !d.weekends))
         return {};
-    if (!d.weekends && hc::rounds_left(w)) {
+    const bool wiped = !d.weekends && hc::rounds_left(w);
+    if (wiped && championship >= int(season)) {
         Warning out;
         out.kind = Kind::lost;
+        out.wiped = true;
         out.rounds = w.rounds;
         out.without = hc::rounds_left(w);
         out.last = w.rounds - uint32_t(std::min<size_t>(out.without, w.rounds));
@@ -71,6 +77,7 @@ inline Warning judge(const hub_calendar::RaceDates &d, const hub_calendar::Weeke
     if (have >= need)
         return {};
     Warning out;
+    out.wiped = wiped;
     out.unsure = (w.progress == hc::WEEKEND_COMPLETE && d.begun_today) || (stranded && championship == int(season));
     if (out.unsure)
         return out;
@@ -78,7 +85,7 @@ inline Warning judge(const hub_calendar::RaceDates &d, const hub_calendar::Weeke
     out.rounds = w.rounds;
     out.last = w.rounds - uint32_t(std::min<size_t>(out.without, w.rounds));
     if (!out.last)
-        out.kind = Kind::no_dates;
+        out.kind = wiped ? Kind::lost : Kind::no_dates;
     else if (w.round > out.last || (w.round == out.last && w.progress == hc::WEEKEND_COMPLETE))
         out.kind = Kind::gone;
     else

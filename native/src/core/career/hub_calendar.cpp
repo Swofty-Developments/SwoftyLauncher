@@ -611,7 +611,7 @@ race_dates_warning::Seen look_at(const Count &c, const hc::Weekend &w)
         return seen;
     const race_dates_warning::Warning warning =
         race_dates_warning::judge(c.dates, w, c.season, c.championship, !c.two_players && !c.team);
-    if (c.team && !my_team_calendar_on() && warning.kind != race_dates_warning::Kind::lost)
+    if (c.team && !my_team_calendar_on() && !warning.wiped)
         return seen;
     seen.career = career.key;
     seen.season = c.championship;
@@ -657,8 +657,7 @@ void warn_race_dates(const race_dates_warning::Seen &seen)
     keep_sightings();
     const std::string &env = race_dates_popup_env();
     bool fresh = told().due(seen.career, seen.season, seen.warning);
-    const bool lost = seen.warning.kind == rw::Kind::lost;
-    bool show = rw::popup_on(env, confirmed || lost) && popped().due(seen.career, seen.season, seen.warning);
+    bool show = rw::popup_on(env, confirmed || seen.warning.wiped) && popped().due(seen.career, seen.season, seen.warning);
     if (!fresh && !show)
         return;
     const char *result = "the player was told";

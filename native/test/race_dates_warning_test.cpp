@@ -178,8 +178,13 @@ static void a_year_late()
 
 static void all_lost()
 {
-    warns(dates(0, 0, 0), weekend(1, 24, hc::WEEKEND_IN_PROGRESS), Kind::lost, 1, "every race weekend gone, two seasons", 0, 1);
+    warns(dates(0, 0, 0), weekend(1, 24, hc::WEEKEND_IN_PROGRESS), Kind::lost, 0,
+          "every race weekend gone and no round to go back to", 1, 0);
     warns(dates(0, 0, 0), weekend(2, 17, hc::WEEKEND_NOT_STARTED), Kind::lost, 1, "every race weekend gone mid season");
+    expect(rw::judge(dates(0, 0, 0), weekend(2, 17, hc::WEEKEND_NOT_STARTED), 0, 0).wiped &&
+               rw::judge(dates(0, 0, 0), weekend(21, 22, hc::WEEKEND_IN_PROGRESS), 5, 4).wiped,
+           "an empty calendar is told at once, with either text");
+    expect(!rw::judge(dates(20, 20, 0), weekend(20, 22, hc::WEEKEND_COMPLETE), 4, 4).wiped, "dates run out are not");
     silent(dates(0, 0, 0), weekend(24, 24, hc::WEEKEND_COMPLETE), "the end of a season");
     silent(dates(0, 0, 0), weekend(1, 24, hc::WEEKEND_NOT_STARTED), "a new season not written yet");
     hc::RaceDates unread = dates(0, 0, 0);
