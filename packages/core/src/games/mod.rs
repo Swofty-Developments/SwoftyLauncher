@@ -123,14 +123,8 @@ pub trait Build: Sync {
         Vec::new()
     }
 
-    /// The car body bindings of `addons` to warn about, among the files [`Build::short_textures`] has read
-    /// and as the last build of `profile` used them.
-    fn known_car_bindings(
-        &self,
-        _store: &crate::store::Store,
-        _profile: &str,
-        _addons: &[String],
-    ) -> Vec<CarBindings> {
+    /// The car body bindings of `addons` to warn about, among the files [`Build::short_textures`] has read.
+    fn known_car_bindings(&self, _store: &crate::store::Store, _addons: &[String]) -> Vec<CarBindings> {
         Vec::new()
     }
 

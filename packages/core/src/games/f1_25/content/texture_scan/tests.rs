@@ -1,7 +1,5 @@
 use swofty_formats::erp::{Erp, Fragment, HEADER_LEN, MAGIC, Resource, STORED};
 
-use swofty_formats::emb;
-
 use super::*;
 
 fn archive(pixels: usize) -> Vec<u8> {
@@ -156,21 +154,21 @@ fn a_car_binding_without_a_body_slot_is_named_by_its_car() {
     ]);
     std::fs::write(&at, bytes).unwrap();
     let ids = ["a.addon".to_owned()];
-    assert_eq!(known_car_bindings(&store, "p", &ids), Vec::new());
+    assert_eq!(known_car_bindings(&store, &ids), Vec::new());
     short_textures(&store, &ids);
     let expected = CarBindings {
         addon: "a.addon".into(),
         cars: vec!["bare".into()],
         unread: 1,
     };
-    assert_eq!(known_car_bindings(&store, "p", &ids), vec![expected]);
+    assert_eq!(known_car_bindings(&store, &ids), vec![expected]);
     std::fs::write(
         &at,
         binding_archive(&[("eaid://p/teams/bare/idf/bare.emb?context=1", slots(&["body"]))]),
     )
     .unwrap();
     short_textures(&store, &ids);
-    assert_eq!(known_car_bindings(&store, "p", &ids), Vec::new());
+    assert_eq!(known_car_bindings(&store, &ids), Vec::new());
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -182,7 +180,7 @@ fn a_binding_over_the_limit_is_unreadable() {
     let at = store.addon_dir("a.addon").join("car.erp");
     std::fs::create_dir_all(at.parent().unwrap()).unwrap();
     let mut big = slots(&["wing"]);
-    big.resize(car_bindings::MAX as usize + 1, 0);
+    big.resize(MAX_BINDING as usize + 1, 0);
     let bytes = binding_archive(&[("eaid://p/teams/big/idf/big.emb?context=1", big)]);
     std::fs::write(&at, bytes).unwrap();
     let ids = ["a.addon".to_owned()];
@@ -192,6 +190,6 @@ fn a_binding_over_the_limit_is_unreadable() {
         cars: Vec::new(),
         unread: 1,
     };
-    assert_eq!(known_car_bindings(&store, "p", &ids), vec![expected]);
+    assert_eq!(known_car_bindings(&store, &ids), vec![expected]);
     std::fs::remove_dir_all(&dir).ok();
 }

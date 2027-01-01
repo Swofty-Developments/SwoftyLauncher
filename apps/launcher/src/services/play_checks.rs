@@ -1297,7 +1297,7 @@ fn known_car_bindings(store: &Store, profile: &swofty_core::profile::Profile) ->
     let enabled: Vec<String> = profile.enabled().map(str::to_owned).collect();
     swofty_core::games::def(swofty_core::game::GameId::F1_25)
         .build
-        .map(|build| build.known_car_bindings(store, &profile.name, &enabled))
+        .map(|build| build.known_car_bindings(store, &enabled))
         .unwrap_or_default()
 }
 
@@ -1323,7 +1323,11 @@ fn car_bindings(
             continue;
         }
         let mut line = String::new();
-        let _ = write!(line, "[play] no body slot: {name}: {}", b.cars.join(", "));
+        let _ = write!(
+            line,
+            "[play] no body slot: {name}: {} (another add-on may already replace it)",
+            b.cars.join(", ")
+        );
         lines.push(line);
         notes.push(unbodied_note(name, &b.cars));
     }
@@ -2481,7 +2485,10 @@ mod tests {
         assert_eq!(notes, Vec::new());
         assert_eq!(lines, ["[play] car body bindings not readable: a.kit: 1"]);
         let (notes, lines) = car_bindings(&installed, &[found(&["haas"], 0)]);
-        assert_eq!(lines, ["[play] no body slot: a.kit: haas"]);
+        assert_eq!(
+            lines,
+            ["[play] no body slot: a.kit: haas (another add-on may already replace it)"]
+        );
         assert_eq!(notes.len(), 1);
         assert_eq!(notes[0].level, NoteLevel::Warning);
         assert!(

@@ -9,7 +9,6 @@ use crate::{Error, Result};
 
 mod apply;
 mod archive;
-mod bindings;
 mod checks;
 mod index;
 mod ops;
