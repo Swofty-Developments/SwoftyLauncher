@@ -244,9 +244,11 @@ impl Shell {
             StatusSpot::Art => (None, status),
             _ => (status, None),
         };
+        let width = game_width.unwrap_or_default();
+        let name = width > 0.;
         let tone_dot = match &on_art {
             Some(s) => Some(s.colour),
-            None => (game_width.is_none() && tone != p.text_muted).then_some(tone),
+            None => (!name && tone != p.text_muted).then_some(tone),
         };
         let current = h_flex()
             .id("launch-game")
@@ -256,13 +258,13 @@ impl Shell {
             .items_center()
             .gap(px(11.))
             .pl(px(6.))
-            .pr(px(if game_width.is_some() { 12. } else { 8. }))
+            .pr(px(if name { 12. } else { 8. }))
             .rounded(px(10.))
             .cursor_pointer()
             .hover(move |s| s.bg(p.hover))
             .bg(if open { p.hover } else { p.elevated })
             .child(art(self.art_of(game), 40., p))
-            .when_some(game_width, |d, width| {
+            .when(name, |d| {
                 d.child(
                     v_flex()
                         .min_w_0()
