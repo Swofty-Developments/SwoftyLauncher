@@ -1418,9 +1418,11 @@ fn begin_delete(default: &Path) {
     pending.save().unwrap();
 }
 
-const THINNED: [&str; 2] = [
+const THINNED: [&str; 4] = [
     "career-vault/steam-1/snapshots/one.json",
     "saves/default/plain/generations/000000000001/manifest.json",
+    "plain/steam-1/generations/000000000001/manifest.json",
+    "save-backups/20260101-000000-default/manifest.json",
 ];
 
 #[test]
@@ -1461,6 +1463,48 @@ fn a_resumed_delete_keeps_an_old_folder_with_only_thinned_saves_left() {
     assert!(old.join(THINNED[0]).is_file() && old.join(THINNED[1]).is_file());
     assert!(delete_pending(&default));
     logged(&default, "only saves a start thins out");
+}
+
+#[test]
+fn a_removed_careers_backup_only_in_the_old_folder_keeps_it() {
+    let (default, to, old) = switched_move("delete-removed-backup");
+    let backup = "plain/ea-1/removed/50-driver_career_progressive/one.bag";
+    write(&old.join(backup), "one");
+    kept(&default, &old);
+    logged(&default, "removed");
+    begin_delete(&default);
+    kept(&default, &old);
+    write(&to.join(backup), "one");
+    assert_eq!(finish_delete(&default), Some(None));
+    assert!(!old.exists());
+}
+
+#[test]
+fn the_old_folder_stays_while_any_of_the_players_files_is_only_in_it() {
+    let (default, to, old) = switched_move("delete-players-files");
+    for file in [
+        "folders.json",
+        "registry/row-ids.json",
+        "addon-data/a.one/drivers.json",
+        "addon-storage/a.one/best.json",
+        "addon-profiles/a.one/settings.json",
+        "set-aside/1/mine.erp",
+        "dbedit/draft.json",
+        "tools/workspaces/a.tool/paint.png",
+        "games/overcooked_2/levels/mine/level.json",
+        "games/f1_manager_24/mod-backups/1/mine.pak",
+        "games/f1_manager_24/mp/base.sav",
+    ] {
+        write(&old.join(file), "mine");
+        kept(&default, &old);
+        write(&to.join(file), "mine");
+    }
+    write(
+        &old.join("set-aside/replaced-addons/f1_25/a.one-1/swofty.json"),
+        "{}",
+    );
+    assert_eq!(finish_delete(&default), Some(None));
+    assert!(!old.exists());
 }
 
 #[test]

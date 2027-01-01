@@ -987,14 +987,38 @@ impl Pending {
 
 /// How many of the missing names the log gives.
 const NAMED: usize = 5;
-/// The folders whose files are the player's own, in the data folder and in each game's folder in it.
-const KEPT_FILES: [&str; 5] = [
+/// The folders whose files can't be had again, in the data folder and in each game's folder in it. What is left out
+/// is downloaded, rebuilt or logged: `cache`, `game`, `baseline`, `state`, `sessions`, `logs`, `tools/packages` and
+/// the like.
+const KEPT_FILES: [&str; 16] = [
     "profiles",
-    "saves",
+    crate::saves::launcher::DIR,
+    crate::saves::plain::DIR,
+    crate::saves::backup::DIR,
+    crate::games::f1_25::saves::vault::DIR,
     "careers",
     "career-backups",
-    crate::games::f1_25::saves::vault::DIR,
+    crate::addons::storage::DIR,
+    crate::addons::storage::PROFILES_DIR,
+    "addon-data",
+    SET_ASIDE,
+    "dbedit",
+    "tools/workspaces",
+    "levels",
+    "mod-backups",
+    "mp",
 ];
+/// The single files that can't be had again, in the same folders. Every data folder has some of them.
+const KEPT_SINGLES: [&str; 5] = [
+    "config.json",
+    "folders.json",
+    "registry/row-ids.json",
+    "track-ids.json",
+    "track-ids-given.json",
+];
+const SET_ASIDE: &str = "set-aside";
+/// Addon copies in [`SET_ASIDE`] that a start deletes once they are old.
+const REPLACED_COPIES: &str = "replaced-addons";
 
 /// What [`lacking`] found.
 struct Compared {
@@ -1003,22 +1027,15 @@ struct Compared {
     blind: bool,
 }
 
-/// What of the player's `old` has that `new` doesn't, by name: config.json, every add-on folder, and every profile and
-/// save file at any depth. A `resumed` delete leaves out the career vault and the plain save generations. Contents aren't compared, since playing changes them. An error when either side can't be
-/// read in full. No link is followed.
+/// What of the player's `old` has that `new` doesn't, by name: [`KEPT_SINGLES`], every add-on folder, and every file
+/// at any depth of [`KEPT_FILES`]. A `resumed` delete leaves out the career vault, the save backups it takes in and
+/// the plain save generations. Contents aren't compared, since playing changes them. An error when either side can't
+/// be read in full. No link is followed.
 fn lacking(old: &Path, new: &Path, resumed: bool) -> io::Result<Compared> {
     let mut missing = Vec::new();
-    // Every data folder has a config.json, and any may have plain saves, so neither tells one from another.
+    // The single files and the plain stores don't tell one data folder from another.
     let mut known = false;
-    let mut thinned = resumed && !files(&old.join(crate::saves::plain::DIR))?.is_empty();
-    if exists(&old.join("config.json")) {
-        readable(&old.join("config.json"))?;
-        if exists(&new.join("config.json")) {
-            readable(&new.join("config.json"))?;
-        } else {
-            missing.push("config.json".to_owned());
-        }
-    }
+    let mut thinned = false;
     let games = Path::new(crate::games::store::GAMES_DIR);
     let bases = std::iter::once(PathBuf::new()).chain(
         children(&old.join(games))?
@@ -1027,6 +1044,18 @@ fn lacking(old: &Path, new: &Path, resumed: bool) -> io::Result<Compared> {
             .filter(|base| std::fs::symlink_metadata(old.join(base)).is_ok_and(|m| m.is_dir())),
     );
     for base in bases {
+        for single in KEPT_SINGLES {
+            let rel = base.join(single);
+            if !exists(&old.join(&rel)) {
+                continue;
+            }
+            readable(&old.join(&rel))?;
+            if exists(&new.join(&rel)) {
+                readable(&new.join(&rel))?;
+            } else {
+                missing.push(rel.display().to_string());
+            }
+        }
         let had = addon_folders(&old.join(&base))?;
         let has = addon_folders(&new.join(&base))?;
         known |= !had.is_empty();
@@ -1038,14 +1067,19 @@ fn lacking(old: &Path, new: &Path, resumed: bool) -> io::Result<Compared> {
             let rel = base.join(part);
             let mut had = files(&old.join(&rel))?;
             let has = files(&new.join(&rel))?;
-            let vault = part == crate::games::f1_25::saves::vault::DIR;
-            let saves = part == crate::saves::launcher::DIR;
-            thinned |= had.iter().any(|f| vault || saves && plain_store(f));
-            // A start thins these out after the comparison that let the delete begin.
-            if resumed {
-                had.retain(|f| !(vault || saves && generation(f)));
+            if part == SET_ASIDE {
+                had.retain(|f| !f.starts_with(REPLACED_COPIES));
             }
-            known |= had.iter().any(|f| !(vault || saves && plain_store(f)));
+            // A start thins these out after the comparison that let a delete begin.
+            let thins = part == crate::games::f1_25::saves::vault::DIR || part == crate::saves::backup::DIR;
+            let saves = part == crate::saves::launcher::DIR;
+            let plain = part == crate::saves::plain::DIR;
+            let in_saves = |f: &PathBuf| thins || plain || saves && plain_store(f);
+            thinned |= had.iter().any(in_saves);
+            if resumed {
+                had.retain(|f| !(thins || (saves || plain) && generation(f)));
+            }
+            known |= had.iter().any(|f| !in_saves(f));
             missing.extend(
                 had.difference(&has)
                     .map(|file| rel.join(file).display().to_string()),
