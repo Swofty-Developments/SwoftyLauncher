@@ -217,10 +217,11 @@ pub(super) fn colored_head(
         .child(h_flex().flex_1().min_w_0().children(start))
         .child(
             div()
-                .flex_shrink_0()
+                .min_w_0()
+                .truncate()
                 .display_bold(34.)
                 .when_some(color, |d, c| d.text_color(c))
                 .child(title.into()),
         )
-        .child(h_flex().flex_1().min_w_0().justify_end().children(end))
+        .child(h_flex().flex_1().justify_end().children(end))
 }

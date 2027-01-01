@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use swofty_core::online::server::api::{Api, ApiError};
@@ -13,6 +15,9 @@ use crate::shell::account_checks::Payment;
 use crate::shell::host::{Host, Hosted};
 use crate::shell::notices::Notification;
 
+/// How old the previews may be before opening Discover fetches them again.
+const PREVIEWS_FRESH: Duration = Duration::from_secs(600);
+
 pub(super) struct Inputs {
     pub bio: Entity<InputState>,
     pub amount: Entity<InputState>,
@@ -24,7 +29,8 @@ pub(super) struct Inputs {
 pub(crate) struct StorePage {
     pub supporters: Load<Vec<Supporter>>,
     pub previews: Vec<Preview>,
-    previews_asked: bool,
+    /// When the previews were last fetched or asked for; none after a failure.
+    previews_at: Option<Instant>,
     pub me: Load<Me>,
     /// Whether the user was a Supporter+ before the status that is loading now.
     was_plus: bool,
@@ -47,7 +53,7 @@ impl Default for StorePage {
         Self {
             supporters: Load::Idle,
             previews: Vec::new(),
-            previews_asked: false,
+            previews_at: None,
             me: Load::Idle,
             was_plus: false,
             me_for: None,
@@ -144,10 +150,11 @@ impl StorePage {
         )
     }
 
-    /// Fetches the previews for Discover, once. A failure shows nothing and is tried again the next time.
+    /// Fetches the previews for Discover, unless they are fresh. A failure keeps what there is and is tried again
+    /// the next time.
     pub(crate) fn fetch_previews<H: Host<Self>>(host: &mut H, cx: &mut Context<H>) {
         let (page, needs) = host.split();
-        if !page.ask_previews() {
+        if !page.ask_previews(Instant::now()) {
             return;
         }
         let api = needs.api();
@@ -175,15 +182,21 @@ impl StorePage {
         }
     }
 
-    fn ask_previews(&mut self) -> bool {
-        !std::mem::replace(&mut self.previews_asked, true)
+    fn ask_previews(&mut self, now: Instant) -> bool {
+        let due = self
+            .previews_at
+            .is_none_or(|at| now.saturating_duration_since(at) >= PREVIEWS_FRESH);
+        if due {
+            self.previews_at = Some(now);
+        }
+        due
     }
 
     /// Takes the fetched previews, and gives back their pictures.
     fn take_previews(&mut self, got: Result<Vec<Preview>, ApiError>) -> Vec<String> {
         match got {
             Ok(previews) => self.previews = previews,
-            Err(_) => self.previews_asked = false,
+            Err(_) => self.previews_at = None,
         }
         self.previews.iter().filter_map(|p| p.icon.clone()).collect()
     }
@@ -410,15 +423,17 @@ impl StorePage {
     }
 
     /// Takes a reload's results, and gives back the supporters' avatar links and the previews' pictures.
-    /// Previews that fail to load, as on servers from before them, are left out.
+    /// Previews that fail to load keep the ones loaded before.
     fn take_reload(
         &mut self,
         supporters: Result<Vec<Supporter>, ApiError>,
         previews: Result<Vec<Preview>, ApiError>,
         me: Option<Result<Me, ApiError>>,
     ) -> Vec<String> {
-        self.previews_asked = previews.is_ok();
-        self.previews = previews.unwrap_or_default();
+        if let Ok(previews) = previews {
+            self.previews = previews;
+            self.previews_at = Some(Instant::now());
+        }
         let supporters = supporters.map(|mut all| {
             all.sort_by_key(|x| !x.plus());
             all
@@ -690,35 +705,35 @@ mod tests {
     }
 
     #[test]
-    fn previews_show_what_the_server_sent_and_hide_when_it_has_none_or_fails() {
+    fn previews_show_what_the_server_sent_and_stay_when_a_reload_fails() {
         let mut page = StorePage::default();
-        page.take_reload(Ok(Vec::new()), Ok(vec![preview("swofty-2011", None)]), None);
-        assert_eq!(page.previews[0].id, "swofty-2011");
-        let not_found = ApiError {
-            status: 404,
-            ..error("not found")
-        };
-        page.take_reload(Ok(Vec::new()), Err(not_found), None);
-        assert!(page.previews.is_empty());
-        page.take_reload(Ok(Vec::new()), Ok(vec![preview("swofty-2011", None)]), None);
         page.take_reload(Ok(Vec::new()), Err(error("down")), None);
         assert!(page.previews.is_empty());
+        page.take_reload(Ok(Vec::new()), Ok(vec![preview("swofty-2011", None)]), None);
+        assert_eq!(page.previews[0].id, "swofty-2011");
+        page.take_reload(Ok(Vec::new()), Err(error("down")), None);
+        assert_eq!(page.previews.len(), 1);
         page.take_reload(Ok(Vec::new()), Ok(Vec::new()), None);
         assert!(page.previews.is_empty());
     }
 
     #[test]
-    fn discover_asks_for_the_previews_once_and_again_only_after_a_failure() {
+    fn discover_asks_for_the_previews_again_after_ten_minutes_or_a_failure() {
         let mut page = StorePage::default();
-        assert!(page.ask_previews());
-        assert!(!page.ask_previews());
+        let now = Instant::now();
+        let later = |seconds: u64| now + Duration::from_secs(seconds);
+        assert!(page.ask_previews(now));
+        assert!(!page.ask_previews(later(599)));
         assert!(page.take_previews(Err(error("down"))).is_empty());
         assert!(page.previews.is_empty());
-        assert!(page.ask_previews());
+        assert!(page.ask_previews(later(599)));
         let images = page.take_previews(Ok(vec![preview("a", Some("https://a/a.png"))]));
         assert_eq!(images, ["https://a/a-icon.png"]);
         assert_eq!(page.previews.len(), 1);
-        assert!(!page.ask_previews());
+        assert!(!page.ask_previews(later(1198)));
+        assert!(page.ask_previews(later(1199)));
+        page.take_previews(Err(error("down")));
+        assert_eq!(page.previews.len(), 1);
     }
 
     #[test]

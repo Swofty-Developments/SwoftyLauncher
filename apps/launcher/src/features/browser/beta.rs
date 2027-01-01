@@ -24,6 +24,27 @@ fn of_game(previews: &[Preview], game: GameId) -> impl Iterator<Item = &Preview>
     previews.iter().filter(move |x| x.game_id() == Some(game))
 }
 
+/// Whether Discover carries the row. A catalog that is empty, loading or out of reach shows its own view with
+/// Retry instead, as a search or a filter shows only what it found.
+fn carries(listed: usize, searching: bool, narrowed: bool, previews: bool) -> bool {
+    listed > 0 && !searching && !narrowed && previews
+}
+
+/// Where a card leads: anyone but a Supporter+ to the Donate page, a Supporter+ to the post in Discord.
+#[derive(Debug, PartialEq, Eq)]
+enum Way {
+    Donate,
+    Discord(String),
+    Nowhere,
+}
+
+fn way(plus: bool, link: Option<&str>) -> Way {
+    match plus {
+        false => Way::Donate,
+        true => web_link(link).map_or(Way::Nowhere, Way::Discord),
+    }
+}
+
 /// A card's highlights, else its summary.
 fn about(x: &Preview) -> Option<String> {
     let highlights: Vec<&str> = x
@@ -43,13 +64,10 @@ impl Shell {
     /// Whether Discover shows the row: on a home without a search or filters, when the game has previews.
     pub(super) fn beta_here(&self, searching: bool) -> bool {
         let b = &self.browser;
-        !searching
-            && b.landing
-            && b.section.is_none()
-            && b.tab.is_none()
-            && b.facets.is_empty()
-            && !b.hide_code
-            && of_game(&self.store_page.previews, b.game).next().is_some()
+        let narrowed =
+            !b.landing || b.section.is_some() || b.tab.is_some() || !b.facets.is_empty() || b.hide_code;
+        let previews = of_game(&self.store_page.previews, b.game).next().is_some();
+        carries(b.addons.len(), searching, narrowed, previews)
     }
 
     pub(super) fn beta_row(&mut self, width: f32, p: Palette, cx: &mut Context<Self>) -> AnyElement {
@@ -62,13 +80,14 @@ impl Shell {
                 .map(|(i, x)| self.beta_card(i, x, plus, card_w, p, cx)),
         );
         let lilac: Hsla = rgb(PLUS_NAME).into();
-        let donate = (!plus).then(|| {
+        let donate = (way(plus, None) == Way::Donate).then(|| {
             Btn::new("browser-beta-donate", tr("Go to Donate"), p)
                 .small()
                 .look(Look::Tint(lilac.opacity(0.16), lilac))
                 .on_click(cx.listener(|this, _, _, cx| this.open_page(Page::Store, cx)))
         });
         let end = h_flex()
+            .flex_shrink_0()
             .gap(px(14.))
             .items_center()
             .children(donate)
@@ -98,7 +117,12 @@ impl Shell {
     ) -> AnyElement {
         let author = x.author.as_deref().map(str::trim).filter(|a| !a.is_empty());
         let posted = x.posted.map(|at| format_date(&serde_json::Value::from(at)));
-        let link = web_link(x.link.as_deref()).filter(|_| plus).map(|url| {
+        let (to_donate, link) = match way(plus, x.link.as_deref()) {
+            Way::Donate => (true, None),
+            Way::Discord(url) => (false, Some(url)),
+            Way::Nowhere => (false, None),
+        };
+        let link = link.map(|url| {
             Btn::new(
                 SharedString::from(format!("browser-beta-link-{i}")),
                 tr("View in Discord"),
@@ -117,7 +141,7 @@ impl Shell {
             .gap(px(10.))
             .rounded(px(12.))
             .bg(p.surface)
-            .when(!plus, |d| {
+            .when(to_donate, |d| {
                 d.cursor_pointer()
                     .hover(move |s| s.bg(p.hover))
                     .on_click(cx.listener(|this, _, _, cx| this.open_page(Page::Store, cx)))
@@ -181,7 +205,7 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::{GameId, Preview, about, of_game};
+    use super::{GameId, Preview, Way, about, carries, of_game, way};
 
     fn preview(json: serde_json::Value) -> Preview {
         serde_json::from_value(json).unwrap()
@@ -203,6 +227,28 @@ mod tests {
         assert_eq!(ids("f1_25"), ["old", "new"]);
         assert_eq!(ids("overcooked_2"), ["oc"]);
         assert_eq!(ids("f1_manager_24"), ["f1m"]);
+    }
+
+    #[test]
+    fn an_empty_or_unreachable_catalog_keeps_its_own_view() {
+        assert!(!carries(0, false, false, true));
+        assert!(carries(3, false, false, true));
+        assert!(!carries(3, true, false, true));
+        assert!(!carries(3, false, true, true));
+        assert!(!carries(3, false, false, false));
+    }
+
+    #[test]
+    fn a_member_is_led_to_discord_and_anyone_else_to_donate() {
+        let post = Some("https://discord.com/channels/1/2/3");
+        assert_eq!(way(false, post), Way::Donate);
+        assert_eq!(way(false, None), Way::Donate);
+        assert_eq!(
+            way(true, post),
+            Way::Discord("https://discord.com/channels/1/2/3".to_owned())
+        );
+        assert_eq!(way(true, Some("file:///c:/x.exe")), Way::Nowhere);
+        assert_eq!(way(true, None), Way::Nowhere);
     }
 
     #[test]
