@@ -37,10 +37,9 @@ export function useActingProfile({ me, call, unsaved, reset, reload }) {
     } catch {}
   }
 
-  function path(base) {
-    if (!chosen.value) return base;
-    return `${base}${base.includes("?") ? "&" : "?"}${PARAM}=${encodeURIComponent(chosen.value)}`;
-  }
+  const naming = (base, who) => (who ? `${base}${base.includes("?") ? "&" : "?"}${PARAM}=${encodeURIComponent(who)}` : base);
+  const path = (base) => naming(base, chosen.value);
+  const publishPath = (base) => naming(base, profiles.value.length ? id.value : null);
 
   async function fetchMe() {
     let out;
@@ -97,6 +96,6 @@ export function useActingProfile({ me, call, unsaved, reset, reload }) {
 
   return {
     id, isGroup, name, profile, profiles, notice, switching,
-    path, fetchMe, mayLeave, switchTo, lost, refused, update,
+    path, publishPath, fetchMe, mayLeave, switchTo, lost, refused, update,
   };
 }

@@ -30,7 +30,7 @@ const joined = computed(() =>
 const group = computed(() => state.data.who.kind === "group");
 const people = computed(() => (group.value ? state.data.who.members : state.data.who.groups) ?? []);
 const own = computed(() => me.value && (me.value.user.id === id || (group.value && people.value.some((p: any) => p.id === me.value!.user.id))));
-const editHref = computed(() => `${to("/publish/")}${group.value ? `?as=${seg(id)}` : ""}#profile`);
+const editHref = computed(() => `${to("/publish/")}?as=${seg(id)}#profile`);
 const safe = (url: string) => /^https?:\/\//i.test(url);
 </script>
 

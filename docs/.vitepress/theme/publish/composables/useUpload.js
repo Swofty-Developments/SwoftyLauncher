@@ -84,11 +84,11 @@ export function useUpload({ call, send, me, game, store, acting }) {
     }
     if (listed && mine === ticket) fileInfo.value = localInfo(listed.manifest, chosen.name);
     if (listed) {
-      return call(acting.path("/v1/publish?dry_run=1"), json({ names: listed.names, size: chosen.size, manifest: listed.manifest }));
+      return call(acting.publishPath("/v1/publish?dry_run=1"), json({ names: listed.names, size: chosen.size, manifest: listed.manifest }));
     }
     const form = new FormData();
     form.append("file", chosen);
-    return call(acting.path("/v1/publish?dry_run=1"), { method: "POST", body: form });
+    return call(acting.publishPath("/v1/publish?dry_run=1"), { method: "POST", body: form });
   }
 
   async function choose(chosen) {
@@ -162,7 +162,7 @@ export function useUpload({ call, send, me, game, store, acting }) {
     if (subAsk.value) form.append("subcategories", JSON.stringify(picked.value));
     form.append("file", file.value);
     try {
-      const out = await send(acting.path("/v1/publish"), form, (done) => {
+      const out = await send(acting.publishPath("/v1/publish"), form, (done) => {
         if (mine === ticket) uploaded.value = done;
       });
       if (mine !== ticket) return;
