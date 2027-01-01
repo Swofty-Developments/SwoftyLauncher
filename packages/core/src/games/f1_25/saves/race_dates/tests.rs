@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use super::*;
-use crate::saves::vault::{Location, Meta, Reason};
+use crate::saves::vault::{Event, Location, Meta, Reason};
 
 const DATA: &str = "savegame@profile#NXDSMWW.BWW";
 const INDEX: &str = "savegame@profile#QKRHMYXE";
@@ -98,4 +98,38 @@ fn only_the_newest_sessions_not_checked_yet_are_read() {
     session(&s, &loc, "20270101-200000", WARNED, &[9u8; 2_001], T0 + 30_000);
     session(&s, &loc, "20270101-210000", FINE, &[10u8; 2_001], T0 + 33_000);
     assert!(sweep(&s, 1, T0 + 40_000).is_empty(), "only the one just ended");
+}
+
+#[test]
+fn the_version_from_before_a_loss_is_offered_until_restored_or_dismissed() {
+    let root = tmp("offer");
+    let s = store(&root);
+    let loc = crate::saves::launcher::location(&s.root, PROFILE);
+    put(&loc, &[1u8; 2_000]);
+    let lost = session(&s, &loc, "20270101-163241", WARNED, &[3u8; 2_002], T0);
+    assert_eq!(offer(&s.root, &loc.source), None, "nothing pinned yet");
+    sweep(&s, 1, T0 + 1_000);
+    session(&s, &loc, "20270101-173000", FINE, &[4u8; 2_003], T0 + 3_000);
+    sweep(&s, 1, T0 + 4_000);
+
+    let found = offer(&s.root, &loc.source).unwrap();
+    assert_eq!((found.snapshot.as_str(), found.at), (lost.as_str(), T0));
+
+    put(&loc, &[1u8; 2_000]);
+    assert_eq!(offer(&s.root, &loc.source), None, "the folder holds that version");
+    put(&loc, &[4u8; 2_003]);
+
+    dismiss(&s.root, &lost).unwrap();
+    assert_eq!(offer(&s.root, &loc.source), None);
+    session(&s, &loc, "20270101-183000", FINE, &[5u8; 2_004], T0 + 6_000);
+    sweep(&s, 1, T0 + 7_000);
+    assert_eq!(offer(&s.root, &loc.source), None, "a sweep keeps the dismissal");
+
+    let again = session(&s, &loc, "20270101-193000", WARNED, &[6u8; 2_005], T0 + 9_000);
+    sweep(&s, 1, T0 + 10_000);
+    assert_eq!(offer(&s.root, &loc.source).unwrap().snapshot, again);
+    Vault::of(&s.root, &loc)
+        .unwrap()
+        .log(&Event::new(T0 + 11_000, EventKind::Restored));
+    assert_eq!(offer(&s.root, &loc.source), None, "the player restored since");
 }

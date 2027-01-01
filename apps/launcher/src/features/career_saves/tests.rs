@@ -1186,3 +1186,38 @@ fn a_store_with_only_kept_careers_does_not_hide_the_games_own() {
     assert!(view.lists_the_game() && view.beside(&entries).is_empty());
     std::fs::remove_dir_all(&d).ok();
 }
+
+#[test]
+fn a_career_without_race_dates_names_the_version_to_restore() {
+    use swofty_core::saves::race_dates;
+    let d = data("race-dates");
+    let loc = vault::Location::launcher(&d, "p");
+    std::fs::create_dir_all(&loc.dir).unwrap();
+    let file = loc.dir.join("savegame@profile#NXDSMWW.BWW");
+    let v = Vault::of(&d, &loc).unwrap();
+    std::fs::write(&file, vec![3u8; 64]).unwrap();
+    let good = v
+        .snapshot(&loc, vault::Meta::new(vault::Reason::BeforeSession), 1_000)
+        .unwrap()
+        .snapshot()
+        .unwrap()
+        .id
+        .clone();
+    std::fs::write(&file, vec![9u8; 65]).unwrap();
+    assert!(banner_from(&d, loc.source.clone(), "p".into()).is_none());
+    v.pin(&good, race_dates::PIN, 2_000).unwrap();
+
+    let banner = banner_from(&d, loc.source.clone(), "p".into()).expect("a race dates banner");
+    assert!(banner.reviewable());
+    let shown = banner.shown();
+    assert!(
+        shown.text.contains("replaces the whole profile"),
+        "{}",
+        shown.text
+    );
+    assert_eq!(shown.snapshot, good);
+    assert!(shown.restorable);
+    super::banner::dismiss(&d, shown.kind, &shown.source, &shown.snapshot).unwrap();
+    assert!(banner_from(&d, loc.source.clone(), "p".into()).is_none());
+    std::fs::remove_dir_all(&d).ok();
+}

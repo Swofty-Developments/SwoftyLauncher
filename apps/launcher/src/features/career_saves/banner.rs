@@ -27,7 +27,10 @@ impl Shell {
             shown.modes,
         );
         let dismiss_source = shown.source;
-        let dismiss_sha = shown.sha256;
+        let dismiss_key = match kind {
+            Kind::RaceDates => restore.1.clone(),
+            _ => shown.sha256,
+        };
         let actions = h_flex()
             .gap(px(8.))
             .flex_wrap()
@@ -40,7 +43,7 @@ impl Shell {
                             Kind::Lost => {
                                 this.ask_restore_modes(&restore.0, &restore.3, restore.2, window, cx);
                             }
-                            Kind::Dropped | Kind::Stuck => {
+                            Kind::Dropped | Kind::RaceDates | Kind::Stuck => {
                                 this.restore_version(&restore.0, &restore.1, window, cx);
                             }
                         })),
@@ -68,7 +71,7 @@ impl Shell {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let root = this.store.root.clone();
                         let source = dismiss_source.clone();
-                        let sha = dismiss_sha.clone();
+                        let key = dismiss_key.clone();
                         if !this.saves.dismissing.insert(source.clone()) {
                             return;
                         }
@@ -76,7 +79,7 @@ impl Shell {
                             let target = source.clone();
                             let result = cx
                                 .background_executor()
-                                .spawn(async move { dismiss(&root, kind, &source, &sha) })
+                                .spawn(async move { dismiss(&root, kind, &source, &key) })
                                 .await;
                             this.update(cx, |shell, cx| {
                                 let saves = &mut shell.saves;
@@ -112,10 +115,11 @@ pub(super) fn dismiss(
     root: &std::path::Path,
     kind: Kind,
     source: &str,
-    sha: &str,
+    key: &str,
 ) -> swofty_core::Result<()> {
     match kind {
-        Kind::Stuck => swofty_core::saves::stuck::dismiss(root, source, sha),
+        Kind::RaceDates => swofty_core::saves::race_dates::dismiss(root, key),
+        Kind::Stuck => swofty_core::saves::stuck::dismiss(root, source, key),
         Kind::Dropped => Vault::open(root, source)?.dismiss_drop(),
         Kind::Lost => {
             Vault::open(root, source)?.dismiss_loss()?;

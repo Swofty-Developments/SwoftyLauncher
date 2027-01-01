@@ -161,6 +161,8 @@ Each profile now has its own save, starting from a copy of your Steam save. Play
 
 A banner at the top of the page, and on the **Addons** page, names the missing careers, the profile whose save they went missing from, and the time they were last in the save. **Restore** asks the game to put them back the next time you press Play. **Review the restore** opens that profile's versions with the panel for that version. **Dismiss** hides the banner until the next career goes missing. A career counts as missing when the last save a launcher session wrote has it and the save the game read since does not; the size of the save file is not looked at. A career is known by its save slot: when an add-on's career type gives it a new id at its first load (Progressive Career does), it is the same career, and it is never missing while its save slot is in the save.
 
+When a career loses its race dates while you play, a banner names the version from before that. **Restore** puts back the whole profile, so every career in it goes back; **Review the restore** shows the season and round of each first. **Dismiss** hides it for good.
+
 A save that keeps F1 25 on Loading... after Press any button gets a banner with **Restore** of the last version that loaded and **Dismiss**. The launcher changes nothing until you choose.
 
 A save that holds a career saved inside a race weekend before any session of it ran opens Team HQ with no Advance. It gets a banner that names the round, with **Restore** of the newest earlier version, **Review the restore** and **Dismiss**. The launcher changes nothing until you choose. See [A save stuck in a started race weekend](/reference/saves#a-save-stuck-in-a-started-race-weekend).
