@@ -10,7 +10,7 @@
 // non-zero and `resume` when it returns to 0 (SWOFTY_EVENT_PAUSE and SWOFTY_EVENT_RESUME).
 //
 // eye() is the world position of one view's camera (docs: reference/std/camera), read from the game's per-view
-// camera matrices; it is false on a core without the SwoftyCoreViewEye export or a build where the core does not
+// camera matrices; it is false until the game has written that view's camera (skip the frame), on a core without the SwoftyCoreViewEye export or a build where the core does not
 // find them. Any thread.
 //
 // Feature detection: the query is read only when the running swofty_core.dll exports
@@ -46,7 +46,7 @@ inline EyeFn eye_fn()
 }
 
 // Writes the eye position (x, y, z) of view `view`, 0 to 3, as Ui_Camera_ProjectPointToClip numbers the views. False,
-// with `out` untouched, when it cannot be read. A view the game has not set up yet reads as the game left it.
+// with `out` untouched, when it cannot be read or the game has not written that view's camera.
 inline bool eye(uint32_t view, float (&out)[3])
 {
     auto fn = detail::eye_fn();

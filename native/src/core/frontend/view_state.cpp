@@ -486,6 +486,6 @@ extern "C" __declspec(dllexport) uint32_t SwoftyCorePauseReasons(void) { return 
 extern "C" __declspec(dllexport) int SwoftyCoreViewEye(uint32_t view, float *out)
 {
     static const uintptr_t blocks = runtime::find(frontend::view::S_VIEW_BLOCKS, "view eye", "view");
-    return frontend::view::view_eye([](uint64_t at, float (&to)[3]) { return swofty::mem::read(static_cast<uintptr_t>(at), to); },
+    return frontend::view::view_eye([](uint64_t at, float (&to)[4]) { return swofty::mem::read(static_cast<uintptr_t>(at), to); },
                                     blocks, view, out);
 }
