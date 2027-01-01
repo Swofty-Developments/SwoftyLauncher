@@ -36,6 +36,8 @@ struct SlotRead {
     uint32_t season = NO_INDEX, weekend = NO_INDEX;
     uint16_t team = 0, driver = 0, vehicle = 0;
     uint64_t date = 0;
+    uint64_t data = 0, data_size = 0;
+    std::string container;
 };
 
 inline bool career_slot(const SlotRead &s) { return s.details && !(s.flags & FLAG_HIDDEN) && s.date != 0; }

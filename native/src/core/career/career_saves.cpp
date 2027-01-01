@@ -23,6 +23,7 @@
 #include "core/apply/tracks/base.hpp"
 #include "core/career/calendar_hash_logic.hpp"
 #include "core/career/calendar_needs_logic.hpp"
+#include "core/career/slot_weekends_logic.hpp"
 #include "core/career/career_entity.hpp"
 #include "core/career/career_saves_logic.hpp"
 #include "core/career/grid_needs_logic.hpp"
@@ -485,6 +486,37 @@ void log_saved_numbers()
                 r.weekends, r.equal, r.differ, r.no_row, r.not_saved, r.differing.c_str());
 }
 
+std::mutex slot_weekends_mu;
+
+void note_slot_weekends(const std::vector<cs::SlotRead> &slots, bool at_load)
+{
+    namespace sw = career::slot_weekends;
+    if (calendar_needs_off() || !runtime::verified_build())
+        return;
+    std::lock_guard<std::mutex> g(slot_weekends_mu);
+    const sw::Keys keys = sw::keys_of(weekend_rows());
+    if (keys.empty())
+        return;
+    std::vector<sw::Slot> read;
+    std::vector<uint8_t> bytes;
+    for (const cs::SlotRead &s : slots) {
+        if (!cs::career_slot(s) || !s.data || !s.data_size || s.data_size > sw::MAX_DATA)
+            continue;
+        const std::string key = cs::slot_key(s.id, s.guid);
+        char where[160];
+        snprintf(where, sizeof where, "%.64s slot id %llu key %s, round %u", s.container.c_str(), (unsigned long long)s.id,
+                 key.c_str(), s.weekend == cs::NO_INDEX ? 0u : unsigned(s.weekend) + 1);
+        bytes.resize(size_t(s.data_size));
+        std::optional<size_t> count;
+        if (runtime::guarded_copy_bytes(uintptr_t(s.data), bytes.data(), bytes.size()))
+            count = sw::count(bytes.data(), bytes.size(), keys);
+        read.push_back({s.container + "/" + key, where, count});
+    }
+    static sw::Tracker tracker;
+    for (const std::string &line : tracker.note(read, at_load))
+        swofty::log("%s", line.c_str());
+}
+
 int on_loaded(void *, SwoftyHookCall *)
 {
     auto f = facts_now();
@@ -819,6 +851,7 @@ void career_saves_saving()
 
 void career_saves_listed(const std::vector<career::saves::SlotRead> &slots, bool complete, bool at_load)
 {
+    note_slot_weekends(slots, at_load);
     cs::ListResult r;
     {
         std::lock_guard<std::mutex> g(mu);

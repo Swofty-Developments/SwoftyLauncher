@@ -44,6 +44,11 @@ template <class S = g::SaveSlotInfo> bool read_slot(uintptr_t slot, cs::SlotRead
                   mem::read(slot + offsetof(S, info_vehicle), out.vehicle) &&
                   mem::read(slot + offsetof(S, info_date), out.date) && mem::read(slot + offsetof(S, type_flags), out.flags);
         out.details = ok;
+        if constexpr (layout::slot_data<S>) {
+            // data_size, then the slot's career data (Game_SaveSlotManager_LoadSlot).
+            if (!ok || !mem::read(slot + offsetof(S, blob), out.data) || !mem::read(slot + offsetof(S, blob) + 8, out.data_size))
+                out.data = out.data_size = 0;
+        }
         if constexpr (layout::slot_name<S>) {
             uintptr_t name = 0;
             if (ok && mem::read(slot + offsetof(S, name), name) && name)
