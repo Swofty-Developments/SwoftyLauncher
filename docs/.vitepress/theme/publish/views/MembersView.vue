@@ -7,6 +7,7 @@ import { usePeople } from "../composables/usePeople.js";
 import { usePublish } from "../composables/context.js";
 import { Icon } from "../parts.js";
 import { date } from "../format.js";
+import { leaveQuestion } from "../people.js";
 
 const { call, account, acting } = usePublish();
 const { me } = account;
@@ -47,7 +48,7 @@ function remove(p) {
 }
 
 function leave() {
-  if (!window.confirm(`Leave ${name}? You lose all rights to its addons at once, and someone has to invite you again.`)) return;
+  if (!window.confirm(leaveQuestion(name))) return;
   removeMember("me", `You left ${name}.`);
 }
 

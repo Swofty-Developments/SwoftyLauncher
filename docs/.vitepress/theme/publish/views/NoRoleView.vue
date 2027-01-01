@@ -1,4 +1,5 @@
 <script setup>
+import LeaveGroups from "../components/LeaveGroups.vue";
 import { Icon } from "../parts.js";
 import { usePublish } from "../composables/context.js";
 
@@ -24,5 +25,7 @@ const { me, emailAccount } = usePublish().account;
       </a>
     </div>
   </div>
+
+  <LeaveGroups />
 
 </template>
