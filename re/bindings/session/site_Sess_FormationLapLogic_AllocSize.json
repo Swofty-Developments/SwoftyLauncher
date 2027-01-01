@@ -38,7 +38,18 @@
    "native/src/core/capacity/plans_vehicle_caches.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "core-blind",
+   "kind": "global",
+   "item": "site_Sess_FormationLapLogic_AllocSize",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 1.0.141 0x1407edb6d and 1.0.145 0x1407edbad mov edx,0x270 into call [rax+0x18];xref:0x145853910",
+   "notes": "gh:core-blind ctor 0x143617620 (one caller); same unit as the FORMATION updateParkedOnGrid code at 0x1436162e0"
+  }
+ ],
  "proofs": [
   {
    "by": "sixty-helper",
@@ -77,6 +88,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "ecde65c8b24b8e6e3b888ed4fff0e9da12918c5f53849231705d6207cf1999c5"
+  },
+  {
+   "by": "core-blind",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407edb6a",
+    "target": "0x1407edb6d"
+   },
+   "sigcheck": "passed",
+   "digest": "55365c707bba056dd1e4217de678861f6a2cca687bab6be6f0ca1c7a8da9dab7"
   }
  ]
 }

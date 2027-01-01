@@ -41,7 +41,18 @@
   "made_on_target": "0x140623430",
   "twin": "made on steam-26566308; the target 0x140623430 is KB 0x1406233f0: Ai_TestGraph_EvalDistanceSpeedA (0x621660) and Ai_HashMap_FindIndexU64 (0x63bcc0) on either side both sit 0x40 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "core-blind",
+   "kind": "func",
+   "item": "Ai_BehaviourTestAvailableTrackSpace_Evaluate",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 1.0.145 0x140623430;xref:0x145634d80",
+   "notes": "gh:core-blind vtable slot 4; calls slot 5 first; both nearby lists, 0x28 entries, stores at +0x50/+0xbc/+0x128/+0x194+id*4 with no bound; (rcx test, r8 sys); returns 0"
+  }
+ ],
  "proofs": [
   {
    "by": "sim",
@@ -61,6 +72,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "b615d1605d34e37dea03fc93c66e76d885075ba6d6ab56af4f76093ed7412974"
+  },
+  {
+   "by": "core-blind",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1406233f0",
+    "target": "0x1406233f0"
+   },
+   "sigcheck": "passed",
+   "digest": "4a6411c96e32c4179573a56021f9f2c0830beec976d2093c3784572e2cc996ae"
   }
  ]
 }

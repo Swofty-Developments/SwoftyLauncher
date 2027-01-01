@@ -38,7 +38,18 @@
    "native/src/core/capacity/plans_ers_use_data.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "core-blind",
+   "kind": "global",
+   "item": "site_Game_ErsUseData_AllocSize",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 1.0.141 0x1407f0517 and 1.0.145 0x1407f0562 mov edx,0xce0 into call [rax+0x18];xref:0x145792ef0",
+   "notes": "gh:core-blind ctor 0x14c9a2610 (one caller via 0x14251fc50) builds monitors at +0x4f0 (27x0x30 from +0x520, count +0xa30) and +0xa50 (32 ptrs from +0xa80, count +0xb80); the latter class is VehicleOvertakingEventMonitor"
+  }
+ ],
  "proofs": [
   {
    "by": "sim",
@@ -77,6 +88,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "4e1c04d1a4e504c4f4f51ea45042b71c242344cd65eccc1e2c5fcf260f69bccd"
+  },
+  {
+   "by": "core-blind",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407f0517",
+    "target": "0x1407f0517"
+   },
+   "sigcheck": "passed",
+   "digest": "66da1acd6a876eb71e9e29478a9c34145f5388affa8170c5f716a097f9376e7c"
   }
  ]
 }

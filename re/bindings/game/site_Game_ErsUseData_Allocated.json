@@ -38,7 +38,18 @@
    "native/src/core/capacity/plans_ers_use_data.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "core-blind",
+   "kind": "global",
+   "item": "site_Game_ErsUseData_Allocated",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 1.0.141 0x1407f0525 and 1.0.145 0x1407f0570 is the return address of that allocator call with the new pointer in rax;xref:0x145792ef0",
+   "notes": "gh:core-blind size 0xce0; no branch enters the patch window; ctor 0x14c9a2610 (one caller via 0x14251fc50) builds monitors at +0x4f0 (27x0x30 from +0x520, count +0xa30) and +0xa50 (32 ptrs from +0xa80, count +0xb80); the latter class is VehicleOvertakingEventMonitor"
+  }
+ ],
  "proofs": [
   {
    "by": "sim",
@@ -77,6 +88,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "3740aa59e6349c877f1f17a7ba6f2364cfe45cb97c4d2a09b501e7bd032d4d3d"
+  },
+  {
+   "by": "core-blind",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407f0517",
+    "target": "0x1407f0525"
+   },
+   "sigcheck": "passed",
+   "digest": "18e351fa94a9bda8995adccdeae17416954c75584a8ba501a6bd5296cba3af2c"
   }
  ]
 }

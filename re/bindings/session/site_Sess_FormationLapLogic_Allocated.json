@@ -38,7 +38,18 @@
   ],
   "expect": "48 89 C3"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "core-blind",
+   "kind": "global",
+   "item": "site_Sess_FormationLapLogic_Allocated",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 1.0.141 0x1407edb7b and 1.0.145 0x1407edbbb is the return address of that allocator call with the new pointer in rax;xref:0x145853910",
+   "notes": "gh:core-blind size 0x270; no branch enters the patch window; ctor 0x143617620 (one caller); same unit as the FORMATION updateParkedOnGrid code at 0x1436162e0"
+  }
+ ],
  "proofs": [
   {
    "by": "sixty-helper",
@@ -77,6 +88,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "1287cde6de167365d67d911f3b9428388c7a228dfa2833d6e84d9d9fb772e77a"
+  },
+  {
+   "by": "core-blind",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407edb6d",
+    "target": "0x1407edb7b"
+   },
+   "sigcheck": "passed",
+   "digest": "408f70b803a9772645be8c052100477d06471f8ef283d47c384ede6edd3ed649"
   }
  ]
 }

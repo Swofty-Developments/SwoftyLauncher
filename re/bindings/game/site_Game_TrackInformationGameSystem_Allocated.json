@@ -38,7 +38,18 @@
    "native/src/core/capacity/plans_track_surface.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "core-blind",
+   "kind": "global",
+   "item": "site_Game_TrackInformationGameSystem_Allocated",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 1.0.141 0x1407ece9a and 1.0.145 0x1407eceda is the return address of that allocator call with the new pointer in rax;xref:0x145877790",
+   "notes": "gh:core-blind size 0xfd8; no branch enters the patch window; vtable follows the string TrackInformationGameSystem; inline ctor, one site"
+  }
+ ],
  "proofs": [
   {
    "by": "ai",
@@ -77,6 +88,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "5c22876a9208fce519381fe442defffe7f58ecc45fec66b2d13a1fb59a63a9f3"
+  },
+  {
+   "by": "core-blind",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407ece8c",
+    "target": "0x1407ece9a"
+   },
+   "sigcheck": "passed",
+   "digest": "a55f0e1c2f8f1eaa09178298210a4194e8a5aeaf05b2363fe5f2ae540898ce9e"
   }
  ]
 }

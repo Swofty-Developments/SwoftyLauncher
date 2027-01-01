@@ -39,7 +39,18 @@
   ],
   "data1_reason": "the RacingVehicles allocation size and the new object exist only in this .data1 factory (KB 0x1477d9040, Steam 0x14772d780), the one caller of the .xtls constructor 0x14463a1c0; no .xtls code sees the size, and the constructor gets the block after it is allocated"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "core-blind",
+   "kind": "global",
+   "item": "site_Car_RacingVehicles_AllocSize",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 1.0.141 0x1477d904b and 1.0.145 0x14772d78b mov edx,0x3fb0 into call [rax+0x18];xref:0x145bf9eb0",
+   "notes": "gh:core-blind factory calls ctor 0x14463ca30 (Steam, one caller); ctor loops 0x1f0 slots from +0x170 to +0x3f70 and zeroes the tail; slot strings RACING_VEHICLE_DEFAULT"
+  }
+ ],
  "proofs": [
   {
    "by": "sim",
@@ -78,6 +89,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "124936b3a8037353c60a692f42e2b39d1ebe3ae2b00731278d5363b81ff6099c"
+  },
+  {
+   "by": "core-blind",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1477d9048",
+    "target": "0x1477d904b"
+   },
+   "sigcheck": "passed",
+   "digest": "4797c32fbaa88bd9beab5abe6c990df22bad1d8e655e2040ed9ef24cec7a4cf7"
   }
  ]
 }

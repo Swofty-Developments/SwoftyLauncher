@@ -44,7 +44,18 @@
    "native/src/core/capacity/plans_vehicle_helper.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "core-blind",
+   "kind": "global",
+   "item": "site_Game_CannotRegainPosition_AllocSize",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 1.0.141 0x142f25cd4 and 1.0.145 0x142f28264 mov edx,0x118 into call [rax+0x18];xref:0x1457fb8a0",
+   "notes": "gh:core-blind vtable follows the string CannotRegainPosition; slots index qwords at +0x40+id*8 up to 0x118; one ctor site"
+  }
+ ],
  "proofs": [
   {
    "by": "exit-ai",
@@ -83,6 +94,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "8acad3af454910746917d84ff515e703fcb785cdf8c4e7df7e39da28140e0f7c"
+  },
+  {
+   "by": "core-blind",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x142f25cd4",
+    "target": "0x142f25cd4"
+   },
+   "sigcheck": "passed",
+   "digest": "64233af7d6fd1e8b4b2cf69d8586814be370d69493552b797930b15ced7c5e9d"
   }
  ]
 }

@@ -38,7 +38,18 @@
    "native/src/core/capacity/plans_vehicle_caches.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "core-blind",
+   "kind": "global",
+   "item": "site_Game_SafetyCarTether_AllocSize",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 1.0.141 0x1407edb18 and 1.0.145 0x1407edb58 mov edx,0x210 into call [rax+0x18];xref:0x145853100",
+   "notes": "gh:core-blind ctor 0x14360e230 (one caller) stores the vtable preceded by SafetyCarTether; slot 25 names NETWORK_SAFETY_CAR_TETHER"
+  }
+ ],
  "proofs": [
   {
    "by": "sixty-helper",
@@ -77,6 +88,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "96ed77840bebe7b3b2754240fb74989401ec1acbdc7e740c00a2d6d42ed7e162"
+  },
+  {
+   "by": "core-blind",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407edb18",
+    "target": "0x1407edb18"
+   },
+   "sigcheck": "passed",
+   "digest": "2ed0774aa022d6d4ab4880c450859a914e0bc6f5d2f95a43ea6c915be834a4f7"
   }
  ]
 }

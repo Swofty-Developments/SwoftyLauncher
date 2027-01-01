@@ -41,7 +41,18 @@
   "made_on_target": "0x1406558d0",
   "twin": "made on steam-26566308; the target 0x1406558d0 is KB 0x140655890: Ai_BehaviourTestSpaceSeeking_Ctor (0x6555c0) and Ai_Build_DriverProfiles (0x658b00) on either side both sit 0x40 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "core-blind",
+   "kind": "func",
+   "item": "Ai_BehaviourTestSpaceSeeking_Evaluate",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 1.0.145 0x1406558d0;xref:0x145637470",
+   "notes": "gh:core-blind vtable slot 4 under the class string; (rcx self, xmm1 dt, r8 sys); 0x508 records, neighbour masks +0x50/+0x58 tested with bt, AvailableTrackSpace floats +0x50/+0xbc, flags +0x5c/+0x5d and timers +0x50/+0x54/+0x58"
+  }
+ ],
  "proofs": [
   {
    "by": "sim",
@@ -61,6 +72,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "5150ebf99bae680aa3cc31a5a4746d3a0205b1490ad33e7f8da2f80c96abb80d"
+  },
+  {
+   "by": "core-blind",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x14065586f",
+    "target": "0x140655890"
+   },
+   "sigcheck": "passed",
+   "digest": "08f3fc82e2da41feccf92e0bf4a6de433ddd134d6d3104af4b77d84bc626594e"
   }
  ]
 }

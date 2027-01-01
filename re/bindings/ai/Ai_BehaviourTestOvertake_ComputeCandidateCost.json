@@ -41,7 +41,18 @@
   "made_on_target": "0x140650190",
   "twin": "made on steam-26566308; the target 0x140650190 is KB 0x140650150: Ai_Ers_DecidePushReasons (0x6487e0) and Ai_Build_SpeedProfileAhead (0x650fd0) on either side both sit 0x40 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "core-blind",
+   "kind": "func",
+   "item": "Ai_BehaviourTestOvertake_ComputeCandidateCost",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 1.0.145 0x140650190;xref:0x14064e3f0,0x14064e6b6",
+   "notes": "gh:core-blind (test, self_rec, other_rec, plan) in rcx rdx r8 r9; max of holder+0xb8 floats +0x50/+0xbc by the other id byte gates on > 0; returns a bool in al, not a cost, as the notes say"
+  }
+ ],
  "proofs": [
   {
    "by": "sim",
@@ -61,6 +72,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "585b0c912d61e8a4a1a598d4776f3df1e746c96b275dcf6679418dc3b30071ee"
+  },
+  {
+   "by": "core-blind",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x140650150",
+    "target": "0x140650150"
+   },
+   "sigcheck": "passed",
+   "digest": "6b77037cb69c3c5ff1f4a6f88b898aa84fe51101c370bbbad2f2a99bb439a875"
   }
  ]
 }

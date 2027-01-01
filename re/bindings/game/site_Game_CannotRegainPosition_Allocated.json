@@ -44,7 +44,18 @@
    "native/src/core/capacity/plans_vehicle_helper.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "core-blind",
+   "kind": "global",
+   "item": "site_Game_CannotRegainPosition_Allocated",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 1.0.141 0x142f25ce5 and 1.0.145 0x142f28275 is the return address of that allocator call with the new pointer in rax;xref:0x1457fb8a0",
+   "notes": "gh:core-blind size 0x118; no branch enters the patch window; vtable follows the string CannotRegainPosition; slots index qwords at +0x40+id*8 up to 0x118; one ctor site"
+  }
+ ],
  "proofs": [
   {
    "by": "exit-ai",
@@ -83,6 +94,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "7e379ab499d3095b6f41778263b4f38fa22d84c719b9600c06ebd6199641b6eb"
+  },
+  {
+   "by": "core-blind",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x142f25cd4",
+    "target": "0x142f25ce5"
+   },
+   "sigcheck": "passed",
+   "digest": "f77bd46071f36996d7547ae7efd8122acbda25d734b236913864b7a91a9278de"
   }
  ]
 }

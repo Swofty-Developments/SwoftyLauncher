@@ -38,7 +38,18 @@
    "native/src/core/capacity/plans_track_surface.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "core-blind",
+   "kind": "global",
+   "item": "site_Game_TrackInformationGameSystem_AllocSize",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 1.0.141 0x1407ece8c and 1.0.145 0x1407ececc mov edx,0xfd8 into call [rax+0x18];xref:0x145877790",
+   "notes": "gh:core-blind vtable follows the string TrackInformationGameSystem; inline ctor, one site"
+  }
+ ],
  "proofs": [
   {
    "by": "ai",
@@ -77,6 +88,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "73539c1d8f24c134cebd9e0f518864cde6bf02fa62631e502a22fdbd9c8b2428"
+  },
+  {
+   "by": "core-blind",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407ece89",
+    "target": "0x1407ece8c"
+   },
+   "sigcheck": "passed",
+   "digest": "b4414d420c15b1eee3f5deeb7ea1c08a99a1f1de4ec88d69ef1ad74aed50e705"
   }
  ]
 }

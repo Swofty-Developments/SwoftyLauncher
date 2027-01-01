@@ -38,7 +38,18 @@
    "native/src/core/capacity/plans_marshal_zone.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "core-blind",
+   "kind": "global",
+   "item": "site_Sess_MarshalZone_AllocSize",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 1.0.141 0x1407f1e2d and 1.0.145 0x1407f1e78 mov edx,0x11d0 into call [rax+0x18];xref:0x14584cbf0",
+   "notes": "gh:core-blind MARSHAL_ZONE_MONITOR allocator tag; inline ctor leaves +0x10b8..+0x1190 unwritten, 0x143580d10 fills it; one ctor site"
+  }
+ ],
  "proofs": [
   {
    "by": "sim",
@@ -77,6 +88,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "f560080b8909018db2dd76cedc3090f23347d3978e2151060718595e4e62370c"
+  },
+  {
+   "by": "core-blind",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407f1e2a",
+    "target": "0x1407f1e2d"
+   },
+   "sigcheck": "passed",
+   "digest": "d824b3642a820c06a02e99f0baa6577fb5ff4936a7d61b34118aa689e830707f"
   }
  ]
 }

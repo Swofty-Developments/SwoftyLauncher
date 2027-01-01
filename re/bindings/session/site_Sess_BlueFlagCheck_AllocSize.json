@@ -42,7 +42,18 @@
   "made_on_target": "0x14358d81a",
   "twin": "made on steam-26566308; the target 0x14358d81a is KB 0x14358b28a: Sess_MisconductManager_Ctor (0x358c540) and Sess_Rules_QueueInfringementEvent (0x3592f30) on either side both sit 0x2590 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "core-blind",
+   "kind": "global",
+   "item": "site_Sess_BlueFlagCheck_AllocSize",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 1.0.141 0x14358b28a and 1.0.145 0x14358d81a mov edx,0xc00 into call [rax+0x18];xref:0x14584f200",
+   "notes": "gh:core-blind vtable follows the string IgnoringBlueFlag; inline ctor stored at manager+0x138; one ctor site"
+  }
+ ],
  "proofs": [
   {
    "by": "sixty-ai",
@@ -66,6 +77,25 @@
   {
    "by": "sixty-ai",
    "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x14358b287",
+    "target": "0x14358b28a"
+   },
+   "sigcheck": "passed",
+   "digest": "4ff2f0b301e1619058a79e077c96738631dc2aa345d599ad59181dfb50694c81"
+  },
+  {
+   "by": "core-blind",
+   "date": "2027-01-01",
    "tool": "binding.py verify",
    "exe": {
     "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",

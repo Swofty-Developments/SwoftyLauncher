@@ -42,7 +42,18 @@
   "made_on_target": "0x1405f4203",
   "twin": "made on steam-26566308; the target 0x1405f4203 is KB 0x1405f41c3: Ai_Build_BehaviourSystem (0x5f11f0) and Ai_Controller_UpdateStateAndDrive (0x5f5c90) on either side both sit 0x40 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "core-blind",
+   "kind": "global",
+   "item": "site_Ai_BehaviourTestAvailableTrackSpace_AllocSize",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 1.0.141 0x1405f41c3 and 1.0.145 0x1405f4203 mov edx,0x200 into call [rax+0x18];xref:0x145636d80",
+   "notes": "gh:core-blind vtable follows the class string BehaviourTestAvailableTrackSpace; stored at [ctl+0x30]+0xb8; Evaluate/Reset use four float[27] ending at 0x200"
+  }
+ ],
  "proofs": [
   {
    "by": "sim",
@@ -62,6 +73,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "ba16702915ca9af33ea1d97dd2b6beb9d7cb855efb4f6161d705fefba89f1238"
+  },
+  {
+   "by": "core-blind",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1405f41bc",
+    "target": "0x1405f41c3"
+   },
+   "sigcheck": "passed",
+   "digest": "a8c1b43b4b9c3367997603c1f0d365977a046887ff369d4fcc375729bda88120"
   }
  ]
 }

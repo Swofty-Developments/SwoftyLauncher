@@ -42,7 +42,18 @@
   "made_on_target": "0x1407e5e5e",
   "twin": "made on steam-26566308; the target 0x1407e5e5e is KB 0x1407e5e1e: Game_Apply_PresetEqualPerformance (0x7e1dd0) and site_Game_VehicleSystem_AllocSize (0x7e82f4) on either side both sit 0x40 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "core-blind",
+   "kind": "global",
+   "item": "site_Game_EngineModeAvailabilityManager_AllocSize",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 1.0.141 0x1407e5e1e and 1.0.145 0x1407e5e5e mov edx,0x368 into call [rax+0x18];xref:0x14578cd40",
+   "notes": "gh:core-blind vtable follows the string EngineModeAvailabilityManager; slot 11 names EngineFuelMixAvailability; one ctor site"
+  }
+ ],
  "proofs": [
   {
    "by": "sixty-scan",
@@ -66,6 +77,25 @@
   {
    "by": "sixty-scan",
    "date": "2026-12-12",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1407e5e1b",
+    "target": "0x1407e5e1e"
+   },
+   "sigcheck": "passed",
+   "digest": "62fb931e64477df6e9d9d8d8c522106afeecc0aec3b03905c4bdd9698d770f23"
+  },
+  {
+   "by": "core-blind",
+   "date": "2027-01-01",
    "tool": "binding.py verify",
    "exe": {
     "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",

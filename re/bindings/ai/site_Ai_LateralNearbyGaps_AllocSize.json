@@ -42,7 +42,18 @@
   "made_on_target": "0x1405f196b",
   "twin": "made on steam-26566308; the target 0x1405f196b is KB 0x1405f192b: Ai_Build_BehaviourSystem (0x5f11f0) and Ai_Controller_UpdateStateAndDrive (0x5f5c90) on either side both sit 0x40 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "core-blind",
+   "kind": "global",
+   "item": "site_Ai_LateralNearbyGaps_AllocSize",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 1.0.141 0x1405f192b and 1.0.145 0x1405f196b mov edx,0x78 into call [rax+0x18];xref:0x14563a840",
+   "notes": "gh:core-blind inline ctor stores the vtable (slot 2 is KB 0x1406663d0), object pushed to the list at +0x1d0; one vtable construction site"
+  }
+ ],
  "proofs": [
   {
    "by": "ai",
@@ -62,6 +73,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "fb9a83d20a22b5ab134f7aab2b4eb9857491250a4a18d548e0f375f82145600c"
+  },
+  {
+   "by": "core-blind",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1405f1920",
+    "target": "0x1405f192b"
+   },
+   "sigcheck": "passed",
+   "digest": "cb149014ac56cb525215fef4cb554ecf50c05fd8fb639c32fd06e7b4d8300a88"
   }
  ]
 }

@@ -41,7 +41,18 @@
   "made_on_target": "0x140622c90",
   "twin": "made on steam-26566308; the target 0x140622c90 is KB 0x140622c50: Ai_TestGraph_EvalDistanceSpeedA (0x621660) and Ai_HashMap_FindIndexU64 (0x63bcc0) on either side both sit 0x40 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "core-blind",
+   "kind": "func",
+   "item": "Ai_BehaviourTestAlongsideRecursive_Evaluate",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 1.0.145 0x140622c90 0x140622d90 0x140622f20 0x140622fd0;xref:0x145634d10",
+   "notes": "gh:core-blind vtable slot 4; slot 5 zeroes +0x50..+0x177; three 27-wide matrices at +0x58 +0xb8 +0x118 chosen by the pass argument; chain depths to +0x50 +0x54; returns 0. The listed outside readers of +0x50/+0x54 were not checked"
+  }
+ ],
  "proofs": [
   {
    "by": "sim",
@@ -61,6 +72,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "f791857e4dbdac2e99dd71b9c099d057641e3bbec68f0eb1be9419ece846c6e1"
+  },
+  {
+   "by": "core-blind",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x140622c50",
+    "target": "0x140622c50"
+   },
+   "sigcheck": "passed",
+   "digest": "569119c38d3630f70c169b6213687603e6cabcd74e305c2a75fd9790d8b8ddcf"
   }
  ]
 }
