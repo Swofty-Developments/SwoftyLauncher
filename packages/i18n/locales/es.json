@@ -2817,5 +2817,19 @@
   "F1 25 is inside OneDrive": "F1 25 está dentro de OneDrive",
   "OneDrive can lock the game's files and stop mods from being added or removed. Move F1 25 out of OneDrive, or quit OneDrive while you play.": "OneDrive puede bloquear los archivos del juego e impedir que se añadan o quiten mods. Saca F1 25 de OneDrive o cierra OneDrive mientras juegas.",
   "In Beta Testing (Supporter+)": "En fase beta (Supporter+)",
-  "posted {when}": "publicado {when}"
+  "posted {when}": "publicado {when}",
+  "Members": "Miembros",
+  "Member of": "Miembro de",
+  "Publisher, {count} member": ["Editor, {count} miembro", "Editor, {count} miembros"],
+  "You're now a member of {group}": "Ahora eres miembro de {group}",
+  "{name} invited you to join {group}": "{name} te invitó a unirte a {group}",
+  "{name} accepted your invitation to join {group}": "{name} aceptó tu invitación para unirse a {group}",
+  "{name} declined your invitation to join {group}": "{name} rechazó tu invitación para unirse a {group}",
+  "{name} removed you from {group}": "{name} te eliminó de {group}",
+  "{name} left {group}": "{name} salió de {group}",
+  "Invited you to join {group}": "Te invitó a unirte a {group}",
+  "Accepted your invitation to join {group}": "Aceptó tu invitación para unirse a {group}",
+  "Declined your invitation to join {group}": "Rechazó tu invitación para unirse a {group}",
+  "Removed you from {group}": "Te eliminó de {group}",
+  "Left {group}": "Salió de {group}"
 }

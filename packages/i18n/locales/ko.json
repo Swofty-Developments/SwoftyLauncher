@@ -2860,5 +2860,19 @@
   "F1 25 is inside OneDrive": "F1 25가 OneDrive 안에 있습니다",
   "OneDrive can lock the game's files and stop mods from being added or removed. Move F1 25 out of OneDrive, or quit OneDrive while you play.": "OneDrive가 게임 파일을 잠가 모드를 추가하거나 제거하지 못할 수 있습니다. F1 25를 OneDrive 밖으로 옮기거나, 플레이하는 동안 OneDrive를 종료하세요.",
   "In Beta Testing (Supporter+)": "베타 테스트 중 (Supporter+)",
-  "posted {when}": "{when} 게시"
+  "posted {when}": "{when} 게시",
+  "Members": "구성원",
+  "Member of": "소속",
+  "Publisher, {count} member": ["게시자, 구성원 {count}명"],
+  "You're now a member of {group}": "이제 {group}의 구성원입니다",
+  "{name} invited you to join {group}": "{name}님이 회원님을 {group}에 초대했습니다",
+  "{name} accepted your invitation to join {group}": "{name}님이 {group} 초대를 수락했습니다",
+  "{name} declined your invitation to join {group}": "{name}님이 {group} 초대를 거절했습니다",
+  "{name} removed you from {group}": "{name}님이 회원님을 {group}에서 제외했습니다",
+  "{name} left {group}": "{name}님이 {group}에서 나갔습니다",
+  "Invited you to join {group}": "회원님을 {group}에 초대했습니다",
+  "Accepted your invitation to join {group}": "{group} 초대를 수락했습니다",
+  "Declined your invitation to join {group}": "{group} 초대를 거절했습니다",
+  "Removed you from {group}": "회원님을 {group}에서 제외했습니다",
+  "Left {group}": "{group}에서 나갔습니다"
 }

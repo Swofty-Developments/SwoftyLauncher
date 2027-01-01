@@ -2817,5 +2817,19 @@
   "F1 25 is inside OneDrive": "F1 25 位于 OneDrive 中",
   "OneDrive can lock the game's files and stop mods from being added or removed. Move F1 25 out of OneDrive, or quit OneDrive while you play.": "OneDrive 可能会锁定游戏文件，导致无法添加或移除模组。请将 F1 25 移出 OneDrive，或在游戏时退出 OneDrive。",
   "In Beta Testing (Supporter+)": "Beta 测试中（Supporter+）",
-  "posted {when}": "{when}发布"
+  "posted {when}": "{when}发布",
+  "Members": "成员",
+  "Member of": "所属发布者",
+  "Publisher, {count} member": ["发布者，{count} 名成员"],
+  "You're now a member of {group}": "你现在是 {group} 的成员",
+  "{name} invited you to join {group}": "{name} 邀请你加入 {group}",
+  "{name} accepted your invitation to join {group}": "{name} 接受了你加入 {group} 的邀请",
+  "{name} declined your invitation to join {group}": "{name} 拒绝了你加入 {group} 的邀请",
+  "{name} removed you from {group}": "{name} 已将你从 {group} 中移除",
+  "{name} left {group}": "{name} 退出了 {group}",
+  "Invited you to join {group}": "邀请你加入 {group}",
+  "Accepted your invitation to join {group}": "接受了你加入 {group} 的邀请",
+  "Declined your invitation to join {group}": "拒绝了你加入 {group} 的邀请",
+  "Removed you from {group}": "已将你从 {group} 中移除",
+  "Left {group}": "退出了 {group}"
 }

@@ -2866,5 +2866,19 @@
   "F1 25 is inside OneDrive": "F1 25 liegt in OneDrive",
   "OneDrive can lock the game's files and stop mods from being added or removed. Move F1 25 out of OneDrive, or quit OneDrive while you play.": "OneDrive kann die Spieldateien sperren und verhindern, dass Mods hinzugefügt oder entfernt werden. Verschiebe F1 25 aus OneDrive heraus oder beende OneDrive, während du spielst.",
   "In Beta Testing (Supporter+)": "In der Betaphase (Supporter+)",
-  "posted {when}": "veröffentlicht {when}"
+  "posted {when}": "veröffentlicht {when}",
+  "Members": "Mitglieder",
+  "Member of": "Mitglied bei",
+  "Publisher, {count} member": ["Publisher, {count} Mitglied", "Publisher, {count} Mitglieder"],
+  "You're now a member of {group}": "Du bist jetzt Mitglied von {group}",
+  "{name} invited you to join {group}": "{name} hat dich zu {group} eingeladen",
+  "{name} accepted your invitation to join {group}": "{name} hat deine Einladung zu {group} angenommen",
+  "{name} declined your invitation to join {group}": "{name} hat deine Einladung zu {group} abgelehnt",
+  "{name} removed you from {group}": "{name} hat dich aus {group} entfernt",
+  "{name} left {group}": "{name} hat {group} verlassen",
+  "Invited you to join {group}": "Hat dich zu {group} eingeladen",
+  "Accepted your invitation to join {group}": "Hat deine Einladung zu {group} angenommen",
+  "Declined your invitation to join {group}": "Hat deine Einladung zu {group} abgelehnt",
+  "Removed you from {group}": "Hat dich aus {group} entfernt",
+  "Left {group}": "Hat {group} verlassen"
 }

@@ -291,7 +291,7 @@ fn publishers_and_staff_moderate() {
     let publishers = [Publisher {
         id: "9".into(),
         name: "Swofty".into(),
-        avatar: None,
+        ..Publisher::default()
     }];
     assert!(moderates(Some("9"), &publishers, false));
     assert!(moderates(Some("1"), &publishers, true));

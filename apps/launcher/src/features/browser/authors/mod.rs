@@ -20,6 +20,7 @@ use crate::ui::theme::Palette;
 
 mod byline;
 mod creators;
+mod members;
 mod names;
 mod profile;
 mod related;
@@ -189,12 +190,30 @@ impl Browser {
     }
 
     fn publisher_name(&self, id: &str) -> String {
+        let named = |name: &String| !name.trim().is_empty();
         self.profiles
             .get(id)
             .map(|pr| pr.name.clone())
-            .or_else(|| self.creator(id).map(|c| c.name))
-            .filter(|n| !n.trim().is_empty())
+            .filter(named)
+            .or_else(|| self.creator(id).map(|c| c.name).filter(named))
+            .or_else(|| {
+                members::named_entry(&self.profiles, &self.creators, id)
+                    .map(|p| p.name.clone())
+                    .filter(named)
+            })
             .unwrap_or_else(|| tr("Creator").to_owned())
+    }
+
+    fn publisher_picture(&self, id: &str) -> Option<String> {
+        self.profiles
+            .get(id)
+            .and_then(|pr| pr.avatar.clone())
+            .or_else(|| self.creator(id).and_then(|c| c.avatar))
+            .or_else(|| {
+                members::named_entry(&self.profiles, &self.creators, id)?
+                    .avatar
+                    .clone()
+            })
     }
 
     fn author_addons(&self, id: &str) -> Vec<&Addon> {

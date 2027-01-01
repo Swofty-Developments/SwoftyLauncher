@@ -29,8 +29,8 @@ pub(crate) enum Act {
     Play(swofty_core::social::Notification),
     /// View: opens the comment, or for a publishing notification the addon's page.
     Comment(swofty_core::social::Notification),
-    /// Accept and Decline on this publishing invitation.
-    Copublish(swofty_core::social::Notification),
+    /// Accept and Decline on this invitation to publish.
+    Invitation(swofty_core::social::Notification),
     None,
 }
 
@@ -153,16 +153,54 @@ pub(crate) fn popup_for(
                     ),
                     Act::Play(n.clone()),
                 ),
-                NotificationKind::CopublishInvite if !answerable(n) => return None,
+                NotificationKind::CopublishInvite | NotificationKind::GroupInvite if !answerable(n) => {
+                    return None;
+                }
                 NotificationKind::CopublishInvite => (
                     prefs.requests,
-                    ToastKind::Copublish,
+                    ToastKind::Publishing,
                     trf!("Invited you to publish {addon}", addon = text("addon_name")),
-                    Act::Copublish(n.clone()),
+                    Act::Invitation(n.clone()),
+                ),
+                NotificationKind::GroupInvite => (
+                    prefs.requests,
+                    ToastKind::Publishing,
+                    trf!("Invited you to join {group}", group = text("group_name")),
+                    Act::Invitation(n.clone()),
+                ),
+                NotificationKind::GroupAccepted => (
+                    prefs.requests,
+                    ToastKind::Publishing,
+                    trf!(
+                        "Accepted your invitation to join {group}",
+                        group = text("group_name")
+                    ),
+                    Act::None,
+                ),
+                NotificationKind::GroupDeclined => (
+                    prefs.requests,
+                    ToastKind::Publishing,
+                    trf!(
+                        "Declined your invitation to join {group}",
+                        group = text("group_name")
+                    ),
+                    Act::None,
+                ),
+                NotificationKind::GroupRemoved => (
+                    prefs.requests,
+                    ToastKind::Publishing,
+                    trf!("Removed you from {group}", group = text("group_name")),
+                    Act::None,
+                ),
+                NotificationKind::GroupLeft => (
+                    prefs.requests,
+                    ToastKind::Publishing,
+                    trf!("Left {group}", group = text("group_name")),
+                    Act::None,
                 ),
                 NotificationKind::CopublishAccepted => (
                     prefs.requests,
-                    ToastKind::Copublish,
+                    ToastKind::Publishing,
                     trf!(
                         "Accepted your invitation to publish {addon}",
                         addon = text("addon_name")
@@ -171,7 +209,7 @@ pub(crate) fn popup_for(
                 ),
                 NotificationKind::CopublishDeclined => (
                     prefs.requests,
-                    ToastKind::Copublish,
+                    ToastKind::Publishing,
                     trf!(
                         "Declined your invitation to publish {addon}",
                         addon = text("addon_name")
@@ -180,7 +218,7 @@ pub(crate) fn popup_for(
                 ),
                 NotificationKind::CopublishRemoved => (
                     prefs.requests,
-                    ToastKind::Copublish,
+                    ToastKind::Publishing,
                     trf!(
                         "Removed you as a publisher of {addon}",
                         addon = text("addon_name")
@@ -189,7 +227,7 @@ pub(crate) fn popup_for(
                 ),
                 NotificationKind::CopublishLeft => (
                     prefs.requests,
-                    ToastKind::Copublish,
+                    ToastKind::Publishing,
                     trf!("Stopped publishing {addon}", addon = text("addon_name")),
                     Act::Comment(n.clone()),
                 ),
@@ -291,18 +329,16 @@ pub(crate) fn post(popup: Popup, cx: &mut Context<Shell>) {
                         .ok();
                 })
         }
-        Act::Copublish(n) => {
+        Act::Invitation(n) => {
             let (accept, decline) = (shell.clone(), shell);
             let other = n.clone();
             toast
                 .action(tr("Accept"), move |_, cx| {
-                    accept
-                        .update(cx, |s, cx| s.answer_publisher_invite(&n, true, cx))
-                        .ok();
+                    accept.update(cx, |s, cx| s.answer_invitation(&n, true, cx)).ok();
                 })
                 .action(tr("Decline"), move |_, cx| {
                     decline
-                        .update(cx, |s, cx| s.answer_publisher_invite(&other, false, cx))
+                        .update(cx, |s, cx| s.answer_invitation(&other, false, cx))
                         .ok();
                 })
         }

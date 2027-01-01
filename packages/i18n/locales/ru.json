@@ -2817,5 +2817,19 @@
   "F1 25 is inside OneDrive": "F1 25 находится в OneDrive",
   "OneDrive can lock the game's files and stop mods from being added or removed. Move F1 25 out of OneDrive, or quit OneDrive while you play.": "OneDrive может блокировать файлы игры и мешать добавлению и удалению модов. Переместите F1 25 из OneDrive или закройте OneDrive на время игры.",
   "In Beta Testing (Supporter+)": "В бета-тесте (Supporter+)",
-  "posted {when}": "опубликовано {when}"
+  "posted {when}": "опубликовано {when}",
+  "Members": "Участники",
+  "Member of": "Участник в",
+  "Publisher, {count} member": ["Издатель, {count} участник", "Издатель, {count} участника", "Издатель, {count} участников"],
+  "You're now a member of {group}": "Теперь вы участник {group}",
+  "{name} invited you to join {group}": "{name} приглашает вас в {group}",
+  "{name} accepted your invitation to join {group}": "{name} принимает ваше приглашение в {group}",
+  "{name} declined your invitation to join {group}": "{name} отклоняет ваше приглашение в {group}",
+  "{name} removed you from {group}": "{name} удаляет вас из {group}",
+  "{name} left {group}": "{name} покидает {group}",
+  "Invited you to join {group}": "Приглашает вас в {group}",
+  "Accepted your invitation to join {group}": "Принимает ваше приглашение в {group}",
+  "Declined your invitation to join {group}": "Отклоняет ваше приглашение в {group}",
+  "Removed you from {group}": "Удаляет вас из {group}",
+  "Left {group}": "Покидает {group}"
 }
