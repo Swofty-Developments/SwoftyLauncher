@@ -51,7 +51,9 @@ export function usePeople({ call, me, endpoints, listed, offered = () => true, y
   }
 
   function isMe(text) {
-    const own = [me().user.id, me().user.name, me().profile?.name, me().namespaces?.username];
+    const { user, profiles, acting, profile, namespaces } = me();
+    const asThemselves = acting?.kind === "group" ? [] : [profile?.name, namespaces?.username];
+    const own = [user.id, user.name, profiles?.find((p) => p.id === user.id)?.name, ...asThemselves];
     return own.some((name) => name?.toLowerCase() === text.replace(/^@/, "").toLowerCase());
   }
 
@@ -63,7 +65,10 @@ export function usePeople({ call, me, endpoints, listed, offered = () => true, y
     try {
       const out = await run();
       if (out === null) {
-        onLeft();
+        if (await onLeft()) {
+          done.value = said;
+          await load();
+        }
         return;
       }
       if (out) {

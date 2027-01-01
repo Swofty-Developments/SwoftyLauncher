@@ -25,7 +25,14 @@ export function useLeftAddon({ route, me, store, totals, reloadMine, acting }) {
     if (me.value && !me.value.addons.includes(gone.id)) await drop(gone, noLonger(gone));
   }
 
-  const left = (gone) => (acting.isGroup.value ? lost(gone) : drop(gone, `You left ${gone.name}.`));
+  async function left(gone) {
+    if (!acting.isGroup.value) {
+      await drop(gone, `You left ${gone.name}.`);
+      return false;
+    }
+    await lost(gone);
+    return Boolean(me.value?.addons.includes(gone.id));
+  }
 
   async function changed(addon, view) {
     if (acting.isGroup.value && !view.publishers.some((p) => p.id === acting.id.value)) await drop(addon, noLonger(addon));
