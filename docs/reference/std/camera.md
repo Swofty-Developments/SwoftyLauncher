@@ -31,7 +31,7 @@ SWOFTY_WRAP(Ui_Camera_ProjectPointToClip, float *, float *out_clip, const float 
 
 The function returns `out_clip`.
 
-The game composes the world to clip matrix on the first call and again when `rebuild` is not 0, and keeps **one** copy of it. A call with `rebuild` 0 uses the last composed matrix, whatever `view` says. To move what is projected, change `point`, or change the result after `orig`.
+The game keeps **one** copy of the world to clip matrix. It composes it on the first call, when `rebuild` is not 0, and on the first call after the game has dropped the copy. Any other call uses the copy whatever `view` says, so its result can belong to another view than the one `eye` was asked for. To move what is projected, change `point`, or change the result after `orig`.
 
 ## A view's eye position
 
