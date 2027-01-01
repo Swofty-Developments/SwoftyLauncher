@@ -400,6 +400,10 @@ void Live::install_hooks(const char *when)
     game_queue().set_available(tick_hooked_ && game.ok(), tick_hooked_ ? std::string() : game.reason);
     if (!state_on_)
         state_on_ = tick_hooked_ && game.ok() && p_ && table.check_ready(SWOFTY_F1M_CAP_GAME, "state").ok();
+    if (!state_on_ && render_check_allowed_ && !render_check_unstarted_said_ && log_) {
+        render_check_unstarted_said_ = true;
+        log_("render data check: not started: state reading is off");
+    }
 }
 
 void Live::poll_state()
@@ -2092,16 +2096,17 @@ void Live::on_sql_guard(uintptr_t site)
          (n == TRACK_GUARD_LOGGED ? " (not logged again)" : ""));
 }
 
-void Live::on_string_guard(int32_t num, const StringSource &from)
+bool Live::string_callers_wanted() const { return string_repairs_.load() < TRACK_GUARD_LOGGED; }
+
+void Live::on_string_guard(int32_t num, const char *callers)
 {
     uint32_t n = ++string_repairs_;
     if (n > TRACK_GUARD_LOGGED || !log_)
         return;
     log_("string.guard: a string variant was built from a string of length " + std::to_string(num) +
-         " that cannot be copied; an empty one stands in" + (n == TRACK_GUARD_LOGGED ? " (not logged again)" : ""));
-    if (from.at && p_)
-        for (const auto &line : string_report::lines(*p_, from))
-            log_(line);
+         " that cannot be copied; an empty one stands in" +
+         (callers && *callers ? std::string("; called from") + callers : std::string()) +
+         (n == TRACK_GUARD_LOGGED ? " (not logged again)" : ""));
 }
 
 void Live::on_heap_guard(uintptr_t site, int kind)

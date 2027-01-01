@@ -25,8 +25,6 @@ namespace f1m {
 namespace render_check {
 // UInstancedStaticMeshComponent.PerInstanceRenderData (TSharedPtr): the object, then its reference controller.
 inline constexpr uintptr_t CONTROLLER = 0x670;
-// What the log shows: AROUND bytes from BEFORE bytes ahead of the controller.
-inline constexpr uintptr_t BEFORE = 0x20, AROUND = 0x40;
 // A tick looks at objects for BUDGET_US, asking the clock every BATCH objects; a pass over the array starts PASS_GAP_US
 // after the one before it ended, or at once when the weekend stage changes.
 inline constexpr int64_t BUDGET_US = 150, PASS_GAP_US = 2'000'000;

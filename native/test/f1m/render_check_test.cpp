@@ -8,7 +8,6 @@
 #include <vector>
 
 #include "render_check.hpp"
-#include "string_report.hpp"
 
 #include "check.hpp"
 
@@ -21,12 +20,18 @@ struct Memory final : f1m::Platform {
     std::deque<std::vector<uint8_t>> blobs;
     // Reads that reach here fail, as freed memory may.
     uintptr_t gone = 0;
+    // The slot that holds `then` from the read after its first.
+    uintptr_t once = 0, then = 0;
 
     bool read(uintptr_t at, void *out, size_t n) override
     {
         if (at < FIRST || (gone && at == gone))
             return false;
         std::memcpy(out, reinterpret_cast<const void *>(at), n);
+        if (once && at == once) {
+            once = 0;
+            set(at, then);
+        }
         return true;
     }
     bool write(uintptr_t, const void *, size_t) override
@@ -198,8 +203,9 @@ void first_difference_is_logged_once()
     std::snprintf(expected, sizeof expected, "table expected 0x%llx found 0x%llx", (unsigned long long)r.g.table,
                   (unsigned long long)(r.g.table + 0x57));
     expect(line.find("weekend stage 11") != std::string::npos && line.find("Trees in Level") != std::string::npos &&
-               line.find(expected) != std::string::npos && line.find("64 bytes from") != std::string::npos,
-           "the line has the stage, the component, both values and the bytes around");
+               line.find(expected) != std::string::npos && line.find("bytes that differ") != std::string::npos &&
+               line.find("bytes from") == std::string::npos,
+           "the line has the stage, the component, both values, what differs and no other memory");
 }
 
 void a_stage_change_looks_at_once()
@@ -235,36 +241,42 @@ void a_pass_is_spread_over_ticks()
     expect(r.mismatches() == 1 && ticks > 4, "the clock bounds a tick and the pass goes on in the next");
 }
 
-void a_junk_string_is_reported_with_its_record_and_callers()
+void a_difference_must_be_there_twice()
 {
-    Memory m;
-    const uintptr_t record = m.alloc(0x200), source = record + 0x100;
-    m.set(record, uint64_t(0x1122334455667788));
-    m.set(source, uint64_t(0x2088b1313c1c));
-    m.set(source + 8, int32_t(576037461));
-    m.set(source + 12, int32_t(0x3c29));
-    f1m::StringSource from{source, {0x500000, 0x141000, 0x142000}, 0x140000, 0x10000};
-    const auto lines = f1m::string_report::lines(m, from);
-    const auto has = [&](size_t i, const char *what) { return i < lines.size() && lines[i].find(what) != std::string::npos; };
-    expect(has(0, "data 0x2088b1313c1c num 576037461 max 15401"), "the string's three fields are logged");
-    expect(has(0, "called from exe+0x1000 exe+0x2000") && !has(0, "exe+0x3c0000"), "only callers in the exe, as offsets");
-    expect(lines.size() == 6 && has(1, "source-0x100: 1122334455667788") && has(5, "source+0x000: 00002088b1313c1c"),
-           "the bytes from 0x100 before the string to 0x40 after it");
-    m.gone = source;
-    expect(f1m::string_report::lines(m, {source, {}, 0x140000, 0x10000})[0].find("does not read") != std::string::npos,
-           "a source that does not read says so");
+    Run r;
+    const uintptr_t ctl = r.g.controller();
+    r.g.m.set(ctl, r.g.table + 0x57);
+    r.g.component(r.g.cls_hism, "Passing", ctl);
+    r.start();
+    r.g.m.once = ctl;
+    r.g.m.then = r.g.table;
+    r.tick(9);
+    expect(r.mismatches() == 0 && r.checker.on(), "a difference the second look does not see is not logged");
+}
+
+void an_unreachable_component_is_passed_over()
+{
+    Run r;
+    const uintptr_t ctl = r.g.controller();
+    r.g.m.set(ctl, r.g.table + 0x57);
+    r.g.component(r.g.cls_hism, "Purged", ctl);
+    r.g.m.set(r.g.chunk + uintptr_t(r.g.count - 1) * f1m::ue::ITEM_SIZE + f1m::ue::ITEM_FLAGS, f1m::ue::ITEM_UNREACHABLE);
+    r.start();
+    r.tick(9);
+    expect(r.mismatches() == 0 && r.checker.on(), "an unreachable component is not looked into");
 }
 
 } // namespace
 
 int main()
 {
-    a_junk_string_is_reported_with_its_record_and_callers();
     wrong_table_stays_off();
     right_and_absent_pointers_are_quiet();
     first_difference_is_logged_once();
     a_stage_change_looks_at_once();
     a_pass_is_spread_over_ticks();
+    a_difference_must_be_there_twice();
+    an_unreachable_component_is_passed_over();
     std::printf("f1m render check test: %d passed, %d failed\n", check::passes, check::fails);
     return check::fails ? 1 : 0;
 }

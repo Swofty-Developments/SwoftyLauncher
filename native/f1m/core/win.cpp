@@ -429,16 +429,23 @@ uintptr_t string_guard(uintptr_t variant, uintptr_t source)
         if (swofty_f1m_string_ok(num, data, string_readable))
             return g_string_guard.call<uintptr_t>(variant, source);
     }
-    void *stack[24];
-    const USHORT depth = RtlCaptureStackBackTrace(1, 24, stack, nullptr);
-    f1m::StringSource from;
-    from.at = source;
-    for (USHORT i = 0; i < depth; i++)
-        from.frames.push_back(reinterpret_cast<uintptr_t>(stack[i]));
-    from.exe = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
-    auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(from.exe);
-    from.exe_size = reinterpret_cast<const IMAGE_NT_HEADERS64 *>(from.exe + dos->e_lfanew)->OptionalHeader.SizeOfImage;
-    f1m::live().on_string_guard(num, from);
+    char callers[512] = "";
+    if (f1m::live().string_callers_wanted()) {
+        void *stack[8];
+        const USHORT depth = RtlCaptureStackBackTrace(1, 8, stack, nullptr);
+        for (USHORT i = 0; i < depth; i++) {
+            HMODULE module = nullptr;
+            char path[MAX_PATH];
+            if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                    static_cast<LPCWSTR>(stack[i]), &module))
+                continue;
+            const DWORD length = GetModuleFileNameA(module, path, MAX_PATH);
+            if (length && length < MAX_PATH)
+                swofty_f1m_string_caller(callers, sizeof callers, path,
+                                         reinterpret_cast<uintptr_t>(stack[i]) - reinterpret_cast<uintptr_t>(module));
+        }
+    }
+    f1m::live().on_string_guard(num, callers);
     swofty_f1m_string_empty(reinterpret_cast<uint8_t *>(variant));
     return variant;
 }

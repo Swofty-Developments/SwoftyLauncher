@@ -40,7 +40,7 @@ bool RenderCheck::start(Platform &p, uintptr_t table, const Log &log)
     std::array<uint8_t, render_check::DESTROY_OBJECT.size()> code{};
     const char *why = nullptr;
     if (!table)
-        why = "the table is not found on this build";
+        why = "the table is not found on this build (Epic 1.10.0 has no address row for it)";
     else if (!p.get(table, &destroy) || !destroy || !p.read(destroy, code.data(), code.size()) ||
              code != render_check::DESTROY_OBJECT)
         why = "what is at the table's address is not the controller's table";
@@ -88,18 +88,19 @@ void RenderCheck::report(Platform &p, const Reflection &r, uintptr_t object, uin
     std::string name = r.class_name(object) + " " + r.object_name(object);
     for (uintptr_t outer = r.outer_of(object), depth = 0; outer && depth < 3; outer = r.outer_of(outer), depth++)
         name += " in " + r.object_name(outer);
+    // Only these two pointers' bytes: what lies around them may hold the player's names or paths.
     std::string bytes;
-    const uintptr_t from = controller - render_check::BEFORE;
-    for (uintptr_t at = from; at < from + render_check::AROUND; at += 8) {
-        uint64_t word = 0;
-        char text[24] = " ????????????????";
-        if (p.get(at, &word))
-            std::snprintf(text, sizeof text, " %016" PRIx64, word);
+    for (int i = 0; i < 8; i++) {
+        const unsigned expected = (table_ >> (8 * i)) & 0xff, got = (found >> (8 * i)) & 0xff;
+        if (expected == got)
+            continue;
+        char text[32];
+        std::snprintf(text, sizeof text, " %d: %02x -> %02x", i, expected, got);
         bytes += text;
     }
     log("render data check: MISMATCH at weekend stage " + std::to_string(stage_.value_or(-1)) + ": " + name + " at " +
         hex(object) + ", controller " + hex(controller) + ", table expected " + hex(table_) + " found " + hex(found) +
-        "; 64 bytes from " + hex(from) + " as 8-byte words:" + bytes + "; not checked again this run");
+        "; bytes that differ (offset: expected -> found):" + bytes + "; not checked again this run");
     on_ = false;
 }
 
@@ -135,7 +136,7 @@ void RenderCheck::tick(Platform &p, const Reflection &r, std::optional<int64_t> 
             return done();
     }
     if (!on_ || begin < next_pass_us_)
-        return;
+        return done();
     const int32_t n = r.count();
     pass_ticks_++;
     while (on_ && cursor_ < n) {
