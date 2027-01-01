@@ -129,7 +129,7 @@ The three numbers of `damage_rate_multiplier` look like the three damage setting
 | 100% | 2.24 to 2.30 | 0% |
 
 - An F2 stop takes 4 to 4.3 seconds, without mistakes. A new front wing takes 5.2 seconds (F2: 9.3).
-- `pit_crew_training.settings.settings_N` turns mistakes on (`pit_crew_mistakes_enabled`): on in `driver_career` and `my_team_career`, off in `challenge_career` and `non_career`.
+- `pit_crew_training.settings.settings_N` turns mistakes on (`pit_crew_mistakes_enabled`): on in `driver_career` and `my_team_career`, off in `non_career`.
 - `pit_crew_training.mistakes.mistake_info_N` is the time each of ten mistakes costs: 0.5 to 1 second for a wheel that comes off slowly, up to 2 for one that goes on slowly, up to 3 for the front wing.
 - `pit_lane.pit_times.team_pit_times_N` has the times of ten teams, with and without all upgrades. See [Teams](/std/systems/teams).
 
