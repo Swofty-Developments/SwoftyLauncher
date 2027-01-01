@@ -86,7 +86,7 @@ A car has seven levels, 0 to 6. Each is a mesh of the whole car:
 | 5 | 5,900 to 6,200 | 5 to 7 | 80 |
 | 6 | 6,900 to 7,200 | 3 | 2000 |
 
-The distances are at the end of the model's header, twice for each level. Only the last level has 2000 and then 0. That they are metres is a guess.
+The distances are at the end of the model's header: twice for each of levels 0 to 5, then 2000 once for level 6. That they are metres is a guess.
 
 - **Put your part on every level.** A part that is only on level 0 is gone a few metres away. The game's cars drop small parts on purpose: the halo has no triangles of its own from level 3 on, and level 6 has only 16 to 18 bones left.
 - **A piece can have 65,536 vertices at most**, because the triangles are 16-bit numbers. Split a bigger one into two pieces with the same material. The biggest piece of the three cars has 61,289.
@@ -107,7 +107,7 @@ Each vertex needs all of these:
 | Texture coordinates | One or two sets, as the stock piece of that slot has |
 | Bone | Number in the bone list, then three more values, see below |
 
-The three values after the bone have more than one use in the game's cars. On the steering wheel the last is 127 or 128, and on the brake discs the first is 0, 63, 127 or 191, one number per wheel. Keep them when you change a stock part. On a new part, write 0.
+On most pieces, three values follow the bone, and they have more than one use in the game's cars. On the steering wheel the last is 127 or 128, and on the brake discs the first is 0, 63, 127 or 191, one number per wheel. Keep them when you change a stock part. On a new part, write 0.
 
 Two more values have to follow the new shape: the box and the sphere around the car in the header of the model. The box of the game's cars goes exactly around the stored positions of all levels, so around the numbers relative to the bones. It isn't the box of the finished car.
 
@@ -196,7 +196,7 @@ What the car hits other things with isn't the model. It is the section `ConvexHu
 | `FrontWing`, `RearWing` | The wings |
 | `x0_<node>`, such as `x0_sidepod_fl` or `x0_frontflap_fl` | One part of the model, by the name of its node |
 
-- A hull has 4 to 85 vertices. Two are allowed as well and mean the two corners of a box. 15 of the Sauber's 45 hulls are such boxes.
+- In the game's files a hull has 8 to 24 vertices, or 2, which mean the two corners of a box. 11 of the Sauber's 45 hulls are such boxes.
 - F1 cars have 34 to 51 hulls. The safety cars have two.
 - When you move an axle or change the body, move the hulls too. Otherwise the car hits walls with the shape of the old one.
 - A [`vehicle.handling`](/std/systems/car-physics#what-isn-t-applied) record doesn't change the vertices of a hull. Put them into the handling file itself.
