@@ -98,9 +98,6 @@ template <class S>
 concept slot_name = requires(S *s) { s->name; };
 
 template <class S>
-concept slot_data = requires(S *s) { s->blob; };
-
-template <class S>
 concept named_container = requires(S *s) {
     s->vtable;
     s->name;
