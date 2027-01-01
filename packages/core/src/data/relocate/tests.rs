@@ -1305,7 +1305,7 @@ fn the_old_folder_stays_while_a_file_cannot_be_read_or_listed() {
     }
     let (default, to, old) = switched_move("delete-unreadable");
     let closed = |path: PathBuf, open: u32| {
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0)).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o0)).unwrap();
         assert_eq!(finish_delete(&default), None, "{}", path.display());
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(open)).unwrap();
         whole(&old);
