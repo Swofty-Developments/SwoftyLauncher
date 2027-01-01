@@ -119,8 +119,7 @@ constexpr runtime::Sig SAMPLE_BASE{"track surface sample record base",
                                    runtime::Sig::addr,
                                    0,
                                    0x12,
-                                   0,
-                                   ".tls$"};
+                                   0};
 constexpr size_t SAMPLE_BASE_LENGTH = 8;
 constexpr runtime::Sig UPDATE_ENTRY{"track surface wheel record update",
                                     "48 8B 81 48 0F 00 00 80 B8 7F 0A 3F 00 00 0F 84 7F 0D 00 00 48 89 CE 48 8B B9 88 0F 00 00",
@@ -128,8 +127,7 @@ constexpr runtime::Sig UPDATE_ENTRY{"track surface wheel record update",
                                     runtime::Sig::addr,
                                     0,
                                     0x14,
-                                    0,
-                                    ".tls$"};
+                                    0};
 constexpr size_t UPDATE_ENTRY_LENGTH = 10;
 
 bool checking = false;

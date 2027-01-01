@@ -58,8 +58,7 @@ constexpr runtime::Sig CTOR_STORE{"HumanAttemptingDivebomb test constructor pair
                                   runtime::Sig::addr,
                                   0,
                                   0x5,
-                                  0,
-                                  ".tls$"};
+                                  0};
 constexpr size_t CTOR_STORE_LENGTH = 8;
 
 constexpr runtime::Sig RESET{"HumanAttemptingDivebomb test reset",
@@ -68,8 +67,7 @@ constexpr runtime::Sig RESET{"HumanAttemptingDivebomb test reset",
                              runtime::Sig::addr,
                              0,
                              0,
-                             0,
-                             ".tls$"};
+                             0};
 constexpr size_t RESET_LENGTH = 7;
 
 std::atomic<bool> made_seen{false}, reset_seen{false};

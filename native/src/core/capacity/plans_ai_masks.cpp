@@ -66,8 +66,7 @@ constexpr runtime::Sig WIDTHS{"AiManager mask width stores",
                               runtime::Sig::addr,
                               0,
                               0x12,
-                              0,
-                              ".tls$"};
+                              0};
 constexpr size_t WIDTHS_LENGTH = 9;
 
 #include "core/capacity/ports_ai_masks.inc"

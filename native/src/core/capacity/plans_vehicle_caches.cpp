@@ -55,9 +55,9 @@ constexpr auto FORMATION_ACCESSORS = cache_plan::join(FORMATION_ALLOC, FORMATION
 // formation lap's protected reset (thunk 0x1436198a0) and Sess_FormationLapLogic_Reset at its last slot store. Two read
 // the owner from a global (thunks 0x14360d350 and 0x143615de0); a clear only touches the plan's latest owner.
 constexpr runtime::Sig TETHER_RESET{
-    "safety car tether reset", "E9 8B 5C C0 0C F3 7F E9 E7 FE CC 23 AB", 0x360ee00, runtime::Sig::addr, 0, 0, 0, ".tls$"};
+    "safety car tether reset", "E9 8B 5C C0 0C F3 7F E9 E7 FE CC 23 AB", 0x360ee00, runtime::Sig::addr, 0, 0, 0};
 constexpr runtime::Sig TETHER_GLOBAL_RESET{
-    "safety car tether global reset", "E9 FB 46 C0 0C 50 C4 03 20 5F 23 E9 8B", 0x360d350, runtime::Sig::addr, 0, 0, 0, ".tls$"};
+    "safety car tether global reset", "E9 FB 46 C0 0C 50 C4 03 20 5F 23 E9 8B", 0x360d350, runtime::Sig::addr, 0, 0, 0};
 constexpr uint32_t TETHER_GLOBAL = 0x6100680;
 constexpr runtime::Sig FORMATION_RESET{"formation lap reset",
                                        "48 C7 81 00 02 00 00 00 00 00 00 48 8B 99 A0 00 00 00 4C 8B B1 A8 00 00",
@@ -65,12 +65,11 @@ constexpr runtime::Sig FORMATION_RESET{"formation lap reset",
                                        runtime::Sig::addr,
                                        0,
                                        0,
-                                       0,
-                                       ".tls$"};
+                                       0};
 constexpr runtime::Sig FORMATION_THIS_RESET{
-    "formation lap protected reset", "E9 CB 62 C2 0C 75 8B 0F 83 AB 20 85 01", 0x36198a0, runtime::Sig::addr, 0, 0, 0, ".tls$"};
+    "formation lap protected reset", "E9 CB 62 C2 0C 75 8B 0F 83 AB 20 85 01", 0x36198a0, runtime::Sig::addr, 0, 0, 0};
 constexpr runtime::Sig FORMATION_GLOBAL_RESET{
-    "formation lap global reset", "E9 AB 23 C2 0C 6D 7E 60 B4 03 0F 8A 13", 0x3615de0, runtime::Sig::addr, 0, 0, 0, ".tls$"};
+    "formation lap global reset", "E9 AB 23 C2 0C 6D 7E 60 B4 03 0F 8A 13", 0x3615de0, runtime::Sig::addr, 0, 0, 0};
 constexpr uint32_t FORMATION_GLOBAL = 0x61008d0;
 
 std::atomic<bool> tether_seen{false}, tether_global_seen{false};

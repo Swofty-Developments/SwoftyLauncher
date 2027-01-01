@@ -122,8 +122,7 @@ constexpr runtime::Sig BLOCK_STORE{"skidmark block store",
                                    runtime::Sig::addr,
                                    0,
                                    0xc,
-                                   0,
-                                   ".tls$"};
+                                   0};
 constexpr size_t BLOCK_STORE_LENGTH = 7;
 
 constexpr uintptr_t RECORD_INIT_RVA = 0x47777f0;

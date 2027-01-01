@@ -55,18 +55,11 @@ constexpr runtime::Sig CTOR_JOIN{"SafeToPullAcross test constructor join",
                                  runtime::Sig::addr,
                                  0,
                                  0xd,
-                                 0,
-                                 ".tls$"};
+                                 0};
 constexpr size_t CTOR_JOIN_LENGTH = 11;
 
-constexpr runtime::Sig RESET{"SafeToPullAcross test reset",
-                             "C7 41 58 FF FF FF FF C7 41 50 FF FF FF FF C3",
-                             0x655550,
-                             runtime::Sig::addr,
-                             0,
-                             0,
-                             0,
-                             ".tls$"};
+constexpr runtime::Sig RESET{
+    "SafeToPullAcross test reset", "C7 41 58 FF FF FF FF C7 41 50 FF FF FF FF C3", 0x655550, runtime::Sig::addr, 0, 0, 0};
 constexpr size_t RESET_LENGTH = 7;
 
 std::atomic<bool> made_seen{false}, reset_seen{false};

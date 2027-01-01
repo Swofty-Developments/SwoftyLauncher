@@ -66,33 +66,30 @@ static_assert(SIDES + STOCK_SLOTS * sizeof(uint32_t) == STOCK_SIZE);
 
 constexpr cap::Build STEAM = cap::Build::steam_1_0_145;
 constexpr runtime::Sig SIDE_STORE{
-    "overtake side store", "4C 8B 54 24 68 42 89 94 94 D4 00 00 00 49 8B 4D 00", 0x64efb5, runtime::Sig::addr, 0, 5, 0, ".tls$"};
+    "overtake side store", "4C 8B 54 24 68 42 89 94 94 D4 00 00 00 49 8B 4D 00", 0x64efb5, runtime::Sig::addr, 0, 5, 0};
 constexpr runtime::Sig SIDE_OVERRIDE{"overtake side override",
                                      "01 C0 39 D0 0F 84 0F E9 FF FF 42 89 84 94 D4 00 00 00 E9 3C FB FF FF",
                                      0x64f01e,
                                      runtime::Sig::addr,
                                      0,
                                      0xa,
-                                     0,
-                                     ".tls$"};
+                                     0};
 constexpr runtime::Sig SIDES_COPIED{"overtake sides copied",
                                     "8B 84 24 3C 01 00 00 41 89 83 EC 00 00 00 31 C0 C5 F8 28 B4 24 40 01 00 00",
                                     0x64f4c0,
                                     runtime::Sig::addr,
                                     0,
                                     0xe,
-                                    0,
-                                    ".tls$"};
+                                    0};
 constexpr runtime::Sig RESET_JUMP{
-    "overtake test reset", "E9 9B 6C 9D 07 0F 8D 1A FF 41 00 8C", 0x64d670, runtime::Sig::addr, 0, 0, 0, ".tls$"};
+    "overtake test reset", "E9 9B 6C 9D 07 0F 8D 1A FF 41 00 8C", 0x64d670, runtime::Sig::addr, 0, 0, 0};
 constexpr runtime::Sig RESTORE_FILL{"overtake test restore fill",
                                     "49 B8 04 00 00 00 04 00 00 00 4C 89 81 E4 00 00 00 C7 81 EC 00 00 00 04 00 00 00",
                                     0x64fdf2,
                                     runtime::Sig::addr,
                                     0,
                                     0x11,
-                                    0,
-                                    ".tls$"};
+                                    0};
 constexpr size_t STORE_LENGTH = 8;
 constexpr size_t COPIED_LENGTH = 11;
 constexpr size_t RESET_LENGTH = 5;

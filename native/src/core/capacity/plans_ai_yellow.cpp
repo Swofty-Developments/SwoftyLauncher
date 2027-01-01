@@ -55,8 +55,7 @@ constexpr runtime::Sig PAIR_STORE{"VehicleController bitset pair store",
                                   runtime::Sig::addr,
                                   0,
                                   0x8,
-                                  0,
-                                  ".tls$"};
+                                  0};
 constexpr size_t PAIR_STORE_LENGTH = 11;
 
 std::atomic<bool> zeroed_seen{false};

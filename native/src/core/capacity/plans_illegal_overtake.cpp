@@ -52,8 +52,7 @@ constexpr runtime::Sig WRITER{"illegal overtake writer after its type checks",
                               runtime::Sig::addr,
                               0,
                               0,
-                              0,
-                              ".tls$"};
+                              0};
 constexpr size_t WRITER_LENGTH = 6;
 constexpr uintptr_t WRITER_EPILOGUE_RVA = 0x358b25b;
 constexpr uint8_t WRITER_EPILOGUE[] = {0x48, 0x83, 0xc4, 0x20, 0x5b, 0x5d, 0x5f, 0x5e, 0x41, 0x5e, 0xc3};

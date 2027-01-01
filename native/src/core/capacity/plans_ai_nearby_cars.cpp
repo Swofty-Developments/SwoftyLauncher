@@ -53,18 +53,11 @@ constexpr runtime::Sig CTOR_JOIN{"NearbyCars contributor constructor join",
                                  runtime::Sig::addr,
                                  0,
                                  0xe,
-                                 0,
-                                 ".tls$"};
+                                 0};
 constexpr size_t CTOR_JOIN_LENGTH = 7;
 
-constexpr runtime::Sig RESET{"NearbyCars contributor reset",
-                             "C7 41 08 00 00 00 00 C7 41 10 00 00 00 00 C3",
-                             0x665040,
-                             runtime::Sig::addr,
-                             0,
-                             0,
-                             0,
-                             ".tls$"};
+constexpr runtime::Sig RESET{
+    "NearbyCars contributor reset", "C7 41 08 00 00 00 00 C7 41 10 00 00 00 00 C3", 0x665040, runtime::Sig::addr, 0, 0, 0};
 constexpr size_t RESET_LENGTH = 7;
 
 std::atomic<bool> made_seen{false}, reset_seen{false};

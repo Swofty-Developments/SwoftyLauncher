@@ -70,16 +70,14 @@ constexpr runtime::Sig GAP_STORE{"lateral nearby gap store",
                                  runtime::Sig::addr,
                                  0,
                                  0xb,
-                                 0,
-                                 ".tls$"};
+                                 0};
 constexpr runtime::Sig WRITEBACK{"lateral nearby gap writeback",
                                  "48 8B 4C 24 68 C5 F8 11 49 18 C5 F8 11 41 08 C5 F8 11 59 38 C5 F8 11 51 28",
                                  0x667c4a,
                                  runtime::Sig::addr,
                                  0,
                                  5,
-                                 0,
-                                 ".tls$"};
+                                 0};
 constexpr size_t STORE_LENGTH = 9;
 constexpr size_t WRITEBACK_LENGTH = 5;
 
