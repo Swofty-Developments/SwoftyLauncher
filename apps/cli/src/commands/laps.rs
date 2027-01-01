@@ -516,9 +516,15 @@ mod tests {
         assert!(!start(&report));
         assert_eq!(
             *lines.borrow(),
-            ["This lap doesn't count: the car's own engine is missing."]
+            [
+                "Time Trial laps don't count while a car in this profile is missing its engine. The warning before \
+                 Play says what to turn back on."
+            ]
         );
         assert!(timetrial::write_session_keys(&game, Some(&nonce), false).is_err());
+        report.missing_engines.clear();
+        assert!(start(&report));
+        timetrial::write_session_keys(&game, Some(&nonce), false).unwrap();
         std::fs::remove_dir_all(root).unwrap();
     }
 

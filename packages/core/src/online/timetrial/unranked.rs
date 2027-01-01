@@ -33,7 +33,8 @@ pub fn warning(names: &[String]) -> Option<String> {
     (!names.is_empty()).then(|| format!("Time Trial laps won't count with {} enabled.", names.join(", ")))
 }
 
-const ENGINE_LINE: &str = "This lap doesn't count: the car's own engine is missing.";
+const ENGINE_LINE: &str = "Time Trial laps don't count while a car in this profile is missing its engine. \
+                           The warning before Play says what to turn back on.";
 
 /// Why the laps of a launch of `profile` don't count, from `names` and the profile's last build.
 pub fn launch_line(store: &Store, profile: &str, names: &[String]) -> Option<String> {
