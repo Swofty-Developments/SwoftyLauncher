@@ -7,6 +7,15 @@
 #
 # A change to a guard's log text changes its section in the same commit.
 
+[log ai/ai_alongside_guard.cpp]
+[ai] alongside check: car %u of %u differs: game depths %u/%u, core %u/%u; matrices either %s, first %s, second %s
+[ai] alongside check: %llu evaluations compared, %llu differ
+[ai] alongside: a test of a %u-car session reads no car record; its chains stay 0%s
+[ai] alongside: %u cars, more than the game's %u; car %u's chains run %u and %u deep on the core's 64x64 matrices%s
+[ai] alongside: car %u's chain search reached its budget of %u steps; it keeps the deepest chain found%s
+[ai] alongside port off: %s=1 turns it on
+[ai] alongside check on (%s): the core's evaluation runs after the game's up to %u cars and the two are compared
+
 [log ai/ai_corner_guard.cpp]
 [ai] brake line: car %d has no brake line ahead inside the next corner on this track's AI line (a corner without a brake line, or incomplete corner starts and ends); it drives the line without corner data
 
@@ -34,6 +43,10 @@
 [ai] ers corner guard off: needs %s and %s, which this build does not resolve
 
 [log ai/ai_line_set_guard.cpp]
+[ai] gt3%s: %s uses %s
+[ai] gt3 donor resource names: %s
+[ai] gt3 donor resource names: %s
+[ai] gt3 donor resource names armed
 [ai] vehicle slot %u has no AI line or tables of its own (its name is in none of the AI maps); %u of its pointers borrow another car's, %u have no donor, %u earlier cars backfilled; brake line settings %s%s
 
 [log ai/ai_marker_cap_guard.cpp]
@@ -288,6 +301,7 @@
 [damage] terminal damage: the game holds %llu records, so vehicle %u's goes to the system's extension, which the game reads (#%d)%s
 [damage] terminal damage: the game holds %llu records, so the core keeps vehicle %u's (#%d)%s
 [damage] terminal damage: the game holds %llu records and vehicle %u is %s, so it gets none (#%d)%s
+[damage] terminal damage: vehicle %u is terminally damaged and its message is posted, as the safety car handler runs as a port onto the helper's cache extension (logged once per car)
 [damage] terminal damage: vehicle %u is terminally damaged and its message is not posted, as the game's subscribers hold 27 vehicles (logged once per car)
 [damage] check on (%s): the terminal damage ports also work out every car below the records' capacity and compare it with the game's code
 [damage] check: %llu AI pit states and %llu repair queues compared, %llu differ
@@ -357,6 +371,8 @@
 
 [log engine/param_studio_slots_guard.cpp]
 [vfx] parameter studio: car id %u at table position %llu has no vehicle slot (the game keeps %u); its lights and flames are not queued%s
+[vfx] parameter studio slot guard stands down: the parameter studio slots plan grows the studio to %u slots
+[vfx] parameter studio slot guard stands down: no car passes the game's %u slots on the Steam image (%s)
 
 [log engine/phys_freed_body_guard.cpp]
 [physics] freed body guard: body 0x%llx was freed but still in the moving list of world 0x%llx; taken out before the step moves it (list %u, next %u, first 0x%llx, last 0x%llx, %zu bodies before it and %zu after it kept, pool word 0x%llx, session kind %d; %llu since load, logged once per session)
@@ -531,19 +547,38 @@
 [garage] a setup names an owner that is not in the garage list, so its row has no owner name%s
 
 [log garage/garage_slots.cpp]
+[garage] Time Trial: could not narrow garage assignment (%s)
+[garage] Time Trial: no human entrant with selected team %08x and vehicle %08x among %llu candidates
+[garage] Time Trial: assigned selected human team %08x and vehicle %08x to garage 0 seat %u
+[garage] Time Trial: selected human team %08x and vehicle %08x did not receive a garage 0 seat
 [garage] slots: a team at position %llu of the team order has no garage, the world has %llu; teams past the garage count get no garage slot, their cars still race
+[garage] lighting probe %llu unavailable in a %llu-entry set; using probe %llu
+[garage] lighting probe %llu has no available fallback
 
 [log garage/pit_box.cpp]
+[pit] native IDs: session init refused an unreadable or invalid vehicle list (system %p, manager %p)
+[pit] native IDs: session init: %u entry(s), %u decoded, %u refused, max ID %d, %u at or above stock pair capacity %u (system %p, manager %p)
+[pit] manager assign #%u %s: high ID %u link %d safety %d reads extension pair +0x%llx: record %p (readable %d), +0xe0 0x%x (readable %d)
+[pit] manager assign #%u %s: high ID %u link %d safety %d would read header +0x%x alias %p (readable %d); target first word %p (readable %d), +0xe0 0x%x (readable %d)
+[pit] manager assign #%u enter: mgr %p sys %p linked %d list valid %d decoded %u/%u highest %d above stock %u
+[pit] manager assign #%u inputs: link vector valid %d entries %u; safety vector valid %d decoded %u/%u max %d
+[pit] manager assign #%u returned: manager back-pointer still matches %d
 [pit] box 13: the pit lane resolves box 12 from PitBox13's placement instead of the safety car's spot
+[pit] guard: seat %u's spline slot is in the pit manager's box splines extension (seats %u to %u)
 [pit] guard: a car in the garage has pit box %d, which has no spline slot; it is not aligned%s
 [pit] race tyre change rule off (SWOFTY_RACE_TYRE_RULE=%s)
 [pit] race tyre change rule off: this build does not resolve %s
 [pit] box 13 redirect off (SWOFTY_PIT_BOX_13=%s)
 [pit] box 13 redirect off: this build does not resolve %s and %s
+[pit] manager assign trace unavailable: %s did not resolve
+[pit] session init observation unavailable: %s did not resolve
 [pit] box guard off (SWOFTY_PIT_BOX_GUARD=%s)
 [pit] box guard off: needs %s and %s, which this build does not resolve
+[pit] box guard: %s is not the two instructions it expects, so seats 24 and up are refused even with the pit manager's box splines extension
 [pit] race tyre change rule %s
 [pit] census sources %s
+[pit] session init observation %s
+[pit] manager assign trace %s
 [pit] box 13 redirect %s
 [pit] box guard %s
 
@@ -721,6 +756,9 @@
 
 [log session/replay_grid_guard.cpp]
 [replay] holder classes of the Steam build do not match; %zu classes found by scanning this build
+[replay] sizes, %u cars now: %zu recordables of 1 KB or more
+[replay] sizes (bytes/cars): %s
+[replay] sizes: %s state %llu bytes with %u cars (holder %llu, the recorder stores at most %llu)
 %s
 %s
 [replay] a recordable the recorder could not hold has no stored state; it keeps its current state instead of reading an empty one
@@ -739,6 +777,7 @@
 [replay] stored state guard armed: a stored state larger than its holder gets a larger holder before it is read
 [replay] read guard not hooked: %s%s
 [replay] read guard armed: a recordable with no stored state keeps its current state when a replay is read
+[replay] sizes: measuring every recordable's state (diagnostics)
 
 [log session/replay_page_guard.cpp]
 [replay] page write: page %u is written again while the next page's write is still queued; waited %llu ms for it%s%s

@@ -72,4 +72,14 @@ int walk(CONTEXT *ctx, uintptr_t lo, uintptr_t hi, int max, Lookup lookup, Reada
     return n;
 }
 
+bool guarded(void (*fn)(void *), void *arg)
+{
+    __try {
+        fn(arg);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+
 }

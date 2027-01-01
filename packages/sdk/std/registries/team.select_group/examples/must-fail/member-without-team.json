@@ -1,0 +1,15 @@
+{
+  "team.select_group": {
+    "member_without_team": {
+      "lists": [
+        "swofty.gt3/gt3"
+      ],
+      "name": "lng_gt3_make_bmw",
+      "members": [
+        {
+          "title": "lng_gt3_bmw_m4_gt3"
+        }
+      ]
+    }
+  }
+}

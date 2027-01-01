@@ -61,6 +61,8 @@ using Ui_F1World_UpdateUpgradeCardEntry_t = uint64_t(void *self, void *a2, void 
 inline constexpr fn<"Ui_F1World_UpdateUpgradeCardEntry", Ui_F1World_UpdateUpgradeCardEntry_t> Ui_F1World_UpdateUpgradeCardEntry{}; // L2 experimental
 using Ui_Fill_SpawnDesc_CustomisationFromEntrant_t = void(void *self, uint32_t *entrant_key, void *spawn_desc);
 inline constexpr fn<"Ui_Fill_SpawnDesc_CustomisationFromEntrant", Ui_Fill_SpawnDesc_CustomisationFromEntrant_t> Ui_Fill_SpawnDesc_CustomisationFromEntrant{}; // L2 experimental
+using Ui_Find_EntryByHandleKey_Stride6980_t = void *(void *self);
+inline constexpr fn<"Ui_Find_EntryByHandleKey_Stride6980", Ui_Find_EntryByHandleKey_Stride6980_t> Ui_Find_EntryByHandleKey_Stride6980{}; // L2 experimental
 using Ui_Format_NumberText_KMSuffix_t = void *(void *fmt, void *out, uint32_t value, char sign_flag, char plus_flag, uint8_t decimals, void *loc);
 inline constexpr fn<"Ui_Format_NumberText_KMSuffix", Ui_Format_NumberText_KMSuffix_t> Ui_Format_NumberText_KMSuffix{}; // L2 experimental
 inline constexpr address<"Ui_Format_RenownText"> Ui_Format_RenownText{}; // L2 experimental
@@ -155,6 +157,8 @@ inline constexpr fn<"Ui_Setup_DriverFrontendForPerkAcclaim", Ui_Setup_DriverFron
 inline constexpr address<"Ui_ShopItem_Bind"> Ui_ShopItem_Bind{}; // L2 experimental
 using Ui_Show_CareerSessionMessage_t = void(void *self, void *msg, void *listener);
 inline constexpr fn<"Ui_Show_CareerSessionMessage", Ui_Show_CareerSessionMessage_t> Ui_Show_CareerSessionMessage{}; // L2 experimental
+using Ui_SpecialLiveryModel_SetCurrentVehicle_Thunk_t = void(void *model, const void *entrant);
+inline constexpr fn<"Ui_SpecialLiveryModel_SetCurrentVehicle_Thunk", Ui_SpecialLiveryModel_SetCurrentVehicle_Thunk_t> Ui_SpecialLiveryModel_SetCurrentVehicle_Thunk{}; // L2 experimental
 inline constexpr address<"Ui_SponsorLogoBinding_Build"> Ui_SponsorLogoBinding_Build{}; // L2 experimental
 inline constexpr address<"Ui_TeamHqOwnerPerks_Header"> Ui_TeamHqOwnerPerks_Header{}; // L2 experimental
 inline constexpr address<"Ui_TeamHqOwnerPerks_Slice"> Ui_TeamHqOwnerPerks_Slice{}; // L2 experimental

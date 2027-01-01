@@ -6,16 +6,16 @@
   patch_sites.py --resolve patches.json --image EXE [--sets DIR] --out OUT
                                                                   resolve a written file's sites of the exe's build
 
-The sites come from three places in native/src (core, loader, gamelog):
+The sites come from three places in native/src (core with its .inc files, loader, gamelog):
 - the core's mixin tables ({"<binding>", SWOFTY_MIXIN_<KIND>, ...}) and the SDK mixin macros, which name a binding;
 - tools/patch_sites.txt, which names the targets of every other line that writes code: a safetyhook create, a gated
   install (runtime/loader/hook_install.hpp), a VirtualProtect that grants write access, a patch set byte write, a
   WriteProcessMemory, and each line a "helper" pattern in the list matches; the capacity relocation writes name the
   accessor tables of the plans ({"<binding>", cap::Field::<field>, ...}) and their ready sites (.ready = "<binding>"),
   which may hold none yet; a function-scoped row ({.site = "<label>", ..., .fn = {"<function binding>", <FnAt
-  table>}}) is its function's binding plus the offset its FnAt table gives for each build
+  table>}}, or a .frame after the .fn) is its function's binding plus the offset its FnAt table gives for each build
   (core/runtime/build_proof.hpp KNOWN ties a build to its PE timestamp), and a build without an offset gets no site,
-  since the plan does not apply there;
+  since the plan does not apply there; a row whose function is "<image>" is the RVA its table gives for each build;
 - the binding sets, which give each binding's site on each build.
 
 --check fails on a line that writes code and is not listed, on an entry whose line is gone, on a target that names
@@ -38,7 +38,7 @@ HOOK_LENGTH = 32
 JUMP_SPAN = 14
 ANY_CODE = '*'
 
-SOURCES = ['core/**/*.cpp', 'core/**/*.hpp', 'core/**/*.h', 'loader/*.c', 'loader/*.h', 'gamelog/*.cpp', 'gamelog/*.hpp']
+SOURCES = ['core/**/*.cpp', 'core/**/*.hpp', 'core/**/*.h', 'core/**/*.inc', 'loader/*.c', 'loader/*.h', 'gamelog/*.cpp', 'gamelog/*.hpp']
 PRIMITIVES = re.compile(r'safetyhook::(?:InlineHook|MidHook)::create\(|safetyhook::create_(?:inline|mid)\('
                         r'|(?:\bloader::|(?<![\w.>:~]))install\('
                         r'|\bVirtualProtect\([^;]*PAGE_(?:EXECUTE_)?READWRITE'
@@ -46,12 +46,16 @@ PRIMITIVES = re.compile(r'safetyhook::(?:InlineHook|MidHook)::create\(|safetyhoo
 WRITES = {'inline', 'mid', 'call', 'vtable', 'import'}
 NO_SITE = {'via', 'outside', 'none'}
 TARGET_WORDS = {'sig', 'sigs-in', 'binding', 'binding-consts', 'accessors-in', 'ready-in', 'spec', 'rel32', 'prologue', 'import',
+                'image', 'image-rows',
                 'tag'}
 ACCESSOR = re.compile(r'\{\s*"([^"]+)"\s*,\s*(?:cap::|capacity::|swofty_core::capacity::)?Field::\w+\b')
 CAP = r'(?:cap::|capacity::|swofty_core::capacity::)?'
 CAP_PREFIX = CAP
-FN_ACCESSOR = re.compile(r'\{\s*\.site\s*=\s*"([^"]+)"(?:[^{}]|\{[^{}]*\})*?\.fn\s*=\s*\{\s*"([^"]+)"\s*,\s*(\w+)\s*\}\s*\}')
+FN_ACCESSOR = re.compile(r'\{\s*\.site\s*=\s*"([^"]+)"(?:[^{}]|\{[^{}]*\})*?\.fn\s*=\s*\{\s*"([^"]+)"\s*,\s*(\w+)\s*\}'
+                         r'(?:\s*,\s*\.frame\s*=\s*[\w +-]+?)?\s*\}')
 FN_MEMBER = re.compile(r'\.fn\s*=\s*\{')
+# The function name of a row whose offsets are RVAs from the image base (core/capacity/fn_site_logic.hpp IMAGE).
+IMAGE = '<image>'
 POSITIONAL_FN = re.compile(r'\{\s*"([^"]+)"\s*,\s*' + CAP_PREFIX + r'Field::\w+(?:[^{}]|\{[^{}]*\})*?,\s*\{\s*"[^"]+"\s*,\s*\w+\s*\}\s*\}')
 FN_TABLE = re.compile(r'\b' + CAP + r'FnAt\s+(\w+)\s*\[\]\s*=\s*\{(.*?)\};', re.S)
 FN_ROW = re.compile(r'\{\s*' + CAP + r'(?:runtime::build_proof::)?Build::(\w+)\s*,\s*(0x[0-9a-fA-F]+|\d+)\s*,\s*"([0-9a-fA-F ]+)"\s*\}')
@@ -214,7 +218,7 @@ def read_list():
             continue
         if line.startswith('helper '):
             scope, _, pattern = line[len('helper '):].partition(' ')
-            if not re.fullmatch(r'[\w/.]+\.(?:cpp|hpp|h|c)', scope):
+            if not re.fullmatch(r'[\w/.]+\.(?:cpp|hpp|h|c|inc)', scope):
                 scope, pattern = '', line[len('helper '):]
             helpers.append((scope, re.compile(pattern)))
             continue
@@ -224,7 +228,7 @@ def read_list():
         if not sep or not colon or not words:
             raise Fail(f'patch_sites.txt:{n}: not "<source>: <line> => <write> <targets>"')
         write = words[0]
-        if not (write in WRITES or write in NO_SITE or re.fullmatch(r'bytes=\d+', write)):
+        if not (write in WRITES or write in NO_SITE or re.fullmatch(r'bytes=(?:\d+|row)', write)):
             raise Fail(f'patch_sites.txt:{n}: unknown write "{write}"')
         entries.append({'src': src.strip(), 'code': code.strip(), 'write': write, 'words': words[1:], 'n': n})
     return helpers, entries
@@ -255,6 +259,65 @@ def stray_mixin_lines():
                 if not (COMPARE_BEFORE.search(before) or COMPARE_AFTER.match(after)):
                     out.append((path, line.strip(), n))
                     break
+    return out
+
+
+def image_const(src, token, n):
+    """(label, rva, length) of an `image` target: an RVA or an int constant of the source, with :<bytes> after it for a
+    bytes=row entry."""
+    name, _, size = token.partition(':')
+    rva = number(name, int_consts(src))
+    return f'{src}:{name}', rva, int(size, 0) if size else None
+
+
+def braced(text, at):
+    """The text between the brace at `at` and its match."""
+    depth = 0
+    for k in range(at, len(text)):
+        depth += {'{': 1, '}': -1}.get(text[k], 0)
+        if depth == 0:
+            return text[at + 1:k]
+    raise ValueError('unbalanced')
+
+
+def groups(body):
+    """The top-level brace groups of a braced initializer's body."""
+    out, depth, start = [], 0, 0
+    for k, ch in enumerate(body):
+        if ch == '{':
+            if depth == 0:
+                start = k
+            depth += 1
+        elif ch == '}':
+            depth -= 1
+            if depth == 0:
+                out.append(body[start + 1:k])
+    return out
+
+
+def image_rows(src, token, n):
+    """(label, rva, length) for each row of a constexpr table whose rows start with an RVA ([file:]NAME): a C array
+    `NAME[] = {{0x..., ...}, ...}` or a std::array `NAME{{{0x..., ...}, ...}}`. A row's length is the byte count of its
+    first string of hex digits, if it has one."""
+    path, _, name = token.rpartition(':')
+    path = path or src
+    text = sigdecl.strip_comments(read(path))
+    m = re.search(r'\b%s\s*(?:\[\s*\w*\s*\]\s*=\s*)?\{' % re.escape(name), text)
+    if not m:
+        raise Fail(f'patch_sites.txt:{n}: {path} defines no table {name}')
+    body = braced(text, m.end() - 1)
+    rows = groups(body)
+    if len(rows) == 1 and body.strip().startswith('{') and body.strip().endswith('}'):
+        rows = groups(rows[0])
+    out = []
+    for k, row in enumerate(rows):
+        first = re.match(r'[\s{]*(0[xX][0-9A-Fa-f]+|\d+)\b', row)
+        if not first:
+            raise Fail(f'patch_sites.txt:{n}: {path}: row {k} of {name} does not start with an RVA')
+        hexes = re.search(r'"((?:[0-9A-Fa-f]{2})+)"', row)
+        out.append((f'{path}:{name}[{k}]', int(first.group(1), 0), len(hexes.group(1)) // 2 if hexes else None))
+    if not out:
+        raise Fail(f'patch_sites.txt:{n}: {path}: the table {name} has no rows')
     return out
 
 
@@ -296,7 +359,8 @@ def entry_sites(e, ids):
     src, write, words = e['src'], e['write'], e['words']
     if write in NO_SITE:
         return []
-    length = int(write.split('=')[1]) if write.startswith('bytes=') else None
+    per_row = write == 'bytes=row'
+    length = int(write.split('=')[1]) if write.startswith('bytes=') and not per_row else None
     write = 'bytes' if write.startswith('bytes=') else write
     if write == 'import' and words[:1] != ['import']:
         words = ['import'] + words
@@ -360,6 +424,10 @@ def entry_sites(e, ids):
                     for b in rows.findall(text):
                         binding(path, b)
                     for label, fn, offsets in scoped:
+                        if fn == IMAGE:
+                            out.append(site(path, write, 'image', label, label, length, tag))
+                            out[-1].update(offsets=offsets)
+                            continue
                         binding(path, fn)
                         out[-1].update(name=label, offsets=offsets)
         elif w == 'spec':
@@ -390,6 +458,27 @@ def entry_sites(e, ids):
             s = {'what': rva, 'pattern': string_pattern(src, pattern), 'rva': number(rva, int_consts(src)), 'kind': 'addr',
                  'insn': 0, 'anchor': 0, 'len': 0, 'section': ANY_CODE, 'builds': builds, 'decl': src}
             out.append(site(src, write, 'signature', rva, s, length, tag))
+        elif w in ('image', 'image-rows'):
+            build = words[i + 1] if i + 1 < len(words) else ''
+            if build not in builds_by_stamp().values():
+                raise Fail(f'patch_sites.txt:{e["n"]}: {w} needs a build of build_proof.hpp KNOWN, not "{build}"')
+            i += 1
+            got = []
+            while i + 1 < len(words) and words[i + 1] not in TARGET_WORDS:
+                got.append(words[i + 1])
+                i += 1
+            i += 1
+            if not got:
+                raise Fail(f'patch_sites.txt:{e["n"]}: "{w} {build}" names nothing')
+            for n in got:
+                rows = image_rows(src, n, e['n']) if w == 'image-rows' else [image_const(src, n, e['n'])]
+                for label, rva, size in rows:
+                    if per_row and size is None:
+                        raise Fail(f'patch_sites.txt:{e["n"]}: bytes=row needs a length for {label} (NAME:<bytes>)')
+                    if not per_row and size is not None and w == 'image':
+                        raise Fail(f'patch_sites.txt:{e["n"]}: {label} gives a length the write "{e["write"]}" does not take')
+                    out.append(site(src, write, 'image', label, label, size if per_row else length, tag))
+                    out[-1].update(offsets={build: rva})
         elif w == 'import':
             for n in names():
                 if not re.fullmatch(r'(?:[\w.\-]+|\*)!(?:\w+|\*)', n):
@@ -399,6 +488,8 @@ def entry_sites(e, ids):
             i += 2
         else:
             raise Fail(f'patch_sites.txt:{e["n"]}: unknown target word "{w}"')
+    if per_row and any(x['source'] != 'image' for x in out):
+        raise Fail(f'patch_sites.txt:{e["n"]}: bytes=row takes only image and image-rows targets')
     if not out and not tables:
         raise Fail(f'patch_sites.txt:{e["n"]}: a {write} entry names no site')
     return out
@@ -678,6 +769,12 @@ def generate(folder, out, images, version):
                         extra['offset'] = off
                     else:
                         where['rva'] += off
+            elif s['source'] == 'image':
+                off = s['offsets'].get(builds_by_stamp().get(stamp))
+                if off is None:
+                    continue
+                where = {'rva': off}
+                length = s['length'] or default_length(s['write'])
             elif s['source'] == 'import':
                 where = {'rva': None, 'resolve': 'import', 'import': s['name']}
                 length = 8

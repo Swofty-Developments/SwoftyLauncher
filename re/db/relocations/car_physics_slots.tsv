@@ -1,0 +1,3 @@
+va	field	old	new	site	section	evidence	notes
+0x1477d904b	imm	0x3fb0	0x3fb0 + (VEHICLES - 32) * 0x1f0	site_Car_RacingVehicles_AllocSize	.data1	decomp:own disasm Steam 0x14772d780-0x14772d7b1;xref:0x1477d9064	owner size: the RacingVehicles factory (mov edx,0x3fb0, align 0x10) before the allocator call [rax+0x18]; slots 32..63 are appended at +0x3fb0..+0x7db0 so the +0x3f70..+0x3fb0 tail stays in place for .trace readers
+0x1477d9059	hook			site_Car_RacingVehicles_Allocated	.data1	decomp:own disasm Steam 0x14772d780-0x14772d7b1;xref:0x1477d9064	ready hook: mov rsi, rax after the allocation; zeroes the appended slots +0x3fb0..+0x7db0 before the constructor runs

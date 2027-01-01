@@ -52,6 +52,17 @@ int main()
                "a long name is cut to the name size");
     }
     {
+        fc::Spec s;
+        bool ok = fc::parse("rec:*0x146083788>0x38>0xa8>0x30:0x160:0x170", s, error, sizeof error);
+        expect(ok && s.watches[0].deref && s.watches[0].at == 0x146083788 && s.watches[0].link_count == 3 &&
+                   s.watches[0].links[0] == 0x38 && s.watches[0].links[1] == 0xa8 && s.watches[0].links[2] == 0x30 &&
+                   s.watches[0].lo == 0x160 && s.watches[0].hi == 0x170,
+               "a pointer chain keeps its links in order");
+        expect(!fc::parse("rec:0x1000>0x38:0:8", s, error, sizeof error), "a link without * is refused");
+        expect(!fc::parse("rec:*0x1000>1>2>3>4>5:0:8", s, error, sizeof error), "a fifth link is refused");
+        expect(!fc::parse("rec:*0x1000>:0:8", s, error, sizeof error), "a link without a number is refused");
+    }
+    {
         uint64_t key = fc::pack(0x14063e370, 0x178, 3);
         expect(fc::key_rip(key) == 0x14063e370 && fc::key_offset(key) == 0x178 && fc::key_watch(key) == 3,
                "a key keeps rip, offset and watch");

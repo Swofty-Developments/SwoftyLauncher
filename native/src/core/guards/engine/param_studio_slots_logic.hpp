@@ -3,6 +3,7 @@
 #include "core/capacity/capacity.hpp"
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 
 // The parameter studio slot plan's arithmetic (param_studio_slots_guard.cpp), with no game or Windows calls so the
@@ -34,6 +35,16 @@ constexpr uint64_t slot_offset(uint32_t id) { return uint64_t(id) * SLOT_SIZE + 
 
 // The ID bound of the brake lights' slot writes (`cmp id, 0x1f; ja skip`) once raised.
 constexpr uint8_t ID_BOUND = uint8_t(SLOTS - 1);
+
+constexpr uint32_t slots_for(bool grown) { return grown ? SLOTS : GAME_SLOTS; }
+constexpr uint8_t id_bound(bool grown) { return uint8_t(slots_for(grown) - 1); }
+
+// The offset an `imul r, id, 0x290` site takes: slot_offset for an id with a grown slot, the game's product past them.
+constexpr uint64_t index_offset(uint64_t id) { return id < SLOTS ? slot_offset(uint32_t(id)) : id * SLOT_SIZE; }
+
+// Set once the Steam slot plan attached (param_studio_slots_attach.inc): every system made from then on is grown, the
+// slot guard and the slot clamp stand down, and the renderer's per-car effects follow SLOTS.
+inline std::atomic<bool> plan_attached{false};
 
 // QueueRenderRecords' walk over the slots: rbx is the slot's +0x285 flag offset, from 0x325 by 0x290, compared with
 // 0x5525 after the step. On a grown system the walk goes on from the first added slot (0x10 further) to its end.
@@ -84,6 +95,65 @@ constexpr uint64_t position_pointer(uint64_t system, uint64_t position)
 {
     return system + POSITION_FIELD + slot_offset(uint32_t(position));
 }
+
+// A slot's fields that the game's slot assignment and release write (both .data1 code that walks the first 32 slots by
+// table position): the car, its lights component, the first node of its "Lights" entry, up to 8 "pfxflames" entries
+// and their count, 16 bytes the release fills with ones, and the flag that the slot holds a car.
+constexpr uint64_t SLOT_CAR = 0x0, SLOT_LIGHTS = 0x8, SLOT_LIGHTS_NODE = 0x10, SLOT_FLAMES = 0x28, SLOT_FLAME_COUNT = 0x270,
+                   SLOT_RELEASED = 0x274, SLOT_LIVE = 0x285;
+constexpr uint32_t FLAME_LIMIT = 8;
+constexpr size_t RELEASED_SIZE = 0x10, CLEARED_SIZE = 0x18;
+
+// A car's effects component lists named entries (pointers at +0x80..+0x88), each named by its first 16 bytes and
+// holding a vector of nodes at +0x18..+0x20. The assignment takes the first entry of each name.
+constexpr uint64_t LIGHTS_NAME[2] = {0x73746867694cull, 0};
+constexpr uint64_t FLAMES_NAME[2] = {0x656d616c66786670ull, 0x73};
+constexpr uint64_t ENTRY_NODES = 0x18, ENTRY_NODES_END = 0x20;
+
+inline uint64_t find_named(const uint64_t *begin, const uint64_t *end, const uint64_t (&name)[2])
+{
+    for (const uint64_t *at = begin; at != end; ++at) {
+        const auto *entry = reinterpret_cast<const uint64_t *>(*at);
+        if (entry[0] == name[0] && entry[1] == name[1])
+            return *at;
+    }
+    return 0;
+}
+
+constexpr uint32_t flames_kept(uint64_t entries) { return entries < FLAME_LIMIT ? uint32_t(entries) : FLAME_LIMIT; }
+
+// A flame entry registers with the system's world under its name (at +0xc0, at most 63 characters), in this record.
+constexpr uint64_t FLAME_NAME = 0xc0;
+constexpr size_t NAME_SIZE = 0x40;
+
+struct FlameRecord {
+    uint64_t entry;
+    uint64_t name_vtable;
+    uint64_t capacity;
+    char *name;
+    char buffer[NAME_SIZE];
+    uint8_t end;
+};
+static_assert(offsetof(FlameRecord, capacity) == 0x10 && offsetof(FlameRecord, buffer) == 0x20 &&
+              offsetof(FlameRecord, end) == 0x60);
+
+inline void copy_name(const char *from, char (&to)[NAME_SIZE])
+{
+    size_t n = 0;
+    for (; n < NAME_SIZE - 1 && from[n]; n++)
+        to[n] = from[n];
+    to[n] = 0;
+}
+
+// The release unregisters a slot's flame entries in this record, and queues the slot's tyre shred flush when the
+// shred vector (0x380-byte entries by slot position) flags it.
+struct FlameRelease {
+    uint64_t entry;
+    uint8_t flag;
+};
+static_assert(sizeof(FlameRelease) == 0x10);
+
+constexpr uint64_t shred_entries(uint64_t begin, uint64_t end) { return (end - begin) / SHRED_STRIDE; }
 
 // The systems made at the grown size, recorded where the ctor returns. Only systems reach the slot sites, and while
 // the plan is armed every system is made grown, so an address the list still holds after its system was freed can

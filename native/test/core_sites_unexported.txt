@@ -6,13 +6,6 @@ Game_ConstraintPT_Parse	not resolved: named only in physics_ops.cpp's row table,
 Ne_RigidBodyPT_ReadProperties	not resolved: named only in physics_ops.cpp's row table, which no hook or call goes through; L2 with no signature
 Game_GameMode_AddTrackLayerWorlds	diagnostic [layer] probe stays unhooked; L2 without an agree verify row
 Game_TrackLayer_BuildExtraWorldDesc	diagnostic [layer] probe stays unhooked; L2 whose agree was made at L1
-Game_PitLane_IsReleaseBlockedBy	never resolved: plans.cpp does not list the pit system and manager plans that name it; L2 whose agree was made at L1
-Game_Pitlane_ApplyVehicleResetState	never resolved: plans.cpp does not list the pit system and manager plans that name it; L2 whose agree was made at L1
-Game_Pitlane_ResolveVehicleState0	never resolved: plans.cpp does not list the pit system and manager plans that name it; L2 whose agree was made at L1
-Game_Pitlane_ResolveVehicleState1	never resolved: plans.cpp does not list the pit system and manager plans that name it; L2 whose agree was made at L1
-Game_Pitlane_ResolveVehicleState2	never resolved: plans.cpp does not list the pit system and manager plans that name it; L2 whose agree was made at L1
-Game_Pitlane_ResolveVehicleState3	never resolved: plans.cpp does not list the pit system and manager plans that name it; L2 whose agree was made at L1
-Game_Pitlane_ResolveVehicleState5	never resolved: plans.cpp does not list the pit system and manager plans that name it; L2 whose agree was made at L1
 Ne_FatalAbort	not resolved: matched as text in crash reports
 Render_Check_GfxResult	not resolved: matched as text in crash reports
 Sess_DevSession_Apply	test agent session.start only, which stays unavailable; L2 without an agree verify row
@@ -21,3 +14,37 @@ Sess_DevSession_Init	test agent session.start only, which stays unavailable; L2 
 Sess_TimeTrialMode_FillDescriptor	test agent session.start only, which stays unavailable; L2 whose newest verify row is partial
 vt_Sess_DevSessionSetupComponent	test agent session.start only, which stays unavailable; L2 without an agree verify row
 Ne_SaveSystem2Win_WriteInfoXml@ea,ea-1-0-145	not needed on EA: its save device has no corrupt-save upload to hook, and the test save sandbox skips it there
+site_Ui_SoloTeamSelect_EntrantIdsRead	L2 record without an agree row from a second contributor yet (binding.py agree); until then team.select_group leaves the Grand Prix and Time Trial team select tiles stock
+Game_F1AMPRuleset_BuildDebugStatusText	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Game_F1AMPRuleset_SetupExtraTime	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Game_F1AMPRuleset_VSlot13	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Game_F1AMPRuleset_VSlot58	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Game_F1CGRaceRuleset_BuildDebugStatusText	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Game_F1CGRaceRuleset_OnEntrantMessage_UpdateSlotFlagPostBus	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Game_F1CGRaceRuleset_VSlot58	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Game_F1CGRuleset_FixupOnFinalLapStatus	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Game_PitLane_Serialize_StateToStream	not resolved: labels a hard-coded patch site in capacity/pit_lane.cpp
+Game_SessionSystem_Tick_PauseFormationResults	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Live_IReplayRecordable_VSlot5	not resolved: labels a hard-coded patch site in capacity/plans_yellow_flags.cpp
+Live_IReplayRecordable_VSlot8	not resolved: labels a hard-coded patch site in capacity/plans_yellow_flags.cpp
+Sess_AuCroRuleset_Get_CachedConditionViaVfunc208	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Sess_AuCroRuleset_IsSessionComplete	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Sess_AverageSpeedChallengeRuleset_OnEntrantLapEvent	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Sess_AverageSpeedChallengeRuleset_UpdateRunResultAndCheckEnd	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Sess_DrChaRuleset_CheckEndAndBankScore	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Sess_EliminationRuleset_CheckEndCondition	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Sess_F1CGRuleset_SetupExtraTime	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Sess_Flags_WriteYellowPairs	not resolved: labels a hard-coded patch site in capacity/plans_yellow_flags.cpp
+Sess_OneShotQualifyingRuleset_Update	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Sess_PursuitChallengeRuleset_CheckEndCondition	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Sess_RaceRuleset_FixupOnFinalLapStatus	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Sess_RaceRuleset_FormatTimeAndLapText	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Sess_RaceRuleset_IsSessionComplete	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Sess_RivalDuelChallengeRuleset_CheckEndCondition	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Sess_Ruleset_FixupOnFinalLapStatusDefault	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Sess_Ruleset_IsSessionCompleteDefault	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Sess_Ruleset_IsVehicleTrackedInSessionEnd	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Sess_SessionRulesetInterface_VSlot118	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Sess_SessionRulesetInterface_VSlot73	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Sess_SessionRulesetInterface_VSlot75	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc
+Sess_SessionRulesetInterface_VSlot84	not resolved: labels a hard-coded patch site in capacity/ruleset_entries_attach.inc

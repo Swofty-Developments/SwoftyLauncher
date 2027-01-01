@@ -1,5 +1,6 @@
 #include "store.hpp"
 
+#include <cstdlib>
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -1234,12 +1235,25 @@ struct Engine {
         Value got;
         if (!s.read_option(addon, option, got))
             return false;
+        // A choice's value arrives typed ("40" as a number), while a manifest's values are strings.
+        auto is_value = [&](const Value &want) {
+            if (same(got, want))
+                return true;
+            if (!want.is_string() || !(got.is_number() || got.is_bool()))
+                return false;
+            const std::string text(want.as_string());
+            if (got.is_bool())
+                return text == (got.as_bool() ? "true" : "false");
+            char *end = nullptr;
+            const double number = std::strtod(text.c_str(), &end);
+            return !text.empty() && !*end && number == got.as_double();
+        };
         if (auto is = when.find("is"))
-            return same(got, *is);
+            return is_value(*is);
         if (auto in = when.find("in")) {
             if (auto a = in->if_array())
                 for (auto &e : *a)
-                    if (same(got, e))
+                    if (is_value(e))
                         return true;
             return false;
         }

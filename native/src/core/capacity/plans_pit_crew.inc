@@ -183,6 +183,7 @@ constexpr cap::FnAt AT_1403ACD0D[] = {{cap::Build::kb, 0xfd, "4a89bcf358040000"}
 static_assert(cap::fn_table_ok(AT_1403ACD0D));
 
 constexpr cap::Accessor CREW_ACCESSORS[] = {
+    {"site_Game_PitStopInstance_AllocSize", cap::Field::imm, 0x660},
     {.site = "Game_PitStops_SetupCrew+0x4c87",
      .field = cap::Field::ext_scaled,
      .old_value = 0x458,

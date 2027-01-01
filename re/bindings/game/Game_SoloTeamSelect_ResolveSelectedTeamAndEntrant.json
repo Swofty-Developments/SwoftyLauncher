@@ -39,7 +39,18 @@
   "made_on_target": "0x141c00d30",
   "twin": "made on steam-26566308; the target 0x141c00d30 is KB 0x141bff130: Ui_NoyearCustomMyTeam_FlowState (0x1bfef90) and Trk_GrandPrixTrackSelectVm_RefreshTrackList (0x1c07200) on either side both sit 0x1c00 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "core-blind",
+   "kind": "func",
+   "item": "Game_SoloTeamSelect_ResolveSelectedTeamAndEntrant",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 1.0.141 0x141bff130 and 1.0.145 0x141c00d30;xref:0x141bfd3da,0x141bfe223,0x141bffb51",
+   "notes": "gh:core-blind (vm, out pair) returns out; node +0x9a8, list +0x948, index to +0xc18, handle from +0x868, writes the selection state team +0x68 and entrant +0x6e stride 0xc0, out[0] team from +0x680 tables, out[1] resolved entrant; both outputs may be null; bodies identical on both builds"
+  }
+ ],
  "proofs": [
   {
    "by": "vogtmarcel07-cloud",
@@ -59,6 +70,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "cbc48d7d7428acb6a9dec6f164e02e5674acc688271b86887c512a859f34ea43"
+  },
+  {
+   "by": "core-blind",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x141bff130",
+    "target": "0x141bff130"
+   },
+   "sigcheck": "passed",
+   "digest": "f91127cd5aeeab8f87dabe7d1fc6d8b1a8b343d27d9bc4b881d7c32e3eabe5af"
   }
  ]
 }

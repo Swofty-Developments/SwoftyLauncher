@@ -17,6 +17,7 @@
 
 #include "core/apply/moments.hpp"
 #include "core/career/career_state.hpp"
+#include "core/capacity/relocate.hpp"
 #include "core/assets/dbread_logic.hpp"
 #include "core/runtime/layout.hpp"
 #include "core/guards/career/myteam_vehicle_heal_logic.hpp"
@@ -314,6 +315,7 @@ void on_flow(SwoftyContext *c)
     }
     runtime::session_flow(known, int(to));
     if (known && to == 1 && !std::strcmp(known, "StateUnloadSession")) {
+        swofty_core::capacity::placement_close_registration();
         swofty_core::apply::moments::session_end("StateUnloadSession");
     }
     fire(SWOFTY_EVENT_FLOW_STATE, to, from, &f);

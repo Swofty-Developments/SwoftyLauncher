@@ -297,6 +297,7 @@ src/core/audio/voice.cpp
 src/core/guards/engine/phys_nonfinite_guard.cpp
 src/core/frontend/tt_blocked.cpp
 src/core/guards/ai/ai_marker_cap_guard.cpp
+src/core/guards/ai/ai_alongside_guard.cpp
 src/core/guards/tracks/collision_pool_guard.cpp
 src/core/guards/tracks/trackinfo_tiles_guard.cpp
 src/core/guards/session/humans_first_guard.cpp
@@ -319,6 +320,7 @@ src/core/frontend/showroom_tiles.cpp
 src/core/guards/ai/ai_vehicle_slots_guard.cpp
 src/core/diagnostics/pit_probe.cpp
 src/core/diagnostics/field_census.cpp
+src/core/diagnostics/reach_sample.cpp
 src/core/capacity/plans.cpp
 src/core/capacity/plans_pit_crew.cpp
 src/core/capacity/plans_terminal_damage.cpp
@@ -330,6 +332,7 @@ src/core/capacity/rip_scan.cpp
 src/core/capacity/vehicle_table.cpp
 src/core/guards/cars/tow_pass.cpp
 src/core/capacity/plans_vehicle_system.cpp
+src/core/frontend/team_groups.cpp
 src/core/hooks/pit_hold.cpp
 src/core/guards/tracks/season_track_guard.cpp
 src/core/guards/session/race_end_probe.cpp

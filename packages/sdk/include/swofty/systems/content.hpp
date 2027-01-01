@@ -54,8 +54,9 @@ struct World {                                     // content.package 1.7: the b
     std::string season;                            // shared by the boxes that name it; empty: name
     std::string from;                              // the stock track layer row it copies; empty: f1_26 (myteam_26 for 12 teams)
     std::optional<WorldBranding> branding;
+    std::optional<bool> auto_enable;              // content.package 1.12: opt in without the development flag
 };
-SWOFTY_RECORD(World, name, season, from, branding)
+SWOFTY_RECORD(World, name, season, from, branding, auto_enable)
 
 struct Package {
     static constexpr Version version{1, 3};
@@ -71,7 +72,7 @@ struct Package {
     std::vector<std::string> from_lists;           // content.package 1.10: virtual lists read into this one on a press
     bool drivers_by_seat = false;                  // content.package 1.11: composed seats keep this list's own drivers
     bool piece = false;                            // content.package 1.11: a virtual list a composed box reads, never a box
-    std::optional<World> world;                    // content.package 1.7, with SWOFTY_BOX_OWN_WORLDS=1
+    std::optional<World> world;                    // content.package 1.7
     StatId stat_id = StatId::automatic;
     json::Value extra;
 };

@@ -55,10 +55,15 @@ constexpr uint64_t total_after(Append a, uint64_t count, uint64_t total)
     return a == Append::game ? count + 1 : a == Append::core ? total + 1 : total;
 }
 
-// Whether Car_TerminalDamage_UpdateVehicle may post MessageVehicleTerminallyDamaged for a vehicle: its subscribers
-// index tables of the game's 27 vehicles with no bound (the safety car logic graph handler stores at VehicleHelperSystem
-// +0xa0 + id * 8), so a vehicle past them gets none until each subscriber holds VEHICLES.
-constexpr bool posts_message(uint32_t vehicle) { return vehicle < GAME_RECORDS; }
+// Whether Car_TerminalDamage_UpdateVehicle may post MessageVehicleTerminallyDamaged for a vehicle. The one subscriber
+// that indexes a table of the game's 27 vehicles with no bound is the safety car logic graph handler, which stores at
+// VehicleHelperSystem +0xa0 + id * 8 (the other subscribers take any byte id or act on the player only: the GT3 repo's
+// lanes/census.md). So a vehicle past them gets the message only once the helper capacity plan runs that handler as a
+// port onto its cache extension (capacity/ports_vehicle_helper.inc), and then up to VEHICLES - 1.
+constexpr bool posts_message(uint32_t vehicle, bool helper_ported = false)
+{
+    return vehicle < GAME_RECORDS || (helper_ported && vehicle < VEHICLES);
+}
 
 using Record = std::array<uint8_t, RECORD>;
 

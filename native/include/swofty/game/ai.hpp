@@ -265,9 +265,17 @@ static_assert(offsetof(AiSystem, records_begin) == 0xa8);
 using Ai_Apply_TetherSpeedCap_t = void(void *self, void *ai_car_record, void *ai_ctx);
 inline constexpr fn<"Ai_Apply_TetherSpeedCap", Ai_Apply_TetherSpeedCap_t> Ai_Apply_TetherSpeedCap{}; // L2 experimental
 inline constexpr address<"Ai_BehaviourRecover_Evaluate"> Ai_BehaviourRecover_Evaluate{}; // L2 experimental
+using Ai_BehaviourTestAlongsideRecursive_Evaluate_t = uint64_t(void *test, void *unused, void *sys);
+inline constexpr fn<"Ai_BehaviourTestAlongsideRecursive_Evaluate", Ai_BehaviourTestAlongsideRecursive_Evaluate_t> Ai_BehaviourTestAlongsideRecursive_Evaluate{}; // L2 experimental
+using Ai_BehaviourTestAvailableTrackSpace_Evaluate_t = uint64_t(void *test, void *unused, void *sys);
+inline constexpr fn<"Ai_BehaviourTestAvailableTrackSpace_Evaluate", Ai_BehaviourTestAvailableTrackSpace_Evaluate_t> Ai_BehaviourTestAvailableTrackSpace_Evaluate{}; // L2 experimental
+using Ai_BehaviourTestOvertake_ComputeCandidateCost_t = uint64_t(void *test, void *self_rec, uint32_t *other_rec, void *plan);
+inline constexpr fn<"Ai_BehaviourTestOvertake_ComputeCandidateCost", Ai_BehaviourTestOvertake_ComputeCandidateCost_t> Ai_BehaviourTestOvertake_ComputeCandidateCost{}; // L2 experimental
 inline constexpr address<"Ai_BehaviourTestRetire_Update"> Ai_BehaviourTestRetire_Update{}; // L2 experimental
 using Ai_BehaviourTestSpaceSeeking_Ctor_t = void *(void *obj, void *alloc, bool flag, void *owner);
 inline constexpr fn<"Ai_BehaviourTestSpaceSeeking_Ctor", Ai_BehaviourTestSpaceSeeking_Ctor_t> Ai_BehaviourTestSpaceSeeking_Ctor{}; // L2 experimental
+using Ai_BehaviourTestSpaceSeeking_Evaluate_t = uint64_t(void *self, float dt, void *sys);
+inline constexpr fn<"Ai_BehaviourTestSpaceSeeking_Evaluate", Ai_BehaviourTestSpaceSeeking_Evaluate_t> Ai_BehaviourTestSpaceSeeking_Evaluate{}; // L2 experimental
 using Ai_Build_BehaviourSystem_t = void(void *ai_ctl);
 inline constexpr fn<"Ai_Build_BehaviourSystem", Ai_Build_BehaviourSystem_t> Ai_Build_BehaviourSystem{}; // L2 experimental
 using Ai_Build_DriverProfiles_t = void(void *builder);
@@ -438,7 +446,14 @@ using Ai_Write_AdaptiveAiSessionRecord_t = void(void *rec, void *json_writer);
 inline constexpr fn<"Ai_Write_AdaptiveAiSessionRecord", Ai_Write_AdaptiveAiSessionRecord_t> Ai_Write_AdaptiveAiSessionRecord{}; // L2 experimental
 using Ai_ZoneMap_Find_t = void *(void *zone, uint64_t vehicle_key, uint8_t flags);
 inline constexpr fn<"Ai_ZoneMap_Find", Ai_ZoneMap_Find_t> Ai_ZoneMap_Find{}; // L2 experimental
+inline constexpr site<"site_Ai_BehaviourTestAvailableTrackSpace_AllocSize"> site_Ai_BehaviourTestAvailableTrackSpace_AllocSize{}; // L2 experimental
+inline constexpr site<"site_Ai_BehaviourTestAvailableTrackSpace_Allocated"> site_Ai_BehaviourTestAvailableTrackSpace_Allocated{}; // L2 experimental
+inline constexpr site<"site_Ai_BehaviourTestAvailableTrackSpace_ResetEntry"> site_Ai_BehaviourTestAvailableTrackSpace_ResetEntry{}; // L2 experimental
+inline constexpr site<"site_Ai_BehaviourTestOvertake_AllocSize"> site_Ai_BehaviourTestOvertake_AllocSize{}; // L2 experimental
+inline constexpr site<"site_Ai_BehaviourTestOvertake_Allocated"> site_Ai_BehaviourTestOvertake_Allocated{}; // L2 experimental
 inline constexpr site<"site_Ai_BuildSystem_RecordPushed"> site_Ai_BuildSystem_RecordPushed{}; // L2 experimental
+inline constexpr site<"site_Ai_LateralNearbyGaps_AllocSize"> site_Ai_LateralNearbyGaps_AllocSize{}; // L2 experimental
+inline constexpr site<"site_Ai_LateralNearbyGaps_Allocated"> site_Ai_LateralNearbyGaps_Allocated{}; // L2 experimental
 inline constexpr site<"site_Ai_MergeLine_WalkDone"> site_Ai_MergeLine_WalkDone{}; // L2 experimental
 inline constexpr site<"site_Ai_MergeLine_WalkStart"> site_Ai_MergeLine_WalkStart{}; // L2 experimental
 inline constexpr site<"site_Ai_MergeLine_WalkStep"> site_Ai_MergeLine_WalkStep{}; // L2 experimental

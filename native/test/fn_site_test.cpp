@@ -105,6 +105,18 @@ int main()
         expect(ROWS[0].fn.function && ROWS[0].value == cap::DERIVE, "a designated row keeps the derived value");
         expect(!ROWS[1].fn.function && ROWS[1].fn.at.empty(), "a positional row has no function");
     }
+    {
+        static constexpr cap::FnAt RVA[] = {{Build::steam_1_0_145, 0x2f2b48f, "48 8b 84 f9 a0 00 00 00"}};
+        static constexpr cap::FnSite IMAGE_ROW{"<image>", RVA};
+        static_assert(cap::is_image(IMAGE_ROW) && !cap::is_image(UM) && !cap::is_image(cap::FnSite{}));
+        static_assert(!cap::is_image(cap::FnSite{"<image", RVA}) && !cap::is_image(cap::FnSite{"<image>x", RVA}));
+        const uint8_t site[] = {0x48, 0x8b, 0x84, 0xf9, 0xa0, 0x00, 0x00, 0x00};
+        const uint64_t image = 0x140000000;
+        cap::FnResolved r = cap::fn_resolve(IMAGE_ROW, Build::steam_1_0_145, image, site, sizeof site);
+        expect(!r.error && r.at == image + 0x2f2b48f && r.length == 8, "an image row is the image base plus its RVA");
+        r = cap::fn_resolve(IMAGE_ROW, Build::kb, image, site, sizeof site);
+        expect(r.error && std::strstr(r.error, "no offset"), "an image row refuses a build it has no RVA for");
+    }
     std::printf("%s\n", failed ? "FAILED" : "all passed");
     return failed ? 1 : 0;
 }

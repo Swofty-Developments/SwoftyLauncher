@@ -149,6 +149,21 @@ int main()
     expect(!s.ok && std::strstr(s.error, "branch"), "a longer jump is checked at its own length (here over the jne)");
     s = hk::span(LOOP, 0x1000, 0x1000 + 3, 0x1000);
     expect(!s.ok && std::strstr(s.error, "leaves"), "a span past the function end is refused");
+    // Ai_BehaviourTestAlongsideRecursive_MarkReachable 0x140622e34: bt edx, ecx right before its jae; a jrcxz and a call.
+    const uint8_t bt_jae[] = {0x0f, 0xa3, 0xca, 0x73, 0x02, 0x90, 0x90, 0xc3};
+    s = hk::span(bt_jae, 0x1000, 0x1000 + sizeof bt_jae, 0x1000);
+    expect(!s.ok && std::strstr(s.error, "branch"), "a span over a jcc is refused by default");
+    s = hk::span(bt_jae, 0x1000, 0x1000 + sizeof bt_jae, 0x1000, hk::JUMP, true);
+    expect(s.ok && s.length == 5 && s.count == 2, "a wide span may cover the jcc its stub re-encodes");
+    const uint8_t jmp_mid[] = {0xd3, 0xe2, 0xeb, 0x01, 0x90, 0x90, 0x90, 0xc3};
+    s = hk::span(jmp_mid, 0x1000, 0x1000 + sizeof jmp_mid, 0x1000, hk::JUMP, true);
+    expect(!s.ok && std::strstr(s.error, "branch"), "a jmp that does not end the span is refused even then");
+    const uint8_t jrcxz[] = {0xd3, 0xe2, 0xe3, 0x02, 0x90, 0x90, 0x90, 0xc3};
+    s = hk::span(jrcxz, 0x1000, 0x1000 + sizeof jrcxz, 0x1000, hk::JUMP, true);
+    expect(!s.ok && std::strstr(s.error, "branch"), "a jrcxz has no inverted form: refused");
+    const uint8_t call[] = {0xd3, 0xe2, 0xe8, 0x00, 0x00, 0x00, 0x00, 0xc3};
+    s = hk::span(call, 0x1000, 0x1000 + sizeof call, 0x1000, hk::JUMP, true);
+    expect(!s.ok && std::strstr(s.error, "branch"), "a call is never covered");
     const uint8_t hooked[] = {0xe9, 0x00, 0x00, 0x00, 0x00, 0xc3};
     s = hk::span(hooked, 0x1000, 0x1000 + sizeof hooked, 0x1000);
     expect(!s.ok && std::strstr(s.error, "jmp already"), "a site that is a jmp already is refused");

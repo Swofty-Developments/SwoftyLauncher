@@ -4368,8 +4368,20 @@ const _: () = assert!(core::mem::size_of::<Weekend>() == 0x4f0);
 
 pub type Ai_Apply_TetherSpeedCap_t =
     unsafe extern "C" fn(self_: *mut c_void, ai_car_record: *mut c_void, ai_ctx: *mut c_void);
+pub type Ai_BehaviourTestAlongsideRecursive_Evaluate_t =
+    unsafe extern "C" fn(test: *mut c_void, unused: *mut c_void, sys: *mut c_void) -> u64;
+pub type Ai_BehaviourTestAvailableTrackSpace_Evaluate_t =
+    unsafe extern "C" fn(test: *mut c_void, unused: *mut c_void, sys: *mut c_void) -> u64;
+pub type Ai_BehaviourTestOvertake_ComputeCandidateCost_t = unsafe extern "C" fn(
+    test: *mut c_void,
+    self_rec: *mut c_void,
+    other_rec: *mut u32,
+    plan: *mut c_void,
+) -> u64;
 pub type Ai_BehaviourTestSpaceSeeking_Ctor_t =
     unsafe extern "C" fn(obj: *mut c_void, alloc: *mut c_void, flag: bool, owner: *mut c_void) -> *mut c_void;
+pub type Ai_BehaviourTestSpaceSeeking_Evaluate_t =
+    unsafe extern "C" fn(self_: *mut c_void, dt: f32, sys: *mut c_void) -> u64;
 pub type Ai_Build_BehaviourSystem_t = unsafe extern "C" fn(ai_ctl: *mut c_void);
 pub type Ai_Build_DriverProfiles_t = unsafe extern "C" fn(builder: *mut c_void);
 pub type Ai_Build_SpeedProfileAhead_t = unsafe extern "C" fn(
@@ -5414,6 +5426,8 @@ pub type Game_OptionRestriction_Register_t = unsafe extern "C" fn(restriction: *
 pub type Game_OptionsStore_FindOption_t =
     unsafe extern "C" fn(map: *mut c_void, name: *mut *const c_char) -> u64;
 pub type Game_PauseAvailabilityVM_OnActivate_t = unsafe extern "C" fn(vm: *mut c_void);
+pub type Game_PerCarValueBucket_PostChangeMessage_t =
+    unsafe extern "C" fn(self_: *mut c_void, vehicle_id: u8);
 pub type Game_PhotoMode_InitDependencies_t =
     unsafe extern "C" fn(self_: *mut c_void, serviceProvider: *mut c_void) -> c_int;
 pub type Game_PhysicsObjects_LoadResource_t = unsafe extern "C" fn(
@@ -5559,6 +5573,8 @@ pub type Game_SessionStateTalkingPoints_ParseParams_Thunk_t =
     unsafe extern "C" fn(state: *mut c_void, params: *mut c_void) -> u64;
 pub type Game_Set_VehicleController_Thunk_t =
     unsafe extern "C" fn(system: *mut c_void, vehicle: u64, ai: u32, flag: i32);
+pub type Game_SoloTeamSelect_ResolveSelectedTeamAndEntrant_t =
+    unsafe extern "C" fn(self_: *mut c_void, out_pair: *mut *mut c_void) -> *mut *mut c_void;
 pub type Game_SpeechSystem_PostLine_t =
     unsafe extern "C" fn(speech: *mut c_void, line: *mut c_void, retrigger: u8);
 pub type Game_StatEvent_SumTransactionAmountsBySide_t =
@@ -6205,6 +6221,7 @@ pub type Ui_F1World_UpdateUpgradeCardEntry_t =
     unsafe extern "C" fn(self_: *mut c_void, a2: *mut c_void, entry: *mut *mut c_void) -> u64;
 pub type Ui_Fill_SpawnDesc_CustomisationFromEntrant_t =
     unsafe extern "C" fn(self_: *mut c_void, entrant_key: *mut u32, spawn_desc: *mut c_void);
+pub type Ui_Find_EntryByHandleKey_Stride6980_t = unsafe extern "C" fn(self_: *mut c_void) -> *mut c_void;
 pub type Ui_Format_NumberText_KMSuffix_t = unsafe extern "C" fn(
     fmt: *mut c_void,
     out: *mut c_void,
@@ -6234,6 +6251,8 @@ pub type Ui_Setup_DriverFrontendForPerkAcclaim_t =
     unsafe extern "C" fn(vm: *mut c_void, node: *mut *mut c_void);
 pub type Ui_Show_CareerSessionMessage_t =
     unsafe extern "C" fn(self_: *mut c_void, msg: *mut c_void, listener: *mut c_void);
+pub type Ui_SpecialLiveryModel_SetCurrentVehicle_Thunk_t =
+    unsafe extern "C" fn(model: *mut c_void, entrant: *const c_void);
 pub type Ui_TeamHq_BuildPerkIconBindings_t = unsafe extern "C" fn(self_: *mut c_void, perk: *mut c_void);
 pub type Ui_Video_FindResourceOrWarn_t =
     unsafe extern "C" fn(self_: *mut c_void, video_ref: *mut c_void) -> *mut c_void;
@@ -6382,6 +6401,21 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Ai_BehaviourTestAlongsideRecursive_Evaluate: Binding = Binding {
+        id: "Ai_BehaviourTestAlongsideRecursive_Evaluate",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Ai_BehaviourTestAvailableTrackSpace_Evaluate: Binding = Binding {
+        id: "Ai_BehaviourTestAvailableTrackSpace_Evaluate",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Ai_BehaviourTestOvertake_ComputeCandidateCost: Binding = Binding {
+        id: "Ai_BehaviourTestOvertake_ComputeCandidateCost",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Ai_BehaviourTestRetire_Update: Binding = Binding {
         id: "Ai_BehaviourTestRetire_Update",
         kind: "func",
@@ -6389,6 +6423,11 @@ pub mod bindings {
     };
     pub const Ai_BehaviourTestSpaceSeeking_Ctor: Binding = Binding {
         id: "Ai_BehaviourTestSpaceSeeking_Ctor",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Ai_BehaviourTestSpaceSeeking_Evaluate: Binding = Binding {
+        id: "Ai_BehaviourTestSpaceSeeking_Evaluate",
         kind: "func",
         status: Status::Experimental,
     };
@@ -13102,6 +13141,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Game_GrandPrixContinueVm_SpawnDriverCareerVehicle: Binding = Binding {
+        id: "Game_GrandPrixContinueVm_SpawnDriverCareerVehicle",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Game_GridCutSceneScript_SetupDriverTalkToPress: Binding = Binding {
         id: "Game_GridCutSceneScript_SetupDriverTalkToPress",
         kind: "func",
@@ -13974,6 +14018,11 @@ pub mod bindings {
     };
     pub const Game_PelvisHeightModifier_Init: Binding = Binding {
         id: "Game_PelvisHeightModifier_Init",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Game_PerCarValueBucket_PostChangeMessage: Binding = Binding {
+        id: "Game_PerCarValueBucket_PostChangeMessage",
         kind: "func",
         status: Status::Experimental,
     };
@@ -14907,6 +14956,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Game_SceneSpawnParams_CopyConstruct: Binding = Binding {
+        id: "Game_SceneSpawnParams_CopyConstruct",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Game_Scene_FindByName: Binding = Binding {
         id: "Game_Scene_FindByName",
         kind: "func",
@@ -15139,6 +15193,11 @@ pub mod bindings {
     };
     pub const Game_SoloTeamSelectVm_HandleCommand: Binding = Binding {
         id: "Game_SoloTeamSelectVm_HandleCommand",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Game_SoloTeamSelect_ResolveSelectedTeamAndEntrant: Binding = Binding {
+        id: "Game_SoloTeamSelect_ResolveSelectedTeamAndEntrant",
         kind: "func",
         status: Status::Experimental,
     };
@@ -23372,6 +23431,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Ui_Find_EntryByHandleKey_Stride6980: Binding = Binding {
+        id: "Ui_Find_EntryByHandleKey_Stride6980",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Ui_Format_NumberText_KMSuffix: Binding = Binding {
         id: "Ui_Format_NumberText_KMSuffix",
         kind: "func",
@@ -23784,6 +23848,11 @@ pub mod bindings {
     };
     pub const Ui_Show_CareerSessionMessage: Binding = Binding {
         id: "Ui_Show_CareerSessionMessage",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Ui_SpecialLiveryModel_SetCurrentVehicle_Thunk: Binding = Binding {
+        id: "Ui_SpecialLiveryModel_SetCurrentVehicle_Thunk",
         kind: "func",
         status: Status::Experimental,
     };
@@ -25012,8 +25081,43 @@ pub mod bindings {
         kind: "data",
         status: Status::Experimental,
     };
+    pub const site_Ai_BehaviourTestAvailableTrackSpace_AllocSize: Binding = Binding {
+        id: "site_Ai_BehaviourTestAvailableTrackSpace_AllocSize",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Ai_BehaviourTestAvailableTrackSpace_Allocated: Binding = Binding {
+        id: "site_Ai_BehaviourTestAvailableTrackSpace_Allocated",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Ai_BehaviourTestAvailableTrackSpace_ResetEntry: Binding = Binding {
+        id: "site_Ai_BehaviourTestAvailableTrackSpace_ResetEntry",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Ai_BehaviourTestOvertake_AllocSize: Binding = Binding {
+        id: "site_Ai_BehaviourTestOvertake_AllocSize",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Ai_BehaviourTestOvertake_Allocated: Binding = Binding {
+        id: "site_Ai_BehaviourTestOvertake_Allocated",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Ai_BuildSystem_RecordPushed: Binding = Binding {
         id: "site_Ai_BuildSystem_RecordPushed",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Ai_LateralNearbyGaps_AllocSize: Binding = Binding {
+        id: "site_Ai_LateralNearbyGaps_AllocSize",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Ai_LateralNearbyGaps_Allocated: Binding = Binding {
+        id: "site_Ai_LateralNearbyGaps_Allocated",
         kind: "site",
         status: Status::Experimental,
     };
@@ -25122,6 +25226,16 @@ pub mod bindings {
         kind: "site",
         status: Status::Experimental,
     };
+    pub const site_Car_RacingVehicles_AllocSize: Binding = Binding {
+        id: "site_Car_RacingVehicles_AllocSize",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Car_RacingVehicles_Allocated: Binding = Binding {
+        id: "site_Car_RacingVehicles_Allocated",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Car_RearWingRenderFraction: Binding = Binding {
         id: "site_Car_RearWingRenderFraction",
         kind: "site",
@@ -25136,6 +25250,16 @@ pub mod bindings {
         id: "site_Car_SetupTuningApplied",
         kind: "site",
         status: Status::Stable,
+    };
+    pub const site_Car_SteeringWheelShaderSystem_AllocSize: Binding = Binding {
+        id: "site_Car_SteeringWheelShaderSystem_AllocSize",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Car_SteeringWheelShaderSystem_Allocated: Binding = Binding {
+        id: "site_Car_SteeringWheelShaderSystem_Allocated",
+        kind: "site",
+        status: Status::Experimental,
     };
     pub const site_Car_TerminalDamage_MessageCheck: Binding = Binding {
         id: "site_Car_TerminalDamage_MessageCheck",
@@ -26042,6 +26166,16 @@ pub mod bindings {
         kind: "site",
         status: Status::Experimental,
     };
+    pub const site_Game_CannotRegainPosition_AllocSize: Binding = Binding {
+        id: "site_Game_CannotRegainPosition_AllocSize",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_CannotRegainPosition_Allocated: Binding = Binding {
+        id: "site_Game_CannotRegainPosition_Allocated",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Game_CareerContinue_DriverSlotTitle: Binding = Binding {
         id: "site_Game_CareerContinue_DriverSlotTitle",
         kind: "call",
@@ -26232,6 +26366,16 @@ pub mod bindings {
         kind: "site",
         status: Status::Experimental,
     };
+    pub const site_Game_EngineModeAvailabilityManager_AllocSize: Binding = Binding {
+        id: "site_Game_EngineModeAvailabilityManager_AllocSize",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_EngineModeAvailabilityManager_Allocated: Binding = Binding {
+        id: "site_Game_EngineModeAvailabilityManager_Allocated",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Game_ErsNewLap_NextVehicle: Binding = Binding {
         id: "site_Game_ErsNewLap_NextVehicle",
         kind: "site",
@@ -26239,6 +26383,16 @@ pub mod bindings {
     };
     pub const site_Game_ErsNewLap_VehicleLookup: Binding = Binding {
         id: "site_Game_ErsNewLap_VehicleLookup",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_ErsUseData_AllocSize: Binding = Binding {
+        id: "site_Game_ErsUseData_AllocSize",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_ErsUseData_Allocated: Binding = Binding {
+        id: "site_Game_ErsUseData_Allocated",
         kind: "site",
         status: Status::Experimental,
     };
@@ -26507,6 +26661,16 @@ pub mod bindings {
         kind: "site",
         status: Status::Experimental,
     };
+    pub const site_Game_SafetyCarTether_AllocSize: Binding = Binding {
+        id: "site_Game_SafetyCarTether_AllocSize",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_SafetyCarTether_Allocated: Binding = Binding {
+        id: "site_Game_SafetyCarTether_Allocated",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Game_SaveData_ContainersChildren: Binding = Binding {
         id: "site_Game_SaveData_ContainersChildren",
         kind: "site",
@@ -26672,8 +26836,38 @@ pub mod bindings {
         kind: "site",
         status: Status::Experimental,
     };
+    pub const site_Game_TrackInformationGameSystem_AllocSize: Binding = Binding {
+        id: "site_Game_TrackInformationGameSystem_AllocSize",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_TrackInformationGameSystem_Allocated: Binding = Binding {
+        id: "site_Game_TrackInformationGameSystem_Allocated",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Game_TrackInformationSystem_CarCountStore: Binding = Binding {
         id: "site_Game_TrackInformationSystem_CarCountStore",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_TrackRecord_LoadGarageProbe: Binding = Binding {
+        id: "site_Game_TrackRecord_LoadGarageProbe",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_TrackRecord_NoGarageProbe: Binding = Binding {
+        id: "site_Game_TrackRecord_NoGarageProbe",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_VehicleHelper_AllocSize: Binding = Binding {
+        id: "site_Game_VehicleHelper_AllocSize",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_VehicleHelper_Allocated: Binding = Binding {
+        id: "site_Game_VehicleHelper_Allocated",
         kind: "site",
         status: Status::Experimental,
     };
@@ -26942,9 +27136,39 @@ pub mod bindings {
         kind: "call",
         status: Status::Experimental,
     };
+    pub const site_Sess_BlueFlagCheck_AllocSize: Binding = Binding {
+        id: "site_Sess_BlueFlagCheck_AllocSize",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Sess_BlueFlagCheck_Allocated: Binding = Binding {
+        id: "site_Sess_BlueFlagCheck_Allocated",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Sess_ControllerSystem_ApplyRecordCall: Binding = Binding {
         id: "site_Sess_ControllerSystem_ApplyRecordCall",
         kind: "call",
+        status: Status::Experimental,
+    };
+    pub const site_Sess_Flags_AllocSize: Binding = Binding {
+        id: "site_Sess_Flags_AllocSize",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Sess_Flags_Allocated: Binding = Binding {
+        id: "site_Sess_Flags_Allocated",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Sess_FormationLapLogic_AllocSize: Binding = Binding {
+        id: "site_Sess_FormationLapLogic_AllocSize",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Sess_FormationLapLogic_Allocated: Binding = Binding {
+        id: "site_Sess_FormationLapLogic_Allocated",
+        kind: "site",
         status: Status::Experimental,
     };
     pub const site_Sess_GarageSlots_Done: Binding = Binding {
@@ -26994,6 +27218,16 @@ pub mod bindings {
     };
     pub const site_Sess_MarshalLights_WalkDone: Binding = Binding {
         id: "site_Sess_MarshalLights_WalkDone",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Sess_MarshalZone_AllocSize: Binding = Binding {
+        id: "site_Sess_MarshalZone_AllocSize",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Sess_MarshalZone_Allocated: Binding = Binding {
+        id: "site_Sess_MarshalZone_Allocated",
         kind: "site",
         status: Status::Experimental,
     };

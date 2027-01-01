@@ -415,7 +415,9 @@ void lobby_loop_tick();
 // The pit probe diagnostics switch, SWOFTY_PIT_PROBE (diagnostics/pit_probe.cpp).
 void pit_probe_setup();
 void field_census_setup();
+void reach_sample_setup();
 void capacity_setup();
+void field_size_setup();
 // Places the hooks the pit lane capacity plans need, ahead of the plans (capacity/pit_lane.cpp).
 void pit_lane_capacity_setup();
 // SWOFTY_PIT_STREAM_TRACE=1: trace-only hooks on the pit lane replay recordable pair (capacity/pit_stream_trace.cpp).

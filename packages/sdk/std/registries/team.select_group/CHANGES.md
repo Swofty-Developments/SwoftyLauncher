@@ -1,0 +1,1 @@
+1.0: first version (launcher 1.10.132), experimental: the Grand Prix and Time Trial team select show a group's teams as one tile and the special liveries button steps through them (SWOFTY_TEAM_GROUPS=0 turns it off).

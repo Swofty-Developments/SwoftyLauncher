@@ -18,8 +18,10 @@ expression in VEHICLES), site (the binding name once registered), section, evide
 Extension table rows (lanes/COMMON.md item 11; native/README.md "Capacity relocations") name the site of a table whose
 ids past its stock capacity live in the owner's extension: `ext_count` (a displacement of the game's count, old = the
 count's offset), `ext_index` (an imul by the stride, old = the stride), `ext_scaled` (one indexed memory operand, old =
-its displacement inside the stock table, the index an id or a byte offset) and `ext_step` (a walk's `add p, stride` or
-`lea p, [p + stride]`, old = the stride). A step stub moves a pointer only at a stock end that holds its own owner's
+its displacement inside the stock table, the index an id or a byte offset), `ext_step` (a walk's `add p, stride` or
+`lea p, [p + stride]`, old = the stride) and `ext_end` (a stepped walk's end `lea r, [owner + end]` with no index, old =
+the table offset, new = the displacement it holds: the table's stock end plus the offset the walk's pointer sits at in a
+slot; the plan writes the extension's end there, where the stepped pointer arrives after the last slot). A step stub moves a pointer only at a stock end that holds its own owner's
 tag, so an ext_step row's notes name the instruction that points the walk at its owner, `walk start 0x<va>`, an
 instruction before the step in the same code, which a reviewer reads to see the walk stays in one owner. An ext_scaled
 row whose instruction's displacement is not the table offset (its base register already holds owner + part of it, as
@@ -41,7 +43,10 @@ that build, `new` = the instruction's bytes there (hex), `site` = the build over
 `fsites` makes them: it finds the function on each named image by its own bytes (rip displacements and branch targets
 masked; copies of the same code are told apart by their order on the KB build), decodes it, lines its instructions up
 with the KB's and takes the one at the same place, which must have the same bytes. `check --image NAME=PATH` checks
-them again on that image: the offset starts an instruction of the function's decode and holds the bytes.
+them again on that image: the offset starts an instruction of the function's decode and holds the bytes. A function
+with no exported binding names its rows the same way with notes starting `image:`; emit places those by their rva
+instead (`<image>` rows), the KB row's and on each other build the function start its fsite row's evidence names (every
+build loads at the KB's image base) plus the offset.
 
 Rows a plan finds by scan (lanes/COMMON.md item 5, re/tools/ripscan.py) are listed but never registered or emitted:
 `rip` rows whose evidence starts with scan: (the KB build's hits), `scan` rows (va the owner global on the KB build,
@@ -60,10 +65,12 @@ sys.path.insert(0, HERE)
 import bindverify
 
 COLUMNS = ['va', 'field', 'old', 'new', 'site', 'section', 'evidence', 'notes']
-FIELDS = ('disp', 'disp8', 'rip', 'imm', 'imm_wide', 'indirect', 'ext_count', 'ext_index', 'ext_scaled', 'ext_step')
+FIELDS = ('disp', 'disp8', 'rip', 'imm', 'imm_wide', 'indirect', 'ext_count', 'ext_index', 'ext_scaled', 'ext_step',
+          'ext_end')
 WALK_START = re.compile(r'\bwalk start (0x[0-9a-f]+)\b')
 WALK_REACH = 0x1000
 TABLE_VIA = re.compile(r'\btable via (0x[0-9a-f]+)\b')
+FSITE_START = re.compile(r'\bstart (0x[0-9a-f]+)\b')
 LISTED = ('scan', 'data1', 'write', 'hook')
 HOOKED = ('disp8', 'imm_wide', 'ext_index', 'ext_scaled', 'ext_step')
 JUMP = 5
@@ -156,6 +163,11 @@ def fn_site(r):
     """(function binding, offset on the KB build) of a function-scoped row, else None."""
     m = FN_SITE.match(r.get('site') or '')
     return (m.group(1), int(m.group(2), 16)) if m else None
+
+
+def image_row(r):
+    """A function-scoped row of a function with no exported binding, which emit places by rva."""
+    return bool(fn_site(r)) and (r.get('notes') or '').startswith('image:')
 
 
 def disasm(exe, va, n):
@@ -402,6 +414,14 @@ def extension_why(r, i, kb, va):
         start = int(m.group(1), 16)
         if not 0 < va - start <= WALK_REACH or not insn(kb, start) or kb.sec_of(start) != '.xtls':
             return f'walk start {m.group(1)} is not an instruction before the step in its code'
+    elif r['field'] == 'ext_end':
+        if not r['new'].strip():
+            return 'names no displacement (new = the stock end it holds)'
+        disp = int(r['new'], 16)
+        if i.mnemonic != 'lea' or len(mems) != 1 or mems[0][1] or mems[0][2] or mems[0][0] != disp:
+            return f'is not a lea of the owner offset {hex(disp)} with no index'
+        if disp <= old:
+            return f'its displacement {hex(disp)} is not past the table offset {r["old"]}'
     return None
 
 
@@ -516,7 +536,8 @@ def cmd_overlaps(a):
 
 
 def cmd_emit(a):
-    names = {f: f for f in ('disp', 'disp8', 'rip', 'imm', 'imm_wide', 'ext_count', 'ext_index', 'ext_scaled', 'ext_step')}
+    names = {f: f for f in ('disp', 'disp8', 'rip', 'imm', 'imm_wide', 'ext_count', 'ext_index', 'ext_scaled', 'ext_step',
+                            'ext_end')}
     rows = read_rows(a.tsv)
     builds = {}
     for r in rows:
@@ -526,9 +547,17 @@ def cmd_emit(a):
     kb = kb_exe(getattr(a, 'kb', None)) if scoped else None
     for r in scoped:
         i = insn(kb, int(r['va'], 16))
-        at = [f'{{cap::Build::kb, 0x{fn_site(r)[1]:x}, "{i.bytes.hex() if i else "?"}"}}']
-        at += [f'{{cap::Build::{OVERLAYS[b["site"]]}, {b["old"]}, "{b["new"]}"}}'
-               for b in sorted(builds.get(r['va'], []), key=lambda b: list(OVERLAYS).index(b['site']))]
+        image = image_row(r)
+        kb_at = int(r['va'], 16) - kb.base if image else fn_site(r)[1]
+        at = [f'{{cap::Build::kb, 0x{kb_at:x}, "{i.bytes.hex() if i else "?"}"}}']
+        for b in sorted(builds.get(r['va'], []), key=lambda b: list(OVERLAYS).index(b['site'])):
+            off = b['old']
+            if image:
+                m = FSITE_START.search(b['evidence'])
+                if not m:
+                    sys.exit(f'relocations.py emit: the {b["site"]} fsite row of image row {r["va"]} names no function start')
+                off = f'0x{int(m.group(1), 16) - kb.base + int(b["old"], 16):x}'
+            at.append(f'{{cap::Build::{OVERLAYS[b["site"]]}, {off}, "{b["new"]}"}}')
         print(f'constexpr cap::FnAt AT_{int(r["va"], 16):X}[] = {{{", ".join(at)}}};')
         print(f'static_assert(cap::fn_table_ok(AT_{int(r["va"], 16):X}));')
     if scoped:
@@ -549,8 +578,9 @@ def cmd_emit(a):
         fs = fn_site(r)
         if fs:
             value = f', .value = {new}' if new else ''
+            fn = '<image>' if image_row(r) else fs[0]
             print(f'    {{.site = "{site}", .field = cap::Field::{names[r["field"]]}, .old_value = {r["old"]}{value}, '
-                  f'.fn = {{"{fs[0]}", AT_{int(r["va"], 16):X}}}}},')
+                  f'.fn = {{"{fn}", AT_{int(r["va"], 16):X}}}}},')
             continue
         new = ', ' + new if new else ''
         print(f'    {{"{site}", cap::Field::{names[r["field"]]}, {r["old"]}{new}}},')

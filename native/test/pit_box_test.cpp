@@ -27,6 +27,17 @@ int main()
     expect(!pb::box_usable(99), "the no-box value 99 is not usable");
     expect(!pb::box_usable(uint32_t(-1)), "a third car's box of -1 is not usable");
 
+    uint64_t index = 0;
+    expect(pb::spline_index(0x10000, 0x10000 + 0x8b8, index) && index == 24, "the first slot past the cache is index 24");
+    expect(pb::spline_index(0x10000, 0x10000 + 0x5900, index) && 0x10000 + 0x7f8 + index * 8 == 0x10000 + 0x5900,
+           "an extension slot past the owner's stock bytes is reached with the function's own scaled address");
+    expect(!pb::spline_index(0x10000, 0x10000 + 0x5904, index), "a slot that is not whole slots past the cache is refused");
+    expect(!pb::spline_index(0x10000, 0x10000 + 0x7f8, index), "the cache's first slot is not an extension slot");
+    expect(!pb::spline_index(0x10000, 0x8000, index), "a slot before the manager is refused");
+    expect(!pb::spline_index(UINT64_MAX - 4, UINT64_MAX, index), "a manager at the top of the address space is refused");
+    expect(sizeof pb::BOX_READ_WINDOW == 11 && pb::BOX_READ_WINDOW[7] == 0xf8 && pb::BOX_READ_WINDOW[8] == 0x07,
+           "the window is the two instructions, the read's displacement the cache's offset");
+
     expect(!pb::registry_full(0), "an empty registry takes a body");
     expect(!pb::registry_full(25), "the 26th body is registered");
     expect(pb::registry_full(26), "the 27th body is skipped");

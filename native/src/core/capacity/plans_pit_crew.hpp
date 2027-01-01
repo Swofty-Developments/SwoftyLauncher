@@ -15,6 +15,9 @@ namespace swofty_core::capacity::pit {
 inline constexpr uint32_t CREW_SIZE = 0x660;
 inline constexpr uint32_t CREW_CACHE = 0x458;
 inline constexpr uint32_t CREW_CACHE_SLOTS = 32;
+inline constexpr const char *CREW_PORTS_ENV = "SWOFTY_CAP_PIT_CREW_PORTS";
+
+bool crew_ports_enabled();
 
 extern const Plan crew_plan;
 

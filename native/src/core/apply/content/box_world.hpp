@@ -255,7 +255,7 @@ inline Choice choose(const std::string &list, const std::string &mode, std::size
     return c;
 }
 
-// A box that names its world (content.package 1.7 "world", on with SWOFTY_BOX_OWN_WORLDS=1): its sessions load
+// A box that names its world (content.package 1.7 "world", enabled by auto_enable or SWOFTY_BOX_OWN_WORLDS=1): its sessions load
 // [FILENAME]_<name> at every track, the archive environment_package/tracks/<code>/wep/<code>_<name>.erp an addon
 // ships, whatever its team count. The box gets a season and a layer row like a garage world, but the layer row's
 // worldAssetGroup and worldEri name the box's world, and the season, the layer (and the branding row, when the record

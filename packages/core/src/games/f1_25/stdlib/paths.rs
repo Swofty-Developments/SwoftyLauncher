@@ -69,7 +69,7 @@ const SCHEMAS: &[(&str, &str)] = &[
     ),
     (
         "content.package",
-        include_str!("../../../../../sdk/std/registries/content.package/1.11.json"),
+        include_str!("../../../../../sdk/std/registries/content.package/1.12.json"),
     ),
     (
         "driver.head",
@@ -166,6 +166,10 @@ const SCHEMAS: &[(&str, &str)] = &[
     (
         "team.pit_times",
         include_str!("../../../../../sdk/std/registries/team.pit_times/1.0.json"),
+    ),
+    (
+        "team.select_group",
+        include_str!("../../../../../sdk/std/registries/team.select_group/1.0.json"),
     ),
     (
         "team.vehicle_override",

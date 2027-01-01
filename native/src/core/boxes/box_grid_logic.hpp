@@ -301,3 +301,5 @@ inline std::optional<Vec3> row_position(const std::vector<int> &pattern, const s
 }
 
 }
+
+#include "core/boxes/spline_grid_logic.hpp"

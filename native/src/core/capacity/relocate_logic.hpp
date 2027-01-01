@@ -25,6 +25,11 @@ enum class Field : uint8_t {
     rip,
     imm,
     imm_wide,
+    // A 32-bit operation on a per-vehicle bit mask, made a 64-bit one (wide_logic.hpp): old_value 32, no new value.
+    wide,
+    // The same on a 32-bit frame local whose next 4 bytes hold another local: old_value its offset from rsp, value the
+    // offset of 8 bytes of the frame the function leaves unused (wide_logic.hpp Slot). Always hooked.
+    wide_slot,
     // Extension table sites (extension_logic.hpp, lanes/COMMON.md item 11).
     ext_count,
     ext_index,
@@ -63,6 +68,11 @@ struct Move {
     uint32_t size = 0;
 };
 
+struct ReadyZero {
+    uint32_t from = 0;
+    uint32_t to = 0;
+};
+
 struct Accessor {
     const char *site = nullptr;
     Field field = Field::disp;
@@ -73,6 +83,10 @@ struct Accessor {
     int64_t value = DERIVE;
     // A function-scoped accessor (fn_site_logic.hpp): set, it places the instruction and site is only its log label.
     FnSite fn = {};
+    // A disp or disp8 row whose base register holds owner + frame, the `this` of an object embedded at that offset of a
+    // heap owner: old_value and a given value are displacements from it, and a derived value follows owner offset
+    // old_value + frame to its move.
+    int32_t frame = 0;
 };
 
 // The rip-relative instructions a build is expected to hold toward one owner offset (lanes/COMMON.md item 5): the scan
@@ -89,6 +103,21 @@ struct Scan {
     std::span<const ScanCount> counts;
 };
 
+// An audited leaf absent from .pdata. Its full original body must match before a hooked accessor uses the span.
+struct LeafSpan {
+    const char *entry = nullptr;
+    std::span<const uint8_t> bytes;
+};
+
+// An allocation path verified in the same routine as the size binding. The three byte virtual allocation call
+// and direct constructor call are independently checked on the running build before hooking the return. Without a
+// constructor (an owner built inline after its allocation) only the allocation call is checked.
+struct ReadyHandoff {
+    uint32_t allocator_call = 0;
+    uint32_t constructor_call = 0;
+    const char *constructor = nullptr;
+};
+
 struct Plan {
     const char *name = nullptr;
     const char *env = nullptr;
@@ -103,12 +132,18 @@ struct Plan {
     const char *after = nullptr;
     // Tables whose ids past their stock capacity live at the end of the grown owner (lanes/COMMON.md item 11).
     std::span<const Extension> extensions = {};
-    // A site on the instruction after the owner's allocation call, rax the new owner: the extensions are zeroed there.
+    // The instruction after the allocation call, with the new owner in rax.
     const char *ready = nullptr;
     // Runs at code_first, before the layout, once the plan's env leaves it on: a test knob that adjusts the plan's own
     // descriptors, from the environment or config only, never game memory. False refuses the plan, and the hook logs why.
     // A knob that lowers an extension's cap names itself in the extension's note.
     bool (*prepare)() = nullptr;
+    // The vacated bytes reused by a table that grows in place. Clear them before the constructor runs.
+    ReadyZero ready_zero = {};
+    std::span<const LeafSpan> leaves = {};
+    // The ready binding names the allocation-size instruction when a handoff is set.
+    ReadyHandoff ready_handoff = {};
+    void (*owner_ready)(void *owner, uint32_t size) = nullptr;
 };
 
 struct Layout {
@@ -140,13 +175,41 @@ inline After after_state(std::span<const Plan *const> plans, size_t i, std::span
 
 inline uint32_t align16(uint32_t v) { return (v + 15u) & ~15u; }
 
+inline bool grows_tail(const Plan &p)
+{
+    return p.owner.kind == OwnerKind::heap && p.moves.empty() && p.extensions.empty() && p.owner.keep > p.owner.size;
+}
+
+inline bool needs_ready(const Plan &p) { return grows_tail(p) || !p.extensions.empty() || p.ready_zero.to != 0; }
+
+// A plan that changes code only: nothing moves or grows, and every accessor is a wide one or names its new value. Its
+// owner keeps its stock size.
+inline bool code_only(const Plan &p)
+{
+    if (!p.moves.empty() || !p.extensions.empty() || !p.scans.empty() || grows_tail(p) || p.ready_zero.to || p.accessors.empty())
+        return false;
+    for (const Accessor &a : p.accessors)
+        if (a.field != Field::wide && a.field != Field::wide_slot &&
+            !((a.field == Field::imm || a.field == Field::disp) && a.value != DERIVE))
+            return false;
+    return true;
+}
+
 inline Layout layout(const Plan &p)
 {
     Layout l;
     const Owner &o = p.owner;
-    if ((p.moves.empty() && p.extensions.empty()) || p.moves.size() > MAX_MOVES || p.extensions.size() > MAX_EXTENSIONS) {
-        std::snprintf(l.error, sizeof l.error, "%zu moves and %zu extensions (1 to %zu moves, up to %zu extensions)",
-                      p.moves.size(), p.extensions.size(), MAX_MOVES, MAX_EXTENSIONS);
+    const bool grow = grows_tail(p);
+    if (grow && !p.ready) {
+        std::snprintf(l.error, sizeof l.error, "growing a heap tail requires an allocator-ready site");
+        return l;
+    }
+    const bool code = code_only(p);
+    if ((p.moves.empty() && p.extensions.empty() && !grow && !code) || p.moves.size() > MAX_MOVES ||
+        p.extensions.size() > MAX_EXTENSIONS) {
+        std::snprintf(l.error, sizeof l.error,
+                      "%zu moves and %zu extensions (1 to %zu moves, up to %zu extensions, or code changes only)", p.moves.size(),
+                      p.extensions.size(), MAX_MOVES, MAX_EXTENSIONS);
         return l;
     }
     if (!p.extensions.empty() && o.kind != OwnerKind::heap) {
@@ -155,6 +218,11 @@ inline Layout layout(const Plan &p)
     }
     if (!o.binding || !o.size) {
         std::snprintf(l.error, sizeof l.error, "the owner has no binding or size");
+        return l;
+    }
+    if (code) {
+        l.size = o.size;
+        l.ok = true;
         return l;
     }
     for (size_t i = 0; i < p.moves.size(); i++) {
@@ -177,6 +245,17 @@ inline Layout layout(const Plan &p)
                               table ? "stock table" : "count");
                 return l;
             }
+        }
+    }
+    const ReadyZero &zero = p.ready_zero;
+    if (zero.from || zero.to) {
+        bool moved = false;
+        for (const Move &m : p.moves)
+            moved = moved || (zero.from >= m.from && zero.to <= m.to);
+        if (o.kind != OwnerKind::heap || !p.ready || zero.from >= zero.to || !moved) {
+            std::snprintf(l.error, sizeof l.error, "ready zero range [0x%x, 0x%x) needs a ready site and vacated heap bytes",
+                          zero.from, zero.to);
+            return l;
         }
     }
     uint64_t cursor = o.kind == OwnerKind::heap ? align16(o.size > o.keep ? o.size : o.keep) : 0;
@@ -264,6 +343,12 @@ struct Decoded {
     bool imm_relative = false;
     uint64_t imm = 0;
     uint16_t operand_width = 0;
+    // A wide accessor's in-place form (wide_logic.hpp flip): its REX byte's offset and the byte with W set.
+    bool widens_in_place = false;
+    uint8_t rex_offset = 0;
+    uint8_t rex_wide = 0;
+    // `lea r64, [base + disp]` with no index and no rip base: a stepped walk's end (ext_end).
+    bool base_lea = false;
 };
 
 struct Where {
@@ -329,14 +414,16 @@ inline Patch patch(const Plan &p, const Layout &l, const Accessor &a, const Deco
                           (unsigned long long)a.old_value);
             return fail(out, text);
         }
+        if (a.frame && image)
+            return fail(out, "a frame needs a heap owner");
         int64_t next = a.value;
         if (next == DERIVE) {
-            int64_t offset = image ? int64_t(w.image_base) + d.disp - int64_t(w.owner) : d.disp;
+            int64_t offset = image ? int64_t(w.image_base) + d.disp - int64_t(w.owner) : d.disp + a.frame;
             if (move_of(p, offset) < 0) {
                 std::snprintf(text, sizeof text, "displacement 0x%llx is in no move", (unsigned long long)d.disp);
                 return fail(out, text);
             }
-            next = moved(p, l, offset);
+            next = moved(p, l, offset) - a.frame;
             if (image)
                 next = int64_t(w.block) + next - int64_t(w.image_base);
         }
@@ -435,8 +522,69 @@ inline Patch patch(const Plan &p, const Layout &l, const Accessor &a, const Deco
         out.ok = true;
         return out;
     }
-    case Field::ext_end:
-        return fail(out, "is an ext_end, which ext_scaled (lea) or ext_index (imul) covers");
+    case Field::ext_end: {
+        int x = extension_of(p, a.field, a.old_value);
+        if (x < 0)
+            return fail(out, x == -2 ? "names two extensions" : "names no extension of the plan");
+        if (image)
+            return fail(out, "an extension needs a heap owner");
+        if (!d.base_lea || d.disp_size != 4)
+            return fail(out, "is not a lea of an owner offset with no index and a 32-bit displacement");
+        const Extension &e = p.extensions[size_t(x)];
+        const int64_t stock = int64_t(stock_end(e)) + e.step_at;
+        if (d.disp != stock || (a.value != DERIVE && a.value != stock)) {
+            std::snprintf(text, sizeof text, "displacement 0x%llx, the table's stock end for its walk is 0x%llx",
+                          (unsigned long long)d.disp, (unsigned long long)stock);
+            return fail(out, text);
+        }
+        const int64_t next = int64_t(l.ext[size_t(x)].end) + e.step_at;
+        if (!fits_signed(next, 32))
+            return fail(out, "the extension's end does not fit 32 bits");
+        out.offset = d.disp_offset;
+        out.size = 4;
+        out.bytes = uint64_t(next) & 0xffffffffull;
+        out.from = d.disp;
+        out.to = next;
+        out.ok = true;
+        return out;
+    }
+    case Field::wide: {
+        if (a.old_value != 32 || a.value != DERIVE)
+            return fail(out, "a wide accessor names old value 32 and no new value");
+        if (d.operand_width != 32 && d.operand_width != 64)
+            return fail(out, "is not a 32-bit operation");
+        if (d.imm_relative)
+            return fail(out, "has a relative immediate");
+        if (d.rip_relative && !d.widens_in_place)
+            return fail(out, "is rip-relative and does not widen in place");
+        out.from = 32;
+        out.to = 64;
+        out.ok = true;
+        if (d.widens_in_place && d.operand_width == 32) {
+            out.offset = d.rex_offset;
+            out.size = 1;
+            out.bytes = d.rex_wide;
+            return out;
+        }
+        out.hooked = true;
+        return out;
+    }
+    case Field::wide_slot: {
+        if (a.value == DERIVE || a.value == a.old_value)
+            return fail(out, "a moved frame local names its old and new offsets from rsp");
+        if (d.operand_width != 32)
+            return fail(out, "is not a 32-bit operation");
+        if (d.rip_relative || d.disp != a.old_value) {
+            std::snprintf(text, sizeof text, "displacement 0x%llx, the plan says the local is at rsp+0x%llx",
+                          (unsigned long long)d.disp, (unsigned long long)a.old_value);
+            return fail(out, text);
+        }
+        out.from = a.old_value;
+        out.to = a.value;
+        out.hooked = true;
+        out.ok = true;
+        return out;
+    }
     case Field::imm_wide:
     case Field::imm: {
         bool hooked = a.field == Field::imm_wide;

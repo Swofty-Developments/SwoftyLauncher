@@ -31,6 +31,7 @@ init
   src/core/guards/session/race_end_probe.cpp
   src/core/guards/tracks/season_track_guard.cpp
   src/core/hooks/pit_hold.cpp
+  src/core/frontend/team_groups.cpp
   src/core/guards/cars/tow_pass.cpp
   src/core/capacity/pit_stream_trace.cpp
   src/core/capacity/pit_lane.cpp
@@ -54,6 +55,7 @@ init
   src/core/guards/session/humans_first_guard.cpp
   src/core/guards/tracks/trackinfo_tiles_guard.cpp
   src/core/guards/tracks/collision_pool_guard.cpp
+  src/core/guards/ai/ai_alongside_guard.cpp
   src/core/guards/ai/ai_marker_cap_guard.cpp
   src/core/guards/engine/phys_nonfinite_guard.cpp
   src/core/audio/voice.cpp
@@ -285,6 +287,7 @@ inline
   src/core/hooks/core_events.cpp  swofty::teams::pit_times
   src/core/hooks/core_events.cpp  swofty::teams::garages
   src/core/hooks/core_events.cpp  swofty::teams::vehicle_overrides
+  src/core/hooks/core_events.cpp  swofty::teams::select_groups
   src/core/hooks/core_events.cpp  swofty::career::modes
   src/core/hooks/core_events.cpp  swofty::career::contents
   src/core/hooks/core_events.cpp  swofty::career::seasons
@@ -512,6 +515,7 @@ exit
   src/core/audio/voice.cpp
   src/core/guards/engine/phys_nonfinite_guard.cpp
   src/core/guards/ai/ai_marker_cap_guard.cpp
+  src/core/guards/ai/ai_alongside_guard.cpp
   src/core/guards/tracks/collision_pool_guard.cpp
   src/core/guards/tracks/trackinfo_tiles_guard.cpp
   src/core/guards/session/humans_first_guard.cpp
@@ -535,6 +539,7 @@ exit
   src/core/capacity/pit_lane.cpp
   src/core/capacity/pit_stream_trace.cpp
   src/core/guards/cars/tow_pass.cpp
+  src/core/frontend/team_groups.cpp
   src/core/hooks/pit_hold.cpp
   src/core/guards/tracks/season_track_guard.cpp
   src/core/guards/session/race_end_probe.cpp

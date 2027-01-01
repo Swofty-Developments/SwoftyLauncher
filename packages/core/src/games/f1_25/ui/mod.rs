@@ -19,6 +19,7 @@ pub mod pit_info;
 pub mod rows;
 pub mod share_setup;
 pub mod stock_rows;
+mod team_select;
 pub mod tile_image;
 pub mod track_select;
 pub mod track_select_gp;
@@ -238,6 +239,11 @@ pub fn build(
     let popup = Popup::for_version(env!("CARGO_PKG_VERSION"));
     let show_panel = panel_shown(settings);
 
+    let manufacturer = settings
+        .addons
+        .iter()
+        .any(|addon| addon.enabled && addon.id == "swofty.gt3");
+
     let erp = |rel: &str| (input(&ui_file(rel)), out.join(ui_file(rel)));
     let routes = OnceLock::new();
     let front = OnceLock::new();
@@ -297,6 +303,7 @@ pub fn build(
                     writer,
                     show_panel,
                     &settings.tile_images,
+                    manufacturer,
                     archives,
                 )?;
                 front.set(wrote).ok();
@@ -353,7 +360,14 @@ pub fn build(
                 let grand_prix = front.get().expect(PART_RAN).grand_prix;
                 let wrote = Wrote::by(|lines, warnings| {
                     track_select_gp::write_container(
-                        input, writer, out, grand_prix, lines, warnings, archives,
+                        input,
+                        writer,
+                        out,
+                        grand_prix,
+                        manufacturer,
+                        lines,
+                        warnings,
+                        archives,
                     )
                 })?;
                 rounds.set(wrote).ok();
@@ -412,6 +426,11 @@ pub fn build(
     let mut listed = hubs.into_inner().expect(PART_RAN).said(&mut build);
     listed.extend(tracks.into_inner().expect(PART_RAN).said(&mut build));
     listed.extend(rounds.into_inner().expect(PART_RAN).said(&mut build));
+    if manufacturer {
+        build.lines.push(
+            "ui: installed the GT3 manufacturer grid in flow_frontend.erp and solo_container.erp".into(),
+        );
+    }
     if lang {
         build.strings = popup.strings();
         build

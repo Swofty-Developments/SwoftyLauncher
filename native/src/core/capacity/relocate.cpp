@@ -1,8 +1,38 @@
 #include "core/capacity/extension_stub_logic.hpp"
 #include "core/capacity/hooked_logic.hpp"
+#include "core/capacity/port_logic.hpp"
+#include "core/capacity/overtake_stats_logic.hpp"
+#include "core/capacity/ruleset_entries_logic.hpp"
+#include "core/capacity/session_bounds_logic.hpp"
+#include "core/capacity/grid_order_logic.hpp"
+#include "core/capacity/team_list_logic.hpp"
+#include "core/capacity/result_rows_logic.hpp"
+#include "core/capacity/minimap_markers_logic.hpp"
+#include "core/capacity/broadcast_rundown_cards_logic.hpp"
+#include "core/capacity/renderer_car_slots_logic.hpp"
+#include "core/capacity/virtual_entrant_pit_logic.hpp"
+#include "core/diagnostics/field_census.hpp"
+#include "core/capacity/wide_logic.hpp"
+#include "core/capacity/placement_requests.hpp"
+#include "core/capacity/plans_ers_use_data.hpp"
+#include "core/capacity/plans_ai_yellow.hpp"
+#include "core/capacity/plans_marshal_zone.hpp"
+#include "core/capacity/plans_misconduct_pairs.hpp"
+#include "core/capacity/plans_car_physics_slots.hpp"
+#include "core/capacity/plans_engine_modes.hpp"
+#include "core/capacity/plans_skidmark_records.hpp"
+#include "core/capacity/plans_steering_wheel.hpp"
+#include "core/capacity/plans_track_surface.hpp"
+#include "core/capacity/plans_yellow_flags.hpp"
+#include "core/capacity/replay_chunks_logic.hpp"
 #include "core/capacity/relocate.hpp"
 #include "core/capacity/rip_scan.hpp"
+#include "core/capacity/vehicle_table.hpp"
 #include "core/runtime/build.hpp"
+#include "core/runtime/env_switch.hpp"
+#include "core/diagnostics/field_census.hpp"
+#include "core/apply/moments.hpp"
+#include "core/guards/session/replay_grid_logic.hpp"
 #include "core/runtime/loader/bindings.hpp"
 #include "core/runtime/runtime.hpp"
 
@@ -19,9 +49,11 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <charconv>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -64,8 +96,7 @@ struct State {
 constinit State states[MAX_PLANS];
 constinit size_t state_count = 0;
 
-// What a plan's ready hook needs, filled before the hook is enabled: each new owner's bytes past the stock size are
-// zeroed and each stepped table's tag is written (extension_logic.hpp, step_tag).
+// What a plan's ready hook needs: clear newly allocated bytes and any in-place table growth before construction.
 struct Ready {
     const cap::Plan *plan = nullptr;
     cap::Layout layout;
@@ -93,17 +124,22 @@ void on_ready(size_t slot, uint64_t owner)
         return;
     uint32_t stock = r.plan->owner.size;
     std::memset(reinterpret_cast<void *>(owner + stock), 0, r.layout.size - stock);
+    const cap::ReadyZero &zero = r.plan->ready_zero;
+    if (zero.to)
+        std::memset(reinterpret_cast<void *>(owner + zero.from), 0, zero.to - zero.from);
     for (size_t x = 0; x < r.plan->extensions.size(); x++)
         if (r.layout.ext[x].tag) {
             uint64_t tag = cap::step_tag(r.plan->extensions[x], owner, r.key);
             std::memcpy(reinterpret_cast<void *>(owner + r.layout.ext[x].tag), &tag, sizeof tag);
         }
     latest[slot].store(owner, std::memory_order_release);
+    if (r.plan->owner_ready)
+        r.plan->owner_ready(reinterpret_cast<void *>(owner), r.layout.size);
     uint64_t n = made_owners[slot].fetch_add(1, std::memory_order_relaxed) + 1;
     if (n <= OWNERS_LOGGED)
-        swofty::log("[cap] %s: owner #%llu at 0x%llx allocated after the plan applied (0x%x bytes, 0x%x stock), its "
-                    "extensions zeroed",
-                    r.plan->name, (unsigned long long)n, (unsigned long long)owner, r.layout.size, stock);
+        swofty::log("[cap] %s: owner #%llu at 0x%llx allocated after the plan applied (0x%x bytes, 0x%x stock), its %s zeroed",
+                    r.plan->name, (unsigned long long)n, (unsigned long long)owner, r.layout.size, stock,
+                    zero.to ? "capacity storage" : "extensions");
 }
 
 // A per-plan key for the step tags with its top bit set (extension_logic.hpp): not secret, only unlike game data.
@@ -159,6 +195,8 @@ struct Finishing {
     const cap::Plan *plan = nullptr;
     std::vector<cap::hooked::Extent> extents;
     Claims hooks;
+    cap::Layout layout;
+    uint64_t *strays = nullptr;
 };
 
 Finishing &finishing()
@@ -196,6 +234,12 @@ bool extension_stub(cap::Field f)
 {
     return f == cap::Field::ext_index || f == cap::Field::ext_scaled || f == cap::Field::ext_step;
 }
+
+// A wide accessor, of an owner's mask or of a moved frame local (wide_logic.hpp).
+bool widening(cap::Field f) { return f == cap::Field::wide || f == cap::Field::wide_slot; }
+
+// A hooked accessor whose stub is built whole (extension and wide stubs), with its jump back at stub.back.
+bool built_stub(cap::Field f) { return extension_stub(f) || widening(f); }
 
 // True when the heap owner's instance global (an image global, checked readable before the freeze) holds an object. A
 // plain read, so it runs with the other threads held.
@@ -252,6 +296,15 @@ bool decode_insn(uint64_t at, cap::Decoded &d)
     d.imm_relative = i.raw.imm[0].is_relative;
     d.imm = i.raw.imm[0].value.u;
     d.operand_width = i.operand_width;
+    cap::wide::Flip f = cap::wide::flip(buf, sizeof buf);
+    d.widens_in_place = f.ok;
+    d.rex_offset = f.offset;
+    d.rex_wide = f.rex;
+    const bool modrm = (i.attributes & ZYDIS_ATTRIB_HAS_MODRM) != 0;
+    const bool sib = (i.attributes & ZYDIS_ATTRIB_HAS_SIB) != 0;
+    const bool indexed = sib && (i.raw.sib.index != 4 || i.raw.rex.X);
+    d.base_lea =
+        i.mnemonic == ZYDIS_MNEMONIC_LEA && i.operand_width == 64 && modrm && i.raw.modrm.mod != 3 && !d.rip_relative && !indexed;
     return true;
 }
 
@@ -356,7 +409,8 @@ bool freeze()
 
 // Fills x.encoded (or x.stub for an extension site) and x.span for a hooked accessor, or says in x.patch.error why it
 // cannot be hooked. key is the plan's step tag key.
-bool check_hooked(const cap::Plan &p, const cap::Layout &l, uint64_t key, uint64_t *stray, Pending &x)
+bool check_hooked(const cap::Plan &p, const cap::Layout &l, uint64_t key, uint64_t *stray, Pending &x,
+                  std::span<const uint64_t> wides, std::span<const cap::wide::Slot> slots)
 {
     uint8_t buf[cap::hooked::MAX_INSN];
     if (!swofty::mem::readable(uintptr_t(x.at), sizeof buf)) {
@@ -383,7 +437,7 @@ bool check_hooked(const cap::Plan &p, const cap::Layout &l, uint64_t key, uint64
             return false;
         }
         x.encoded.original = x.stub.original;
-    } else {
+    } else if (!widening(x.accessor.field)) {
         bool disp = x.accessor.field == cap::Field::disp8 || x.accessor.field == cap::Field::ext_count;
         x.encoded =
             disp ? cap::hooked::with_disp(buf, sizeof buf, x.patch.to) : cap::hooked::with_imm(buf, sizeof buf, x.patch.to);
@@ -394,18 +448,34 @@ bool check_hooked(const cap::Plan &p, const cap::Layout &l, uint64_t key, uint64
     }
     DWORD64 base = 0;
     PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(DWORD64(x.at), &base, nullptr);
+    uint64_t begin = f ? base + f->BeginAddress : 0, end = f ? base + f->EndAddress : 0;
     if (!f) {
-        std::snprintf(x.patch.error, sizeof x.patch.error, "is in no .pdata function");
-        return false;
+        for (const cap::LeafSpan &leaf : p.leaves) {
+            const uint64_t entry = swofty::api->resolve(leaf.entry), limit = entry + leaf.bytes.size();
+            if (!entry || x.at < entry || x.at + x.length > limit)
+                continue;
+            if (!swofty::mem::readable(uintptr_t(entry), leaf.bytes.size()) ||
+                std::memcmp(reinterpret_cast<const void *>(entry), leaf.bytes.data(), leaf.bytes.size()) != 0) {
+                std::snprintf(x.patch.error, sizeof x.patch.error, "does not match the declared leaf body");
+                return false;
+            }
+            begin = entry;
+            end = limit;
+            break;
+        }
+        if (!begin) {
+            std::snprintf(x.patch.error, sizeof x.patch.error, "is in no .pdata function or declared leaf body");
+            return false;
+        }
     }
-    uint64_t begin = base + f->BeginAddress, end = base + f->EndAddress;
     if (!swofty::mem::readable(uintptr_t(begin), size_t(end - begin))) {
         std::snprintf(x.patch.error, sizeof x.patch.error, "its function is not readable");
         return false;
     }
     x.begin = begin;
     x.end = end;
-    x.span = cap::hooked::span(reinterpret_cast<const uint8_t *>(begin), begin, end, x.at);
+    x.span = cap::hooked::span(reinterpret_cast<const uint8_t *>(begin), begin, end, x.at, cap::hooked::JUMP,
+                               widening(x.accessor.field));
     if (!x.span.ok) {
         std::snprintf(x.patch.error, sizeof x.patch.error, "%s", x.span.error);
         return false;
@@ -415,7 +485,38 @@ bool check_hooked(const cap::Plan &p, const cap::Layout &l, uint64_t key, uint64
         std::snprintf(x.patch.error, sizeof x.patch.error, "its span holds the binding %s", inside.c_str());
         return false;
     }
+    if (widening(x.accessor.field)) {
+        size_t avail = std::min<size_t>(cap::wide::run_bytes(x.span.length), size_t(end - x.at));
+        if (!swofty::mem::readable(uintptr_t(x.at), avail)) {
+            std::snprintf(x.patch.error, sizeof x.patch.error, "its span is not readable");
+            return false;
+        }
+        x.stub = cap::wide::run(reinterpret_cast<const uint8_t *>(x.at), avail, x.at, x.span.length, wides, slots);
+        if (!x.stub.ok) {
+            std::snprintf(x.patch.error, sizeof x.patch.error, "%s", x.stub.error);
+            return false;
+        }
+        x.encoded.original = x.stub.original;
+        if (x.stub.original > x.span.length) {
+            const uint64_t past = x.at + x.span.length, run_end = x.at + x.stub.original;
+            if (cap::hooked::lands(reinterpret_cast<const uint8_t *>(begin), begin, end, past, run_end)) {
+                std::snprintf(x.patch.error, sizeof x.patch.error, "a branch of its function lands in its run past the span");
+                return false;
+            }
+            std::string held = runtime::loader::bindings().resolved_inside(uintptr_t(past), uintptr_t(run_end));
+            if (!held.empty()) {
+                std::snprintf(x.patch.error, sizeof x.patch.error, "its run past the span holds the binding %s", held.c_str());
+                return false;
+            }
+        }
+    }
     return true;
+}
+
+// The bytes a hooked accessor takes from the game: its span, or its wide run when that goes on past the span.
+uint32_t hooked_extent(const Pending &x)
+{
+    return std::max<uint32_t>(x.span.length, widening(x.accessor.field) ? x.encoded.original : 0u);
 }
 
 // True when the instruction ending at `at` is a call.
@@ -441,6 +542,35 @@ uint64_t function_of(uint64_t at)
     return f ? base + f->BeginAddress : 0;
 }
 
+uint64_t handoff_return(const cap::ReadyHandoff &witness, uint64_t anchor)
+{
+    // The checked owner is allocated through the native allocator virtual slot +0x18.
+    constexpr uint8_t allocation[] = {0xff, 0x50, 0x18};
+    constexpr uint8_t near_call = 0xe8;
+    const bool inline_owner = !witness.constructor;
+    if (!anchor || !witness.allocator_call || anchor > UINT64_MAX - witness.allocator_call - sizeof(allocation) ||
+        (!inline_owner && (witness.constructor_call <= witness.allocator_call + sizeof(allocation) ||
+                           anchor > UINT64_MAX - witness.constructor_call - 5)))
+        return 0;
+    const uint64_t alloc_at = anchor + witness.allocator_call;
+    const uint64_t function = function_of(anchor);
+    if (!function || function_of(alloc_at) != function || !swofty::mem::readable(uintptr_t(alloc_at), sizeof(allocation)) ||
+        std::memcmp(reinterpret_cast<const void *>(alloc_at), allocation, sizeof(allocation)))
+        return 0;
+    if (inline_owner)
+        return alloc_at + sizeof(allocation);
+    const uint64_t ctor_at = anchor + witness.constructor_call;
+    if (function_of(ctor_at) != function || !swofty::mem::readable(uintptr_t(ctor_at), 5) ||
+        *reinterpret_cast<const uint8_t *>(ctor_at) != near_call)
+        return 0;
+    int32_t relative;
+    std::memcpy(&relative, reinterpret_cast<const void *>(ctor_at + 1), sizeof(relative));
+    const uint64_t constructor = swofty::api->resolve(witness.constructor);
+    if (!constructor || ctor_at + 5 + int64_t(relative) != constructor)
+        return 0;
+    return alloc_at + sizeof(allocation);
+}
+
 // Why a plan's ready site at `at` is refused (item 11 amendment 5): it must follow a call, in the function of the
 // owner's size site (the imm row that takes the grown size). Null when it is fine.
 const char *ready_site(const cap::Plan &p, const std::vector<Pending> &pending, uint64_t at)
@@ -451,7 +581,7 @@ const char *ready_site(const cap::Plan &p, const std::vector<Pending> &pending, 
             x.accessor.old_value == int64_t(p.owner.size) && x.accessor.value == cap::DERIVE)
             size_at = x.at;
     if (!size_at)
-        return "an extension plan needs its owner's size site among its accessors";
+        return "a ready hook needs its owner's size site among the accessors";
     if (!function_of(at) || function_of(at) != function_of(size_at))
         return "is not in the function of the owner's size site";
     if (!call_before(at))
@@ -460,7 +590,9 @@ const char *ready_site(const cap::Plan &p, const std::vector<Pending> &pending, 
 }
 
 // Creates x's inline hook disabled and fills its stub: the re-encoded instruction (or the extension stub), then a jump
-// into the trampoline past its copy of the site's instruction. Null on success, else why.
+// into the trampoline past its copy of the site's instruction, or, for a wide run that takes every byte the hook
+// writes, to the game's bytes past the run (the trampoline then never runs, so a jump it relocated does not matter).
+// Null on success, else why.
 const char *create_hooked(const Pending &x, uint8_t *stub, std::vector<safetyhook::InlineHook> &out)
 {
     auto made = safetyhook::InlineHook::create(reinterpret_cast<void *>(x.at), stub, safetyhook::InlineHook::StartDisabled);
@@ -468,10 +600,11 @@ const char *create_hooked(const Pending &x, uint8_t *stub, std::vector<safetyhoo
         return "the inline hook could not be created";
     const uint8_t *tramp = made->trampoline().data();
     const auto &orig = made->original_bytes();
-    if (!tramp || orig.size() < x.encoded.original || std::memcmp(tramp, orig.data(), x.encoded.original) != 0)
+    const bool past = widening(x.accessor.field) && x.encoded.original >= orig.size();
+    if (!tramp || (!past && (orig.size() < x.encoded.original || std::memcmp(tramp, orig.data(), x.encoded.original) != 0)))
         return "the trampoline does not start with the site's instruction";
-    uint64_t back = reinterpret_cast<uint64_t>(tramp) + x.encoded.original;
-    if (extension_stub(x.accessor.field)) {
+    uint64_t back = past ? x.at + x.encoded.original : reinterpret_cast<uint64_t>(tramp) + x.encoded.original;
+    if (built_stub(x.accessor.field)) {
         std::memcpy(stub, x.stub.bytes, x.stub.length);
         std::memcpy(stub + x.stub.back, &back, sizeof back);
     } else {
@@ -486,7 +619,7 @@ const char *create_hooked(const Pending &x, uint8_t *stub, std::vector<safetyhoo
 // A function-scoped accessor's instruction on the running build (lanes/COMMON.md "Shared mechanisms" item 7).
 cap::FnResolved fn_site(const cap::FnSite &f, runtime::build_proof::Build running)
 {
-    uint64_t function = swofty::api->resolve(f.function);
+    uint64_t function = cap::is_image(f) ? image_base() : swofty::api->resolve(f.function);
     const cap::FnAt *row = cap::fn_at(f, running);
     const uint8_t *code = nullptr;
     size_t available = 0;
@@ -526,7 +659,7 @@ const char *measure(std::vector<Pending> &pending, const std::vector<safetyhook:
             return buffer;
         }
         x.span = longer;
-        extents[i].span = longer.length;
+        extents[i].span = hooked_extent(x);
         grew = true;
     }
     if (!grew)
@@ -625,7 +758,7 @@ bool apply(const cap::Plan &p)
     }
     // An image owner's block keeps the owner's alignment mod 16, so each move keeps the alignment it has in the image.
     uint64_t base = 0, block = 0;
-    if (image) {
+    if (image && !p.moves.empty()) {
         base = allocate_near(l.size + 16);
         if (!base)
             return refuse(p, nullptr, "no free block within rip-relative reach of the image");
@@ -635,12 +768,21 @@ bool apply(const cap::Plan &p)
     uint64_t key = p.extensions.empty() ? 0 : step_key(state_count);
     strays[state_count] = 0;
     strays_logged[state_count].store(false);
+    std::vector<uint64_t> wides;
+    std::vector<cap::wide::Slot> slots;
+    for (const Pending &x : pending) {
+        if (widening(x.accessor.field))
+            wides.push_back(x.at);
+        if (x.accessor.field == cap::Field::wide_slot)
+            slots.push_back({x.at, int32_t(x.accessor.old_value), int32_t(x.accessor.value)});
+    }
     for (Pending &x : pending) {
         cap::Decoded d;
         decode_insn(x.at, d);
         w.site = x.at;
         x.patch = cap::patch(p, l, x.accessor, d, w);
-        if (x.patch.ok && x.patch.hooked && !check_hooked(p, l, key, &strays[state_count], x))
+        if (x.patch.ok && x.patch.hooked && !widening(x.accessor.field) &&
+            !check_hooked(p, l, key, &strays[state_count], x, wides, slots))
             x.patch.ok = false;
         if (!x.patch.ok) {
             if (base)
@@ -648,11 +790,43 @@ bool apply(const cap::Plan &p)
             return refuse(p, x.accessor.site, x.patch.error);
         }
     }
+    // A hooked wide accessor's stub widens every wide accessor its jump covers, so those leave the list: lowest site
+    // first, each hook taking the ones after it in its span.
+    std::vector<size_t> order;
+    for (size_t i = 0; i < pending.size(); i++)
+        if (widening(pending[i].accessor.field))
+            order.push_back(i);
+    std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return pending[a].at < pending[b].at; });
+    std::vector<bool> absorbed(pending.size(), false);
+    size_t runs = 0, in_runs = 0;
+    for (size_t k = 0; k < order.size(); k++) {
+        Pending &x = pending[order[k]];
+        if (absorbed[order[k]] || !x.patch.hooked)
+            continue;
+        if (!check_hooked(p, l, key, &strays[state_count], x, wides, slots)) {
+            if (base)
+                VirtualFree(reinterpret_cast<void *>(base), 0, MEM_RELEASE);
+            return refuse(p, x.accessor.site, x.patch.error);
+        }
+        runs++;
+        for (size_t j = k + 1; j < order.size() && pending[order[j]].at < x.at + x.encoded.original; j++) {
+            absorbed[order[j]] = true;
+            in_runs++;
+        }
+    }
+    if (in_runs) {
+        std::vector<Pending> kept;
+        kept.reserve(pending.size() - in_runs);
+        for (size_t i = 0; i < pending.size(); i++)
+            if (!absorbed[i])
+                kept.push_back(std::move(pending[i]));
+        pending = std::move(kept);
+    }
     size_t hooked = 0;
     std::vector<cap::hooked::Extent> extents(pending.size());
     for (size_t i = 0; i < pending.size(); i++) {
         hooked += pending[i].patch.hooked ? 1 : 0;
-        extents[i] = {pending[i].at, pending[i].length, pending[i].patch.hooked ? pending[i].span.length : 0u};
+        extents[i] = {pending[i].at, pending[i].length, pending[i].patch.hooked ? hooked_extent(pending[i]) : 0u};
     }
     size_t clash_hooked = 0, clash_other = 0;
     if (cap::hooked::clash(extents, clash_hooked, clash_other)) {
@@ -674,9 +848,15 @@ bool apply(const cap::Plan &p)
     cap::hooked::Extent ready_bytes = {};
     size_t slot = state_count;
     std::optional<safetyhook::MidHook> ready;
-    if (!p.extensions.empty()) {
+    if (cap::needs_ready(p)) {
         uint64_t at = p.ready ? swofty::api->resolve(p.ready) : 0;
-        const char *why = !p.ready ? "an extension plan needs a ready site" : !at ? "does not resolve" : nullptr;
+        const char *why = !p.ready ? "the plan needs a ready site" : !at ? "does not resolve" : nullptr;
+        if (!why && p.ready_handoff.allocator_call) {
+            at = handoff_return(p.ready_handoff, at);
+            if (!at)
+                why = p.ready_handoff.constructor ? "allocator and constructor handoff does not match the running build"
+                                                  : "allocator handoff does not match the running build";
+        }
         if (!why)
             why = ready_site(p, pending, at);
         if (!why) {
@@ -820,6 +1000,8 @@ bool apply(const cap::Plan &p)
     } ops{pending, made, hook_of, p, l, owner, block, instance, image, threads, ready};
     finishing().plan = &p;
     finishing().extents = extents;
+    finishing().layout = l;
+    finishing().strays = &strays[slot];
     if (ready_bytes.length)
         finishing().extents.push_back(ready_bytes);
     cap::Committed done = cap::commit(ops, std::span<const bool>(kinds.get(), pending.size()));
@@ -911,6 +1093,14 @@ bool apply(const cap::Plan &p)
     }
     states[state_count++] = {&p, l, block};
     claim();
+    if (cap::code_only(p)) {
+        size_t wide = counts[size_t(cap::Field::wide)] + counts[size_t(cap::Field::wide_slot)];
+        swofty::log("[cap] %s: applied: code only, %zu accessors (%zu wide: %zu in place, %zu hooked runs widening %zu more, "
+                    "%zu moved frame locals; %zu imm, %zu disp), %zu threads held",
+                    p.name, written, wide, wide - runs, runs, in_runs, slots.size(), counts[size_t(cap::Field::imm)],
+                    counts[size_t(cap::Field::disp)], threads);
+        return true;
+    }
     unsigned long long where = block;
     const char *what = image ? "block" : "owner";
     uint32_t was = image ? 0 : p.owner.size;
@@ -926,6 +1116,53 @@ bool apply(const cap::Plan &p)
     }
     return true;
 }
+
+#include "core/capacity/exact_attach.inc"
+#include "core/capacity/placement_attach.inc"
+#include "core/capacity/overtake_stats_attach.inc"
+#include "core/capacity/ers_use_clamp_attach.inc"
+#include "core/capacity/ruleset_entries_attach.inc"
+#include "core/capacity/session_bounds_attach.inc"
+#include "core/capacity/steering_wheel_clamp_attach.inc"
+#include "core/capacity/ghost_lists_attach.inc"
+#include "core/capacity/ghost_list_clamp_attach.inc"
+#include "core/capacity/failure_weights_attach.inc"
+#include "core/capacity/grid_order_attach.inc"
+#include "core/capacity/team_list_attach.inc"
+#include "core/capacity/yellow_list_attach.inc"
+#include "core/capacity/yellow_reasons_attach.inc"
+#include "core/capacity/marshal_zone_clamp_attach.inc"
+#include "core/capacity/broadcast_rundown_clamp_attach.inc"
+#include "core/capacity/misconduct_pairs_clamp_attach.inc"
+#include "core/capacity/pit_entering_clamp_attach.inc"
+#include "core/capacity/pit_follow_clamp_attach.inc"
+#include "core/capacity/car_physics_slot_clamp_attach.inc"
+#include "core/capacity/session_flag_slots_clamp_attach.inc"
+#include "core/capacity/param_studio_slots_attach.inc"
+#include "core/capacity/param_studio_slot_clamp_attach.inc"
+#include "core/capacity/track_info_cars_clamp_attach.inc"
+#include "core/capacity/track_surface_cars_clamp_attach.inc"
+#include "core/capacity/skidmark_records_clamp_attach.inc"
+#include "core/capacity/tyre_damage_nodes_guard_attach.inc"
+#include "core/capacity/particle_cars_clamp_attach.inc"
+#include "core/capacity/smallblock_fallback_attach.inc"
+#include "core/capacity/car_distance_buffer_attach.inc"
+#include "core/capacity/audio_car_distances_attach.inc"
+#include "core/capacity/difficulty_car_table_attach.inc"
+#include "core/capacity/strategy_replay_bound_attach.inc"
+#include "core/capacity/replay_chunks_attach.inc"
+#include "core/capacity/result_rows_attach.inc"
+#include "core/capacity/minimap_markers_attach.inc"
+#include "core/capacity/broadcast_rundown_cards_attach.inc"
+#include "core/capacity/auto_reset_clamp_attach.inc"
+#include "core/capacity/renderer_car_slots_attach.inc"
+#include "core/capacity/virtual_entrant_pit_attach.inc"
+#include "core/capacity/netresult_bound_attach.inc"
+#include "core/capacity/garage_crew_slots_clamp_attach.inc"
+#include "core/capacity/standing_grid_setup_attach.inc"
+#include "core/capacity/rule_black_flag_masks_attach.inc"
+#include "core/capacity/helper_property_masks_attach.inc"
+#include "core/capacity/telemetry_classification_clamp_attach.inc"
 
 void apply_all()
 {
@@ -959,6 +1196,51 @@ void apply_all()
         ok[i] = apply(*list[i]);
         done += ok[i];
     }
+    placement_attach::install();
+    overtake_stats_attach::install();
+    ers_use_clamp_attach::install();
+    ruleset_entries_attach::install();
+    session_bounds_attach::install();
+    steering_wheel_clamp_attach::install();
+    ghost_lists_attach::install();
+    ghost_list_clamp_attach::install();
+    failure_weights_attach::install();
+    grid_order_attach::install();
+    team_list_attach::install();
+    yellow_list_attach::install();
+    yellow_reasons_attach::install();
+    marshal_zone_clamp_attach::install();
+    broadcast_rundown_clamp_attach::install();
+    misconduct_pairs_clamp_attach::install();
+    pit_entering_clamp_attach::install();
+    pit_follow_clamp_attach::install();
+    car_physics_slot_clamp_attach::install();
+    session_flag_slots_clamp_attach::install();
+    param_studio_slots_attach::install();
+    param_studio_slot_clamp_attach::install();
+    track_info_cars_clamp_attach::install();
+    track_surface_cars_clamp_attach::install();
+    skidmark_records_clamp_attach::install();
+    tyre_damage_nodes_guard_attach::install();
+    particle_cars_clamp_attach::install();
+    smallblock_fallback_attach::install();
+    car_distance_buffer_attach::install();
+    audio_car_distances_attach::install();
+    difficulty_car_table_attach::install();
+    strategy_replay_bound_attach::install();
+    replay_chunks_attach::install();
+    result_rows_attach::install();
+    minimap_markers_attach::install();
+    broadcast_rundown_cards_attach::install();
+    auto_reset_clamp_attach::install();
+    renderer_car_slots_attach::install();
+    virtual_entrant_pit_attach::install();
+    netresult_bound_attach::install();
+    garage_crew_slots_clamp_attach::install();
+    standing_grid_setup_attach::install();
+    rule_black_flag_masks_attach::install();
+    helper_property_masks_attach::install();
+    telemetry_classification_clamp_attach::install();
     swofty::log("[cap] vehicle capacity %u: %zu of %zu relocation plans applied", cap::VEHICLES, done, list.size());
 }
 
@@ -966,7 +1248,53 @@ void apply_all()
 
 namespace swofty_core::capacity {
 
+void placement_close_registration() { placement_attach::registration_open.store(0, std::memory_order_release); }
+
+bool placement_requested() { return placement_attach::permitted(); }
+
+bool placement_grown(uintptr_t placement)
+{
+    return placement != 0 && placement_attach::attached.load(std::memory_order_acquire) &&
+           placement == placement_attach::owner() && swofty::mem::readable(placement, placement::EXPANDED_SIZE);
+}
+
+const char *placement_admit(std::string_view mode, std::string_view list, std::string_view track, size_t entrants,
+                            bool formation_disabled)
+{
+    using namespace placement_attach;
+    if (!attached.load(std::memory_order_acquire))
+        return "the exact Steam placement transaction is unavailable";
+    gp::FixtureScope scope{mode, entrants, true, formation_disabled, true};
+    if (!gp::fixture_scope(scope))
+        return "a grid past 32 cars requires a single-player Grand Prix of 33 to 64 entrants with Formation Lap off";
+    constexpr const char *required[] = {"vehicle table", "vehicle system", "vehicle helper prototype",
+                                        "pit crew",      "pit system",     "pit manager"};
+    for (const char *need : required) {
+        auto live = std::span(states, state_count);
+        if (std::none_of(live.begin(), live.end(), [&](const State &s) { return !std::strcmp(s.plan->name, need); })) {
+            swofty::log("[cap] GT3 placement admission refused: plan %s is unavailable", need);
+            return "the native vehicle and pit capacity prerequisites have not all applied";
+        }
+    }
+    if (!overtake_stats_attach::live.load(std::memory_order_acquire))
+        return "the offline overtake bounds guard has not applied";
+    const uintptr_t placement = owner();
+    if (!swofty::mem::readable(placement, gp::EXPANDED_SIZE))
+        return "the enlarged placement owner is unavailable";
+    std::lock_guard<std::mutex> lock(scope_lock);
+    const auto entries = requests(placement);
+    if (std::any_of(entries.begin(), entries.end(), [](uintptr_t p) { return p != 0; }))
+        return "an earlier placement world still holds high-slot requests";
+    admitted = gp::FixtureSession::admit(scope, placement, ++generation);
+    registration_open.store(1, std::memory_order_release);
+    swofty::log("[cap] GT3 placement admitted: %zu racers of %.*s at %.*s in world generation %llu", entrants, int(list.size()),
+                list.data(), int(track.size()), track.data(), (unsigned long long)generation);
+    return nullptr;
+}
+
 bool applied(const Plan &p) { return state_of(p) != nullptr; }
+
+FnResolved running_fn_site(const FnSite &f) { return fn_site(f, runtime::running_build()); }
 
 bool claim_hook(const Plan &p, const char *site, uint64_t at, uint64_t length)
 {
@@ -989,6 +1317,80 @@ bool claim_hook(const Plan &p, const char *site, uint64_t at, uint64_t length)
     }
     f.hooks.add(p.name, site, e);
     return true;
+}
+
+bool in_finish(const Plan &p) { return finishing().plan == &p; }
+
+bool finishing_extension(const Plan &p, size_t x, int64_t &gap, uint64_t *&stray)
+{
+    const Finishing &f = finishing();
+    if (f.plan != &p || x >= p.extensions.size())
+        return false;
+    gap = f.layout.ext[x].gap;
+    stray = f.strays;
+    return true;
+}
+
+bool applied_extension(const Plan &p, size_t x, int64_t &gap, uint64_t *&stray)
+{
+    if (finishing_extension(p, x, gap, stray))
+        return true;
+    const State *s = state_of(p);
+    if (!s || x >= p.extensions.size())
+        return false;
+    gap = s->layout.ext[x].gap;
+    stray = &strays[size_t(s - states)];
+    return true;
+}
+
+bool finishing_layout(const Plan &p, Layout &layout)
+{
+    const Finishing &f = finishing();
+    if (f.plan != &p)
+        return false;
+    layout = f.layout;
+    return true;
+}
+
+uint64_t near_image(uint64_t size) { return allocate_near(size); }
+
+uint64_t game_image() { return image_base(); }
+
+bool retarget_jumps(const Plan &p, std::span<const Retarget> jumps)
+{
+    for (const Retarget &j : jumps) {
+        int64_t d = int64_t(j.to) - int64_t(j.at + 5);
+        if (!swofty::mem::readable(uintptr_t(j.at), 5) || *reinterpret_cast<const uint8_t *>(j.at) != 0xe9 || d < INT32_MIN ||
+            d > INT32_MAX) {
+            swofty::log("[cap] %s: %s at 0x%llx: not a jmp rel32 that reaches 0x%llx", p.name, j.site, (unsigned long long)j.at,
+                        (unsigned long long)j.to);
+            return false;
+        }
+        if (!claim_hook(p, j.site, j.at, 5))
+            return false;
+    }
+    std::vector<uint32_t> old(jumps.size());
+    if (!freeze()) {
+        thaw();
+        swofty::log("[cap] %s: a game thread could not be held to retarget its jumps", p.name);
+        return false;
+    }
+    size_t done = 0;
+    for (; done < jumps.size(); done++) {
+        const Retarget &j = jumps[done];
+        std::memcpy(&old[done], reinterpret_cast<const void *>(j.at + 1), sizeof old[done]);
+        uint32_t rel = uint32_t(int32_t(int64_t(j.to) - int64_t(j.at + 5)));
+        if (!write_code(j.at + 1, rel, sizeof rel))
+            break;
+    }
+    bool ok = done == jumps.size();
+    for (size_t i = done; !ok && i-- > 0;)
+        (void)write_code(jumps[i].at + 1, old[i], sizeof old[i]);
+    thaw();
+    if (!ok)
+        swofty::log("[cap] %s: %s at 0x%llx: its jump could not be written; every jump undone", p.name, jumps[done].site,
+                    (unsigned long long)jumps[done].at);
+    return ok;
 }
 
 bool decode(uint64_t at, Decoded &d) { return decode_insn(at, d); }

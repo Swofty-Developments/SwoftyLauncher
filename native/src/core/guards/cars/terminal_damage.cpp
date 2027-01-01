@@ -1,4 +1,5 @@
 #include "core/capacity/plans_terminal_damage.hpp"
+#include "core/capacity/plans_vehicle_helper.hpp"
 #include "core/capacity/relocate.hpp"
 #include "core/capacity/vehicle_table.hpp"
 #include "core/guards/cars/terminal_damage_logic.hpp"
@@ -37,8 +38,9 @@
 //
 // Its part, site_Car_TerminalDamage_MessageCheck (F1_25.exe+0x2f167d1 on the KB build), is the shr rdx, 4; cmp edx, ecx
 // in Car_TerminalDamage_UpdateVehicle that posts MessageVehicleTerminallyDamaged for the record's vehicle (ecx) only
-// when it is under the entry count (edx). The subscribers index tables of the game's 27 vehicles with no bound, so for
-// a vehicle past them the part sets rdx to 0 and the message is not posted (logged once per car).
+// when it is under the entry count (edx). The safety car logic graph's subscriber indexes the VehicleHelperSystem cache
+// of the game's 27 vehicles with no bound, so for a vehicle past them the part sets rdx to 0 and the message is not
+// posted (logged once per car), unless the helper capacity plan runs that subscriber as a port onto its extension.
 //
 // Two more parts port `.data1` readers of the records (lanes/COMMON.md item 11, "Terminal damage ports"), each a wrap on
 // its `.xtls` thunk that runs the game's body for every car, as that body never reads past the game's count. For a car
@@ -182,6 +184,13 @@ void message_check(SwoftyContext *c)
     uint8_t vehicle = uint8_t(c->rcx);
     if (td::posts_message(vehicle))
         return;
+    if (td::posts_message(vehicle, cap::vehicle_helper::safety_car_ported())) {
+        if (!unposted[vehicle].exchange(true))
+            swofty::log("[damage] terminal damage: vehicle %u is terminally damaged and its message is posted, as the "
+                        "safety car handler runs as a port onto the helper's cache extension (logged once per car)",
+                        unsigned(vehicle));
+        return;
+    }
     c->rdx = 0;
     if (!unposted[vehicle].exchange(true))
         swofty::log("[damage] terminal damage: vehicle %u is terminally damaged and its message is not posted, as the "

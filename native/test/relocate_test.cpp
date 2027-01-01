@@ -182,6 +182,143 @@ static void after_tests()
            "an unknown name is refused");
 }
 
+static void grow_tail_tests()
+{
+    static constexpr cap::Accessor SIZE[] = {{"site_size", cap::Field::imm, 0x118}};
+    cap::Plan tail{
+        .name = "helper channel",
+        .owner = cap::Owner::heap("site_size", 0x118, 0x240),
+        .moves = {},
+        .accessors = SIZE,
+    };
+    expect(!cap::layout(tail).ok, "growing a trailing array requires an allocator-ready site");
+    tail.ready = "site_ready";
+    const cap::Layout l = cap::layout(tail);
+    expect(cap::needs_ready(tail) && l.ok && l.size == 0x240, "a trailing array grows without moving its stock slots");
+
+    static constexpr cap::Accessor SIDES_SIZE[] = {{"site_sides_size", cap::Field::imm, 0xf0}};
+    const cap::Plan sides{
+        .name = "ai overtake sides",
+        .owner = cap::Owner::heap("site_sides_size", 0xf0, 0x84 + cap::VEHICLES * 4),
+        .moves = {},
+        .accessors = SIDES_SIZE,
+        .ready = "site_sides_ready",
+    };
+    const cap::Layout s = cap::layout(sides);
+    expect(cap::grows_tail(sides) && s.ok && s.size == 0x190,
+           "a u32[27] that ends the 0xf0-byte overtake test grows in place to VEHICLES slots, the owner to 0x190");
+}
+
+// The AiManager's vehicle masks (Steam 1.0.145 Ai_Manager_Update): `mov r8d, [rsi+0x88]` (44 8b 86 88 00 00 00) widens
+// in place by its REX byte, `and [rsi+0x98], edx` (21 96 98 00 00 00) has none and takes a hook.
+static void wide_tests()
+{
+    static constexpr cap::Accessor MASKS[] = {
+        {"site_load", cap::Field::wide, 32},
+        {"site_and", cap::Field::wide, 32},
+        {"site_ctor_width", cap::Field::imm, 0x20, 0},
+    };
+    const cap::Plan masks{.name = "ai masks", .owner = cap::Owner::heap("site_size", 0xf8), .moves = {}, .accessors = MASKS};
+    expect(cap::code_only(masks), "a plan of wide accessors and fixed immediates changes code only");
+    cap::Layout l = cap::layout(masks);
+    expect(l.ok && l.size == 0xf8, "a code-only plan lays out with its owner's stock size");
+    expect(!cap::needs_ready(masks), "a code-only plan needs no ready hook");
+
+    static constexpr cap::Accessor DERIVED[] = {{"site_load", cap::Field::wide, 32}, {"site_size", cap::Field::imm, 0xf8}};
+    const cap::Plan derived{.name = "derived", .owner = cap::Owner::heap("site_size", 0xf8), .moves = {}, .accessors = DERIVED};
+    expect(!cap::code_only(derived) && !cap::layout(derived).ok, "an accessor that derives its value needs a move");
+
+    cap::Decoded load;
+    load.length = 7;
+    load.disp_size = 4;
+    load.disp_offset = 3;
+    load.disp = 0x88;
+    load.operand_width = 32;
+    load.widens_in_place = true;
+    load.rex_offset = 0;
+    load.rex_wide = 0x4c;
+    const cap::Where w{0x140605562, 0x140000000, 0, 0};
+    cap::Patch p = cap::patch(masks, l, MASKS[0], load, w);
+    expect(p.ok && !p.hooked && p.offset == 0 && p.size == 1 && p.bytes == 0x4c && p.from == 32 && p.to == 64,
+           "a wide accessor with a REX prefix writes its REX byte with W set");
+    cap::Decoded and_mem = load;
+    and_mem.length = 6;
+    and_mem.disp_offset = 2;
+    and_mem.disp = 0x98;
+    and_mem.widens_in_place = false;
+    p = cap::patch(masks, l, MASKS[1], and_mem, w);
+    expect(p.ok && p.hooked && p.size == 0, "a wide accessor without a REX prefix is hooked");
+    cap::Decoded rip = and_mem;
+    rip.rip_relative = true;
+    p = cap::patch(masks, l, MASKS[1], rip, w);
+    expect(!p.ok && std::strstr(p.error, "rip-relative"), "a rip-relative one that cannot widen in place is refused");
+    rip.widens_in_place = true;
+    rip.rex_wide = 0x48;
+    p = cap::patch(masks, l, MASKS[1], rip, w);
+    expect(p.ok && !p.hooked, "a rip-relative one widens in place when it has a REX prefix");
+    cap::Decoded wide64 = load;
+    wide64.operand_width = 64;
+    p = cap::patch(masks, l, MASKS[0], wide64, w);
+    expect(p.ok && p.hooked && p.size == 0, "a 64-bit operation is hooked: its run copies it as it is");
+    cap::Decoded wide16 = load;
+    wide16.operand_width = 16;
+    p = cap::patch(masks, l, MASKS[0], wide16, w);
+    expect(!p.ok && std::strstr(p.error, "32-bit"), "a 16-bit operation is not a wide accessor");
+    p = cap::patch(masks, l, {"site_load", cap::Field::wide, 64}, load, w);
+    expect(!p.ok && std::strstr(p.error, "old value 32"), "a wide accessor names old value 32");
+    p = cap::patch(masks, l, MASKS[2], imm(0x20, 4, 32), w);
+    expect(p.ok && p.bytes == 0 && p.size == 4, "a code-only plan's fixed immediate is written in place");
+
+    // HumanAttemptingDivebomb Evaluate's `or [rsp+0x14], r12d` (44 09 64 24 14): its local moves to [rsp+0x0].
+    static constexpr cap::Accessor LOCALS[] = {{"site_or_local", cap::Field::wide_slot, 0x14, 0x0},
+                                               {"site_load", cap::Field::wide, 32}};
+    const cap::Plan locals{.name = "divebomb", .owner = cap::Owner::heap("site_size", 0x80), .moves = {}, .accessors = LOCALS};
+    expect(cap::code_only(locals), "a plan of wide accessors and moved frame locals changes code only");
+    cap::Decoded local = load;
+    local.length = 5;
+    local.disp_size = 1;
+    local.disp_offset = 4;
+    local.disp = 0x14;
+    p = cap::patch(locals, l, LOCALS[0], local, w);
+    expect(p.ok && p.hooked && p.size == 0 && p.from == 0x14 && p.to == 0,
+           "a moved frame local is hooked even when its REX byte could widen it in place");
+    local.disp = 0x18;
+    p = cap::patch(locals, l, LOCALS[0], local, w);
+    expect(!p.ok && std::strstr(p.error, "rsp+0x14"), "a moved local whose displacement is not its old offset is refused");
+    local.disp = 0x14;
+    local.operand_width = 64;
+    p = cap::patch(locals, l, LOCALS[0], local, w);
+    expect(!p.ok && std::strstr(p.error, "32-bit"), "a moved local's instruction is a 32-bit one");
+    p = cap::patch(locals, l, {"site_or_local", cap::Field::wide_slot, 0x14}, load, w);
+    expect(!p.ok && std::strstr(p.error, "new offsets"), "a moved local names its new offset");
+}
+
+static void ready_zero_tests()
+{
+    constexpr cap::Move TAIL[] = {{.from = 0x178, .to = 0x410, .size = 0x410 - 0x178}};
+    cap::Plan helper = plan("helper cache", cap::Owner::heap("site_size", 0x7b8), TAIL);
+    expect(!cap::needs_ready(helper), "a move-only plan leaves its allocator unhooked");
+
+    helper.ready_zero = {0x178, 0xa0 + cap::VEHICLES * 8};
+    expect(!cap::layout(helper).ok, "reusing vacated bytes requires an allocator-ready site");
+
+    helper.ready = "site_ready";
+    const cap::Layout grown = cap::layout(helper);
+    // The moved tail starts after the aligned owner and keeps the old offset's alignment.
+    expect(cap::needs_ready(helper) && grown.ok && grown.offset[0] == 0x7c8 && grown.size == 0xa60,
+           "a move-only plan can zero the reused heap bytes without moving the existing cache");
+
+    helper.ready_zero.from--;
+    expect(!cap::layout(helper).ok, "the ready hook cannot clear a byte still used by the stock owner");
+
+    helper.ready_zero = {0x178, 0x411};
+    expect(!cap::layout(helper).ok, "the ready zero range cannot extend outside its vacated tail");
+
+    helper.ready_zero = {0x178, 0x2a0};
+    helper.owner = cap::Owner::image("g_helper", 0x7b8);
+    expect(!cap::layout(helper).ok, "an image owner has no allocator-ready hook");
+}
+
 int main()
 {
     cap::Layout l = cap::layout(HEAP);
@@ -214,6 +351,13 @@ int main()
     expect(!p.ok && std::strstr(p.error, "in no move"), "a disp8 outside every move needs a value");
     p = cap::patch(HEAP, l, {"site_pit", cap::Field::disp8, 0x68, 0x2b0}, small, w);
     expect(p.ok && p.hooked && p.size == 0 && p.from == 0x68 && p.to == 0x2b0, "a disp8 with a given value is hooked");
+    cap::Accessor framed{"site_framed", cap::Field::disp, 0x140};
+    framed.frame = 0x40;
+    p = cap::patch(HEAP, l, framed, disp32(0x140), w);
+    expect(p.ok && p.bytes == 0x2b0 - 0x40, "a displacement from an embedded object follows its owner offset's move");
+    framed.old_value = 0x260;
+    p = cap::patch(HEAP, l, framed, disp32(0x260), w);
+    expect(!p.ok && std::strstr(p.error, "in no move"), "a framed displacement is read from the embedded object");
     cap::Layout tl = cap::layout(TRACK);
     cap::Decoded store50 = disp32(0x50);
     store50.disp_size = 1;
@@ -282,6 +426,9 @@ int main()
 
     commit_tests();
     after_tests();
+    ready_zero_tests();
+    grow_tail_tests();
+    wide_tests();
 
     if (failed) {
         std::printf("%d failed\n", failed);

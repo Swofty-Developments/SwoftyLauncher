@@ -1,0 +1,98 @@
+{
+ "schema": 1,
+ "name": "Game_PerCarValueBucket_PostChangeMessage",
+ "table": "functions",
+ "author": "exit-ai",
+ "row": {
+  "addr": "0x142f5cb30",
+  "level": "L2",
+  "subsystem": "game",
+  "proto": "void Game_PerCarValueBucket_PostChangeMessage(void *self, uint8_t vehicle_id)",
+  "evidence": "decomp:re/decomp/142f5cb30.c;xref:0x1592f09fc",
+  "notes": "For car index param_2 finds the car (cache [[this+0x20]+0xa0], else scan +0x88..0x90), reads float [[[car+0x118]+0x18]+0x58+0x540]+0x100, buckets previous and new value (<=0.05:3, <=0.08:2, <=0.1:1, else 0) and on bucket change posts a 0x18-byte message (vtable 0x145801c40, id|new<<8|old<<16, float session time) to the bus queue [_DAT_14618b3b8+8] under its critical section, then signals Ne_Event_Set. Old name Game_Unk_142f5cb30."
+ },
+ "signature": {
+  "id": "game.per_car_value_bucket_post_change_message",
+  "section": ".xtls",
+  "pattern": "41 56 56 57 55 53 48 83 EC 40 C5 F8 29 74 24 30 0F B6 FA 80 FA FF 0F 84 93 00 00 00 48 8B 41 20",
+  "match": "0x142f5cb30",
+  "anchor": "0x0",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x142f5cb30",
+  "kind": "func_start",
+  "names": [
+   "Game_PerCarValueBucket_PostChangeMessage"
+  ],
+  "verified": [
+   {
+    "build": "46009bd31f49d93a",
+    "date": "2026-12-11",
+    "by": "exit-ai",
+    "how": "static"
+   },
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-11",
+    "by": "exit-ai",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/capacity/plans_vehicle_helper.cpp"
+  ]
+ },
+ "verify": [
+  {
+   "date": "2026-12-08",
+   "verifier": "engine-re-blind",
+   "kind": "func",
+   "item": "Game_PerCarValueBucket_PostChangeMessage",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/142f5cb30.c",
+   "notes": "V24307 Reads a per-car float, buckets it by thresholds 0.05/0.08/0.1 into 0..3, stores new value and, if bucket changed, posts a queued message with car id, old/new bucket and time; matches PostChangeMessage."
+  }
+ ],
+ "proofs": [
+  {
+   "by": "exit-ai",
+   "date": "2026-12-11",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x142f5f0c0",
+    "target": "0x142f5f0c0"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "6562ec0009d3f053a48981360b664ff8e67ca694caf75688db304cc8d058f66d"
+  },
+  {
+   "by": "exit-ai",
+   "date": "2026-12-11",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x142f5cb30",
+    "target": "0x142f5cb30"
+   },
+   "sigcheck": "passed",
+   "digest": "af25b5aee0254d22921a26726adac02644dece715c3d814fe2a3595037711d8a"
+  }
+ ]
+}

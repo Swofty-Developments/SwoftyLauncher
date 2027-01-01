@@ -6,11 +6,18 @@
 #include "core/apply/content/appliers.hpp"
 #include "core/apply/moments.hpp"
 #include "core/apply/scheduler.hpp"
+#include "core/apply/tracks/box.hpp"
 #include "core/boxes/box_grid.hpp"
 #include "core/boxes/box_grid_logic.hpp"
 #include "core/boxes/box_options.hpp"
 #include "core/boxes/options_store.hpp"
 #include "core/boxes/tt_loaded_logic.hpp"
+#include "core/capacity/placement_requests.hpp"
+#include "core/capacity/relocate.hpp"
+#include "core/guards/garage/garage_slots_logic.hpp"
+#include "core/registry/store.hpp"
+#include "core/registry/table.hpp"
+#include "core/testing/direct_start_tt.hpp"
 #include "core/guards/guard.hpp"
 #include "core/guards/session/option_condition_logic.hpp"
 #include "core/guards/session/replay_grid_logic.hpp"
@@ -24,6 +31,9 @@
 namespace era_picker {
 
 namespace {
+
+namespace placement = swofty_core::capacity::placement;
+namespace content = swofty_core::apply::content;
 
 void note_list(const std::string &name)
 {
@@ -223,21 +233,39 @@ std::string other_mode_list(uintptr_t ctx, std::string &what)
     return n ? std::string(n) : std::string();
 }
 
+bool uses_capacity_world(const std::string &list)
+{
+    return !list.empty() && content::seats_for_box(list) > placement::STOCK_SLOTS &&
+           placement::capacity_world(content::world_name_for_box(list));
+}
+
+void refuse_capacity_list(const std::string &list)
+{
+    if (uses_capacity_world(list))
+        stop_session_load("a box past 32 cars is restricted to the normal Grand Prix menu");
+}
+
 std::string grand_prix_load(uintptr_t ctx, std::string &what, bool room_set)
 {
     swofty_core::apply::moments::grand_prix_track_check();
     auto [game_mode, track] = swofty_core::apply::moments::session_mode_track();
     std::string mode = swofty_core::apply::facts::box_mode(game_mode, room_set);
-    if (mode == "driver_career") {
-        driver_career_load(ctx, game_mode == "online_career");
-        return {};
+    if (mode != "grand_prix") {
+        std::string selected = other_mode_list(ctx, what);
+        refuse_capacity_list(selected);
+        if (mode == "driver_career") {
+            driver_career_load(ctx, game_mode == "online_career");
+            refuse_capacity_list(other_mode_list(ctx, what));
+        }
+        return runtime::tt_loaded::follows_list(mode) ? selected : std::string();
     }
-    if (mode != "grand_prix")
-        return runtime::tt_loaded::follows_list(mode) ? other_mode_list(ctx, what) : std::string();
+    const bool fixture_installed = uses_capacity_world(std::string(placement::FIXTURE_LIST));
     std::string track_why = logic::track_missing(swofty_core::apply::tracks::base(), track);
     uintptr_t holder = 0, setup = 0, entrant_setup = 0, list = 0, begin = 0, end = 0, gsm = 0, gsm_holder = 0, gsm_name = 0;
     if (!mem::read(ctx + MODE_SETUP, holder) || !holder || !mem::read(holder + SETUP_MODES, setup) || !setup ||
         !mem::read(setup + SELECTED_LIST, list)) {
+        if (fixture_installed)
+            stop_session_load("the installed box past 32 cars requires verifiable Grand Prix setup metadata");
         if (!track_why.empty())
             stop_session_load(logic::continue_stop(track_why, {}, false));
         return {};
@@ -288,6 +316,37 @@ std::string grand_prix_load(uintptr_t ctx, std::string &what, bool room_set)
     if (chosen.empty() && list)
         if (const char *n = name_of(reinterpret_cast<void *>(list), LIST_NAME))
             chosen = n;
+    if (fixture_installed && chosen.empty())
+        stop_session_load("the installed box past 32 cars requires a verifiable Grand Prix entrant list");
+    const bool capacity_world = uses_capacity_world(chosen);
+    if (capacity_world || chosen == placement::FIXTURE_LIST || swofty_core::capacity::placement_requested()) {
+        const bool known_list = mem::read(setup + SELECTED_LIST, list) && list;
+        const int64_t entrants = known_list ? list_cars(reinterpret_cast<void *>(list)).cars : -1;
+        if (capacity_world || entrants > int64_t(placement::STOCK_SLOTS)) {
+            if (!capacity_world || entrants <= int64_t(placement::STOCK_SLOTS) ||
+                entrants > int64_t(swofty_core::capacity::VEHICLES))
+                stop_session_load("a Grand Prix past 32 cars requires a box that owns a world "
+                                  "and 33 to 64 verified entrants");
+            const auto package = swofty_core::apply::scheduler().find_package(chosen);
+            const auto box = swofty_core::apply::tracks::box_info(swofty_core::registry::store(), package, chosen);
+            const auto *base_track = swofty_core::apply::tracks::base().by_id(track);
+            const std::string track_code = base_track ? base_track->code : logic::track_code_of(track);
+            if (!box.world_checked || !placement::capacity_world(box.own_world) ||
+                !placement::capacity_archive_ready(track_code, box.world_tracks)) {
+                std::string tracks;
+                for (const auto &t : box.world_tracks)
+                    tracks += (tracks.empty() ? "" : ",") + t;
+                stop_session_load("a Grand Prix past 32 cars requires its box's world installed for this track, "
+                                  "with box-owned worlds enabled (package '" +
+                                  package + "', season '" + box.season + "', world '" + box.own_world + "' " +
+                                  (box.world_checked ? "checked" : "unchecked") + " on tracks [" + tracks + "], session track '" +
+                                  track + "')");
+            }
+            if (const char *why = swofty_core::capacity::placement_admit(mode, chosen, track, size_t(entrants),
+                                                                         runtime::box_formation_disabled()))
+                stop_session_load(why);
+        }
+    }
     return chosen;
 }
 
@@ -733,6 +792,34 @@ void follow_loaded_list(const LoadSeen &seen)
         swofty_core::apply::moments::box_picked(f.box.c_str(), reinterpret_cast<const void *>(seen.ctx));
 }
 
+void arm_gt3_time_trial_garage(const LoadSeen &seen)
+{
+    namespace trk = swofty_core::apply::tracks;
+    namespace tt = runtime::direct_start::tt;
+    constexpr const char *package = "swofty.gt3/gt3_tt";
+    if (!seen.time_trial || seen.pressed != seen.list || swofty_core::apply::scheduler().find_package(seen.list) != package)
+        return;
+    auto &store = swofty_core::registry::store();
+    auto record = store.get("content.package", package);
+    if (record.status != swofty_core::registry::Status::ok || !record.value["world"]["auto_enable"].as_bool())
+        return;
+    std::string track = runtime::track_select_time_trial();
+    if (track.empty())
+        track = tt::session_track();
+    auto box = trk::box_info(store, package, seen.list);
+    if (box.own_world != "gt3" || !box.world_checked || !trk::facts_has(box.world_tracks, track))
+        return;
+    uint32_t team = 0, vehicle = 0;
+    std::string why;
+    if (tt::frontend_garage_pair(seen.list, team, vehicle, why)) {
+        runtime::garage_slots::set_time_trial_player(team, vehicle);
+        swofty::log("[garage] Time Trial %s at %s: selected team %08x, vehicle %08x", seen.list.c_str(), track.c_str(), team,
+                    vehicle);
+    } else if (!why.empty()) {
+        swofty::log("[garage] Time Trial %s: could not resolve the selected car (%s)", seen.list.c_str(), why.c_str());
+    }
+}
+
 // The line that shows an online career's session load ran as a Driver Career's (its room's addon set is known), with the
 // list the session loads.
 void room_career_line(uintptr_t ctx, bool room_set)
@@ -754,8 +841,11 @@ void session_load_held(LoadSeen &seen)
     put_back();
     uintptr_t slot = swofty::api ? swofty::api->resolve("g_Game_Manager") : 0, mgr = 0, ctx = 0, setup = 0;
     if (!slot || !mem::read(slot, mgr) || !mgr || !mem::read(mgr + offsetof(swofty::game::GameManager, mode_context), ctx) ||
-        !ctx)
+        !ctx) {
+        if (uses_capacity_world(std::string(placement::FIXTURE_LIST)))
+            stop_session_load("the installed box past 32 cars requires verifiable Game Mode Context metadata");
         return;
+    }
     seen.setup_mode = note_setup_mode(ctx);
     if (!time_trial(reinterpret_cast<void *>(ctx))) {
         CareerSession career = career_session(ctx, seen.room_set);
@@ -772,6 +862,7 @@ void session_load_held(LoadSeen &seen)
     }
     replay_load(ctx);
     seen.time_trial = true;
+    refuse_capacity_list("swy_gt3_tt");
     seen.ctx = ctx;
     seen.pressed = picker.last_press;
     seen.virtual_label = filled.label;
@@ -795,6 +886,8 @@ void session_load_held(LoadSeen &seen)
     seen.list = selected.name;
     note_list(selected.name);
     if (!logic::oversized(selected.cars) && !logic::oversized(first.cars)) {
+        refuse_capacity_list(selected.name);
+        refuse_capacity_list(first.name);
         time_trial_budget(reinterpret_cast<void *>(ctx), setup);
         return;
     }
@@ -807,14 +900,20 @@ void session_load_held(LoadSeen &seen)
                 prefer.push_back(logic::list_for(box, true));
     }
     int64_t i = logic::time_trial_loaded(selected, first, lists, prefer);
+    const bool replace_first = logic::oversized(first.cars) && i > 0;
+    if (!replace_first)
+        refuse_capacity_list(first.name);
+    if (i < 0)
+        refuse_capacity_list(selected.name);
     auto *esm = reinterpret_cast<uint8_t *>(entrant_setup);
     hold.held = {};
     hold.held.esm = esm;
     if (i >= 0) {
         void *fit = ptrs[size_t(i)];
+        refuse_capacity_list(lists[size_t(i)].name);
         ref<void *>(reinterpret_cast<void *>(setup), SELECTED_LIST) = fit;
         seen.list = lists[size_t(i)].name;
-        if (logic::oversized(first.cars) && i > 0)
+        if (replace_first)
             logic::swap_into_first(hold.held, esm, size_t(i));
     }
     int32_t limit = 0;
@@ -840,6 +939,8 @@ void era_stop_session_load(const std::string &why) { stop_session_load(why); }
 
 void era_session_load()
 {
+    swofty_core::capacity::placement_close_registration();
+    garage_slots::set_time_trial_player();
     coop_list_load(swofty_core::apply::moments::session_mode_track().first);
     LoadSeen seen;
     std::set<std::string> room_addons;
@@ -849,6 +950,7 @@ void era_session_load()
         session_load_held(seen);
     }
     follow_loaded_list(seen);
+    arm_gt3_time_trial_garage(seen);
 }
 
 namespace {
@@ -1090,6 +1192,8 @@ void era_session_trace(const char *state, int to)
 
 void era_session_unloaded(const char *state, int to)
 {
+    if (state && to == 1 && !std::strcmp(state, "StateUnloadSession"))
+        garage_slots::set_time_trial_player();
     if (!state || !logic::time_trial_cut_off(state, to))
         return;
     time_trial_guard.budget = -1;

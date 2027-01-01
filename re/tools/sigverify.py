@@ -51,6 +51,14 @@ CORE = os.path.join(SRC, 'core')
 # Signatures known not to match once on both images: (file, name) -> (hits on ref, hits on port, why).
 OPEN = {
     ('replay_page_guard.cpp', 'S_WRITE'): (0, 1, 'made on Steam 1.0.145; the guard is off on 1.0.141'),
+    ('plans_ai_nearby_cars.cpp', 'CTOR_JOIN'): (0, 1, 'made on Steam 1.0.145; the plan is Steam 1.0.145 only'),
+    ('plans_ai_overtake_sides.cpp', 'RESET_JUMP'): (0, 1, 'made on Steam 1.0.145; the plan is Steam 1.0.145 only'),
+    ('plans_ai_safe_to_pull.cpp', 'CTOR_JOIN'): (0, 1, 'made on Steam 1.0.145; the plan is Steam 1.0.145 only'),
+    ('plans_vehicle_caches.cpp', 'TETHER_RESET'): (0, 1, 'made on Steam 1.0.145; the plan is Steam 1.0.145 only'),
+    ('plans_vehicle_caches.cpp', 'TETHER_GLOBAL_RESET'): (0, 1, 'made on Steam 1.0.145; the plan is Steam 1.0.145 only'),
+    ('plans_vehicle_caches.cpp', 'FORMATION_THIS_RESET'): (0, 1, 'made on Steam 1.0.145; the plan is Steam 1.0.145 only'),
+    ('plans_vehicle_caches.cpp', 'FORMATION_GLOBAL_RESET'): (0, 1, 'made on Steam 1.0.145; the plan is Steam 1.0.145 only'),
+    ('plans_vehicle_helper.cpp', 'PRIMARY_RESET'): (0, 1, 'made on Steam 1.0.145; the plan is Steam 1.0.145 only'),
 }
 
 

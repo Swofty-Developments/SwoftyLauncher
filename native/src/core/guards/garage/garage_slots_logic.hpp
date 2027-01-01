@@ -23,6 +23,8 @@ inline bool count_of(uint64_t begin, uint64_t end, uint64_t *count)
 
 inline bool has_garage(uint64_t index, uint64_t count) { return index < count; }
 
+void set_time_trial_player(uint32_t team = 0, uint32_t vehicle = 0);
+
 struct Seen {
     uint64_t last_count = ~0ull;
     bool logged = false;

@@ -1,6 +1,6 @@
-# Every line in native/src (core, loader, gamelog) that writes code in the game exe, or forwards to one that does,
-# with what it writes and where. tools/patch_sites.py --check fails when a line that writes code is missing here, and
-# the build writes patches.json from this list, the core's mixin tables and the binding sets.
+# Every line in native/src (core with its .inc files, loader, gamelog) that writes code in the game exe, or forwards to
+# one that does, with what it writes and where. tools/patch_sites.py --check fails when a line that writes code is
+# missing here, and the build writes patches.json from this list, the core's mixin tables and the binding sets.
 #
 # An entry is "<source>: <the line, trimmed> => <write> <targets>".
 #
@@ -8,6 +8,7 @@
 #   inline     an inline hook (safetyhook InlineHook): a jump at the start, over whole instructions
 #   mid        a mid hook (safetyhook MidHook): the same, at a site inside a function
 #   bytes=<n>  n bytes written at the site
+#   bytes=row  bytes written at each image site, as many as its row or :<bytes> gives
 #   call       the rel32 of a call at the site (5 bytes)
 #   vtable     vtable slots (8 bytes each)
 #   import     slots of the exe's import address table, named <dll>!<function>..., either part * for any
@@ -27,6 +28,10 @@
 #   rel32 <SIG> <offset>                   the call whose rel32 sits at offset past the signature's site
 #   prologue <RVA> <PATTERN> [on <STAMP>=<RVA>]...   a function found by its prologue in any code section
 #   tag <word>                             the install's tag; a gated install's tag is read from its line
+#   image <BUILD> <RVA or CONSTANT>...     fixed RVAs of one build (a build_proof.hpp KNOWN name), for a patch of an
+#                                          exact image; bytes=row takes <RVA or CONSTANT>:<bytes>
+#   image-rows <BUILD> [<file>:]<TABLE>... every row of a constexpr table that starts with an RVA; bytes=row takes each
+#                                          row's length from its first string of hex digits
 #
 # "helper [<file>] <regex>" makes every line the regex matches (in that file only, when one is given) a line that
 # must be listed, for the callers of a helper whose own line is a via.
@@ -51,6 +56,48 @@ helper core/guards/career/sequencer_records_guard.cpp \barm\("
 helper core/guards/career/teamhq_track_guard.cpp \barm\(h_
 helper core/guards/frontend/setup_vm_guard.cpp \barm\(\d, S_
 helper core/guards/session/replay_grid_guard.cpp \barm_read\(h_
+helper core/telemetry/telemetry.cpp ^\s*hook\(h_
+helper core/capacity/placement_attach.inc \breplace\(p
+helper core/capacity/ruleset_entries_attach.inc \battach\(NAME,
+helper core/capacity/session_bounds_attach.inc \battach\(NAME,
+helper core/capacity/steering_wheel_clamp_attach.inc \battach\(NAME,
+helper core/capacity/ghost_lists_attach.inc \battach\(NAME,
+helper core/capacity/ghost_list_clamp_attach.inc \battach\(NAME,
+helper core/capacity/ers_use_clamp_attach.inc \battach\(NAME,
+helper core/capacity/overtake_stats_attach.inc \battach\(NAME,
+helper core/capacity/failure_weights_attach.inc \battach\(NAME,
+helper core/capacity/grid_order_attach.inc \battach\(NAME,
+helper core/capacity/team_list_attach.inc \battach\(NAME,
+helper core/capacity/yellow_list_attach.inc \battach\(NAME,
+helper core/capacity/yellow_reasons_attach.inc \battach\(NAME,
+helper core/capacity/marshal_zone_clamp_attach.inc \battach\(NAME,
+helper core/capacity/broadcast_rundown_clamp_attach.inc \battach\(NAME,
+helper core/capacity/misconduct_pairs_clamp_attach.inc \battach\(NAME,
+helper core/capacity/pit_entering_clamp_attach.inc \battach\(NAME,
+helper core/capacity/pit_follow_clamp_attach.inc \battach\(NAME,
+helper core/capacity/car_physics_slot_clamp_attach.inc \battach\(NAME,
+helper core/capacity/session_flag_slots_clamp_attach.inc \battach\(NAME,
+helper core/capacity/param_studio_slots_attach.inc \battach\(NAME,
+helper core/capacity/param_studio_slot_clamp_attach.inc \battach\(NAME,
+helper core/capacity/track_info_cars_clamp_attach.inc \battach\(NAME,
+helper core/capacity/track_surface_cars_clamp_attach.inc \battach\(NAME,
+helper core/capacity/skidmark_records_clamp_attach.inc \battach\(NAME,
+helper core/capacity/tyre_damage_nodes_guard_attach.inc \battach\(NAME,
+helper core/capacity/particle_cars_clamp_attach.inc \battach\(NAME,
+helper core/capacity/smallblock_fallback_attach.inc \battach\(NAME,
+helper core/capacity/car_distance_buffer_attach.inc \battach\(NAME,
+helper core/capacity/audio_car_distances_attach.inc \battach\(NAME,
+helper core/capacity/result_rows_attach.inc \battach\(NAME,
+helper core/capacity/minimap_markers_attach.inc \battach\(NAME,
+helper core/capacity/broadcast_rundown_cards_attach.inc \battach\(NAME,
+helper core/capacity/auto_reset_clamp_attach.inc \battach\(NAME,
+helper core/capacity/renderer_car_slots_attach.inc \battach\(NAME,
+helper core/capacity/virtual_entrant_pit_attach.inc \battach\(NAME,
+helper core/capacity/netresult_bound_attach.inc \battach\(NAME,
+helper core/capacity/garage_crew_slots_clamp_attach.inc \battach\(NAME,
+helper core/capacity/rule_black_flag_masks_attach.inc \battach\(NAME,
+helper core/capacity/helper_property_masks_attach.inc \battach\(NAME,
+helper core/capacity/telemetry_classification_clamp_attach.inc \battach\(NAME,
 helper core/capacity/relocate.cpp \bwrite_code\(
 helper core/capacity/vehicle_table.cpp \bplace\(
 helper core/capacity/plans_vehicle_system.cpp \bplace\(
@@ -83,12 +130,21 @@ core/boxes/box_grid.cpp: auto result = runtime::loader::install(hook, at, SCORE_
 core/guards/session/entrant_vehicle_guard.cpp: auto placed = runtime::loader::install(h_read, read, S_STAT_READ.what, stat_read); => mid sig S_STAT_READ
 core/guards/session/entrant_vehicle_guard.cpp: placed = runtime::loader::install(h_pack, pack, S_TRACK_CAR.what, reinterpret_cast<void *>(&pack_vehicle_ref)); => inline sig S_TRACK_CAR
 core/boxes/picker/time_trial.cpp: auto r = runtime::loader::install(entrant_cap.fill_participants, FILL_PARTICIPANTS, entrant_cap_mid); => mid sig SIG_FILL_PARTICIPANTS
-core/capacity/pit_lane.cpp: runtime::loader::Installed r = runtime::loader::install(h, at, what, detour); => inline binding CTOR CREW_READY RELEASE
+core/capacity/pit_lane.cpp: runtime::loader::Installed r = runtime::loader::install(h, at, what, detour); => inline binding CTOR CREW_READY RELEASE UNSUBSCRIBE
+core/capacity/pit_lane.cpp: const runtime::loader::Installed r = runtime::loader::install(h, site.at, what, detour); => inline image kb SERIALIZE_KB DESERIALIZE_KB INTERPOLATE_KB image steam_1_0_145 SERIALIZE_STEAM DESERIALIZE_STEAM INTERPOLATE_STEAM
 core/capacity/pit_stream_trace.cpp: runtime::loader::Installed r = runtime::loader::install(h, where, what, detour); => inline binding WRITE READ
+core/capacity/plans_pit.cpp: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(r.at), callbacks[i], safetyhook::MidHook::StartDisabled); => mid image kb WRITERS_DONE_KB HANDLES_ZEROED_KB RECORD_SLOT_KB PAIR_SLOT_KB PAIR_SLOT_2_KB OTHER_RECORD_KB RECORDS_RESET_KB LIMITERS_KB image steam_1_0_145 WRITERS_DONE_STEAM HANDLES_ZEROED_STEAM RECORD_SLOT_STEAM PAIR_SLOT_STEAM PAIR_SLOT_2_STEAM OTHER_RECORD_STEAM RECORDS_RESET_STEAM LIMITERS_STEAM
+core/capacity/plans_yellow_flags.cpp: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(at), s.fn, safetyhook::MidHook::StartDisabled); => mid image steam_1_0_145 TYPE1_TABLE_RVA INCIDENT_BIT_RVA DIAGONAL_TABLE_RVA NEAR_TABLE_RVA ROW_TAIL_RVA STREAM_WRITE_RVA STREAM_READ_RVA STREAM_READ_TWIN_RVA
+core/capacity/wide_plan.cpp: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(at), fn, safetyhook::MidHook::StartDisabled); => mid sigs-in core/capacity/plans_ai_masks.cpp core/capacity/plans_ai_yellow.cpp core/capacity/plans_ai_neighbours.cpp core/capacity/plans_ai_obstruction.cpp core/capacity/plans_ai_divebomb.cpp core/capacity/plans_illegal_overtake.cpp core/capacity/plans_skidmark_records.cpp core/capacity/plans_ai_nearby_cars.cpp core/capacity/plans_ai_safe_to_pull.cpp
+core/capacity/ers_event_monitors.inc: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(at), s.fn, safetyhook::MidHook::StartDisabled); => mid image steam_1_0_145 BUILD_THUNK_RVA TICK_RVA SCENERY_EVENT_RVA PAIR_FIRST_RVA PAIR_SECOND_RVA
+core/capacity/plans_ai_track_space.cpp: ::runtime::loader::Installed r = ::runtime::loader::install(*h, uintptr_t(at), RESET, on_reset); => mid binding RESET
+core/capacity/cache_plan.cpp: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(at), r.callback, safetyhook::MidHook::StartDisabled); => mid sigs-in core/capacity/plans_vehicle_helper.cpp core/capacity/plans_vehicle_caches.cpp core/capacity/plans_ai_lateral_gaps.cpp core/capacity/plans_ai_overtake_sides.cpp core/capacity/plans_track_surface.cpp
 core/capacity/relocate.cpp: bool write_code(uint64_t at, uint64_t bytes, size_t n) => none
 core/capacity/relocate.cpp: if (!VirtualProtect(reinterpret_cast<void *>(at), n, PAGE_EXECUTE_READWRITE, &old)) => via
 core/capacity/relocate.cpp: return write_code(x.at + x.patch.offset, x.patch.bytes, x.patch.size); => bytes=8 accessors-in core/capacity/plans*.cpp core/capacity/plans*.inc
 core/capacity/relocate.cpp: return write_code(x.at + x.patch.offset, x.old, x.patch.size); => via
+core/capacity/relocate.cpp: if (!write_code(j.at + 1, rel, sizeof rel)) => bytes=5 accessors-in core/capacity/ports*.inc
+core/capacity/relocate.cpp: (void)write_code(jumps[i].at + 1, old[i], sizeof old[i]); => via
 core/capacity/relocate.cpp: auto made = safetyhook::InlineHook::create(reinterpret_cast<void *>(x.at), stub, safetyhook::InlineHook::StartDisabled); => inline accessors-in core/capacity/plans*.cpp core/capacity/plans*.inc
 core/capacity/relocate.cpp: safetyhook::MidHook::create(reinterpret_cast<void *>(at), READY_HOOKS[slot], safetyhook::MidHook::StartDisabled); => mid ready-in core/capacity/plans*.cpp
 core/capacity/plans_terminal_damage.cpp: ::runtime::loader::Installed r = ::runtime::loader::install(*h, uintptr_t(at), WRITER, on_rebuild); => mid binding WRITER
@@ -96,11 +152,117 @@ core/capacity/vehicle_table.cpp: safetyhook::MidHook *place(uint64_t at, const c
 core/capacity/vehicle_table.cpp: runtime::loader::Installed r = runtime::loader::install(*h, uintptr_t(at), what, fn); => via
 core/capacity/vehicle_table.cpp: add_hook = place(adder, ADD, on_add); => mid binding ADD
 core/capacity/vehicle_table.cpp: remove_hook = add_hook ? place(remover, REMOVE, on_remove) : nullptr; => mid binding REMOVE
+core/capacity/ers_use_clamp_attach.inc: void install() => none
+core/capacity/ers_use_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, SITES, "exact Steam ERS use count store")) => mid image-rows steam_1_0_145 SITES
+core/capacity/exact_attach.inc: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(extents[i].at), hooks[i].callback, => via
+core/capacity/overtake_stats_attach.inc: void install() => none
+core/capacity/overtake_stats_attach.inc: if (!exact_attach::attach(NAME, {}, hooks, "exact Steam overtake site")) => mid image-rows steam_1_0_145 SITES
+core/capacity/placement_attach.inc: if (!VirtualProtect(target, bytes.size(), PAGE_EXECUTE_READWRITE, &old)) => via
+core/capacity/placement_attach.inc: void install() => none
+core/capacity/placement_attach.inc: if (!replace(pending[written].at, pending[written].replacement)) => bytes=row image-rows steam_1_0_145 core/capacity/placement_sites.inc:GT3_PATCHES image steam_1_0_145 RELEASE_SITE:5
+core/capacity/placement_attach.inc: restored = replace(p.at, p.old) && restored; => via
+core/capacity/ruleset_entries_attach.inc: void install() => none
+core/capacity/ruleset_entries_attach.inc: if (!exact_attach::attach(NAME, checks, hooks)) => mid image-rows steam_1_0_145 SITES image steam_1_0_145 CTOR RESET_A RESET_B
+core/capacity/session_bounds_attach.inc: void install() => none
+core/capacity/session_bounds_attach.inc: void install() => none
+core/capacity/session_bounds_attach.inc: void install() => none
+core/capacity/session_bounds_attach.inc: if (!attach(NAME, checks, hooks)) => mid image steam_1_0_145 LOOP
+core/capacity/session_bounds_attach.inc: if (!attach(NAME, checks, marks)) => mid image-rows steam_1_0_145 STORES
+core/capacity/steering_wheel_clamp_attach.inc: void install() => none
+core/capacity/steering_wheel_clamp_attach.inc: if (!exact_attach::attach(NAME, {}, hooks, "exact Steam steering wheel shader builder loop bound")) => mid image steam_1_0_145 RVA
+core/capacity/ghost_lists_attach.inc: void install() => none
+core/capacity/ghost_lists_attach.inc: if (!exact_attach::attach(NAME, {}, hooks, "exact Steam vehicle ghost update lists")) => mid image steam_1_0_145 PUSH_A_RVA PUSH_B_RVA SORT_B_RVA SORT_A_RVA READ_COUNT_RVA
+core/capacity/ghost_list_clamp_attach.inc: void install() => none
+core/capacity/ghost_list_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam vehicle ghost update list push")) => mid image steam_1_0_145 PUSH_FIRST_RVA PUSH_SECOND_RVA
+core/capacity/failure_weights_attach.inc: void install() => none
+core/capacity/failure_weights_attach.inc: if (!exact_attach::attach(NAME, {}, hooks, "exact Steam failure planner weight site")) => mid image-rows steam_1_0_145 SITES
+core/capacity/grid_order_attach.inc: void install() => none
+core/capacity/grid_order_attach.inc: if (!exact_attach::attach(NAME, {}, hooks)) => mid image steam_1_0_145 0x120a919 0x120a942 0x120a973 0x2761592 0x27615e1 0x2761615 0x2ceae95 0x2ceb097 0x2ceb1dc 0x2ceb210 0x2d48fee 0x2d49047 0x2d49079 0x2d490b3
+core/capacity/team_list_attach.inc: void install() => none
+core/capacity/team_list_attach.inc: if (!exact_attach::attach(NAME, checks, hooks)) => mid image steam_1_0_145 HUD_BUILD_RVA HUD_READ_RVA GRID_BUILD_RVA APPEND_RVA
+core/capacity/yellow_list_attach.inc: void install() => none
+core/capacity/yellow_list_attach.inc: if (!ea::attach(NAME, checks, hooks, "exact Steam yellow list entry")) => mid image steam_1_0_145 STORE READ
+core/capacity/yellow_reasons_attach.inc: void install() => none
+core/capacity/yellow_reasons_attach.inc: if (!ea::attach(NAME, checked, hooked, "exact Steam yellow flag walk")) => mid image steam_1_0_145 REASON_WALK DIAGONAL_WALK INDEX_PASS MASK_WALK PAIR_OUTER PAIR_INNER NEAR_OUTER NEAR_INNER POST_REASON INDEX_REASON APPLY_WALK ROW_CLEAR REASON_CLEAR
+core/capacity/marshal_zone_clamp_attach.inc: void install() => none
+core/capacity/marshal_zone_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam marshal zone vehicle walk")) => mid image steam_1_0_145 WALK_ID_RVA
+core/capacity/broadcast_rundown_clamp_attach.inc: void install() => none
+core/capacity/broadcast_rundown_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam broadcast grid rundown row")) => mid image steam_1_0_145 ROW_INDEX_RVA POLE_PAIR_RVA
+core/capacity/misconduct_pairs_clamp_attach.inc: void install() => none
+core/capacity/misconduct_pairs_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam misconduct pair matrix")) => mid image steam_1_0_145 COLUMN_RVA BATCH_STORE_RVA PAIR_READ_RVA
+core/capacity/pit_entering_clamp_attach.inc: void install() => none
+core/capacity/pit_entering_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam pit lane entering message")) => mid image steam_1_0_145 VEHICLE_READ_RVA
+core/capacity/pit_follow_clamp_attach.inc: void install() => none
+core/capacity/pit_follow_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam pit lane follow limit walk")) => mid image steam_1_0_145 PAIR_READ_RVA
+core/capacity/car_physics_slot_clamp_attach.inc: void install() => none
+core/capacity/car_physics_slot_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam car physics frame update")) => mid image steam_1_0_145 FRAME_ENTRY_RVA
+core/capacity/session_flag_slots_clamp_attach.inc: void install() => none
+core/capacity/session_flag_slots_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam session flag record loops")) => mid image steam_1_0_145 CLEAR_BOUND_RVA SET_BOUND_RVA MSG_CLEAR_BOUND_RVA MSG_SET_BOUND_RVA TWIN_SET_BOUND_RVA ONE_SET_RVA ONE_CLEAR_RVA ERS_SET_RVA ERS_CLEAR_RVA
+core/capacity/param_studio_slots_attach.inc: void install() => none
+core/capacity/param_studio_slots_attach.inc: if (!exact_attach::attach(NAME, checks, SITES, "exact Steam parameter studio slots")) { => mid image-rows steam_1_0_145 SITES
+core/capacity/param_studio_slots_attach.inc: auto hook = safetyhook::InlineHook::create(reinterpret_cast<void *>(extent.at), reinterpret_cast<void *>(t.detour), => inline image-rows steam_1_0_145 TWINS
+core/capacity/param_studio_slot_clamp_attach.inc: void install() => none
+core/capacity/param_studio_slot_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam parameter studio vehicle loop")) => mid image steam_1_0_145 SLOT_INDEX_RVA
+core/capacity/track_info_cars_clamp_attach.inc: void install() => none
+core/capacity/track_info_cars_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam track information car copy")) => mid image steam_1_0_145 COUNT_STORE_RVA
+core/capacity/track_surface_cars_clamp_attach.inc: void install() => none
+core/capacity/track_surface_cars_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam track surface wheel record walk")) => mid image steam_1_0_145 WALK_BOUND_RVA POINTER_STORE_RVA
+core/capacity/skidmark_records_clamp_attach.inc: void install() => none
+core/capacity/skidmark_records_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam skidmark car loop")) => mid image steam_1_0_145 LOOP_END_RVA
+core/capacity/tyre_damage_nodes_guard_attach.inc: void install() => none
+core/capacity/tyre_damage_nodes_guard_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam tyre damage wheel node read")) => mid image steam_1_0_145 BLOCK_LOAD_RVA
+core/capacity/particle_cars_clamp_attach.inc: void install() => none
+core/capacity/particle_cars_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam particle car slots")) => mid image steam_1_0_145 REGISTER_COUNT_RVA BARE_COUNT_RVA EVENT_READ_RVA
+core/capacity/smallblock_fallback_attach.inc: void install() => none
+core/capacity/smallblock_fallback_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam smallblock lockfree capacity fallback")) => mid image steam_1_0_145 COMMIT_READ_RVA
+core/capacity/car_distance_buffer_attach.inc: void install() => none
+core/capacity/car_distance_buffer_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam car physics distance buffer")) => mid image steam_1_0_145 DEFAULT_STORE_RVA NEAR_STORE_RVA PTR_LOAD_RVA
+core/capacity/audio_car_distances_attach.inc: void install() => none
+core/capacity/audio_car_distances_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam audio manager car distance buffer")) => mid image steam_1_0_145 BASE_LOAD_RVA DIST_STORE_RVA END_LOAD_RVA
+core/capacity/difficulty_car_table_attach.inc: void install() => none
+core/capacity/difficulty_car_table_attach.inc: auto hook = safetyhook::InlineHook::create(target, reinterpret_cast<void *>(&on_apply)); => inline image steam_1_0_145 THUNK_RVA
+core/capacity/plans_car_physics_slots.cpp: ::runtime::loader::Installed r = ::runtime::loader::install(*h, uintptr_t(at), s.site, s.fn); => mid image steam_1_0_145 CTOR_END_RVA INIT_STEP_RVA UNREG_STEP_RVA FRAME_STRIDE_RVA
+core/capacity/plans_car_physics_slots.cpp: auto inl = safetyhook::InlineHook::create(target, reinterpret_cast<void *>(&on_slot_float)); => inline image steam_1_0_145 SLOT_FLOAT_THUNK_RVA
+core/capacity/result_rows_attach.inc: void install() => none
+core/capacity/result_rows_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam session result rows")) => mid image steam_1_0_145 APPEND_RVA STORED_COPY_RVA TABLE_COPY_RVA TABLE_END_RVA BEST_COPY_RVA LOOKUP_RVA SAVE_ROWS_RVA SAVE_NEXT_RVA LOAD_ROW_RVA READ_ROW_RVA SEND_RVA
+core/capacity/minimap_markers_attach.inc: void install() => none
+core/capacity/minimap_markers_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam minimap markers")) => mid image steam_1_0_145 LOOP_RVA NAME_STEP_RVA
+core/capacity/broadcast_rundown_cards_attach.inc: void install() => none
+core/capacity/broadcast_rundown_cards_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam broadcast grid rundown cards")) => mid image steam_1_0_145 LOOP_RVA
+core/capacity/auto_reset_clamp_attach.inc: void install() => none
+core/capacity/auto_reset_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam auto reset timer")) => mid image steam_1_0_145 TIMER_RESET_RVA REPLAY_WRITE_RVA
+core/capacity/auto_reset_clamp_attach.inc: auto hook = safetyhook::InlineHook::create(target, reinterpret_cast<void *>(&on_replay_read)); => inline image steam_1_0_145 REPLAY_READ_THUNK_RVA
+core/capacity/renderer_car_slots_attach.inc: void install() => none
+core/capacity/renderer_car_slots_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam renderer car slots")) => mid image steam_1_0_145 FILL_DONE_RVA CLEAR_DONE_RVA WALK_COUNT_RVA WALK_SLOT_RVA
+core/capacity/virtual_entrant_pit_attach.inc: void install() => none
+core/capacity/virtual_entrant_pit_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam virtual entrant pit steps")) => mid image steam_1_0_145 STATUS_ID_RVA ENTER_A_ID_RVA ENTER_B_ID_RVA EXIT_ID_RVA
+core/capacity/netresult_bound_attach.inc: void install() => none
+core/capacity/netresult_bound_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam session netresult read")) => mid image steam_1_0_145 ROW_READ_RVA
+core/capacity/garage_crew_slots_clamp_attach.inc: void install() => none
+core/capacity/garage_crew_slots_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, mid_hooks, "exact Steam garage crew 32-slot guard")) => mid image steam_1_0_145 SPAWN_READ_RVA SPAWN_STORE_RVA
+core/capacity/garage_crew_slots_clamp_attach.inc: auto hook = safetyhook::InlineHook::create(target, reinterpret_cast<void *>(&on_message)); => inline image steam_1_0_145 MSG_THUNK_RVA
+core/capacity/standing_grid_setup_attach.inc: void install() => none
+core/capacity/standing_grid_setup_attach.inc: auto h_fill = safetyhook::InlineHook::create(reinterpret_cast<void *>(fill_ext.at), reinterpret_cast<void *>(&on_fill_grid)); => inline image steam_1_0_145 FILL_THUNK_RVA
+core/capacity/standing_grid_setup_attach.inc: auto h_find = safetyhook::InlineHook::create(reinterpret_cast<void *>(find_ext.at), reinterpret_cast<void *>(&on_find_slot)); => inline image steam_1_0_145 FIND_SLOT_THUNK_RVA
+core/capacity/rule_black_flag_masks_attach.inc: void install() => none
+core/capacity/rule_black_flag_masks_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam RuleManager black-flag bitsets")) => mid image steam_1_0_145 RESET1_TEST_RVA RESET1_ZERO_RVA RESET2_TEST_RVA RESET2_ZERO_RVA RESET3_TEST_RVA RESET3_ZERO_RVA RESET4_TEST_RVA RESET4_ZERO_RVA CLEAR_ANY_RVA CLEAR_CAR_RVA APPLY_BT_RVA POINTS_WARN_CLR_RVA POINTS_BF_TEST_RVA POINTS_WARN_TST_RVA POINTS_WARN_SET_RVA POINTS_LOOP_BT_RVA POINTS_ANY_RVA SET1_TEST_RVA SET1_OR_RVA SET2_TEST_RVA SET2_OR_RVA
+core/capacity/helper_property_masks_attach.inc: void install() => none
+core/capacity/helper_property_masks_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam VehicleHelper property masks")) => mid image steam_1_0_145 0x2f28c90 0x2f55380 0x2f555b6 0x2f559c8 0x2f561b0 0x2f569b4 0x2f5737d 0x2f580b0 0x2f593e3 0x2f5a086 0x2f5aee0 0x2f5c520 0x2f5e938 0x2f5ede5 0x2f5f6b6 0x2f60af3 0x2f61193 0x2f6234d 0x2f58c73 0x2f5a77b 0x2f5fd9d 0x2f60e18 0x2f61433 0x2f61745 0x2f61d39 0x2f6270b 0x2f561f5 0x2f60e6c 0x2f60bd9 0x2f6125f 0x2f623a1 0x2f62730 0x2f61871 0x2f61df1 0x2f56f00 0x2f61474 0x2f5b535 0x2f5825c 0x2f61974 0x2f61e36 0x2f58cf0 0x2f5fdd4 0x2f5fe0f 0x2f5c59d 0x2f5c61c 0x2f5c6dc 0x2f5a7d4 0x2f5a858 0x2f5a911 0x2f56ac3 0x2f56d1c 0x2f5b4e4
+core/capacity/helper_property_masks_attach.inc: safetyhook::InlineHook::create(reinterpret_cast<void *>(ww_ext.at), reinterpret_cast<void *>(&on_wrong_way_setter)); => inline image steam_1_0_145 WRONG_WAY_THUNK_RVA
+core/capacity/helper_property_masks_attach.inc: auto h_dt = safetyhook::InlineHook::create(reinterpret_cast<void *>(dt_ext.at), reinterpret_cast<void *>(&on_dist_setter)); => inline image steam_1_0_145 DIST_THUNK_RVA
+core/capacity/telemetry_classification_clamp_attach.inc: void install() => none
+core/capacity/telemetry_classification_clamp_attach.inc: if (!exact_attach::attach(NAME, checks, hooks, "exact Steam UDP final classification 24-slot clamp")) => mid image steam_1_0_145 COUNT_TEST_RVA ROW_ID_CMP_RVA
+core/capacity/plans_misconduct_pairs.cpp: ::runtime::loader::Installed r = ::runtime::loader::install(*h, uintptr_t(at), s.site, s.fn); => mid image steam_1_0_145 ROW_STRIDE_RVA PAIR_STRIDE_RVA
+core/capacity/strategy_replay_bound_attach.inc: void install() => none
+core/capacity/strategy_replay_bound_attach.inc: auto hook = safetyhook::InlineHook::create(target, reinterpret_cast<void *>(&on_read)); => inline image steam_1_0_145 READ_THUNK_RVA
+core/capacity/replay_chunks_attach.inc: void install() => none
+core/capacity/replay_chunks_attach.inc: auto hook = safetyhook::InlineHook::create(target, fn); => inline image steam_1_0_145 HELPER_WRITE_RVA HELPER_READ_RVA STRATEGY_WRITE_RVA UNREGISTER_RVA REGISTER_RVA
 core/capacity/plans_vehicle_system.cpp: safetyhook::MidHook *place(const char *what, safetyhook::MidHookFn fn) => none
 core/capacity/plans_vehicle_system.cpp: ::runtime::loader::Installed r = ::runtime::loader::install(*h, uintptr_t(at), what, fn); => via
 core/capacity/plans_vehicle_system.cpp: start_hook = place(LIST_START, on_list_start); => mid binding LIST_START
 core/capacity/plans_vehicle_system.cpp: built_hook = start_hook ? place(LIST_BUILT, on_list_built) : nullptr; => mid binding LIST_BUILT
 core/capacity/plans_vehicle_system.cpp: ::runtime::loader::Installed r = ::runtime::loader::install(*h, uintptr_t(at), CAR_INPUT, detour, flags); => inline binding CAR_INPUT
+core/capacity/plans_vehicle_system.cpp: ::runtime::loader::Installed r = ::runtime::loader::install( => inline binding TRACK_FACTOR
 core/career/career_saves.cpp: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(at), saved_activity); => mid sig S_SAVED_ACTIVITY
 core/career/content_hooks.cpp: if (!VirtualProtect(&twin[SLOT], sizeof(void *), PAGE_READWRITE, &old)) { => none
 core/career/career_start.cpp: auto r = loader::install(h_run, {S_RUN_ROUTE, "start gate", "career"}, reinterpret_cast<void *>(&run_route_hook)); => inline sig S_RUN_ROUTE
@@ -198,6 +360,7 @@ core/guards/cars/tyre_compounds_guard.cpp: runtime::loader::Installed r = runtim
 core/guards/session/compound_notice_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_MODE
 core/guards/career/leverage_event_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_KEY_TEST
 core/guards/ai/ai_ers_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_READ
+core/guards/ai/ai_line_set_guard.cpp: auto installed = runtime::loader::install(hook, {DONOR_URI, "gt3 AI donor resources", "ai"}, => inline sig DONOR_URI
 core/guards/session/replay_page_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_WRITE
 core/guards/ai/ai_speed_walk_guard.cpp: runtime::loader::Installed r = runtime::loader::install(slot, at, what, fn); => via
 core/guards/ai/ai_speed_walk_guard.cpp: if (arm(h_start, at.start, S_START.what, walk_start) && arm(h_test, at.test, S_TEST.what, walk_test)) { => mid sig S_START S_TEST
