@@ -1,0 +1,80 @@
+{
+ "schema": 1,
+ "name": "site_Sess_Load_VehicleAiConfig_EngineFind",
+ "table": "globals",
+ "author": "Swofty-Developments",
+ "row": {
+  "addr": "0x142503dec",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "session",
+  "evidence": "decomp:own disasm 0x1425027e0-0x142503e1a;xref:0x142503df5",
+  "notes": "Sess_Load_VehicleAiConfig, the argument setup of the entrants.engines row lookup (mov rcx,r14; mov rdx,r15; xor r9d,r9d; call Gdb_Find_RowByLabel): r8 = the car's engine label, rbp = the entrants.vehicles row cursor. Neither the row nor its stat_id is checked; a label with no row faults at +0x1634."
+ },
+ "signature": {
+  "id": "session.load_vehicle_ai_config_engine_find",
+  "section": ".xtls",
+  "pattern": "4C 8D 7C 24 48 4C 89 F1 4C 89 FA 45 31 C9",
+  "match": "0x142503de7",
+  "anchor": "0x5",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x142503dec",
+  "kind": "mid",
+  "expect": "4C 89 F1 4C 89 FA",
+  "names": [
+   "site_Sess_Load_VehicleAiConfig_EngineFind"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2027-01-02",
+    "by": "Swofty-Developments",
+    "how": "static"
+   }
+  ],
+  "used_by": []
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "Swofty-Developments",
+   "date": "2027-01-02",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x142503de7",
+    "target": "0x142503dec"
+   },
+   "sigcheck": "passed",
+   "digest": "2df70eeb1520b9114eb97dd35b4e5039d1a95724c9f4af05b908d32b61ec7849"
+  },
+  {
+   "by": "Swofty-Developments",
+   "date": "2027-01-02",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1425059e7",
+    "target": "0x1425059ec"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "4a442b8f7a3af1d68dfcac0ebd0303505814d96b3675af36e58b4f21892f7e35"
+  }
+ ]
+}
