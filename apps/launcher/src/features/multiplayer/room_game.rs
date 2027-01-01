@@ -1,10 +1,12 @@
 use std::path::Path;
 use std::time::Instant;
 
+use swofty_core::online::modules::RoomPlugin;
 use swofty_core::online::multiplayer::client::Session;
 use swofty_core::online::multiplayer::types::{GameStatus, LaunchAsk, Screen};
 
 use super::model::exit_leaves;
+use super::room_memory::RoomMemory;
 use super::state::{EXIT_WAIT, RoomLaunch};
 
 /// What the room's game asks of the room's session.
@@ -13,6 +15,7 @@ pub(crate) trait RoomSession {
     /// The session still asks for a launch: it has an ask out and is not over.
     fn still_asks(&self) -> bool;
     fn launched(&self);
+    fn game_started(&self);
     fn launch_failed(&self, why: &str);
 }
 
@@ -28,6 +31,10 @@ impl RoomSession for Session {
 
     fn launched(&self) {
         Session::launched(self);
+    }
+
+    fn game_started(&self) {
+        Session::game_started(self);
     }
 
     fn launch_failed(&self, why: &str) {
@@ -58,12 +65,17 @@ pub(crate) struct RoomGame {
     /// The launch taken up waits on its Play checks or a prompt: the session is not told yet whether it
     /// started.
     pub(super) pending: bool,
+    /// The session was told of the launch and not yet that its game runs.
+    pub(super) start_due: bool,
     /// A prompt Play opened holds the room launch: its Play goes on with it through `Shell::play`.
     pub(super) held: Option<RoomLaunch>,
     /// When the room's game was first seen gone, while the room waits for the session to write how it ended.
     pub(super) exited_at: Option<Instant>,
     /// Latched once the room's game joined the session, so a return to the main menu afterwards reads as a leave.
     pub(super) entered: bool,
+    /// What the build of the game the room started placed as the in-game room plugin, once it is known.
+    pub(super) plugin: Option<RoomPlugin>,
+    pub(super) memory: RoomMemory,
 }
 
 impl RoomGame {
@@ -72,6 +84,22 @@ impl RoomGame {
     pub(crate) fn due(&self, session: &impl RoomSession, busy: bool) -> Option<LaunchAsk> {
         let ask = session.launch_ask()?;
         (self.ask_seq != ask.seq && !busy).then_some(ask)
+    }
+
+    /// A retry keeps the original mailbox even if Play has switched copies.
+    pub(super) fn check_install(
+        &mut self,
+        session: &impl RoomSession,
+        ask: &LaunchAsk,
+        original: &Path,
+        selected: Option<&Path>,
+    ) -> bool {
+        if selected.is_some_and(|dir| swofty_core::platform::process::same_folder(original, dir)) {
+            return true;
+        }
+        self.ask_seq = ask.seq;
+        session.launch_failed("The F1 25 folder changed. Switch back and retry, or leave and rejoin the room with the new folder.");
+        false
     }
 
     /// With the room's game running, whether it has gone back to the main menu after joining the session (a
@@ -97,6 +125,10 @@ impl RoomGame {
         root: &Path,
     ) -> Option<RoomLaunch> {
         self.closing = None;
+        self.start_due = false;
+        self.plugin = None;
+        self.memory.go();
+        RoomPlugin::clear(root);
         let row_ids = match &ask.row_ids {
             Some(ids) => {
                 let file = root.join("state/room-row-ids.json");
@@ -120,6 +152,7 @@ impl RoomGame {
             row_ids,
             profile: None,
             direct_start: ask.direct_start,
+            any_addon: false,
         })
     }
 
@@ -146,6 +179,7 @@ impl RoomGame {
 
     pub(crate) fn launch_result(&mut self, session: Option<&impl RoomSession>, started: bool) {
         self.pending = false;
+        self.start_due = started;
         let Some(session) = session else {
             return;
         };
@@ -188,10 +222,36 @@ impl RoomGame {
         match why {
             None => self.seen = true,
             Some(why) => {
+                self.start_due = false;
                 if let Some(session) = session {
                     session.launch_failed(&why);
                 }
             }
+        }
+    }
+
+    /// Reads what the room's build placed as the in-game plugin, once per start. Gives it when it is new.
+    pub(crate) fn read_plugin(&mut self, root: &Path) -> Option<&RoomPlugin> {
+        if self.ask_seq == 0 || self.plugin.is_some() || !(self.launching || self.seen) {
+            return None;
+        }
+        self.plugin = RoomPlugin::read(root);
+        self.plugin.as_ref()
+    }
+
+    /// Whether the game the room started may have an older plugin than the server's.
+    pub(crate) fn saved_copy(&self) -> bool {
+        self.plugin.as_ref().is_some_and(RoomPlugin::may_be_old)
+    }
+
+    /// Tells the session once that the game it launched runs: the build before it can take longer than the
+    /// session gives the game to answer.
+    pub(crate) fn follow_start(&mut self, session: Option<&impl RoomSession>, running: bool) {
+        if running
+            && std::mem::take(&mut self.start_due)
+            && let Some(session) = session
+        {
+            session.game_started();
         }
     }
 
@@ -223,12 +283,17 @@ impl RoomGame {
 mod tests {
     use std::cell::RefCell;
     use std::path::{Path, PathBuf};
+    use std::time::Instant;
 
+    use gpui_kit::{Context, IntoElement, Render, TestAppContext, VisualTestContext, Window, div};
     use swofty_core::online::multiplayer::types::{GameStatus, LaunchAsk, Role, Screen};
     use swofty_core::row_ids::Overrides;
 
-    use super::{RoomGame, RoomSession, Withdrawn};
+    use super::{RoomGame, RoomPlugin, RoomSession, Withdrawn};
     use crate::features::multiplayer::RoomLaunch;
+    use crate::features::multiplayer::actions::every_tick;
+    use crate::features::multiplayer::room_memory::WAIT;
+    use crate::features::multiplayer::state::TICK;
 
     fn game(screen: Screen, in_session: bool) -> GameStatus {
         GameStatus {
@@ -260,6 +325,30 @@ mod tests {
             g.left_to_menu(Some(&game(Screen::MainMenu, false))),
             "back on the main menu, out of the session, is a quit to the menu"
         );
+    }
+
+    #[test]
+    fn the_plugin_of_each_start_is_read_once() {
+        let root = std::env::temp_dir().join(format!("swofty-room-plugin-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("state")).unwrap();
+        let old = RoomPlugin {
+            version: Some("1.0".into()),
+            why: Some("timeout: global".into()),
+        };
+        old.write(&root).unwrap();
+        let mut g = RoomGame::default();
+        assert!(g.read_plugin(&root).is_none(), "the room started no game");
+        let session = Told::asking(3, None);
+        g.begin(&session, session.launch_ask().unwrap(), &root).unwrap();
+        assert!(g.read_plugin(&root).is_none(), "the last start's note is gone");
+        assert!(!g.saved_copy());
+        old.write(&root).unwrap();
+        assert_eq!(g.read_plugin(&root), Some(&old));
+        assert!(g.read_plugin(&root).is_none(), "said once");
+        assert!(g.saved_copy());
+        g.begin(&session, session.launch_ask().unwrap(), &root).unwrap();
+        assert!(!g.saved_copy(), "a new start asks again");
+        std::fs::remove_dir_all(root).ok();
     }
 
     #[derive(Default)]
@@ -305,6 +394,10 @@ mod tests {
             self.said.borrow_mut().push("launched".into());
         }
 
+        fn game_started(&self) {
+            self.said.borrow_mut().push("running".into());
+        }
+
         fn launch_failed(&self, why: &str) {
             self.said.borrow_mut().push(format!("failed: {why}"));
         }
@@ -322,7 +415,23 @@ mod tests {
             row_ids: None,
             profile: None,
             direct_start: "lobby".into(),
+            any_addon: false,
         }
+    }
+
+    #[test]
+    fn switching_copies_rejects_the_stale_request_once_and_allows_a_new_retry() {
+        let mut game = RoomGame::default();
+        let original = Path::new("first");
+        let session = Told::asking(3, None);
+        let ask = game.due(&session, false).unwrap();
+        assert!(!game.check_install(&session, &ask, original, Some(Path::new("second"))));
+        assert!(game.due(&session, false).is_none());
+        assert!(session.said()[0].contains("rejoin"));
+        let retry = Told::asking(4, None);
+        let ask = game.due(&retry, false).unwrap();
+        assert!(game.check_install(&retry, &ask, original, Some(original)));
+        assert!(retry.said().is_empty());
     }
 
     #[test]
@@ -346,6 +455,63 @@ mod tests {
         assert!(game.due(&session, false).is_none());
         assert!(game.due(&Told::asking(4, None), false).is_some());
         assert!(session.said().is_empty());
+    }
+
+    struct Launcher {
+        game: RoomGame,
+        session: Told,
+        starts: Vec<Instant>,
+        drawn: usize,
+    }
+
+    impl Render for Launcher {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            self.drawn += 1;
+            div()
+        }
+    }
+
+    /// The room's own ticks, with nothing drawn and nothing clicked while the start waits.
+    #[gpui_kit::test]
+    fn a_start_held_for_memory_goes_on_by_itself_while_nothing_is_drawn(cx: &mut TestAppContext) {
+        let clock = cx.background_executor.clone();
+        let (launcher, cx) = cx.add_window_view(|window, cx| {
+            every_tick(window, cx, |l: &mut Launcher, _, cx| {
+                let now = cx.background_executor().now();
+                l.game.memory.follow(true, now);
+                let Some(ask) = l.game.due(&l.session, false) else {
+                    return;
+                };
+                if !l.game.memory.holds(false, now) {
+                    l.game.begin(&l.session, ask, Path::new("unused")).unwrap();
+                    l.starts.push(now);
+                }
+            });
+            Launcher {
+                game: RoomGame::default(),
+                session: Told::asking(1, None),
+                starts: Vec::new(),
+                drawn: 0,
+            }
+        });
+        cx.run_until_parked();
+        cx.deactivate_window();
+        let began = clock.now();
+        let drawn = launcher.read_with(cx, |l, _| l.drawn);
+        let run = |cx: &mut VisualTestContext, ticks: u32| {
+            for _ in 0..ticks {
+                clock.advance_clock(TICK);
+                cx.run_until_parked();
+            }
+        };
+        run(cx, 40);
+        launcher.read_with(cx, |l, _| assert!(l.starts.is_empty(), "20 s are not over"));
+        run(cx, 80);
+        launcher.read_with(cx, |l, _| {
+            assert_eq!(l.starts.len(), 1, "started once, without a click");
+            assert_eq!(l.starts[0] - began, WAIT + TICK, "counted from the first tick");
+            assert_eq!(l.drawn, drawn, "nothing was drawn meanwhile");
+        });
     }
 
     #[test]
@@ -520,6 +686,45 @@ mod tests {
         game.launching = true;
         game.launch_result(None::<&Told>, false);
         assert!(game.launching);
+    }
+
+    #[test]
+    fn the_session_hears_once_per_launch_that_its_game_runs() {
+        let session = Told::default();
+        let mut game = RoomGame::default();
+        game.follow_start(Some(&session), true);
+        assert!(session.said().is_empty(), "a game the room didn't launch");
+        for _ in 0..2 {
+            game.launch_result(Some(&session), true);
+            game.follow_start(Some(&session), false);
+            assert_eq!(session.said(), ["launched"], "the build is still running");
+            game.follow_start(Some(&session), true);
+            game.follow_start(Some(&session), true);
+            game.follow_start(Some(&session), false);
+            game.follow_start(Some(&session), true);
+            assert_eq!(session.said(), ["launched", "running"]);
+            session.said.borrow_mut().clear();
+        }
+    }
+
+    #[test]
+    fn a_failed_launch_says_nothing_of_a_game_that_runs_later() {
+        let session = Told::default();
+        let mut game = RoomGame::default();
+        game.launch_result(Some(&session), false);
+        game.follow_start(Some(&session), true);
+        game.launching = true;
+        game.launch_result(Some(&session), true);
+        game.launch_ended(Some(&session), Some("the build failed".into()));
+        game.follow_start(Some(&session), true);
+        assert_eq!(
+            session.said(),
+            [
+                "failed: see the notice, finish what it asks, then try again",
+                "launched",
+                "failed: the build failed"
+            ]
+        );
     }
 
     #[test]

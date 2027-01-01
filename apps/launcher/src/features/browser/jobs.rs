@@ -15,6 +15,18 @@ use crate::services::library::Library;
 use crate::shell::host::Host;
 use crate::ui::format;
 
+/// Whether the addon `id` is on in the active profile of the game `shelf` is for.
+fn on_in(shelf: &dyn swofty_core::games::Addons, root: &Path, id: &str) -> bool {
+    shelf
+        .profile(root, &shelf.active_profile(root))
+        .is_ok_and(|p| p.addons.iter().any(|a| a.enabled && a.id == id))
+}
+
+/// Why an installed addon of `game` isn't updated now: the game plays it from the store while it runs.
+pub(crate) fn close_to_update(game: &str) -> String {
+    trf!("Close {game} before updating addons.", game = game)
+}
+
 pub(super) fn install_failure_toast(name: &str, verb: Verb, refused: bool, error: String) -> Notification {
     Notification::error(error).title(verb.failure_title(name, refused))
 }
@@ -34,6 +46,22 @@ pub(super) fn link_path(url: &str) -> &str {
 
 /// Whether the catalog still lists `requested` as it was asked for. A signed link that was signed again since
 /// counts as the same.
+/// The version of `addon` an install asks for: `keep` while it is listed, else the newest `launcher` can
+/// install.
+pub(super) fn version_to_install<'a>(
+    addon: &'a Addon,
+    keep: Option<&semver::Version>,
+    launcher: &semver::Version,
+) -> Option<&'a catalog::Version> {
+    match keep {
+        Some(keep) => addon
+            .listed()
+            .into_iter()
+            .find(|v| v.version == *keep && v.accepts(launcher)),
+        None => addon.offered(launcher),
+    }
+}
+
 pub(super) fn requested_version_available(addon: Option<&Addon>, requested: &catalog::Version) -> bool {
     addon.is_some_and(|addon| {
         addon.listed().iter().any(|version| {
@@ -91,6 +119,22 @@ impl Browser {
 
     /// True when a job was queued or an existing pending job will handle it.
     pub(crate) fn enqueue<H: Host<Self>>(host: &mut H, id: &str, cx: &mut Context<H>) -> bool {
+        Self::enqueue_version(host, id, None, cx)
+    }
+
+    /// Whether [`Self::enqueue_version`] has a version of `id` to install.
+    pub(crate) fn offers(&self, id: &str, keep: Option<&semver::Version>) -> bool {
+        self.find(id)
+            .is_some_and(|a| version_to_install(a, keep, &current_version()).is_some())
+    }
+
+    /// [`Self::enqueue`] for the version `keep`, as a room needs the one it was built with.
+    pub(crate) fn enqueue_version<H: Host<Self>>(
+        host: &mut H,
+        id: &str,
+        keep: Option<&semver::Version>,
+        cx: &mut Context<H>,
+    ) -> bool {
         let (b, needs) = host.split();
         if needs.locked {
             return false;
@@ -98,12 +142,18 @@ impl Browser {
         let Some(addon) = b.find(id).cloned() else {
             return false;
         };
-        let Some(version) = addon.offered(&current_version()).cloned() else {
+        let Some(version) = version_to_install(&addon, keep, &current_version()).cloned() else {
             return false;
         };
         if needs.building.is_some_and(|busy| busy.holds(id)) {
             b.toasts
                 .push(Notification::warning(crate::features::update::BUILDING));
+            return false;
+        }
+        if let Some(game) = needs.playing_in_place
+            && installed_version(needs.library, id).is_some()
+        {
+            b.toasts.push(Notification::warning(close_to_update(game)));
             return false;
         }
         if let Some(existing) = b.queue.jobs().iter().find(|job| {
@@ -216,20 +266,28 @@ impl Browser {
                 link_path(&version.url)
             ),
         );
-        let pending =
-            catalog::pending::Pending::begin(needs.store, &addon.id, &version.version, from.as_ref());
+        let shelf = swofty_core::games::def(b.game).addons;
+        let addons = shelf.map_or_else(|| needs.store.addons_dir(), |s| s.addons_dir(&needs.store.root));
+        let pending = catalog::pending::Pending::begin(
+            needs.store,
+            &addons,
+            &addon.id,
+            &version.version,
+            from.as_ref(),
+        );
         let store = needs.store.clone();
         let catalog_now = b.addons.clone();
-        let shelf = swofty_core::games::def(b.game).addons;
         let started = Instant::now();
         let tracked = job.clone();
         cx.spawn(async move |this, cx| {
             let (target, v) = (addon.clone(), version.clone());
-            let result = cx
+            let (result, went_off) = cx
                 .background_executor()
                 .spawn(async move {
                     let track = |e: catalog::requires::Event<'_>| job.track(&target.id, e);
-                    match shelf {
+                    let is_on = || shelf.is_some_and(|s| on_in(s, &store.root, &target.id));
+                    let was_on = is_on();
+                    let result = match shelf {
                         Some(shelf) => shelf.install_listed(&store.root, &target, &v, &track),
                         None => catalog::requires::install_in_profile(
                             &store,
@@ -239,11 +297,21 @@ impl Browser {
                             &profile,
                             &track,
                         ),
-                    }
+                    };
+                    let went_off = was_on && result.is_ok() && !is_on();
+                    (result, went_off)
                 })
                 .await;
             this.update(cx, |host, cx| {
+                let _step = crate::app::app_log::ui_step("finishing an install");
                 let (b, needs) = host.split();
+                if went_off {
+                    b.toasts.push(Notification::warning(trf!(
+                        "{addon} {version} now runs a program, so it is off until you turn it on.",
+                        addon = addon.name,
+                        version = version.version
+                    )));
+                }
                 for d in &riders {
                     b.working.remove(d);
                 }

@@ -1,8 +1,10 @@
 use std::path::Path;
 
 use swofty_core::saves::plain::{Event, Plain, Source, inject, mode_of};
-use swofty_core::stdlib::careers::unowned_mode;
+use swofty_core::stdlib::careers::{guid_of, unowned_mode};
 use swofty_i18n::{tr, trf};
+
+use super::state::Entry;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Older {
@@ -19,6 +21,8 @@ pub(super) struct PlainCareer {
     pub(super) place: Option<String>,
     pub(super) last_played: i64,
     pub(super) source: Source,
+    /// The game registered the career's container, so the store lists the game's own careers.
+    pub(super) registered: bool,
     pub(super) waiting: bool,
 }
 
@@ -62,6 +66,39 @@ pub(super) struct PlainMode {
 }
 
 impl PlainView {
+    /// Whether the store holds the game's own careers. On the EA build it never does, only the kept ones.
+    pub(super) fn lists_the_game(&self) -> bool {
+        self.careers.iter().any(|c| c.registered)
+    }
+
+    /// The careers of the core's index that go beside the store's: none when the store lists the game's own, else
+    /// every one whose save slot the store doesn't show already.
+    pub(super) fn beside<'a>(&self, entries: &'a [Entry]) -> Vec<&'a Entry> {
+        if self.lists_the_game() {
+            return Vec::new();
+        }
+        let shown = |e: &Entry| {
+            guid_of(&e.l.career).is_some_and(|g| {
+                self.careers
+                    .iter()
+                    .any(|c| c.guid.trim_start_matches("0x").eq_ignore_ascii_case(g))
+            })
+        };
+        entries.iter().filter(|e| !shown(e)).collect()
+    }
+
+    /// The careers of `mode` the page shows, by name and place.
+    pub(super) fn names_of(&self, mode: &str) -> Vec<String> {
+        self.careers
+            .iter()
+            .filter(|c| c.mode == mode)
+            .map(|c| match &c.place {
+                Some(place) => format!("{} ({place})", c.name),
+                None => c.name.clone(),
+            })
+            .collect()
+    }
+
     pub(super) fn answer_line(&self) -> Option<String> {
         let a = self.answers.last()?;
         Some(match a.ok {
@@ -96,7 +133,21 @@ fn place(season: Option<u32>, round: Option<u32>) -> Option<String> {
     }
 }
 
-const OLDER: usize = 6;
+impl Older {
+    pub(super) fn stamp(&self) -> String {
+        let t = swofty_core::social::clock::local(self.at);
+        format!(
+            "{:04}-{:02}-{:02} {:02}:{:02}:{:02} · #{}",
+            t.year,
+            t.month,
+            t.day_of_month,
+            t.hour,
+            t.minute,
+            self.at.rem_euclid(60),
+            self.generation
+        )
+    }
+}
 
 pub(super) fn build_plain(root: &Path, source: &str, given: &[String]) -> Option<PlainView> {
     let plain = Plain::of_source(root, source);
@@ -112,19 +163,15 @@ pub(super) fn build_plain(root: &Path, source: &str, given: &[String]) -> Option
         .modes()
         .into_iter()
         .map(|mode| {
-            let mut seen = vec![signature(newest, &mode)];
+            let mut seen: std::collections::HashSet<_> = signature(newest, &mode).into_iter().collect();
             let mut older = Vec::new();
             for m in gens.iter().skip(1) {
-                if older.len() >= OLDER {
-                    break;
-                }
                 let Some(sig) = signature(m, &mode) else {
                     continue;
                 };
-                if seen.contains(&Some(sig.clone())) {
+                if !seen.insert(sig) {
                     continue;
                 }
-                seen.push(Some(sig));
                 older.push(Older {
                     generation: m.generation,
                     at: m.written_at,
@@ -155,6 +202,7 @@ pub(super) fn build_plain(root: &Path, source: &str, given: &[String]) -> Option
             guid: row.slot.guid,
             mode: row.mode,
             container: row.container,
+            registered: row.registered,
             source: row.source,
         })
         .collect();

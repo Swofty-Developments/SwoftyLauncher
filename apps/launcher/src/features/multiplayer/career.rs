@@ -5,12 +5,13 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use swofty_core::online::multiplayer::types::{
-    Career, CareerKind, MemberStage, MemberState, Phase, RoomInfo, RoomMode, RoomSettings, SessionState,
-    SessionStep, SetCandidate, StepState,
+    Career, CareerKind, CareerMember, MemberStage, MemberState, Phase, RoomInfo, RoomMode, RoomSettings,
+    SessionState, SessionStep, SetCandidate, StepState,
 };
 use swofty_i18n::{tr, trf};
 
-use super::model::{JoinStep, repeats};
+use super::live_room::wait_left;
+use super::model::{JoinStep, OwnFix, fit_room_name, repeats};
 
 /// How often the saved careers are read again while the page shows.
 pub(super) const CAREERS_EVERY: Duration = Duration::from_secs(30);
@@ -23,6 +24,13 @@ pub(crate) enum Pick {
     #[default]
     New,
     Saved(String),
+}
+
+/// The room a host opens after their career room is over.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Again {
+    Continue(String),
+    Start(RoomSettings),
 }
 
 /// How a session module from before career rooms answers the request for the careers. Every published module
@@ -77,12 +85,16 @@ pub(crate) struct Careers {
     pub(super) room_career: Option<String>,
     /// The page asked for a career room that hasn't opened yet.
     pub(super) asked: bool,
+    /// What the new career's room was opened with, for another room after it.
+    pub(super) opened: Option<RoomSettings>,
     /// The room server's words for refusing the career room or the delete the page last asked for.
     pub(super) refused: Option<String>,
     /// The sign-in the careers were read for.
     pub(super) account: Option<String>,
     /// The saved career whose season addons go into its set before its room opens.
     pub(super) preparing: Option<String>,
+    /// The career a profile's Continue in Co-op asked the page to show, marked in the list while it lists it.
+    pub(super) focus: Option<String>,
 }
 
 impl Careers {
@@ -118,6 +130,21 @@ impl Careers {
     /// Whether an answer asked for with the sign-in `token` is still this account's to take.
     pub(crate) fn is_for(&self, token: &str) -> bool {
         self.account.as_deref() == Some(token)
+    }
+
+    /// Forgets the career a profile asked to show once the careers have read without it.
+    pub(super) fn settle_focus(&mut self) {
+        let keep = match self.listing() {
+            Listing::Loading => true,
+            Listing::Careers(list) => self
+                .focus
+                .as_ref()
+                .is_some_and(|id| list.iter().any(|c| &c.career_id == id)),
+            _ => false,
+        };
+        if !keep {
+            self.focus = None;
+        }
     }
 
     /// What the page shows where its careers go: the careers once any are listed, else why there are none.
@@ -213,6 +240,7 @@ impl Careers {
         if let Some(settings) = career {
             self.pick = settings.career_id.clone().map_or(Pick::New, Pick::Saved);
         }
+        self.opened = career.filter(|s| s.career_id.is_none()).cloned();
         self.refused = None;
     }
 
@@ -286,6 +314,39 @@ impl Careers {
             self.room_career.clone_from(&room.career_id);
             self.refresh();
         }
+        if state.phase.is_over() {
+            self.freed(&room.code);
+        }
+    }
+
+    /// The room with `code` is over: the career it had open can be continued, also before the next read says so.
+    fn freed(&mut self, code: &str) {
+        let held = self.list.iter_mut().filter(|c| c.room.as_deref() == Some(code));
+        let mut any = false;
+        for career in held {
+            career.room = None;
+            any = true;
+        }
+        if any {
+            self.outrun = self.polling;
+            self.refresh();
+        }
+    }
+
+    /// What opens another room for the career of the host's room that is over: the saved career, or the new one
+    /// it never got to, started with the same settings. `None` where the Co-op page is the way on.
+    pub(crate) fn again(&self, state: &SessionState) -> Option<Again> {
+        let room = state.room.as_ref().filter(|r| r.is_career())?;
+        if !state.host || !state.phase.is_over() || self.offer() != Offer::Ready {
+            return None;
+        }
+        match &room.career_id {
+            Some(id) => self
+                .find(id)
+                .filter(|c| pickable(c))
+                .map(|c| Again::Continue(c.career_id.clone())),
+            None => self.opened.clone().map(Again::Start),
+        }
     }
 
     /// The room was left.
@@ -293,6 +354,7 @@ impl Careers {
         self.asked = false;
         self.began_new = false;
         self.room_career = None;
+        self.opened = None;
         self.refresh();
     }
 
@@ -314,27 +376,41 @@ pub(crate) fn pickable(career: &Career) -> bool {
     career.room.is_none()
 }
 
-/// What the Co-op page says in place of its careers with a session module from before career rooms, in the
-/// room server's words for a room such a module can't join: a headline and what to do.
-pub(crate) fn outdated_lines() -> [&'static str; 2] {
-    [
-        tr("Co-op needs a newer session module"),
-        tr("Restart the launcher to update it."),
-    ]
+/// Why a career's Continue can't be pressed while a room has it open, and where the player goes on with it. Nothing
+/// for the room this launcher is in (`own`), whose card opens it.
+pub(crate) fn open_elsewhere(career: &Career, own: bool) -> Option<String> {
+    let code = career.room.as_deref().filter(|_| !own)?;
+    Some(trf!(
+        "This career is open in room {code}. Join that room to play on.",
+        code = code
+    ))
+}
+
+/// What the Co-op page says in place of its careers with a session module from before career rooms: a headline and
+/// what to do, which is as sure as `own`.
+pub(crate) fn outdated_lines(own: OwnFix) -> [&'static str; 2] {
+    let fix = match own {
+        OwnFix::Restart => tr("Restart the launcher to update it."),
+        OwnFix::UpdateLauncher => tr("Update the launcher."),
+        OwnFix::RestartMayHelp => tr("Restarting the launcher may help."),
+        OwnFix::Nothing => tr("Restarting or updating the launcher may help."),
+    };
+    [tr("Co-op needs a newer session module"), fix]
 }
 
 /// The name of the room a player's career is played in: theirs, or "Co-op career" while their name isn't
-/// known. Only the two players see it, as the room is private.
+/// known. Only the two players see it, as the room is private. In English in every language, as the room
+/// server gets it.
 pub(crate) fn coop_room_name(player: Option<&str>) -> String {
-    player.map_or_else(
-        || tr("Co-op career").to_owned(),
-        |name| trf!("{name}'s career", name = name),
-    )
+    let nameless = || "Co-op career".to_owned();
+    player.map_or_else(nameless, |name| {
+        fit_room_name(name, |n| format!("{n}'s career"), nameless)
+    })
 }
 
 /// The other member of `career`: its partner for the player who started it, and the player who started it for
 /// its partner.
-fn partner(career: &Career) -> Option<&str> {
+pub(crate) fn partner(career: &Career) -> Option<&CareerMember> {
     if career.members.len() < 2 {
         return None;
     }
@@ -343,7 +419,7 @@ fn partner(career: &Career) -> Option<&str> {
         .iter()
         .filter(|m| (m.user_id == career.owner) != career.owned);
     match (others.next(), others.next()) {
-        (Some(one), None) => Some(one.name.as_str()),
+        (Some(one), None) => Some(one),
         _ => None,
     }
 }
@@ -351,7 +427,7 @@ fn partner(career: &Career) -> Option<&str> {
 /// Who a saved career is with: the other member, or every member when the list doesn't tell which one that is.
 pub(crate) fn career_title(career: &Career) -> String {
     if let Some(partner) = partner(career) {
-        return trf!("With {partner}", partner = partner);
+        return trf!("With {partner}", partner = partner.name);
     }
     if career.members.len() < 2 {
         return tr("No partner yet").to_owned();
@@ -363,7 +439,7 @@ pub(crate) fn career_title(career: &Career) -> String {
 /// What the delete prompt asks for `career`.
 pub(crate) fn delete_question(career: &Career) -> String {
     match partner(career) {
-        Some(partner) => trf!("Delete the career with {partner}?", partner = partner),
+        Some(partner) => trf!("Delete the career with {partner}?", partner = partner.name),
         None => tr("Delete this career?").to_owned(),
     }
 }
@@ -373,7 +449,7 @@ pub(crate) fn delete_warning(career: &Career) -> String {
     match partner(career) {
         Some(partner) => trf!(
             "Its save is deleted for you and {partner}, and can't be restored.",
-            partner = partner
+            partner = partner.name
         ),
         None => tr("Its save is deleted and can't be restored.").to_owned(),
     }
@@ -476,6 +552,19 @@ pub(crate) fn career_by_hand() -> &'static str {
     tr("If F1 25 stays on its main menu, open Career > Two Player Career.")
 }
 
+/// How the host gets through the new career wizard. It asks for a friend to add, whom the room brings instead, and
+/// the career exists only once the last page is confirmed.
+fn wizard_skip() -> &'static str {
+    tr(
+        "At \"Add Friend to Game\" choose Skip, then confirm to the end. Your partner joins by themselves once you're in the lobby.",
+    )
+}
+
+/// The same for the partner, who is often talking to the host.
+fn host_wizard_skip() -> &'static str {
+    tr("They need to choose Skip at \"Add Friend to Game\" and confirm to the end.")
+}
+
 /// What a player does in F1 25 once a career room has started it, as the room page lists it while the game is
 /// on its way. The game opens Two Player Career by itself: the new career wizard for a host whose room has no
 /// career yet, and the careers with the room's one for anyone else, a partner's once the room has its career.
@@ -494,10 +583,7 @@ pub(crate) fn career_steps(host: bool, now: &CareerNow) -> Vec<JoinStep> {
                 wait,
                 tr("It starts for the room and opens the new career wizard by itself."),
             ),
-            step(
-                tr("Create the career"),
-                tr("Then wait in its lobby until your partner joins."),
-            ),
+            step(tr("Create the career"), wizard_skip()),
         ],
         Part::Continues => vec![
             step(
@@ -559,6 +645,26 @@ fn partner_waits(wait: &str, state: &SessionState) -> bool {
     !state.host && waits_for_the_host(wait)
 }
 
+/// What a career room's build step says while the partner waits for the host's career, and the lines under it: the
+/// host takes minutes to create one, and the partner's game starts only once the host is in it.
+pub(crate) fn partner_wait(
+    id: &str,
+    wait: Option<&str>,
+    state: &SessionState,
+) -> Option<(String, Vec<&'static str>)> {
+    let waits = id == "build" && is_career(state) && wait.is_some_and(|w| partner_waits(w, state));
+    let host = &state.members.iter().filter(|_| waits).find(|m| m.host)?.name;
+    let created = state.room.as_ref().is_some_and(|r| r.career_id.is_some());
+    let title = if created {
+        trf!("{host} is opening the career", host = host)
+    } else {
+        trf!("{host} is creating the career", host = host)
+    };
+    let after = tr("Your F1 25 starts by itself after that, please stay in the room.");
+    let wizard = (!created).then(host_wizard_skip);
+    Some((title, wizard.into_iter().chain([after]).collect()))
+}
+
 /// Whether a career room's `wait` on its lobby step is for its player to act in F1 25: the game is up on its
 /// own menus, out of the room's session, and the session neither sets it up nor waits for the host. Told by
 /// where the game is and not by the wait's words, which are the session module's and change with it.
@@ -604,17 +710,19 @@ pub(crate) fn career_wait_lines(
     let Some(wait) = wait.filter(|_| id == "lobby") else {
         return Vec::new();
     };
+    let created = state.room.as_ref().is_some_and(|r| r.career_id.is_some());
     if partner_waits(wait, state) {
-        return vec![if back {
+        let after = if back {
             tr("You join the career in F1 25 after that.")
         } else {
             tr("F1 25 opens Two Player Career by itself after that.")
-        }];
+        };
+        let wizard = (!created).then(host_wizard_skip);
+        return wizard.into_iter().chain([after]).collect();
     }
     if !asks_the_player(wait, state) {
         return Vec::new();
     }
-    let created = state.room.as_ref().is_some_and(|r| r.career_id.is_some());
     let part = Part::of(state.host, created);
     let mut lines = vec![match (part, back) {
         (Part::Creates, false) => tr("F1 25 opens the new career wizard by itself: create the career there."),
@@ -629,8 +737,10 @@ pub(crate) fn career_wait_lines(
             tr("Two Player Career is under Career: press the career's card there.")
         }
     }];
-    if part != Part::Joins {
-        lines.push(tr("Wait in the career's lobby until your partner joins."));
+    match part {
+        Part::Creates => lines.push(wizard_skip()),
+        Part::Continues => lines.push(tr("Wait in the career's lobby until your partner joins.")),
+        Part::Joins => {}
     }
     if !back {
         lines.push(career_by_hand());
@@ -652,6 +762,23 @@ pub(crate) fn career_member_word(m: &MemberState, created: bool) -> Option<&'sta
         MemberStage::Loading => tr("In F1 25"),
         MemberStage::Starting => tr("Not in F1 25 yet"),
     })
+}
+
+/// What a career room says of a player whose launcher lost the room, while the room waits for it. `now` is in Unix
+/// seconds.
+pub(crate) fn career_lost_word(m: &MemberState, now: u64) -> Option<String> {
+    if m.connected {
+        return None;
+    }
+    let time = wait_left(m.lost_until, now)?;
+    Some(trf!("Lost the connection. Waiting for them, {time}", time = time))
+}
+
+/// Whether a career room waits for a player's launcher, so its page counts down. It goes on for a moment after the
+/// wait, so the last line drawn isn't a wait.
+pub(crate) fn career_waits(state: &SessionState, now: u64) -> bool {
+    let lost = |m: &MemberState| !m.connected && m.lost_until.is_some_and(|until| until + 2 > now);
+    is_career(state) && !state.phase.is_over() && state.members.iter().any(lost)
 }
 
 /// Whether a career room's step list leaves `step` out: the race step, which only a host's race button moves,

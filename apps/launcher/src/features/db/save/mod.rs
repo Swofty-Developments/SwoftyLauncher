@@ -2,7 +2,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::shell::notices::{self, Notification, Notify};
-use crate::ui::scale::{Hit, px};
+use crate::ui::Answers;
+use crate::ui::scale::{Hit, font_px, px};
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
@@ -182,7 +183,7 @@ impl Shell {
                         .gap(px(14.))
                         .child(
                             div()
-                                .text_size(px(13.))
+                                .text_size(font_px(13.))
                                 .text_color(p.text_muted)
                                 .child(note.clone()),
                         )
@@ -202,8 +203,7 @@ impl Shell {
                             Input::new(&form.description).tap_sm(),
                         )),
                 )
-                .ok_text(tr("Save as Addon"))
-                .show_cancel(true)
+                .footer(Answers::new(tr("Save as Addon")))
                 .on_ok(move |_, window, cx| {
                     let [name, _, author, description] = fields.read(cx);
                     if name.is_empty() {

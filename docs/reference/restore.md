@@ -17,6 +17,7 @@ The **baseline** records original game files. The **journal** records changes so
 | `$DATA/baseline/<build_id>/baseline.json` | File sizes and hashes for a game build |
 | `$DATA/state/journal/<id>.json` | Changes to undo; `"session": true` for a `swofty run` session |
 | `$DATA/state/placed.json` | Every file the launcher wrote into the game folder, with its SHA-256 |
+| `$DATA/state/game_builds.json` | The game exes that have each build; see [Originals of other game builds](#originals-of-other-game-builds) |
 | `$DATA/state/session.lock` | Held by a running session until its game files are rolled back |
 | `$DATA/state/build.json` | The build a session is running: its process, profile, addons, step (`building` or `copying`), files done and total |
 | `$DATA/state/cancel-build` | Asks the running build to stop |
@@ -70,7 +71,9 @@ A `swofty/` folder that holds no files, only empty folders, does not count as le
 
 If a file has unexpected contents, leave it alone and report it. Never restore files from an old game build over a newer one.
 
-Before a rollback undoes a journal, the files in each `swofty/addons/<id>/` folder the journal placed files in, other than files `placed.json` or the journal records, move to `$DATA/addon-storage/<id>/`. The next install with that addon moves them back, except at a path it places and where the game folder already holds a file. A restore moves those files out of every addon folder before it removes `swofty/`.
+Before a rollback undoes a journal, the files in each `swofty/addons/<id>/` folder the journal placed files in, other than files `placed.json` or the journal records, move to `$DATA/addon-storage/<id>/`. The next install with that addon moves them back, except at a path it places and where the game folder already holds a file. A restore does the same, then moves every file still in `swofty/` to `$DATA/set-aside/unrecorded/`, at its game path, and removes the folder. The caches the core builds again (`addons/swofty.logos/`, `addons/swofty.garage/`, `cache/`) are removed, not set aside, and a file set-aside already holds with the same content isn't stored twice. Those are files this data folder has no record of placing, as another data folder's or an older launcher's; one log line counts them. The next install that places an addon takes its files from there, where its storage has none at that path.
+
+While a data folder's install is in the game folder, `swofty-session.json` there names that data folder. A restore from another data folder stops while the named one holds its `session.lock`. When the named one is idle, as after a crash, its files go to `$DATA/set-aside/other-data/`, which no install takes from.
 
 ## Free space
 
@@ -90,7 +93,7 @@ While the wrapper builds and installs the profile, it rewrites `build.json` ever
 
 A session journal still open while the lock is free belongs to a session that ended without rolling back. `swofty run`, `swofty apply` and the wrapper roll back every open journal before they start. The launcher rolls back session journals when it starts, and keeps a `swofty apply` install. A `build.json` left while the lock is free belongs to a build whose process ended; the same rollback deletes it and `cancel-build`, and logs `the last Play stopped while <step>; Play starts the build again`. The launcher runs that rollback as soon as it finds one.
 
-Each session journal records the game folder it was written for (`"game"`). When that folder no longer has `F1_25.exe` and the rollback runs for another folder, as after Steam moved the library or the game was reinstalled elsewhere, the journal rolls back there only the files that hold exactly what it wrote: a replaced file goes back to its original and an added file is removed. Every other file of the journal is left in place and reported as `<file> is not what the earlier session wrote in the old game folder nor its original; left in place`; the stock check then names it. The journal closes either way and never stops a launch.
+Each session journal records the game folder it was written for (`"game"`). While that folder has `F1_25.exe`, the journal is rolled back there, also when the rollback runs for another copy. It stays open, and the rest are still rolled back, while another data folder is playing there, F1 25 runs from it, it can't be restored, or its drive is not there. An open journal of another copy is no drift of this one. While the folder that held a copy is not there, as on an unplugged or dead drive, its journal stays but blocks nothing: Clear cache, renaming or deleting its profile, and moving damaged journals out go on, and its backups are kept. It is rolled back once the copy is back. When that folder no longer has `F1_25.exe` and the rollback runs for another folder, as after Steam moved the library or the game was reinstalled elsewhere, the journal rolls back there only the files that hold exactly what it wrote: a replaced file goes back to its original and an added file is removed. Every other file of the journal is left in place and reported as `<file> is not what the earlier session wrote in the old game folder nor its original; left in place`; the stock check then names it. The journal closes either way and never stops a launch.
 
 When a file of offline play's journal stays locked, as while F1 25 or the EA app is still open, the roll back names each locked file and the journal stays. The direct `swofty run`, the next launcher start and the next Play replay it before anything else, and until one finishes the log never says the game files are rolled back: the wrapper says `rolled the profile's game files back, but not the offline play files above`, and the direct `swofty run` ends on `not every game file is back yet`.
 
@@ -98,7 +101,7 @@ Offline play's journal names its game folder on its `meta` line. When that folde
 
 ## Leftovers
 
-A file in the way of an install counts as the launcher's own when `placed.json` records those exact bytes at that path, or when it is byte-identical to the file about to be placed and not a backed-up original. The install clears those files, logs the recovery and the `swofty doctor` report, and tries once more. Any other file stops the install untouched and is recorded in `blocked.json`; `swofty restore` moves it to `$DATA/set-aside/<time>/`. A recorded file that replaced a game file and is now Steam's copy, as after a Verify, stays in place instead, and the baseline takes it as the original (`"source": "depot"`). The launcher opens the **Your game files have been edited** modal, whose **Restore game folder** button runs the same restore.
+A file in the way of an install counts as the launcher's own when `placed.json` records those exact bytes at that path, or when it is byte-identical to the file about to be placed and not a backed-up original. The install clears those files, logs the recovery and the `swofty doctor` report, and tries once more. No file under `swofty/` counts as a game original. A file an addon puts in `swofty/addons/<id>/` with `file.put` is never in the way, as the addon's helper or plugin may write it too: when it holds other bytes than the launcher wrote or is about to write, it moves to `$DATA/set-aside/<time>/` and the install goes on. Any other file stops the install untouched and is recorded in `blocked.json`; `swofty restore` moves it to `$DATA/set-aside/<time>/`. A recorded file that replaced a game file and is now Steam's copy, as after a Verify, stays in place instead, and the baseline takes it as the original (`"source": "depot"`). The launcher opens the **Your game files have been edited** modal, whose **Restore game folder** button runs the same restore.
 
 `swofty restore` stops at once while another process holds `session.lock`. **Restore game folder** waits for it:
 
@@ -129,11 +132,29 @@ The build then runs again, and the log starts with `stale: <file> in the game fo
 
 The menu build writes its tooltips, `ui_menu_data.swofty`, `settings.swofty_addons` and the F1 World flow entries `swofty_enter_time_trial`, `swofty_enter_grand_prix` and `swofty_enter_return` in place of the ones the archive it reads already holds. A menu build of `databases.erp` from its own output writes the same archive.
 
+## Originals of other game builds
+
+Each game build has its own `baseline.json`, so after a game update the originals of the build before it are still in `baseline/objects`. After going back to an older build, those of the newer one are. When a modded session ran for 5 minutes or longer and the player quit the game, `baseline::drop_superseded` deletes another build's original of a file when all of these hold:
+
+- The build the game has now has its own backup of the file, that backup is recorded as Steam's file (`"source": "depot"`), and its SHA-256 is right. A backup recorded at first sight may hold changes, and [Play](#leftovers) then needs the other build's original.
+- No copy of the game has the other build any more, going by `state/game_builds.json`.
+- No other record and no open journal names the original.
+
+`state/game_builds.json` lists the exes of the copies that have each build, from the build's first use. A build whose originals were backed up before that file followed it is never in it, and its originals stay. A copy that can't be found counts as uninstalled only when the folder it was in is still there and isn't empty, so one on a drive that isn't connected keeps its originals, also when it was right in the folder Linux mounts that drive on.
+
+The records let go of the originals before the files are deleted. An original that can't be deleted goes back in its record.
+
+Nothing is deleted while `state/game_builds.json` is missing or damaged or can't be read or written, which doesn't keep Play or Restore from going on, while a `baseline.json` can't be read or is in rebuild mode, or while `state/journal` holds a damaged journal (see below for the restore that moves it out).
+
 ## Damaged state files
 
 State files are written to a temporary file, flushed to disk and renamed over the old one. Backups in `baseline/objects` and restored originals are flushed before they take their name.
 
 A state file that is not JSON at all (empty, zero-filled or truncated) is moved to `<name>.corrupt-<unix time>` and never deleted. Valid JSON in a shape the launcher cannot read is left in place and reported as an error.
+
+A damaged journal stays in `state/journal` until a restore that leaves nothing behind, which checks every original game file. That restore moves it to `state/journal-damaged/`. A damaged journal names no game folder, so it stays while the `swofty-session.json` of another copy of F1 25 still names this data folder; restoring that copy moves it. The temporary file of a journal write that stopped (`*.json.tmp`) records no change, as an install writes its journal before it changes a game file; it is deleted at the next launcher start, Play or restore.
+
+**Clear cache** (Settings > Storage) runs the same restore as **Restore game folder** first when a journal is left, and says what that restore moved. That restore puts every changed game file back to the original, including files you changed yourself. With no journal it leaves the game folder as it is. If something can't be restored, it names it and clears nothing.
 
 | File | When damaged |
 |---|---|
@@ -157,5 +178,5 @@ In rebuild mode a game file is recorded as an original only when its bytes are a
 `packages/core/tests/restore.rs` covers profile changes, interrupted changes and game updates using a test folder. `packages/core/tests/session_recovery.rs` covers crashed and killed sessions, leftovers of lost journals and files copied in by hand. `packages/core/tests/damaged_state.rs` covers damaged state files.
 
 ```sh
-cargo test -p swofty-core --test restore --test session_recovery --test damaged_state
+cargo test -p swofty-core --test main -- restore:: session_recovery:: damaged_state::
 ```

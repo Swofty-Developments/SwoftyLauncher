@@ -18,6 +18,10 @@ pub struct Frame {
     pub back: Node,
     pub watchdog: Node,
     pub seconds: f32,
+    pub before_focus: Vec<Node>,
+    pub before_leave: Vec<Node>,
+    /// A page whose selectable rows change asks a decision node where to focus.
+    pub focus_query: Option<&'static str>,
 }
 
 pub struct FrameSources<'a> {
@@ -73,6 +77,9 @@ pub fn frame(sname: &str, src: &FrameSources, tooltip_names: &[&str]) -> Result<
         back,
         watchdog,
         seconds: 10.0,
+        before_focus: Vec::new(),
+        before_leave: Vec::new(),
+        focus_query: None,
     })
 }
 
@@ -87,6 +94,23 @@ pub fn finish(mut scr: Node, fr: Frame, mut kids: Vec<Node>, first_focus: &str) 
         "opened_screen",
         &[("duration", Attr::F32(fr.seconds))],
     );
+    let mut opened = vec![reset];
+    opened.extend(fr.before_focus);
+    let mut leaving = vec![
+        sig(&watchdog, "stop", "finishedTranOut"),
+        sig(&tips, "ttDeactive", "finishedTranOut"),
+    ];
+    leaving.extend(fr.before_leave);
+    let refocus = if let Some(node) = fr.focus_query {
+        let path = format!("{sname}.{node}");
+        opened.push(sig(&path, "register", "opened_screen"));
+        opened.push(sig(&path, "query", "opened_screen"));
+        leaving.push(sig(&path, "unregister", "finishedTranOut"));
+        sig(&path, "query", "finishedTranIn")
+    } else {
+        opened.push(sig(&focus, "focus", "opened_screen"));
+        sig(&focus, "focus", "finishedTranIn")
+    };
     let Frame {
         mut action,
         audio,
@@ -97,25 +121,16 @@ pub fn finish(mut scr: Node, fr: Frame, mut kids: Vec<Node>, first_focus: &str) 
         ..
     } = fr;
     *action.slot_mut(EVENTS)? = vec![
-        event(
-            "opened_screen",
-            vec![reset, sig(&focus, "focus", "opened_screen")],
-        ),
+        event("opened_screen", opened),
         event(
             "finishedTranIn",
             vec![
                 sig(&watchdog, "stop", "finishedTranIn"),
                 sig(&tips, "ttActivate", "finishedTranIn"),
-                sig(&focus, "focus", "finishedTranIn"),
+                refocus,
             ],
         ),
-        event(
-            "finishedTranOut",
-            vec![
-                sig(&watchdog, "stop", "finishedTranOut"),
-                sig(&tips, "ttDeactive", "finishedTranOut"),
-            ],
-        ),
+        event("finishedTranOut", leaving),
     ];
     rename(&mut tooltips, "tooltips")?;
     rename_refs(&mut tooltips, &tooltips_old, &tips);

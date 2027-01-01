@@ -1,11 +1,11 @@
-use crate::ui::scale::{Hit, px};
+use crate::ui::Answers;
+use crate::ui::scale::{Hit, font_px, line_px, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenuItem};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable, Icon, Sizable, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
 use swofty_core::view::{self, Art, Block, Body, ButtonKind, Control, Event, Row, Style};
 use swofty_i18n::tr;
 
@@ -30,7 +30,7 @@ pub(super) struct RowAt<'a> {
 
 impl Shell {
     pub(crate) fn section_page(&mut self, index: usize, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let Some(section) = self.library.sections.get(index) else {
+        let Some(section) = self.lib().sections.get(index) else {
             return div().into_any_element();
         };
         let (addon, id, title) = (
@@ -64,6 +64,14 @@ impl Shell {
         if id == crate::services::library::TRACKS_SECTION {
             actions.push(self.install_addon_button(cx).into_any_element());
         }
+        // Restart can't work without the program, so a failed helper also offers to download it again.
+        let failed = |n: &view::Notice| n.tone == view::Tone::Bad && n.action.is_some();
+        let lost = view
+            .notices
+            .iter()
+            .any(failed)
+            .then(|| self.lost_program(&addon))
+            .flatten();
         let notices: Vec<AnyElement> = view
             .notices
             .iter()
@@ -81,7 +89,7 @@ impl Shell {
                     .border_1()
                     .border_color(p.border_variant)
                     .bg(p.surface)
-                    .text_size(px(13.))
+                    .text_size(font_px(13.))
                     .child(
                         Icon::new(IconName::CircleAlert)
                             .size(px(14.))
@@ -89,6 +97,11 @@ impl Shell {
                     )
                     .child(div().flex_1().min_w_0().text_color(p.text).child(n.text.clone()))
                     .children(n.action.as_ref().map(|b| self.button(&addon, &id, b, true, cx)))
+                    .children(
+                        lost.clone()
+                            .filter(|_| failed(n))
+                            .map(|version| self.reinstall_button(addon.clone(), version, cx)),
+                    )
                     .into_any_element()
             })
             .collect();
@@ -100,7 +113,7 @@ impl Shell {
                 .py(px(10.))
                 .border_t_1()
                 .border_color(p.border_variant)
-                .text_size(px(12.))
+                .text_size(font_px(12.))
                 .text_color(p.text_placeholder)
                 .child(f)
         });
@@ -150,7 +163,7 @@ impl Shell {
                     div()
                         .px(px(GUTTER))
                         .py(px(12.))
-                        .text_size(px(13.))
+                        .text_size(font_px(13.))
                         .text_color(p.text_muted)
                         .child(tr("No matches"))
                         .into_any_element()
@@ -273,14 +286,14 @@ impl Shell {
                     .gap(px(2.))
                     .child(
                         div()
-                            .text_size(px(14.))
+                            .text_size(font_px(14.))
                             .font_weight(FontWeight::MEDIUM)
                             .truncate()
                             .child(r.title.clone()),
                     )
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(font_px(13.))
                             .text_color(p.text_muted)
                             .truncate()
                             .child(r.subtitle.clone()),
@@ -418,8 +431,8 @@ impl Shell {
             Block::Label(text) => eyebrow(text, p).into_any_element(),
             Block::Text { text, tone: t } => div()
                 .max_w(px(720.))
-                .text_size(px(13.))
-                .line_height(px(20.))
+                .text_size(font_px(13.))
+                .line_height(line_px(20.))
                 .text_color(tone(*t, p))
                 .child(text.clone())
                 .into_any_element(),
@@ -436,7 +449,7 @@ impl Shell {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(if head { 11. } else { 13. }))
+                        .text_size(font_px(if head { 11. } else { 13. }))
                         .text_color(if head { p.text_placeholder } else { p.text })
                         .child(text)
                 };
@@ -551,6 +564,29 @@ impl Shell {
         }
     }
 
+    /// The version to offer again when the addon's helper program is gone and the Addon Browser has it.
+    fn lost_program(&self, addon: &str) -> Option<semver::Version> {
+        let entry = self.lib().registry.get(addon)?;
+        let version = swofty_core::catalog::source::lost_program(&self.store, entry.addon.manifest())?;
+        self.browser.offers(addon, Some(&version)).then_some(version)
+    }
+
+    fn reinstall_button(
+        &self,
+        addon: String,
+        version: semver::Version,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        Button::new(SharedString::from(format!("reinstall-{addon}")))
+            .label(tr("Reinstall"))
+            .outline()
+            .tap_sm()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                crate::features::browser::Browser::enqueue_version(this, &addon, Some(&version), cx);
+            }))
+            .into_any_element()
+    }
+
     pub(crate) fn button(
         &self,
         addon: &str,
@@ -571,7 +607,7 @@ impl Shell {
             Style::Danger => button.danger().ghost(),
         };
         button = match b.size {
-            view::ButtonSize::Large => button.large().h(px(52.)).px(px(32.)).text_size(px(16.)),
+            view::ButtonSize::Large => button.large().h(px(52.)).px(px(32.)).text_size(font_px(16.)),
             view::ButtonSize::Normal if small => button.tap_sm(),
             view::ButtonSize::Normal => button,
         };
@@ -601,11 +637,11 @@ impl Shell {
         let click = Event::Click { id: id.clone() };
         match &b.kind {
             ButtonKind::Selection(spec) => {
-                let Some(entry) = self.library.registry.get(&addon) else {
+                let Some(entry) = self.lib().registry.get(&addon) else {
                     return;
                 };
                 let origin = entry.addon.clone();
-                let profile = self.library.profile.name.clone();
+                let profile = self.lib().profile.name.clone();
                 let shell = cx.entity().downgrade();
                 let spec = spec.clone();
                 let result = crate::dialogs::selection::open(
@@ -613,10 +649,10 @@ impl Shell {
                     b.style == Style::Danger,
                     std::rc::Rc::new(move |values, window, cx| {
                         shell.update(cx, |this, cx| {
-                            let same_addon = this.library.registry.get(&addon)
+                            let same_addon = this.lib().registry.get(&addon)
                                 .is_some_and(|entry| std::sync::Arc::ptr_eq(&entry.addon, &origin));
-                            let same_section = this.library.sections.iter().any(|s| s.addon == addon && s.spec.id == section);
-                            if this.library.profile.name != profile || !same_addon || !same_section {
+                            let same_section = this.lib().sections.iter().any(|s| s.addon == addon && s.spec.id == section);
+                            if this.lib().profile.name != profile || !same_addon || !same_section {
                                 window.notify(crate::shell::notices::Notification::error(tr("The profile or addon changed. Close this dialog and open it again.")), cx);
                                 return false;
                             }
@@ -652,7 +688,7 @@ impl Shell {
                     alert
                         .title(title.clone())
                         .description(text.clone())
-                        .show_cancel(true)
+                        .footer(Answers::new(tr("OK")))
                         .on_ok(move |_, window, cx| {
                             let click = Event::Click { id: id.clone() };
                             shell

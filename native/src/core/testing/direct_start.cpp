@@ -12,6 +12,7 @@
 #include <map>
 #include <mutex>
 #include <thread>
+#include <utility>
 
 #include "core/apply/moments.hpp"
 #include "core/testing/direct_start_logic.hpp"
@@ -20,6 +21,7 @@
 #include "core/hud/room_cover.hpp"
 #include "core/testing/agent/agent_logic.hpp"
 #include "core/testing/title_skip.hpp"
+#include "core/boxes/options_store.hpp"
 
 // The direct start: the game goes from boot to its target with no title, no legal screens' waits and no
 // menu. SWOFTY_DIRECT_START in the game's environment, or swofty\direct_start.json written by the launcher for
@@ -83,6 +85,9 @@ const runtime::Sig SIG_FTUE_EXIT{"game.state_ftue_on_state_exit",
                                  0x36d8390};
 const runtime::Sig SIG_BUILD_SETTINGS{"game.championship_game_mode_build_session_settings",
                                       "41 57 41 56 41 55 41 54 56 57 55 53 B8 68 68 00", 0x7b7b90};
+const runtime::Sig SIG_BENCHMARK_SETTINGS{"game.benchmark_game_mode_build_session_settings",
+                                          "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC 28 01 00 00 48 89 D7 48 89 CE 80 3D",
+                                          0x7a4860};
 
 // The session driver's game addresses, each a pattern that matches once on the KB, EA and Steam 26566308 builds at the
 // same code (re/tools/sigverify.py). Thunk entries and functions with no unique entry are found from a call to them,
@@ -264,12 +269,15 @@ std::atomic<bool> session_screen{false};
 // started updating when neither screen opens.
 constexpr uint64_t SESSION_SCREEN_WAIT_MS = 60000;
 ds::Phase logged = ds::Phase::off;
+// The phase the first-run state is held for, for the load-stall report's thread, which takes no lock here.
+std::atomic<ds::Phase> held_for{ds::Phase::off};
 
 void note_phase()
 {
     if (driver.phase == logged)
         return;
     logged = driver.phase;
+    held_for = ds::Phase::off;
     if (driver.phase == ds::Phase::failed)
         start_failed = true;
     if (driver.phase == ds::Phase::failed)
@@ -437,6 +445,33 @@ bool env_flag(const char *name)
     char v[8];
     DWORD n = GetEnvironmentVariableA(name, v, sizeof v);
     return n > 0 && n < sizeof v && v[0] != '0';
+}
+
+// SWOFTY_TEST_EQUAL_PERFORMANCE=1|0 sets the game's car_performance_state option (realistic 0, equal 1) before the
+// Grand Prix loads, the way the Equal Performance option in the game's settings does.
+void test_equal_performance()
+{
+    char v[8];
+    DWORD n = GetEnvironmentVariableA("SWOFTY_TEST_EQUAL_PERFORMANCE", v, sizeof v);
+    if (n == 0 || n >= sizeof v)
+        return;
+    int want = v[0] != '0' ? 1 : 0;
+    uintptr_t find = swofty::api ? swofty::api->resolve("Game_OptionsStore_FindOption") : 0,
+              slot = swofty::api ? swofty::api->resolve("g_Game_OptionsStore") : 0;
+    void *store = slot && runtime::readable(reinterpret_cast<void *>(slot), 8) ? *reinterpret_cast<void **>(slot) : nullptr;
+    void *option = nullptr;
+    int before = -1;
+    if (!find || !store ||
+        runtime::options_store::find(find, store, "car_performance_state", option) != runtime::options_store::Found::ok) {
+        swofty::log("[direct] equal performance: no car_performance_state option in the options store");
+        return;
+    }
+    runtime::options_store::get_index(option, before);
+    bool set = runtime::options_store::set_index(option, want);
+    int after = -1;
+    runtime::options_store::get_index(option, after);
+    swofty::log("[direct] equal performance: car_performance_state %d -> %d (asked %d, set %s)", before, after, want,
+                set ? "ok" : "failed");
 }
 
 // The terrain count (a diagnostic) is read on the KB build only: no code on Steam 26566308 loads it from the code section.
@@ -728,6 +763,11 @@ void link_mid(safetyhook::Context &c)
         }
     } else
         out = driver.on_update(hash, link, child);
+    if (hash == ds::STATE_FTUE) {
+        ds::Phase holds = ds::held_by(driver.phase, hash, link, out);
+        if (held_for.exchange(holds) != holds && holds == ds::Phase::profile)
+            hud::room_cover::profile_waited();
+    }
     if (diag_on && hash == STATE_LOAD_SESSION && !diag_load_told.exchange(true))
         diag_snapshot("StateLoadSession enters");
     if (diag_on && driver.phase == ds::Phase::left)
@@ -736,6 +776,8 @@ void link_mid(safetyhook::Context &c)
         *slot = out;
         if (out != ds::LINK_STAY)
             swofty::log("[direct] state %08x: link %08x replaced by %08x", hash, link, out);
+        else if (static bool held = false; !std::exchange(held, true))
+            swofty::log("[direct] state %08x is done and is held before the main menu: %s", hash, ds::phase_name(driver.phase));
     }
     if (driver.phase == ds::Phase::left) {
         describe_state(state, hash, out);
@@ -803,9 +845,51 @@ constinit void (*time_trial_screen)(const char *name) = nullptr;
 // writes the requested laps over it after the game's own value. On Steam 26566308 the function is the same 1358
 // instructions with the laps at the same +0xdf0 / +0xdf8 (re/tools/sigport.py --compare, sigverify.py --disp), and on
 // EA App 1.0.145 too (sigport.py --witness on the restored dump).
+// The same function copies the weekend's race length to +8, where Sess_Rules_Query_RulesetFlag (0x14358d1e0, the tyre
+// rule) and Sess_TyreRegulations_GetMinStopLap (0x14357aed0) read it. A new weekend has the full length, so the core
+// gives the race the length of its new laps (test_race_length).
+constexpr size_t SETTINGS_SESSION = 4, SETTINGS_LENGTH = 8, SETTINGS_LAPS = 0xdf0, SETTINGS_LAPS_KEY = 0xdf8;
 constexpr runtime::build_proof::Proof SESSION_LAPS{"the session settings' laps layout (+0xdf0, +0xdf8)", DRIVER_BUILDS};
 constexpr runtime::build_proof::Gate RACE_LAPS{"the direct start's race laps", &SESSION_LAPS};
-safetyhook::InlineHook h_settings;
+safetyhook::InlineHook h_settings, h_benchmark;
+
+void fit_race_length(uint8_t *settings, uint32_t laps)
+{
+    uint8_t &length = settings[SETTINGS_LENGTH], was = length;
+    length = ds::test_race_length(was, laps);
+    if (length != was)
+        swofty::log("[direct] race length %u -> %u for a race of %u lap(s)", was, length, laps);
+}
+
+// The benchmark's race (-benchmark <file>, what swofty test's benchmark environment starts):
+// Game_BenchmarkGameMode_BuildSessionSettings (0x1407a4860, the same slot) takes the laps from the file and always
+// stores the full length beside them. Read on Steam 26566308 only.
+constexpr runtime::build_proof::Proof BENCHMARK_SETTINGS{"the benchmark's session settings (+4, +8, +0xdf0, +0xdf8)",
+                                                         bp::bit(bp::Build::steam_1_0_145)};
+constexpr runtime::build_proof::Gate BENCHMARK_LENGTH{"the benchmark's race length", &BENCHMARK_SETTINGS};
+
+uint64_t benchmark_detour(void *mode, uint8_t *settings)
+{
+    uint64_t r = h_benchmark.call<uint64_t>(mode, settings);
+    if (settings)
+        fit_race_length(settings, *reinterpret_cast<uint32_t *>(settings + SETTINGS_LAPS) ^
+                                      *reinterpret_cast<uint32_t *>(settings + SETTINGS_LAPS_KEY));
+    return r;
+}
+
+void benchmark_setup()
+{
+    if (!strstr(GetCommandLineA(), "-benchmark"))
+        return;
+    uintptr_t at = runtime::holds(BENCHMARK_LENGTH) ? runtime::find(SIG_BENCHMARK_SETTINGS, "benchmark settings", "direct") : 0;
+    if (at) {
+        auto h = safetyhook::InlineHook::create(reinterpret_cast<void *>(at), reinterpret_cast<void *>(benchmark_detour));
+        if (h)
+            h_benchmark = std::move(*h);
+    }
+    if (!h_benchmark)
+        swofty::log("[direct] the benchmark race keeps the full race length, so its tyre rules apply to a short race too");
+}
 
 uint64_t settings_detour(void *mode, uint8_t *settings)
 {
@@ -813,12 +897,13 @@ uint64_t settings_detour(void *mode, uint8_t *settings)
     if (!armed.load() || !settings)
         return r;
     long long laps = request["laps"].num(0);
-    uint32_t id = *reinterpret_cast<uint32_t *>(settings + 4);
+    uint32_t id = *reinterpret_cast<uint32_t *>(settings + SETTINGS_SESSION);
     if (laps > 0 && laps <= 100 && id >= 15 && id <= 17 && request["mode"].str() != "time_trial") {
-        auto &stored = *reinterpret_cast<uint32_t *>(settings + 0xdf0);
-        uint32_t key = *reinterpret_cast<uint32_t *>(settings + 0xdf8), was = stored ^ key;
+        auto &stored = *reinterpret_cast<uint32_t *>(settings + SETTINGS_LAPS);
+        uint32_t key = *reinterpret_cast<uint32_t *>(settings + SETTINGS_LAPS_KEY), was = stored ^ key;
         stored = uint32_t(laps) ^ key;
         swofty::log("[direct] race laps %u -> %lld (session %s)", was, laps, testagent::SESSION_NAMES[id]);
+        fit_race_length(settings, uint32_t(laps));
     }
     return r;
 }
@@ -1266,6 +1351,7 @@ ds::Setup new_grand_prix(std::string &why)
     swofty::log("[direct] Grand Prix: setup mode %s (%p) set on %p", setup_name.c_str(), gsm, e);
     *reinterpret_cast<void **>(e + ENTITY_LIST) = list;
     swofty::log("[direct] Grand Prix: entrant list %s (stat id %u) is %p", list_name.c_str(), unsigned(id), list);
+    test_equal_performance();
     // 3. The track by name in E's track system: 16-byte entries at +0x28..+0x30, the record at +8, its name at +0x78.
     uint8_t *tracks = *reinterpret_cast<uint8_t **>(e + ENTITY_TRACKS);
     uint8_t *track = nullptr;
@@ -1355,6 +1441,7 @@ void direct_start_setup()
     struct Ran {
         ~Ran() { setup_ran = true; }
     } ran;
+    benchmark_setup();
     char env[1024] = {};
     DWORD n = GetEnvironmentVariableA("SWOFTY_DIRECT_START", env, sizeof env);
     std::string target, text;
@@ -1468,7 +1555,7 @@ void direct_start_setup()
     // The virtual pad stays plugged in, idle, for the rest of the run: the game binds the player to it at the title,
     // and letting go of the claim raises the game's 'device_unplugged' message, which holds the front end until the
     // player presses a button on another device. A real pad in slot 0 still passes through.
-    runtime::title::want(true);
+    runtime::title::want(true, t.name == "room" ? runtime::title::Pace::player : runtime::title::Pace::test);
     armed = true;
     link_live = true;
 }
@@ -1524,6 +1611,12 @@ void direct_start_register_room(DirectStartSetup setup) { room_setup = setup; }
 void direct_start_register_time_trial(DirectStartSetup setup) { time_trial_setup = setup; }
 
 std::string direct_start_request_text() { return request_text; }
+
+const char *direct_start_hold()
+{
+    ds::Phase p = held_for.load();
+    return p == ds::Phase::off ? nullptr : ds::phase_name(p);
+}
 
 int direct_start_cover_signal()
 {
@@ -1584,14 +1677,19 @@ void direct_start_profile_loaded(bool ok)
 {
     if (!armed.load())
         return;
-    static std::atomic<bool> once{false};
+    static std::atomic<bool> once{false}, loaded{false};
     if (!once.exchange(true))
         log_stack("the profile root load");
+    if (ok)
+        loaded.store(true);
     std::lock_guard<std::mutex> g(lock);
     if (!ok) {
         swofty::log("[direct] the profile load failed; the start waits for the next one");
+        if (!loaded.load())
+            hud::room_cover::profile_failed();
         return;
     }
+    hud::room_cover::profile_loaded();
     hud::room_cover::step("Profile loaded", 0.4f, 0.54f);
     driver.profile_loaded();
     note_phase();
@@ -1607,6 +1705,11 @@ void direct_start_tick()
         std::string why;
         ds::Setup r = set_up_target(why);
         driver.setup_result(r, why);
+        static std::string waits_for;
+        if (r == ds::Setup::pending && !why.empty() && why != waits_for) {
+            waits_for = why;
+            swofty::log("[direct] %s start: the set-up waits: %s", driver.target.name.c_str(), why.c_str());
+        }
         if (r == ds::Setup::done && driver.target.name == "session")
             hud::room_cover::step("Weekend ready", 0.5f, 0.56f);
     }

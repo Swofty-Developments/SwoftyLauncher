@@ -3,20 +3,25 @@
 //! downloads checked against the size and SHA-256 the registry lists.
 
 pub(crate) mod delta;
+pub mod featured;
 pub mod media;
 pub mod modpacks;
 pub mod pending;
 pub mod publishers;
 pub mod requires;
 pub mod search;
+pub mod shares;
 pub mod source;
 pub mod stars;
+mod subcategory;
 pub mod withdrawn;
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+pub use subcategory::Subcategory;
 
 use semver::VersionReq;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -45,12 +50,35 @@ const LOG_LIMIT: u64 = 512 * 1024;
 
 static INSTALLING: Mutex<()> = Mutex::new(());
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+/// A field the registry may leave out or send as null.
+fn or_default<'de, D, T>(d: D) -> std::result::Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
+}
+
+/// What a publisher is. A kind this launcher doesn't know reads as a person.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum PublisherKind {
+    /// A publisher account with members, which owns its addons itself.
+    Group,
+    #[default]
+    #[serde(other)]
+    Person,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Publisher {
     pub id: String,
+    #[serde(default, deserialize_with = "or_default")]
     pub name: String,
     #[serde(default)]
     pub avatar: Option<String>,
+    #[serde(default, deserialize_with = "or_default")]
+    pub kind: PublisherKind,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -65,6 +93,14 @@ pub struct Addon {
     pub description: String,
     #[serde(default)]
     pub category: Option<String>,
+    /// The ids of the parts of `cars` it is listed in, as the registry sends them ([`Addon::subcategories`]).
+    /// A server without the field, or a value the launcher can't read, lists none.
+    #[serde(
+        default,
+        deserialize_with = "listed_ids",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub subcategories: Vec<String>,
     #[serde(default)]
     pub kind: Vec<String>,
     #[serde(default)]
@@ -83,6 +119,10 @@ pub struct Addon {
     pub downloads_30d: u64,
     #[serde(default)]
     pub stars: u64,
+    /// The comments people left on it, replies included. A server that doesn't count them, or a count the
+    /// launcher can't read, reads as none.
+    #[serde(default, deserialize_with = "listed_count", skip_serializing_if = "is_zero")]
+    pub comments: u32,
     /// An Overcooked 2 addon whose content custom levels use.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub level_content: bool,
@@ -150,7 +190,8 @@ pub struct Version {
         skip_serializing_if = "Vec::is_empty"
     )]
     pub platforms: Vec<Platform>,
-    /// The version's `swofty.json` says it works in career rooms.
+    /// The registry says the version works in career rooms: its `swofty.json` has `coop: true`, or it is a track
+    /// without code whose `swofty.json` doesn't have `coop: false`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub coop: bool,
 }
@@ -165,6 +206,28 @@ fn listed_platforms<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Vec<
     out.sort();
     out.dedup();
     Ok(out)
+}
+
+fn listed_count<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<u32, D::Error> {
+    let raw = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(raw
+        .and_then(|v| v.as_u64())
+        .map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX)))
+}
+
+fn listed_ids<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Vec<String>, D::Error> {
+    let raw = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(raw
+        .as_ref()
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::to_owned))
+        .collect())
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// A `requires` list the launcher can't read counts as unlisted, so the
@@ -235,6 +298,14 @@ impl Addon {
     pub fn category(&self) -> Option<Category> {
         let raw = self.category.as_deref()?.trim();
         serde_json::from_value(serde_json::Value::String(raw.to_owned())).ok()
+    }
+
+    /// The parts of `cars` it is listed in; none for any other category.
+    pub fn subcategories(&self) -> Vec<Subcategory> {
+        match self.category() {
+            Some(Category::Cars) => Subcategory::of(&self.subcategories),
+            _ => Vec::new(),
+        }
     }
 
     pub fn category_label(&self) -> Option<String> {
@@ -328,7 +399,9 @@ pub fn updates<'a>(
 pub fn store_updates(store: &Store, catalog: &[Addon], launcher: &semver::Version) -> Result<Vec<Update>> {
     let addons = store.addons()?;
     let installed = addons.values().filter(|m| {
-        !store.is_builtin(&m.id) && !crate::updates::managed::is_managed(&m.id) && source::takes_updates(m)
+        !store.is_builtin(&m.id)
+            && !crate::updates::managed::is_managed(&m.id)
+            && source::takes_updates(store, m)
     });
     Ok(updates(installed, catalog, launcher))
 }
@@ -464,6 +537,17 @@ pub fn cached(root: &Path) -> Option<Vec<Addon>> {
     Feed::f1_25(root).cached()
 }
 
+/// How long the saved catalog may stand in for a fetch. The open launcher fetches it again every five minutes, so a
+/// little longer than that; the registry's `Cache-Control: max-age` is a minute.
+pub const RECENT: Duration = Duration::from_secs(6 * 60);
+
+/// The saved catalog and when it was saved, while that is less than [`RECENT`] ago.
+pub fn recent(root: &Path) -> Option<(Vec<Addon>, SystemTime)> {
+    let saved = cached_at(root)?;
+    let age = saved.elapsed().ok()?;
+    (age < RECENT).then(|| cached(root)).flatten().map(|c| (c, saved))
+}
+
 /// Where one game's catalog is listed and where the launcher saves it for the next start.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Feed {
@@ -522,17 +606,39 @@ fn get(url: &str, timeout: Duration) -> std::result::Result<ureq::Body, Trouble>
 /// [`get`] with the signed-in `token`, sent only where a token may go
 /// ([`crate::online::server::http::bearer_allowed`]).
 fn get_as(url: &str, timeout: Duration, token: Option<&str>) -> std::result::Result<ureq::Body, Trouble> {
-    let mut request = ureq::get(url).header("User-Agent", agent_name());
+    answer(url, catalog_request(url, timeout, token))
+}
+
+fn catalog_request(
+    url: &str,
+    timeout: Duration,
+    token: Option<&str>,
+) -> ureq::RequestBuilder<ureq::typestate::WithoutBody> {
+    let mut request = crate::online::server::pool::get(url).header("User-Agent", agent_name());
     if let Some(token) = token.filter(|_| crate::online::server::http::bearer_allowed(url)) {
         request = request.header("Authorization", &format!("Bearer {token}"));
     }
-    let request = request
+    request
         .config()
         .timeout_global(Some(timeout))
         .timeout_connect(Some(Duration::from_secs(15)))
         .http_status_as_error(false)
-        .build();
-    answer(url, request)
+        .build()
+}
+
+// A room can need an addon just as the registry restarts. Retry only the
+// read of its metadata, leaving downloads and permanent failures alone.
+fn addon_details(url: &str, token: Option<&str>) -> std::result::Result<ureq::Body, Trouble> {
+    let request = || catalog_request(url, TIMEOUT, token);
+    let response = request()
+        .call()
+        .map_err(|e| Trouble::Offline(format!("{url}: {e}")))?;
+    if matches!(response.status().as_u16(), 502..=504) {
+        drop(response);
+        std::thread::sleep(Duration::from_secs(1));
+        return answer(url, request());
+    }
+    checked_body(url, response)
 }
 
 fn answer(
@@ -542,6 +648,13 @@ fn answer(
     let response = request
         .call()
         .map_err(|e| Trouble::Offline(format!("{url}: {e}")))?;
+    checked_body(url, response)
+}
+
+fn checked_body(
+    url: &str,
+    response: ureq::http::Response<ureq::Body>,
+) -> std::result::Result<ureq::Body, Trouble> {
     let status = response.status().as_u16();
     if status >= 400 {
         return Err(Trouble::Failed(format!("{url}: HTTP {status}")));
@@ -580,7 +693,7 @@ fn catalog_timeout(size: u64) -> Duration {
 }
 
 fn read_catalog(url: &str, waits: Waits) -> std::result::Result<String, Trouble> {
-    let request = ureq::get(url)
+    let request = crate::online::server::pool::get(url)
         .header("User-Agent", agent_name())
         .config()
         .timeout_resolve(Some(waits.connect))
@@ -616,6 +729,21 @@ fn fetch_from(root: &Path, url: &str, waits: Waits) -> std::result::Result<Vec<A
     fetch_into(root, url, &cache_path(root), waits)
 }
 
+/// Saves a catalog in one step, so that nothing reads half of one.
+fn save_listing(path: &Path, text: &str) -> std::io::Result<()> {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension(format!("json.{}-{n}.tmp", std::process::id()));
+    std::fs::write(&tmp, text)
+        .and_then(|()| std::fs::rename(&tmp, path))
+        .inspect_err(|_| {
+            std::fs::remove_file(&tmp).ok();
+        })
+}
+
 fn fetch_into(root: &Path, url: &str, path: &Path, waits: Waits) -> std::result::Result<Vec<Addon>, Trouble> {
     let text = match read_catalog(url, waits) {
         Err(Trouble::Offline(_)) => read_catalog(url, waits)?,
@@ -623,10 +751,7 @@ fn fetch_into(root: &Path, url: &str, path: &Path, waits: Waits) -> std::result:
     };
     let addons = parse_noting(&text, &mut |line| log(root, line))
         .ok_or_else(|| Trouble::Failed(format!("{url}: not an addon catalog")))?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).ok();
-    }
-    if let Err(e) = std::fs::write(path, text) {
+    if let Err(e) = save_listing(path, &text) {
         eprintln!("swofty-core: could not save the addon catalog: {e}");
     }
     Ok(addons)
@@ -645,6 +770,7 @@ pub enum Stage {
     Downloading(u64),
     Verifying,
     Installing,
+    Waiting,
 }
 
 /// One addon with every version it can read and its 30-day trend.
@@ -655,7 +781,7 @@ pub fn fetch_one(root: &Path, id: &str) -> std::result::Result<Addon, Trouble> {
 /// [`fetch_one`] asked as the signed-in `token`, for an addon the registry shows only to some accounts.
 pub fn fetch_one_as(root: &Path, id: &str, token: Option<&str>) -> std::result::Result<Addon, Trouble> {
     let url = format!("{}/v1/addons/{id}", base_url());
-    let text = get_as(&url, TIMEOUT, token)?
+    let text = addon_details(&url, token)?
         .with_config()
         .limit(CATALOG_LIMIT)
         .read_to_string()
@@ -674,11 +800,7 @@ pub fn fetch_bytes_as(url: &str, token: Option<&str>, limit: u64) -> std::result
         .map_err(|e| Trouble::Failed(format!("{url}: {e}")))
 }
 
-pub fn now_secs() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
-}
+pub use crate::time::now_secs;
 
 /// `secs` since the Unix epoch as `2026-10-23T01:02:03Z`.
 pub fn iso(secs: i64) -> String {
@@ -1091,6 +1213,59 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_catalog_is_recent_for_six_minutes() {
+        let dir = scratch("recent");
+        assert!(recent(&dir).is_none(), "nothing saved");
+        let v = listed_version("1.0.0", serde_json::Value::Null);
+        let text = serde_json::json!({ "addons": [listed_addon("a.b", v.clone(), vec![v])] }).to_string();
+        save_listing(&cache_path(&dir), &text).unwrap();
+        let saved = |at: SystemTime| {
+            let file = std::fs::File::options()
+                .write(true)
+                .open(cache_path(&dir))
+                .unwrap();
+            file.set_modified(at).unwrap();
+        };
+        let now = SystemTime::now();
+        saved(now - Duration::from_secs(350));
+        assert_eq!(recent(&dir).unwrap().0[0].id, "a.b");
+        saved(now - Duration::from_secs(361));
+        assert!(recent(&dir).is_none(), "too old");
+        saved(now + Duration::from_secs(3600));
+        assert!(recent(&dir).is_none(), "the clock was set back");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_catalog_read_while_another_is_saved_is_whole() {
+        let dir = scratch("whole");
+        let of = |n: usize| {
+            let v = listed_version("1.0.0", serde_json::Value::Null);
+            let addons: Vec<_> = (0..n)
+                .map(|i| listed_addon(&format!("a.n{i}"), v.clone(), vec![v.clone()]))
+                .collect();
+            serde_json::json!({ "addons": addons }).to_string()
+        };
+        let path = cache_path(&dir);
+        save_listing(&path, &of(300)).unwrap();
+        std::thread::scope(|s| {
+            let saving = s.spawn(|| {
+                for n in [200, 300].into_iter().cycle().take(60) {
+                    save_listing(&path, &of(n)).ok();
+                }
+            });
+            while !saving.is_finished() {
+                if let Ok(text) = std::fs::read_to_string(&path) {
+                    assert!([200, 300].contains(&parse(&text).expect("half a catalog").len()));
+                }
+            }
+        });
+        let left = std::fs::read_dir(path.parent().unwrap()).unwrap().count();
+        assert_eq!(left, 1, "no temporary file stays");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn the_registry_log_names_a_version_left_out_of_the_fetched_catalog() {
         let good = listed_version("1.0.7", serde_json::json!(">=1.10.0"));
         let body = serde_json::json!({ "addons": [listed_addon("tom.bmw-2026-testing", good.clone(), vec![
@@ -1172,6 +1347,7 @@ mod tests {
             summary: String::new(),
             description: String::new(),
             category: None,
+            subcategories: Vec::new(),
             kind: Vec::new(),
             homepage: None,
             repository: None,
@@ -1181,6 +1357,7 @@ mod tests {
             downloads: 0,
             downloads_30d: 0,
             stars: 0,
+            comments: 0,
             level_content: false,
             coop_only: false,
             trend: None,
@@ -1621,6 +1798,32 @@ mod tests {
     }
 
     #[test]
+    fn addon_details_retry_one_gateway_failure_only() {
+        let gateway = b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec();
+        let registry = serve(vec![gateway.clone(), ok(b"recovered", true)]);
+        assert_eq!(
+            addon_details(&registry.url, None)
+                .unwrap()
+                .read_to_string()
+                .unwrap(),
+            "recovered"
+        );
+        assert_eq!(registry.requests.lock().unwrap().len(), 2);
+
+        let down = serve(vec![gateway.clone(), gateway]);
+        assert!(matches!(addon_details(&down.url, None), Err(Trouble::Failed(t)) if t.ends_with("HTTP 502")));
+        assert_eq!(down.requests.lock().unwrap().len(), 2);
+
+        let missing = serve(vec![
+            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
+        ]);
+        assert!(
+            matches!(addon_details(&missing.url, None), Err(Trouble::Failed(t)) if t.ends_with("HTTP 404"))
+        );
+        assert_eq!(missing.requests.lock().unwrap().len(), 1);
+    }
+
+    #[test]
     fn tries_the_catalog_once_more_when_the_registry_is_unreachable() {
         let body = catalog_json(0);
         let registry = serve_slowly(vec![
@@ -1658,6 +1861,25 @@ mod tests {
     }
 
     #[test]
+    fn subcategories_are_read_for_cars_and_nothing_breaks_without_them() {
+        let text = r#"{"addons":[
+            {"id":"a.both","name":"Both","category":"cars",
+             "subcategories":["my-team","liveries","liveries","wheels",7]},
+            {"id":"a.old","name":"Old","category":"liveries","subcategories":["liveries"]},
+            {"id":"a.none","name":"None","category":"cars"},
+            {"id":"a.null","name":"Null","category":"cars","subcategories":null},
+            {"id":"a.odd","name":"Odd","category":"cars","subcategories":"liveries"},
+            {"id":"a.track","name":"Track","category":"tracks","subcategories":["liveries"]}]}"#;
+        let addons = parse(text).unwrap();
+        let parts: Vec<_> = addons.iter().map(Addon::subcategories).collect();
+        assert_eq!(parts[0], [Subcategory::Liveries, Subcategory::MyTeam]);
+        assert_eq!(parts[1], [Subcategory::Liveries]);
+        assert!(parts[2..].iter().all(Vec::is_empty));
+        let saved = serde_json::to_string(&addons[2]).unwrap();
+        assert!(!saved.contains("subcategories"));
+    }
+
+    #[test]
     fn reads_the_registry_catalog() {
         let text = r#"{"addons":[{"id":"swofty.career-editor","name":"Career Mode Editor","author":"Swofty",
             "summary":"s","description":"","category":"tracks","kind":["native"],"homepage":null,
@@ -1676,6 +1898,20 @@ mod tests {
         assert_eq!(addons[0].kind_labels(), ["Code"]);
         assert_eq!(addons[0].stars, 0);
         assert!(parse("<html>").is_none());
+    }
+
+    #[test]
+    fn a_comment_count_reads_leniently() {
+        let count = |field: &str| {
+            let text = format!(r#"{{"addons":[{{"id":"a","name":"A"{field}}}]}}"#);
+            parse(&text).unwrap()[0].comments
+        };
+        assert_eq!(count(r#","comments":31"#), 31);
+        assert_eq!(count(""), 0);
+        assert_eq!(count(r#","comments":null"#), 0);
+        assert_eq!(count(r#","comments":"7""#), 0);
+        assert_eq!(count(r#","comments":-2"#), 0);
+        assert_eq!(count(r#","comments":99999999999"#), u32::MAX);
     }
 
     #[test]

@@ -9,12 +9,17 @@
 #include "core/diagnostics/crash/process.hpp"
 #include "core/diagnostics/crash/report_writer.hpp"
 #include "core/diagnostics/crash/symbolizer.hpp"
+#include "core/diagnostics/driver_freeze_logic.hpp"
 #include "core/diagnostics/perf.hpp"
+#include "core/hooks/guard.hpp"
+#include "core/runtime/write_behind.hpp"
 #include "loader/stack_room.h"
 
 namespace runtime {
 void hud_fatal();
 void session_host_exit();
+void net_trace_flush();
+void phys_island_exit();
 }
 
 namespace render::d3d12 {
@@ -54,6 +59,79 @@ void backtrace(CONTEXT ctx, bool skip_self)
     }
 }
 
+namespace {
+
+struct ProcessMemory {
+    bool read(uint64_t from, void *to, size_t n) const
+    {
+        SIZE_T got = 0;
+        return readable(from, n) && ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void *>(from), to, n, &got) &&
+               got == n;
+    }
+    bool code(uint64_t a) const
+    {
+        constexpr DWORD EXECUTABLE = PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+        MEMORY_BASIC_INFORMATION m;
+        return VirtualQuery(reinterpret_cast<const void *>(a), &m, sizeof m) && m.State == MEM_COMMIT && m.Type == MEM_IMAGE &&
+               (m.Protect & EXECUTABLE) && !(m.Protect & (PAGE_GUARD | PAGE_NOACCESS));
+    }
+};
+
+CONTEXT start_at(const lost_code::Found &found, CONTEXT ctx)
+{
+    ctx.Rip = found.caller_known ? found.top().value : 0;
+    ctx.Rsp += found.caller_known ? 8 : 0;
+    return ctx;
+}
+
+}
+
+bool lost_code_at(const EXCEPTION_RECORD *rec, const CONTEXT &ctx, uintptr_t lo, uintptr_t hi, lost_code::Found &found)
+{
+    if (!rec)
+        return false;
+    lost_code::Fault f{rec->ExceptionCode, rec->NumberParameters, 0, 0, ctx.Rip, ctx.Rsp, lo, hi};
+    if (f.parameters >= 2) {
+        f.access = rec->ExceptionInformation[0];
+        f.target = rec->ExceptionInformation[1];
+    }
+    return lost_code::look(f, ProcessMemory{}, found);
+}
+
+void lost_module(uint64_t a, char *out, size_t cap)
+{
+    constexpr int MAPPED_FILE_NAME = 2;
+    struct {
+        USHORT length, capacity;
+        const wchar_t *text;
+        wchar_t room[512];
+    } name;
+    MEMORY_BASIC_INFORMATION m;
+    if (!VirtualQuery(reinterpret_cast<const void *>(a), &m, sizeof m)) {
+        snprintf(out, cap, "0x%llx", (unsigned long long)a);
+        return;
+    }
+    auto base = reinterpret_cast<uintptr_t>(m.AllocationBase);
+    char file[64];
+    snprintf(file, sizeof file, "the module at 0x%llx", (unsigned long long)base);
+    if (process.query_memory &&
+        process.query_memory(GetCurrentProcess(), m.AllocationBase, MAPPED_FILE_NAME, &name, sizeof name, nullptr) >= 0) {
+        int end = name.length / 2, from = end, n = 0;
+        while (from > 0 && name.text[from - 1] != L'\\')
+            from--;
+        for (; from < end && n < int(sizeof file) - 1; from++)
+            file[n++] = name.text[from] >= 0x20 && name.text[from] < 0x7f ? char(name.text[from]) : '?';
+        file[n] = 0;
+    }
+    snprintf(out, cap, "%s+0x%llx", file, (unsigned long long)(a - base));
+}
+
+CONTEXT walk_from(const EXCEPTION_RECORD *rec, const CONTEXT &ctx, uintptr_t lo, uintptr_t hi)
+{
+    lost_code::Found found;
+    return lost_code_at(rec, ctx, lo, hi, found) ? start_at(found, ctx) : ctx;
+}
+
 bool first_time(uintptr_t ip)
 {
     LONG n = capture.seen_count < MAX_SEEN ? capture.seen_count : MAX_SEEN;
@@ -86,13 +164,13 @@ void report_head(const char *when, const EXCEPTION_RECORD *r, uintptr_t ip, DWOR
     }
 }
 
-void report(const char *when, EXCEPTION_POINTERS *e)
+bool report(const char *when, EXCEPTION_POINTERS *e)
 {
     auto r = e->ExceptionRecord;
     auto c = e->ContextRecord;
     report_head(when, r, c->Rip, GetCurrentThreadId());
     if (r->ExceptionCode == EXCEPTION_STACK_OVERFLOW)
-        return;
+        return false;
     cl("[crash]   rax=%016llx rbx=%016llx rcx=%016llx rdx=%016llx", c->Rax, c->Rbx, c->Rcx, c->Rdx);
     cl("[crash]   rsi=%016llx rdi=%016llx rbp=%016llx rsp=%016llx", c->Rsi, c->Rdi, c->Rbp, c->Rsp);
     cl("[crash]   r8 =%016llx r9 =%016llx r10=%016llx r11=%016llx", c->R8, c->R9, c->R10, c->R11);
@@ -103,7 +181,19 @@ void report(const char *when, EXCEPTION_POINTERS *e)
            b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
     }
     cl("[crash]   stack:");
-    backtrace(*c, false);
+    uintptr_t lo, hi;
+    stack_bounds(lo, hi);
+    lost_code::Found found;
+    if (!lost_code_at(r, *c, lo, hi, found)) {
+        backtrace(*c, false);
+        return false;
+    }
+    char line[lost_code::LINE];
+    lost_code::headline(found, line, sizeof line);
+    cl("[crash]   %s", line);
+    lost_code::details(found, lost_module, [](const char *text) { cl("[crash]   %s", text); });
+    backtrace(start_at(found, *c), false);
+    return true;
 }
 
 bool enter() { return InterlockedCompareExchange(&capture.busy, (LONG)GetCurrentThreadId(), 0) == 0; }
@@ -145,7 +235,9 @@ void keep_fatal(EXCEPTION_POINTERS *e)
     capture.last_fatal.rec.ExceptionRecord = nullptr;
     memcpy(&capture.last_fatal.ctx, e->ContextRecord, sizeof(CONTEXT));
     capture.last_fatal.tid = GetCurrentThreadId();
+    const ULONGLONG close_seen = capture.close_ms;
     capture.last_fatal.ms = GetTickCount64();
+    capture.last_fatal.in_close = exit_logic::during_close(close_seen, capture.last_fatal.ms);
     stack_bounds(capture.last_fatal.lo, capture.last_fatal.hi);
     InterlockedExchange(&capture.snapshot_lock, 0);
 }
@@ -224,6 +316,31 @@ bool request_report(Kind kind, const char *reason, const EXCEPTION_RECORD *rec, 
     return true;
 }
 
+void report_early(const EXCEPTION_RECORD *rec, const CONTEXT *ctx)
+{
+    EarlyReport &early = report_writer.early;
+    if (early.off || !early.go_event || !report_writer.writer_tid || GetCurrentThreadId() == report_writer.writer_tid ||
+        report_writer.claimed || InterlockedCompareExchange(&early.taken, 1, 0))
+        return;
+    Request &req = early.req;
+    req.kind = K_EXCEPTION;
+    req.tid = GetCurrentThreadId();
+    req.ms = GetTickCount64();
+    stack_bounds(req.lo, req.hi);
+    snprintf(req.reason, sizeof req.reason,
+             "a jump to 0x%llx, where there is no code; the fault is passed on and the game may go on",
+             (unsigned long long)ctx->Rip);
+    req.has_exception = true;
+    req.rec = *rec;
+    req.rec.ExceptionRecord = nullptr;
+    memcpy(&req.ctx, ctx, sizeof(CONTEXT));
+    req.loader_lock = holds_loader_lock();
+    SetEvent(early.go_event);
+    // The writer may need the loader lock: a thread that holds it goes on at once.
+    if (!req.loader_lock)
+        WaitForSingleObject(early.done_event, EARLY_WAIT_MS);
+}
+
 // A stack overflow, or less than SWOFTY_LOW_STACK of this thread's stack left with a writer to hand the exception to.
 bool low_stack(DWORD code, size_t &left)
 {
@@ -296,6 +413,8 @@ LONG CALLBACK veh(EXCEPTION_POINTERS *e)
         return EXCEPTION_CONTINUE_EXECUTION;
     if (!fatal(code))
         return EXCEPTION_CONTINUE_SEARCH;
+    if (swofty_core::hooks::guard::expected_fault(*e->ExceptionRecord))
+        return EXCEPTION_CONTINUE_SEARCH;
     keep_fatal(e);
     bool abort = deliberate_abort(e->ExceptionRecord, e->ContextRecord);
     bool certain = abort || code == 0xC0000374 || code == 0xC0000409 || code == EXCEPTION_STACK_OVERFLOW;
@@ -309,15 +428,19 @@ LONG CALLBACK veh(EXCEPTION_POINTERS *e)
         return EXCEPTION_CONTINUE_SEARCH;
     uintptr_t ip = e->ContextRecord->Rip;
     std::string at;
+    bool lost = false;
     if (first_time(ip)) {
         at = where(ip);
         if (capture.reports < MAX_REPORTS)
-            report(FIRST_CHANCE, e);
+            lost = report(FIRST_CHANCE, e);
         else
             cl("[crash] first-chance %s (0x%08lx) at %s; report cap reached, no details", code_name(code), code, at.c_str());
         blackbox::note("exception", fmt("first-chance %s at ", code_name(code)).c_str(), at.c_str());
     }
+    runtime::driver_freeze::signs.fault(ip, at.empty() ? nullptr : at.c_str(), GetTickCount64());
     leave();
+    if (lost)
+        report_early(e->ExceptionRecord, e->ContextRecord);
     if (certain) {
         runtime::hud_fatal();
         if (at.empty())
@@ -386,6 +509,9 @@ void on_exit(const char *fn, UINT code)
     perf::flush(fn);
     perf::stop(EXIT_WRITER_WAIT_MS);
     runtime::session_host_exit();
+    runtime::write_behind::close_at_exit();
+    runtime::net_trace_flush();
+    runtime::phys_island_exit();
     if (InterlockedExchange(&capture.exited, 1) || !enter())
         return;
     bool early = !process.window_reached, stack = code || early;
@@ -398,14 +524,24 @@ void on_exit(const char *fn, UINT code)
         backtrace(ctx, true);
     leave();
     ULONGLONG now = GetTickCount64(), since = capture.last_fatal.ms ? now - capture.last_fatal.ms : ~0ull;
-    exit_logic::Exit x{code, since < EXIT_AFTER_FATAL_MS, now, capture.close_ms, code && launcher_stop()};
+    exit_logic::Exit x{code,
+                       since < EXIT_AFTER_FATAL_MS,
+                       now,
+                       capture.close_ms,
+                       code && launcher_stop(),
+                       capture.last_fatal.ms,
+                       capture.last_fatal.in_close};
     switch (exit_logic::verdict(x)) {
     case exit_logic::Verdict::Clean:
         return;
     case exit_logic::Verdict::Close:
-        cl("[crash] %s(%u) ends a close the game was asked for (%s); no crash report", fn, code,
+        cl("[crash] %s(%u) ends a close the game was asked for (%s)%s; no crash report", fn, code,
            x.stop_requested ? "the launcher asked the session to stop"
-                            : fmt("%s %.1f s earlier", capture.close_msg, double(now - x.close_ms) / 1000).c_str());
+                            : fmt("%s %.1f s earlier", capture.close_msg, double(now - x.close_ms) / 1000).c_str(),
+           x.after_fatal
+               ? fmt(", after a fatal-class exception %.1f s into the close", double(int64_t(x.fatal_ms - x.close_ms)) / 1000)
+                     .c_str()
+               : "");
         return;
     case exit_logic::Verdict::Crash:
         break;
@@ -438,4 +574,10 @@ LONG NTAPI hooked_nt_terminate(HANDLE process, LONG status)
     return capture.nt_terminate_hook.unsafe_call<LONG>(process, status);
 }
 
+}
+
+// The loader's own crash handler asks it too (loader_veh in src/loader/version.c).
+extern "C" __declspec(dllexport) int SwoftyCoreExpectedFault(unsigned long code)
+{
+    return swofty_core::hooks::guard::expected_fault(code);
 }

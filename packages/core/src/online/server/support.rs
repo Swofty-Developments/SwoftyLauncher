@@ -3,6 +3,7 @@
 
 use serde::Deserialize;
 use serde_json::{Value, json};
+use swofty_addon::game::GameId;
 
 use crate::online::server::api::{Api, ApiError};
 use crate::online::timetrial::boards::Rows;
@@ -35,6 +36,12 @@ pub struct Me {
     /// The user's Stripe subscription. Servers from before it leave it out.
     #[serde(default)]
     pub subscription: Option<Subscription>,
+    /// The account signed in with email, so its Supporter perks, which are Discord roles, need a Discord sign-in.
+    #[serde(default)]
+    pub discord_needed: bool,
+    /// The tier this email account paid for that waits to move to a Discord account.
+    #[serde(default)]
+    pub waiting: Option<String>,
 }
 
 impl Me {
@@ -100,6 +107,19 @@ pub struct Preview {
     /// The post in the Discord server that tells more.
     #[serde(default)]
     pub link: Option<String>,
+    /// The game the addon is for, by its id. Servers from before it leave it out.
+    #[serde(default)]
+    pub game: Option<String>,
+    /// The Discord name of who posted it.
+    #[serde(default)]
+    pub author: Option<String>,
+}
+
+impl Preview {
+    /// The game the addon is for: F1 25 when the server names none, and none for a game this launcher lacks.
+    pub fn game_id(&self) -> Option<GameId> {
+        self.game.as_deref().map_or(Some(GameId::F1_25), GameId::parse)
+    }
 }
 
 #[derive(Deserialize)]
@@ -118,6 +138,17 @@ pub struct Claimed {
     pub expires_at: Option<Value>,
     #[serde(default)]
     pub role_granted: bool,
+}
+
+/// What moving an email account's payments to the signed-in Discord account did.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Moved {
+    #[serde(default)]
+    pub moved: u32,
+    #[serde(default)]
+    pub tier: Option<String>,
+    #[serde(default)]
+    pub active: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -237,6 +268,13 @@ impl Api {
             .ok_or_else(|| ApiError::network("the server sent no portal link"))
     }
 
+    /// Moves what the email account signed in with `from_token` paid to this session's Discord account.
+    pub fn support_move(&self, from_token: &str) -> Result<Moved, ApiError> {
+        let value = self.post_value("/v1/support/move", &json!({ "from_token": from_token }))?;
+        serde_json::from_value(value)
+            .map_err(|e| ApiError::network(format!("the server's answer to the move is not valid: {e}")))
+    }
+
     pub fn support_claim(&self, stripe_email: &str, payment_id: &str) -> Result<Claimed, ApiError> {
         let value = self.post_value(
             "/v1/support/claim",
@@ -274,6 +312,32 @@ mod tests {
         assert!(me(r#"{"active":false}"#));
         assert!(!me(r#"{"active":true}"#));
         assert!(!me(r#"{"active":false,"ad_free":true}"#));
+    }
+
+    #[test]
+    fn an_email_account_reads_what_waits_for_discord() {
+        let me: Me =
+            serde_json::from_str(r#"{"active":false,"discord_needed":true,"waiting":"supporter_plus"}"#)
+                .unwrap();
+        assert!(me.discord_needed && me.waiting.as_deref() == Some("supporter_plus"));
+        let old: Me = serde_json::from_str(r#"{"active":false}"#).unwrap();
+        assert!(!old.discord_needed && old.waiting.is_none());
+    }
+
+    #[test]
+    fn a_move_sends_the_email_accounts_token() {
+        let (url, t) = crate::online::server::api::tests::serve(
+            "200 OK",
+            r#"{"active":true,"tier":"supporter_plus","moved":2,"role_granted":true}"#,
+        );
+        let got = Api::with_server(&url, "discord-tok")
+            .support_move("mail-tok")
+            .unwrap();
+        assert_eq!(got.moved, 2);
+        assert!(got.active && got.tier.as_deref() == Some("supporter_plus"));
+        let request = String::from_utf8_lossy(&t.join().unwrap()).into_owned();
+        assert!(request.starts_with("POST /v1/support/move "), "{request}");
+        assert!(request.contains("Bearer discord-tok") && request.contains(r#""from_token":"mail-tok""#));
     }
 
     #[test]
@@ -316,6 +380,18 @@ mod tests {
             bare.icon.as_deref(),
             Some("https://api.f1.swofty.net/v1/support/previews/bare/icon")
         );
+    }
+
+    #[test]
+    fn a_preview_is_for_f1_25_unless_it_names_another_game() {
+        let of = |json: &str| serde_json::from_str::<Preview>(json).unwrap();
+        assert_eq!(of("{}").game_id(), Some(GameId::F1_25));
+        assert_eq!(
+            of(r#"{"game":"overcooked_2","author":"Ann"}"#).game_id(),
+            Some(GameId::parse("overcooked_2").unwrap())
+        );
+        assert_eq!(of(r#"{"author":"Ann"}"#).author.as_deref(), Some("Ann"));
+        assert_eq!(of(r#"{"game":"chess"}"#).game_id(), None);
     }
 
     #[test]

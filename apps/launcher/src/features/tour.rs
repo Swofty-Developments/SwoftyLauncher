@@ -15,9 +15,9 @@ use swofty_core::updates::updater::Phase;
 use swofty_i18n::tr;
 
 use crate::shell::games::SideState;
-use crate::shell::notices::{Notification, Notify};
+use crate::shell::notices::{Notices, Notification, Notify};
 use crate::shell::{PlayState, Shell};
-use crate::ui::scale::px;
+use crate::ui::scale::{font_px, px};
 use crate::ui::theme::Palette;
 
 /// Where the callout sits beside its target. Every side works; the tours so far only use some.
@@ -42,7 +42,7 @@ pub(crate) struct Tour {
 pub(crate) const GAME_PICKER: Tour = Tour {
     id: "game-picker",
     target: "game-picker",
-    placement: Placement::Above,
+    placement: Placement::Below,
     text: || {
         (
             tr("Switch games here"),
@@ -129,6 +129,11 @@ impl Tours {
     }
 
     /// Whether a tour is still to show or is showing.
+    /// Whether a tour is on the screen now.
+    pub(crate) fn showing(&self) -> bool {
+        self.due.showing.is_some()
+    }
+
     pub(crate) fn pending(&self) -> bool {
         self.due.pending()
     }
@@ -148,7 +153,8 @@ impl Tours {
         .size_full()
     }
 
-    fn bounds(&self, id: &str) -> Option<Bounds<Pixels>> {
+    /// Where `id` was laid out last, for anything that points at it.
+    pub(crate) fn bounds(&self, id: &str) -> Option<Bounds<Pixels>> {
         self.targets.borrow().get(id).copied()
     }
 }
@@ -192,8 +198,8 @@ impl Shell {
         self.tours.watching
     }
 
-    /// Nothing is over the window and no game is starting: no onboarding, dialog, popup, update or launch.
-    fn tour_moment(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    /// Nothing is over the window and no game is starting: no onboarding, dialog, notice, update or launch.
+    pub(crate) fn tour_moment(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let launching = match self.games.side() {
             Some(side) => matches!(side.state(), SideState::Starting | SideState::Stopping),
             None => matches!(
@@ -206,10 +212,12 @@ impl Shell {
             ),
         };
         self.overlays.onboarding.is_none()
+            && !self.design.showing
             && !self.consent_check
             && self.overlays.progress.is_none()
             && !matches!(self.updates.phase, Phase::Installing | Phase::Restarting)
             && !launching
+            && !cx.global::<Notices>().any_up(Instant::now())
             && !self.ads_covered(window, cx)
     }
 
@@ -321,6 +329,9 @@ fn coach(
         .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
             if matches!(ev.keystroke.key.as_str(), "escape" | "enter") {
                 this.finish_tour(window, cx);
+                cx.stop_propagation();
+            } else if crate::ui::scroll::is_scroll_key(&ev.keystroke) {
+                // The page behind stays where the callout points.
                 cx.stop_propagation();
             }
         }))
@@ -444,12 +455,12 @@ fn callout(
         .shadow_lg()
         .child(
             div()
-                .text_size(px(16.))
+                .text_size(font_px(16.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text)
                 .child(title),
         )
-        .child(div().text_size(px(13.)).text_color(p.text_muted).child(body))
+        .child(div().text_size(font_px(13.)).text_color(p.text_muted).child(body))
         .child(
             h_flex().pt(px(8.)).justify_end().child(
                 Button::new("tour-done")

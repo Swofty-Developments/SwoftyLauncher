@@ -456,6 +456,20 @@ fn cache_game(tag: &str) -> PathBuf {
 }
 
 #[test]
+fn the_broadcast_cache_is_only_opened_for_a_build_with_a_race_script() {
+    let game = cache_game("broadcast");
+    let cache = game.join("swofty/cache/broadcast");
+    let open = || open_core_caches_with(&game, |_| Ok(false), || true, |_| Ok(()));
+    assert_eq!(open().len(), CORE_CACHES.len());
+    assert!(!cache.exists());
+    std::fs::create_dir_all(game.join("swofty/registry")).unwrap();
+    std::fs::write(game.join("swofty/registry/track-intros.json"), "{}").unwrap();
+    assert_eq!(open().len(), CORE_CACHES.len() + 1);
+    assert!(cache.is_dir());
+    std::fs::remove_dir_all(game).unwrap();
+}
+
+#[test]
 fn opens_every_core_cache_the_unelevated_game_cannot_create_files_in() {
     let game = cache_game("closed");
     let granted = std::cell::RefCell::new(Vec::new());
@@ -719,4 +733,30 @@ fn an_elevated_launcher_opens_the_caches_of_a_game_folder_only_administrators_ca
     }
     assert!(open_core_caches(&game).is_empty());
     std::fs::remove_dir_all(&game).ok();
+}
+
+#[test]
+fn the_elevated_copy_opens_the_page_it_is_asked_for_and_no_older_one() {
+    let args = |v: &[&str]| v.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
+    assert_eq!(
+        args_opening(args(&["--verbose", "--open=settings"]), Some("join:F1-ABC123")),
+        args(&["--verbose", "--open=join:F1-ABC123"])
+    );
+    assert_eq!(args_opening(args(&["--open=coop"]), None), Vec::<String>::new());
+    assert_eq!(
+        args_opening(
+            args(&[
+                "swofty://profile/Ab3dEf7h",
+                "--verbose",
+                "SWOFTY:x --open=join:evil"
+            ]),
+            Some("join:F1-ABC123")
+        ),
+        args(&["--verbose", "--open=join:F1-ABC123"])
+    );
+    assert_eq!(
+        open_arg(args(&["--open=coop", "--open=join:F1-ABC123"])).as_deref(),
+        Some("join:F1-ABC123")
+    );
+    assert_eq!(open_arg(args(&["--open=", "x"])), None);
 }

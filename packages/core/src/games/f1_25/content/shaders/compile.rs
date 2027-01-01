@@ -34,11 +34,11 @@ pub(super) fn extract_library(store: &Store) -> Result<PathBuf> {
         std::fs::create_dir_all(parent).map_err(io_err(parent))?;
         std::fs::write(&to, bytes).map_err(io_err(&to))?;
     }
-    std::fs::write(tmp.join(".done"), b"").map_err(io_err(&tmp))?;
+    crate::durable::mark(&tmp, &tmp.join(".done"), b"");
     std::fs::remove_dir_all(&dir).ok();
     if std::fs::rename(&tmp, &dir).is_err() {
         std::fs::remove_dir_all(&tmp).ok();
-        if !dir.join(".done").is_file() {
+        if !dir.join("effects").is_dir() {
             return Err(Error::Other(format!(
                 "{}: could not extract the shader library",
                 dir.display()
@@ -167,6 +167,8 @@ pub struct BuildFiles {
     pub digest: String,
     pub line: Option<String>,
     pub warnings: Vec<String>,
+    /// The initial configuration has a compiled pass that asks for onboard spray.
+    pub spray_exposure: bool,
 }
 
 /// `shaders/effects.json`, the compiled passes and textures, and `shaders/active.json` for
@@ -215,6 +217,11 @@ pub fn build_files(store: &Store, profile: &Profile) -> BuildFiles {
             ));
         }
         ok
+    });
+    out.spray_exposure = active.instances.iter().any(|instance| {
+        compiled
+            .iter()
+            .any(|c| c.effect.id == instance.effect && c.effect.passes.iter().any(|pass| pass.spray_exposure))
     });
     let mut effects = Vec::new();
     for c in &compiled {
@@ -269,7 +276,14 @@ pub fn build_files(store: &Store, profile: &Profile) -> BuildFiles {
                 "threads": pass.threads.unwrap_or([8, 8]),
                 "raw": pass.raw,
                 "budget_ms": pass.budget_ms.unwrap_or(1.5),
+                "requires_data": pass.requires_data,
             });
+            if pass.spray_exposure {
+                v["spray_exposure"] = serde_json::Value::Bool(true);
+            }
+            if pass.scene_lighting {
+                v["scene_lighting"] = serde_json::Value::Bool(true);
+            }
             if let Some(when) = &pass.when {
                 v["when"] = when.clone();
             }

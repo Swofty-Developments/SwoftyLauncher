@@ -266,7 +266,7 @@ fn replay(j: &Journal, force: bool) -> Result<Vec<String>> {
                         }
                     }
                 }
-                match with_retry(to, || std::fs::remove_file(to)) {
+                match with_retry(to, || crate::remove_placed(to)) {
                     Ok(()) => done.push(format!("removed {}", e.to)),
                     Err(err) => failures.push(err.to_string()),
                 }
@@ -393,6 +393,24 @@ pub enum Slot {
     Unknown,
 }
 
+/// The digests of the files offline play put in the place of `game`'s anti-cheat launcher, as `journal` recorded them.
+pub(super) fn staged_launchers(journal: &Path, game: &Path) -> Result<Vec<String>> {
+    let Some(j) = Journal::read(journal)? else {
+        return Ok(Vec::new());
+    };
+    Ok(j.lines
+        .iter()
+        .filter_map(|l| JournalLine::deserialize(l).ok())
+        .filter(|l| l.op == "copy" && l.to.ends_with(EAC_EXE))
+        .filter(|l| {
+            Path::new(&l.to)
+                .parent()
+                .is_some_and(|dir| crate::game_folder::copies::same_dir(dir, game))
+        })
+        .map(|l| l.sha256)
+        .collect())
+}
+
 struct Staging {
     journal: Journal,
     copy: usize,
@@ -436,6 +454,11 @@ fn staging(journal: &Path) -> Result<Option<Staging>> {
         parked,
         slot_state,
     }))
+}
+
+/// Whether EA's own anti-cheat launcher is in the game folder.
+pub fn eas_launcher_in_place(game: &Path) -> bool {
+    matches!(ea_signed(&game.join(EAC_EXE)), Ok(Some(true)))
 }
 
 /// What the slot holds now, for a session staged under `journal`.

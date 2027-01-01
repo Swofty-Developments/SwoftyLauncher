@@ -5,7 +5,7 @@ description: Settings holds the launcher's own options and your account in six c
 
 # Settings
 
-**Settings**, at the bottom of the sidebar, has a category list on the left and the chosen category on the right. Press Tab to move through the list and Enter to open a category.
+**Settings**, the gear icon in the top bar beside the **Send logs** icon, has a category list on the left and the chosen category on the right. Press Tab to move through the list and Enter to open a category.
 
 | Category | What it holds |
 |---|---|
@@ -18,13 +18,13 @@ description: Settings holds the launcher's own options and your account in six c
 
 ## General
 
-**Language** is a drop-down listing each language by its own name: English, Deutsch, Español, 한국어, Português (Brasil), Русский or 简体中文. It changes straight away. The sidebar, the **Play** bar, **Profiles**, **Settings** and the crash screen are translated so far, and everything else stays in English, including the causes the crash screen names. Addons and F1 25 keep their own language.
+**Language** is a drop-down listing each language by its own name: English, Deutsch, Español, 한국어, Português (Brasil), Русский or 简体中文. It changes straight away. The top bar, the game panel, the **Library**, **Settings** and the crash screen are translated so far, and everything else stays in English, including the causes the crash screen names. Addons and F1 25 keep their own language.
 
 **Start Steam automatically** (or the EA app) starts your game's store when you press **Play**, as the same item in the **Play** menu does.
 
-**Use profiles** is on by default. Turned off, the launcher hides the profile sidebar, profile names in the **Play** bar, the **Addons** heading and the **Saves** page, and the **Copy careers to** action, and you can no longer switch profiles. It keeps working on the profile that is active when you turn it off, or on `default` (else your first modded profile) if that was `vanilla`. Turning it on again brings the full interface back, and your profiles are never deleted.
+**Use profiles** is on by default. Turned off, the launcher hides the profile picker in the **Library** bar, profile names in the status lines, the **Addons** heading and the **Saves** view, and the **Copy careers to** action, and you can no longer switch profiles. It keeps working on the profile that is active when you turn it off, or on `default` (else your first modded profile) if that was `vanilla`. Turning it on again brings the full interface back, and your profiles are never deleted.
 
-**Update turned-off addons** is off by default: **Update addons** in the **Play** bar updates only the addons that are on in your active profile, and updates for the others never take the place of **Play**. Turned on, **Update addons** also updates every installed addon that is off, in every profile including Vanilla, and their updates turn **Play** into **Update addons** too (see [Addon updates](/using/updating#addon-updates)). It covers addons the Addon Browser lists. Simplified for Swofty, the launcher's own updates and the addons that ship with the launcher update as before, and an install or update still installs or updates the requirements it needs, on or off. `config.json` keeps it as:
+**Update turned-off addons** is off by default: **Update addons** in the top bar updates only the addons that are on in your active profile, and updates for the others never take the place of **Play**. Turned on, **Update addons** also updates every installed addon that is off, in every profile including Vanilla, and their updates turn **Play** into **Update addons** too (see [Addon updates](/using/updating#addon-updates)). It covers addons Discover lists. Simplified for Swofty, the launcher's own updates and the addons that ship with the launcher update as before, and an install or update still installs or updates the requirements it needs, on or off. `config.json` keeps it as:
 
 ```json
 {
@@ -40,7 +40,7 @@ description: Settings holds the launcher's own options and your account in six c
 
 ## Account
 
-Logged out, **Account** has **Log in with Discord** and **Log in with Email**, as the top bar does. Logged in, it shows your name, your picture, how you logged in, and **Log out**. **Account settings** in the top bar's account menu opens it.
+Logged out, **Account** has **Log in with Discord** and **Log in with Email**, as the top bar does. Logged in, it shows your name, your picture, how you logged in, and **Log out**. **Settings** in the top bar's account menu opens it.
 
 An email account sets its own **Profile picture**: **Upload** (or **Change**) takes a PNG, JPEG, WebP or GIF of up to 8 MB, cropped to a square, and **Remove** goes back to your initial. Players see it next to your name. A Discord account's name and picture come from Discord; after a new Discord picture, log out and in again.
 
@@ -48,7 +48,7 @@ An email account sets its own **Profile picture**: **Upload** (or **Change**) ta
 
 **Display mode** switches between **PC mode**, the normal layout, and **TV mode**, which scales the whole launcher up by 30% and widens the scrollbars, for handhelds and couch play. The welcome wizard asks for it, with your language and the game to start with, the first time the launcher opens and once after an update that changes the wizard. Each choice applies as you pick it, Esc or **Skip** closes the wizard, and you can change both here at any time.
 
-**Interface scale** makes the whole launcher larger or smaller on top of the display mode. **Auto** is the default and keeps the size the display mode gives. The slider runs from 1% to 400% in steps of 1%, and the percentage multiplies the display mode's size: TV mode at 75% is about 98% of the PC layout. The change applies when you let go of the slider, and the launcher keeps it for next time. **Reset to automatic** returns to Auto, and so does **Ctrl+0** on any page. A **Reset interface scale** button also shows at a fixed size in the bottom right corner, just above the play bar, when the scale is below 60%, or above 100% with the window narrower than 1024 pixels at that scale (on a window 1920 pixels wide, from 188% in PC mode). On a Steam Deck in gaming mode, TV mode with **90%** or **75%** fits the 1280x800 screen with room to spare.
+**Interface scale** makes the whole launcher larger or smaller on top of the display mode. **Auto** is the default and keeps the size the display mode gives: 85% in PC mode and 130% in TV mode. The slider runs from 1% to 400% in steps of 1%, and the percentage multiplies the display mode's size: TV mode at 75% is about 98% of the design size. The change applies when you let go of the slider, and the launcher keeps it for next time. **Reset to automatic** returns to Auto, and so does **Ctrl+0** on any page. A **Reset interface scale** button also shows at a fixed size in the bottom right corner when the launcher would draw below 60% of the design size (a slider setting of 70% or less in PC mode), or when the slider is above 100% and the window is narrower than 1024 pixels at that scale (on a window 1920 pixels wide, from 221% in PC mode). On a Steam Deck in gaming mode, TV mode with **90%** or **75%** fits the 1280x800 screen with room to spare.
 
 ## Storage
 
@@ -61,6 +61,7 @@ Storage has three sections. Moving the launcher to another drive never moves you
 | **Usage** | **Size** | The folder's total size and the free space on its drive. When F1 25's own drive is another one, also the free space there: the drive with your Windows profile, or on Linux the drive with the game's Proton prefix (its Steam library). |
 | | **Breakdown** | How much each part takes, largest first: addons, the game backup, session logs, the cache, the career vault, save snapshots, addon data and the rest. |
 | **Cleanup** | **Session logs** | How many game sessions are kept. **Clear old** removes the old ones (see below). |
+| | **Kept addon copies** | How many copies of addons you replaced or uninstalled the launcher still keeps, and their size (see [Get an old copy back](/using/addons#get-an-old-copy-back)). Shown only when there are some. **Open folder** opens their folder. **Delete copies** deletes all of them. |
 | | **Game drive copy** | The size of the copy of your mods that Play keeps on F1 25's drive (see below). **Clear** deletes it. |
 
 When either drive has less than 3 GB free, **Usage** says so: F1 25 won't start with less than 2 GB free on its `C:` drive, which under Proton is the prefix.
@@ -84,13 +85,15 @@ Every game session leaves its logs in `sessions` in the data folder, and nothing
 3. A full-window screen shows the progress and the file being copied. **Cancel** stops the copy and removes it; your addons and saves stay where they were. Nothing else in the launcher works while it runs, and the window doesn't close.
 4. When the copy checks out, the launcher restarts, switches to the new folder, deletes the old copy and shows a message. The old location keeps working: Swofty finds your addons and saves at the same path as before.
 
-On the same drive the folder is renamed and nothing is copied. A copy is checked by size, and by content for the small files. The launcher's own logs under `state` and `logs` grow while it copies; for those the copy has to match the start of the original, and the restart copies the rest.
+On the same drive the folder is renamed and nothing is copied; while something in it is open, such as the ads in the launcher, the launcher restarts first and renames it then. A copy is checked by size, and by content for the small files. The launcher's own logs under `state` and `logs` grow while it copies; for those the copy has to match the start of the original, and the restart copies the rest.
 
 The launcher refuses to start the move while F1 25 is open, a build is running or downloads are queued. It refuses a whole drive, a folder inside or around the launcher's own folder, inside or around the F1 25 folder, inside the folder they are in now, one that isn't empty, one it can't write to, and one on a drive without room for the data plus a margin. When `SWOFTY_DATA_DIR` sets the folder, it refuses and says so: change the variable instead.
 
 When your addons and saves are in the launcher's own folder, or the launcher is installed inside theirs, **Move…** moves nothing. It names the folder they are in, the one a junction or link resolves to, and points to the installer: install to a new, empty folder and the installer moves only the launcher's files there; see [Moving your addons and saves](/guide/installation#moving-your-addons-and-saves). A folder of their own inside the launcher's folder moves out as usual, without the launcher's files.
 
-If the launcher or the computer stops during a move, the next start finishes it or puts everything back. When the old copy can't be deleted, the message names it so you can delete it yourself.
+After a move, the default place holds a link to the folder you chose. If that folder isn't there when Swofty Launcher starts, because its drive isn't connected or is locked, or it was deleted, one window says which folder is missing: **Try again** once the drive is connected or the folder is restored, **Find…** your addons and saves somewhere else, or **Start fresh**, which removes only the link and deletes nothing. `swofty` commands stop with the folder's name until then.
+
+If the launcher or the computer stops during a move, the next start finishes it or puts everything back. On Windows a program that has a file in the old folder open, or a terminal or File Explorer window in it, keeps the launcher from switching. The launcher waits for it for 15 seconds, then leaves everything where it was and names the programs to close. When the old copy can't be deleted, the message names it so you can delete it yourself. If a program made the old folder again before the launcher started, both folders have files: the launcher leaves both as they are, names them, and offers the new one as in the next section if the old one has none of your addons.
 
 ### Finding your addons and saves
 
@@ -130,3 +133,5 @@ When you press **Play** with less than 3 GB free on F1 25's own drive (the drive
 ## About
 
 Shows the launcher's version, whether an update is available, and links to the documentation and the Discord server.
+
+**Update before playing** is on by default: when the launcher or Simplified for Swofty has an update, **Update** takes the place of **Play**. Turned off, **Play** stays and **Update** shows beside it; see [Play first, update later](/using/updating#play-first-update-later).

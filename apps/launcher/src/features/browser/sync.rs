@@ -10,10 +10,12 @@ use swofty_core::catalog::withdrawn;
 use swofty_core::catalog::{self, Addon, Trouble, Update};
 use swofty_core::online::multiplayer::client::{self, RoomListing};
 use swofty_core::online::multiplayer::types::CareerKind;
+use swofty_core::online::server::pool::spread;
 use swofty_core::updates::release::current_version;
 use swofty_i18n::{tr, trf, trn};
 
 use super::authors::View;
+use super::pictures::{Pictures, SHOW_EVERY, Try};
 use super::*;
 use crate::services::library::{Library, Source};
 use crate::shell::Shell;
@@ -21,15 +23,13 @@ use crate::shell::host::Host;
 
 pub(super) struct Fetched {
     pub(super) addons: Option<Vec<Addon>>,
-    pub(super) icons: Vec<(String, Arc<Image>)>,
     pub(super) error: Option<Trouble>,
     pub(super) creators: std::result::Result<Vec<Creator>, Trouble>,
-    pub(super) avatars: Vec<(String, Arc<Image>)>,
     /// The room server's list, when the account plays career rooms.
     pub(super) rooms: Option<std::result::Result<RoomListing, String>>,
 }
 
-pub(super) fn images<'a>(
+pub(crate) fn images<'a>(
     dir: &Path,
     urls: impl IntoIterator<Item = &'a String>,
     known: &BTreeSet<String>,
@@ -53,23 +53,63 @@ pub(super) fn browsable(mut listed: RoomListing) -> RoomListing {
     listed
 }
 
-/// The icons of the addons only career rooms list, which the registry serves to the accounts that play them.
-fn room_icons(
-    dir: &Path,
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Picture {
+    Icon(String),
+    /// The icon of an addon only career rooms list, which the registry serves to the accounts that play them.
+    RoomIcon(String),
+    Avatar(String),
+}
+
+impl Picture {
+    pub(super) fn url(&self) -> &str {
+        match self {
+            Self::Icon(url) | Self::RoomIcon(url) | Self::Avatar(url) => url,
+        }
+    }
+
+    /// The picture from the cache under `cache`, else downloaded in a single try.
+    pub(super) fn load(&self, cache: &Path, attempt: Try) -> Option<Arc<Image>> {
+        let (dir, token) = match self {
+            Self::Icon(_) => (ICONS_DIR, None),
+            Self::RoomIcon(_) => (ICONS_DIR, attempt.token),
+            Self::Avatar(_) => (AVATARS_DIR, None),
+        };
+        crate::features::news::image_once(
+            &cache.join(dir),
+            self.url(),
+            token,
+            attempt.timeout,
+            attempt.answered,
+        )
+    }
+}
+
+/// The pictures of the catalog to load, the addons' icons first. `skip` holds the ones already there.
+pub(super) fn wanted_pictures(
     addons: &[Addon],
-    known: &BTreeSet<String>,
-    token: &str,
-) -> Vec<(String, Arc<Image>)> {
-    let mut wanted: Vec<&String> = addons
+    creators: &[Creator],
+    signed_in: bool,
+    skip: &BTreeSet<String>,
+) -> Vec<Picture> {
+    let icons = addons.iter().filter_map(|a| {
+        let url = a.icon.clone()?;
+        if a.coop_only {
+            signed_in.then_some(Picture::RoomIcon(url))
+        } else {
+            Some(Picture::Icon(url))
+        }
+    });
+    let avatars = addons
         .iter()
-        .filter_map(|a| a.icon.as_ref())
-        .filter(|url| web_url(url) && !known.contains(*url))
-        .collect();
-    wanted.sort();
-    wanted.dedup();
-    wanted
-        .into_iter()
-        .filter_map(|url| crate::features::news::image_as(dir, url, Some(token)).map(|i| (url.clone(), i)))
+        .flat_map(|a| a.owner().into_iter().chain(&a.publishers))
+        .filter_map(|p| p.avatar.as_ref())
+        .chain(creators.iter().flat_map(Creator::pictures))
+        .map(|url| Picture::Avatar(url.clone()));
+    let mut taken = BTreeSet::new();
+    icons
+        .chain(avatars)
+        .filter(|p| web_url(p.url()) && !skip.contains(p.url()) && taken.insert(p.url().to_owned()))
         .collect()
 }
 
@@ -77,44 +117,17 @@ pub(crate) fn avatar_dir(root: &Path) -> std::path::PathBuf {
     root.join(catalog::CACHE_DIR).join(AVATARS_DIR)
 }
 
-pub(super) fn fetch(
-    root: &Path,
-    source: &catalog::Feed,
-    shown: Vec<Addon>,
-    known: BTreeSet<String>,
-    token: Option<String>,
-) -> Fetched {
+pub(super) fn fetch(root: &Path, source: &catalog::Feed, token: Option<String>) -> Fetched {
     let (addons, error) = match catalog::fetch_feed(root, source) {
         Ok(addons) => (Some(addons), None),
         Err(e) => (None, Some(e)),
     };
     let creators = publishers::fetch(root);
     let rooms = token.as_deref().map(|t| client::room_listing(t).map(browsable));
-    let listed = addons.as_ref().unwrap_or(&shown);
-    let icon_dir = root.join(catalog::CACHE_DIR).join(ICONS_DIR);
-    let mut icons = images(
-        &icon_dir,
-        listed
-            .iter()
-            .filter(|a| !a.coop_only)
-            .filter_map(|a| a.icon.as_ref()),
-        &known,
-    );
-    if let (Some(token), Some(Ok(room))) = (token.as_deref(), &rooms) {
-        icons.extend(room_icons(&icon_dir, &room.addons, &known, token));
-    }
-    let faces = listed
-        .iter()
-        .flat_map(|a| a.owner().into_iter().chain(&a.publishers))
-        .filter_map(|p| p.avatar.as_ref())
-        .chain(creators.iter().flatten().filter_map(|c| c.avatar.as_ref()));
-    let avatars = images(&avatar_dir(root), faces, &known);
     Fetched {
         addons,
-        icons,
         error,
         creators,
-        avatars,
         rooms,
     }
 }
@@ -125,22 +138,28 @@ impl Browser {
             loop {
                 cx.background_executor().timer(TICK).await;
                 let ticked = this.update(cx, |host, cx| {
-                    let (b, needs) = host.split();
-                    if needs.locked {
-                        return;
-                    }
-                    if b.stale() {
-                        Self::fetch_catalog(host, cx);
+                    let limit = if host.split().1.away {
+                        ELSEWHERE_STALE
                     } else {
-                        Self::sync_stars(host, cx);
-                    }
-                    cx.notify();
+                        STALE
+                    };
+                    Self::refresh_if_stale(host, spread(limit), cx);
                 });
                 if ticked.is_err() {
                     break;
                 }
             }
         })
+    }
+
+    /// Fetches the catalog, and syncs the stars after it, when the last fetch is older than `limit` and nothing
+    /// holds the data folder.
+    pub(super) fn refresh_if_stale<H: Host<Self>>(host: &mut H, limit: Duration, cx: &mut Context<H>) {
+        let (b, needs) = host.split();
+        if !needs.locked && b.stale_after(limit) {
+            Self::fetch_catalog(host, cx);
+            cx.notify();
+        }
     }
 
     pub(super) fn record(
@@ -171,6 +190,13 @@ impl Browser {
         });
     }
 
+    /// Fetches the catalog after something changed on the server, once any fetch under way is done.
+    pub(crate) fn refetch_catalog<H: Host<Self>>(host: &mut H, cx: &mut Context<H>) {
+        if host.split().0.feed.want_fetch() {
+            Self::fetch_catalog(host, cx);
+        }
+    }
+
     pub(crate) fn fetch_catalog<H: Host<Self>>(host: &mut H, cx: &mut Context<H>) {
         let (b, needs) = host.split();
         if !b.feed.begin_fetch() {
@@ -178,26 +204,32 @@ impl Browser {
         }
         let store = needs.store.clone();
         let root = store.root.clone();
-        let shown = b.addons.clone();
         let source = b.source.clone();
-        let known = b.icons.keys().chain(b.avatars.keys()).cloned().collect();
         let token = b.rooms_token(needs.room_token);
         b.rooms.token = token.clone();
         let started = Instant::now();
+        let visit = b.feed.visit();
         cx.spawn(async move |this, cx| {
             let fetched = cx
                 .background_executor()
-                .spawn(async move { fetch(&root, &source, shown, known, token) })
+                .spawn(async move { fetch(&root, &source, token) })
                 .await;
             let listed = this
                 .update(cx, |host, cx| {
                     let (b, needs) = host.split();
+                    if !b.feed.current(&visit) {
+                        return None;
+                    }
                     let read = fetched.addons.is_some();
                     b.take_fetched(&needs.store.root, fetched, started.elapsed());
                     let listed = read.then(|| b.addons.clone());
                     b.sync_updates(needs.library);
                     host.changed(state::BrowserChange::CatalogFetched, cx);
+                    Self::load_catalog_pictures(host, cx);
                     Self::sync_stars(host, cx);
+                    if host.split().0.feed.take_again() {
+                        Self::fetch_catalog(host, cx);
+                    }
                     cx.notify();
                     listed
                 })
@@ -211,6 +243,9 @@ impl Browser {
                 .spawn(async move { withdrawn::refresh(&store, &listed) })
                 .await;
             this.update(cx, |host, cx| {
+                if !host.split().0.feed.current(&visit) {
+                    return;
+                }
                 host.split().0.withdrawn = checks;
                 cx.notify();
             })
@@ -218,6 +253,77 @@ impl Browser {
         })
         .detach();
         cx.notify();
+    }
+
+    /// Loads the pictures the catalog names after it is on screen, and shows each one soon after it arrives.
+    fn load_catalog_pictures<H: Host<Self>>(host: &mut H, cx: &mut Context<H>) {
+        let (b, needs) = host.split();
+        if needs.locked {
+            return;
+        }
+        let there = b.icons.keys().chain(b.avatars.keys()).cloned().collect();
+        let token = b.rooms.token.clone();
+        let wanted = wanted_pictures(&b.addons, &b.creators, token.is_some(), &there);
+        if let Some(pictures) = &b.feed.pictures {
+            pictures.add(wanted, token);
+            return;
+        }
+        if wanted.is_empty() {
+            return;
+        }
+        let pictures = Arc::<Pictures<Arc<Image>>>::default();
+        pictures.add(wanted, token);
+        b.feed.pictures = Some(pictures.clone());
+        let cache = needs.store.root.join(catalog::CACHE_DIR);
+        cx.spawn(async move |this, cx| {
+            loop {
+                for hand in pictures.hire(Instant::now()) {
+                    let (work, cache) = (pictures.clone(), cache.clone());
+                    let started = std::thread::Builder::new()
+                        .name("catalog-picture".into())
+                        .spawn(move || work.work(hand, |picture, attempt| picture.load(&cache, attempt)));
+                    if started.is_err() {
+                        pictures.dismiss(hand);
+                    }
+                }
+                cx.background_executor().timer(SHOW_EVERY).await;
+                let done = this.update(cx, |host, cx| {
+                    let (b, needs) = host.split();
+                    if !b
+                        .feed
+                        .pictures
+                        .as_ref()
+                        .is_some_and(|p| Arc::ptr_eq(p, &pictures))
+                    {
+                        return true;
+                    }
+                    if needs.locked {
+                        b.feed.close_pictures();
+                        return true;
+                    }
+                    let (arrived, done) = pictures.arrived();
+                    if !arrived.is_empty() {
+                        cx.notify();
+                    }
+                    for (picture, image) in arrived {
+                        match picture {
+                            Picture::Icon(url) | Picture::RoomIcon(url) => b.icons.insert(url, image),
+                            Picture::Avatar(url) => b.avatars.insert(url, image),
+                        };
+                    }
+                    if done {
+                        b.feed.pictures = None;
+                    }
+                    done
+                });
+                match done {
+                    Ok(false) => {}
+                    Ok(true) => return,
+                    Err(_) => return pictures.close(),
+                }
+            }
+        })
+        .detach();
     }
 
     fn take_fetched(&mut self, root: &Path, fetched: Fetched, took: Duration) {
@@ -255,14 +361,12 @@ impl Browser {
         if let Ok(creators) = fetched.creators {
             self.creators = creators;
         }
-        self.avatars.extend(fetched.avatars);
         self.feed.fetched(fetched.error, fetched.addons.is_some());
         let held: Vec<Addon> = self.addons.iter().filter(|a| a.coop_only).cloned().collect();
         if let Some(addons) = fetched.addons {
             self.addons = addons;
         }
         self.take_rooms(root, held, fetched.rooms);
-        self.icons.extend(fetched.icons);
     }
 
     pub(crate) fn sync_stars<H: Host<Self>>(host: &mut H, cx: &mut Context<H>) {
@@ -273,6 +377,7 @@ impl Browser {
         let sent = b.stars.outgoing();
         let client = b.stars.client.clone();
         let started = Instant::now();
+        let visit = b.feed.visit();
         cx.spawn(async move |this, cx| {
             let job = sent.clone();
             let result = cx
@@ -281,6 +386,9 @@ impl Browser {
                 .await;
             this.update(cx, |host, cx| {
                 let (b, needs) = host.split();
+                if !b.feed.current(&visit) {
+                    return;
+                }
                 if b.take_synced(&needs.store.root, &sent, result, started.elapsed()) {
                     Self::sync_stars(host, cx);
                 }
@@ -339,9 +447,13 @@ impl Browser {
     pub(super) fn toggle_star<H: Host<Self>>(host: &mut H, id: &str, cx: &mut Context<H>) {
         let (b, needs) = host.split();
         let ticket = b.star(&needs.store.root, id);
+        let visit = b.feed.visit();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(STAR_DELAY).await;
             this.update(cx, |host, cx| {
+                if !host.split().0.feed.current(&visit) {
+                    return;
+                }
                 let settled = host.split().0.feed.settled(ticket);
                 if settled {
                     Self::sync_stars(host, cx);
@@ -423,6 +535,7 @@ impl Browser {
             .and_then(|_| b.rooms_token(needs.room_token));
         let id = id.to_owned();
         let started = Instant::now();
+        let visit = b.feed.visit();
         cx.spawn(async move |this, cx| {
             let job = id.clone();
             let result = cx
@@ -431,6 +544,9 @@ impl Browser {
                 .await;
             this.update(cx, |host, cx| {
                 let (b, needs) = host.split();
+                if !b.feed.current(&visit) {
+                    return;
+                }
                 b.take_details(&needs.store.root, id.clone(), result, started.elapsed());
                 if let Some(a) = host.split().0.details.get(&id).cloned() {
                     Browser::load_media(host, &a, cx);
@@ -485,7 +601,11 @@ impl Browser {
 }
 
 impl Shell {
+    /// The update the addon's own row and page offer. None for one an F1 Manager 2024 room keeps at its own version.
     pub(crate) fn catalog_update(&self, id: &str) -> Option<&Update> {
+        if self.browser.game == swofty_core::game::GameId::F1Manager24 && self.manager_room_holds(id) {
+            return None;
+        }
         self.browser.updates.iter().find(|u| u.id == id)
     }
 
@@ -500,6 +620,31 @@ impl Shell {
 
     pub(super) fn open_details(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.root_focus, cx);
+        self.browser.detail_tab = DetailTab::Overview;
+        self.browser.comments.leave();
+        self.browser.about_open = false;
         self.browse(View::Addon(id.to_owned()), cx);
+    }
+
+    /// Opens Discover on an addon's page from a link: `<addon id>`, then optionally `:versions`, or `:comments`
+    /// and a comment id to scroll to.
+    pub(crate) fn open_addon_link(&mut self, link: &str, cx: &mut Context<Self>) {
+        let mut parts = link.splitn(3, ':');
+        let Some(id) = parts.next().filter(|id| !id.is_empty()) else {
+            return;
+        };
+        match (parts.next().unwrap_or_default(), parts.next()) {
+            ("comments", Some(comment)) => crate::features::comments::open_comment(self, id, comment, cx),
+            ("comments", None) => {
+                self.discover_addon(id, cx);
+                self.browser.comments.jump = true;
+            }
+            (tab, _) => {
+                self.discover_addon(id, cx);
+                if tab == "versions" {
+                    self.browser.detail_tab = DetailTab::Versions;
+                }
+            }
+        }
     }
 }

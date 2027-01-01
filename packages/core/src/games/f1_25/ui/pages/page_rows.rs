@@ -4,12 +4,13 @@
 use super::text::{RESTART_NOTE, fit, label_case, with_note};
 use super::{Entry, Opt};
 use crate::Result;
-use crate::addons::settings::SessionOption;
+use crate::addons::settings::{SessionOption, option_sections};
 use crate::manifest::{Binds, OptionType};
 use crate::ui::node::*;
 
 pub(super) struct Row<'a> {
     pub(super) key: String,
+    pub(super) section: Option<&'a str>,
     pub(super) kind: RowKind<'a>,
     pub(super) label: String,
     pub(super) title: String,
@@ -18,6 +19,7 @@ pub(super) struct Row<'a> {
 
 pub(super) enum RowKind<'a> {
     Info(String),
+    Button(&'a Opt<'a>),
     Slider(&'a Opt<'a>),
     Toggle(&'a Opt<'a>),
 }
@@ -40,6 +42,7 @@ pub(super) fn track_rows<'a>(e: &Entry) -> Vec<Row<'a>> {
                 false => "Track Code".to_owned(),
             };
             Row {
+                section: None,
                 key: format!("row_code_{j}"),
                 kind: RowKind::Info(mp.code.clone()),
                 title: fit(label.to_uppercase()),
@@ -58,6 +61,7 @@ pub(super) fn option_rows<'a>(e: &'a Entry<'a>) -> Vec<Row<'a>> {
         };
         return vec![
             Row {
+                section: None,
                 key: "row_id".into(),
                 kind: RowKind::Info(e.id.into()),
                 label: "Addon ID".into(),
@@ -65,6 +69,7 @@ pub(super) fn option_rows<'a>(e: &'a Entry<'a>) -> Vec<Row<'a>> {
                 body: none.into(),
             },
             Row {
+                section: None,
                 key: "row_version".into(),
                 kind: RowKind::Info(e.version.into()),
                 label: "Version".into(),
@@ -73,28 +78,47 @@ pub(super) fn option_rows<'a>(e: &'a Entry<'a>) -> Vec<Row<'a>> {
             },
         ];
     }
-    e.options
-        .iter()
-        .map(|opt| {
-            let o = opt.o;
-            let restart = if o.binds == Binds::Db { RESTART_NOTE } else { "" };
-            Row {
-                key: format!("row_{}", opt.k),
-                kind: if o.kind == OptionType::Slider {
-                    RowKind::Slider(opt)
-                } else {
-                    RowKind::Toggle(opt)
-                },
-                label: fit(label_case(&o.label)),
-                title: fit(o.label.to_uppercase()),
-                body: with_note(&o.description, restart),
-            }
-        })
-        .collect()
+    let mut rows = Vec::new();
+    for (heading, options) in option_sections(&e.options, |opt| opt.o.section.as_deref()) {
+        let mut section = heading;
+        for opt in options {
+            let mut row = option_row(opt);
+            row.section = section.take();
+            rows.push(row);
+        }
+    }
+    rows
+}
+
+pub(super) fn option_row<'a>(opt: &'a Opt<'a>) -> Row<'a> {
+    let o = opt.o;
+    let restart = if o.binds == Binds::Db { RESTART_NOTE } else { "" };
+    Row {
+        key: format!("row_{}", opt.k),
+        section: None,
+        kind: if o.kind.is_button() {
+            RowKind::Button(opt)
+        } else if o.kind == OptionType::Slider {
+            RowKind::Slider(opt)
+        } else {
+            RowKind::Toggle(opt)
+        },
+        label: fit(label_case(&o.label)),
+        title: fit(o.label.to_uppercase()),
+        body: with_note(
+            &o.description,
+            if o.kind == OptionType::Keybind {
+                "Select to bind. Esc cancels. Delete clears. For B or Start, pick with left or right and confirm."
+            } else {
+                restart
+            },
+        ),
+    }
 }
 
 pub(super) fn map_rows<'a>(e: &Entry) -> Vec<Row<'a>> {
     let info = |key: &str, label: &str, value: &str, title: &str, body: &str| Row {
+        section: None,
         key: key.into(),
         kind: RowKind::Info(value.into()),
         label: label.into(),
@@ -116,6 +140,7 @@ pub(super) fn map_rows<'a>(e: &Entry) -> Vec<Row<'a>> {
 
 pub(super) fn mod_rows<'a>(e: &Entry) -> Vec<Row<'a>> {
     let info = |key: &str, label: &str, value: &str, title: &str, body: &str| Row {
+        section: None,
         key: key.into(),
         kind: RowKind::Info(value.into()),
         label: label.into(),

@@ -181,12 +181,25 @@ pub(super) fn route_group(name: &str, routes: Vec<Node>) -> Node {
 /// opens its home screen again. `back` on the first home screen leaves for the game's home menu, and on
 /// a later one opens the home screen before it.
 pub fn route_groups(homes: &[HomePage], pages: &[(String, String, String)]) -> Vec<Node> {
+    route_groups_returning(homes, pages, "frontend_flow", "fe_home")
+}
+
+pub fn session_route_groups(homes: &[HomePage], pages: &[(String, String, String)]) -> Vec<Node> {
+    route_groups_returning(homes, pages, "pause_flow", "pause")
+}
+
+fn route_groups_returning(
+    homes: &[HomePage],
+    pages: &[(String, String, String)],
+    back_flow: &str,
+    back_screen: &str,
+) -> Vec<Node> {
     let mut groups = Vec::new();
     for h in homes {
         let mut r = screen_routes(&h.screen);
         r.push(match &h.prev {
             Some(prev) => subpage_route("back", &h.screen, prev, 2),
-            None => migrate_route("back", &h.screen, "frontend_flow", "fe_home"),
+            None => migrate_route("back", &h.screen, back_flow, back_screen),
         });
         if let Some(next) = &h.next {
             r.push(subpage_route(NEXT_PAGE, &h.screen, next, 1));
@@ -243,6 +256,26 @@ pub fn anchor_routes(data: &[u8], screens: &[(String, String, String)]) -> Resul
     })
 }
 
+pub fn session_menu_route(data: &[u8]) -> Result<Vec<u8>> {
+    edit(data, |p| {
+        let gs = root_obj(p)?.at_mut("RouteGroupings")?.a_mut()?;
+        let pause = gs
+            .iter_mut()
+            .find(|g| id_of(g) == Some("pause"))
+            .ok_or_else(|| err("the routes have no pause grouping"))?;
+        let routes = pause.o_mut()?.at_mut("Routes")?.a_mut()?;
+        routes.push(migrate_route_with(
+            super::SESSION_MENU,
+            "pause",
+            "options_flow",
+            crate::ui::pages::SESSION_HOME,
+            ("open", ""),
+            1,
+        ));
+        Ok(())
+    })
+}
+
 pub struct RouteClone {
     pub id: String,
     pub clone_of: String,
@@ -288,9 +321,49 @@ pub fn clone_route_groups(data: &[u8], clones: &[RouteClone], screens: &[String]
                 }
             }
             gs.push(group);
+            home_route_for(gs, c)?;
         }
         Ok(())
     })
+}
+
+/// A home tile fires its route in fe_home's group, so a ui.route needs a route of that name in fe_home: the
+/// same steps as mod_menu (close fe_home, migrate to the options flow, open the screen). Back from the screen
+/// then returns to the main menu the way ADDON SETTINGS' Back does, instead of to the screen's anchor.
+fn home_route_for(gs: &mut [Node], c: &RouteClone) -> Result<()> {
+    let mut open = mod_menu_route(gs)?;
+    set_str(open.o_mut()?, "Id", &c.id)?;
+    replace_strings(&mut open, &|v| (v == HOME).then(|| c.opens.clone()));
+    let home = gs
+        .iter_mut()
+        .find(|x| id_of(x) == Some("fe_home"))
+        .ok_or_else(|| err("the routes have no fe_home grouping"))?;
+    let routes = home.o_mut()?.at_mut("Routes")?.a_mut()?;
+    routes.retain(|r| id_of(r) != Some(&c.id));
+    routes.push(open);
+
+    let Some(home_back) = gs.iter().find(|g| id_of(g) == Some(HOME)).and_then(|g| {
+        g.o()
+            .ok()?
+            .at("Routes")
+            .ok()?
+            .a()
+            .ok()?
+            .iter()
+            .find(|r| id_of(r) == Some("back"))
+            .cloned()
+    }) else {
+        return Ok(()); // no ADDON SETTINGS home to copy Back from: the screen keeps its anchor's Back
+    };
+    let mut back = home_back;
+    replace_strings(&mut back, &|v| (v == HOME).then(|| c.opens.clone()));
+    if let Some(screen) = gs.iter_mut().find(|g| id_of(g) == Some(c.opens.as_str())) {
+        let routes = screen.o_mut()?.at_mut("Routes")?.a_mut()?;
+        if let Some(slot) = routes.iter_mut().find(|r| id_of(r) == Some("back")) {
+            *slot = back;
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn id_of(n: &Node) -> Option<&str> {

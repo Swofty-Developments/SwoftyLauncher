@@ -3,18 +3,29 @@ use std::time::{Duration, Instant};
 
 use swofty_core::online::multiplayer::types::{
     GameStatus, MemberStage, MemberState, MemberStats, Phase, PrintMatch, Problem, RelayStatus, Role,
-    RoomAddon, RoomAddons, RoomMode, RoomSummary, Rtt, Screen, SessionState, SessionStep, StepState, User,
+    RoomAddon, RoomAddons, RoomMode, RoomSettings, RoomSummary, Rtt, Screen, SessionState, SessionStep,
+    StepState, User,
 };
 
+use swofty_core::online::multiplayer::matching::ROOM_PROFILE;
+use swofty_core::profile::VANILLA;
+use swofty_core::store::Store;
+
 use super::model::{
-    GameState, OwnPrint, Start, Tile, Tone, content_check, content_word, exit_leaves, exit_notice, joined,
-    member_word, refusal, refusal_text, restart_ok_text, room_meta, room_tiles, round_trip_ms,
+    GameState, OwnPrint, RETURN_WAIT, Start, Tile, Tone, content_check, content_word, exit_leaves,
+    exit_notice, frozen_members, joined, member_word, own_room, refusal, refusal_text, restart_ok_text,
+    return_failed, room_meta_players, room_tiles, round_trip_ms,
 };
 use super::model::{
-    RoomFocus, StepCard, StepRow, closed_subtitle, default_room_name, fix_lines, game_after_room,
-    leaves_on_exit, lobby_hint, repeats, room_focus, shows_ad, starting, step_title,
+    ROOM_NAME_MAX, RoomFocus, StepCard, StepRow, closed_subtitle, default_room_name, fit_room_name,
+    fix_lines, game_after_room, leaves_on_exit, lobby_hint, repeats, room_focus, shows_ad, starting,
+    step_title,
 };
-use super::state::{Lobby, outro_wait, room_sizes, unasked};
+use super::state::{
+    Lobby, join_local, outro_wait, room_sizes, starts_on_room_profile, unasked, vanilla_local,
+    vanilla_room_note,
+};
+use swofty_core::game_folder::reading::ReadWatch;
 use swofty_core::online::multiplayer::types::RoomContent;
 
 #[test]
@@ -33,6 +44,95 @@ fn a_problem_reads_with_or_without_its_detail() {
             .unwrap()
             .contains("detail")
     );
+}
+
+#[test]
+fn a_cancelled_join_leaves_the_saved_room_profile_as_it_is() {
+    let root = std::env::temp_dir().join(format!("swofty-cancelled-join-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let store = swofty_core::store::Store::new(root.join("data"));
+    store.create_profile("mine", None).unwrap();
+    let no_game = root.join("no game");
+    let file = store.profiles_dir().join(format!("{ROOM_PROFILE}.json"));
+    assert!(!file.exists());
+
+    let cancelled = ReadWatch::default();
+    cancelled.stop();
+    let (read, roomed) = join_local(&store, "mine", &no_game, &cancelled);
+    assert!(read.is_err() && !roomed);
+    assert!(!file.exists(), "a cancelled join writes no room profile");
+
+    let (read, roomed) = join_local(&store, "mine", &no_game, &ReadWatch::default());
+    assert!(read.is_err() && roomed);
+    assert!(
+        file.exists(),
+        "one that goes on writes it for a profile that doesn't read"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn vanilla_starts_a_race_room_on_the_room_profile_and_a_career_as_before() {
+    let create = |mode| {
+        Start::Create(RoomSettings {
+            mode,
+            ..RoomSettings::default()
+        })
+    };
+    let race = create(RoomMode::Race);
+    for start in [
+        &race,
+        &Start::Return("F1-ABC123".into()),
+        &Start::Join("F1-ABC123".into()),
+    ] {
+        assert!(starts_on_room_profile("vanilla", start));
+        assert!(!starts_on_room_profile("mine", start));
+    }
+    assert!(!starts_on_room_profile("vanilla", &create(RoomMode::Career)));
+}
+
+#[test]
+fn a_room_for_vanilla_plays_a_profile_with_the_loader_and_nothing_on() {
+    let root = std::env::temp_dir().join(format!("swofty-vanilla-room-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let game = root.join("game");
+    std::fs::create_dir_all(&game).unwrap();
+    std::fs::write(game.join(swofty_core::GAME_EXE), "exe").unwrap();
+    let store = Store::new(root.join("data"));
+    store.create_profile("mine", None).unwrap();
+    let vanilla = store.profile(VANILLA).unwrap();
+
+    let cancelled = ReadWatch::default();
+    cancelled.stop();
+    assert!(vanilla_local(&store, &game, &cancelled).is_err());
+    let file = store.profiles_dir().join(format!("{ROOM_PROFILE}.json"));
+    assert!(!file.exists(), "a cancelled start writes no room profile");
+
+    vanilla_local(&store, &game, &ReadWatch::default()).unwrap();
+    let room = store.profile(ROOM_PROFILE).unwrap();
+    assert!(!room.is_vanilla(), "a vanilla build leaves the loader out");
+    let core = swofty_core::addons::builtin::CORE_ID;
+    assert!(room.enabled().eq([core]), "only the launcher's own core is on");
+    assert_eq!(store.profile(VANILLA).unwrap(), vanilla);
+
+    for own in [core, swofty_core::updates::managed::ID] {
+        store
+            .update_profile(ROOM_PROFILE, |p| p.set_enabled(own, true))
+            .unwrap();
+    }
+    assert!(vanilla_room_note(&store, VANILLA, Some(ROOM_PROFILE)).is_some());
+    assert_eq!(vanilla_room_note(&store, "mine", Some(ROOM_PROFILE)), None);
+    assert_eq!(vanilla_room_note(&store, VANILLA, Some("-career")), None);
+    assert_eq!(vanilla_room_note(&store, VANILLA, None), None);
+    store
+        .update_profile(ROOM_PROFILE, |p| p.set_enabled("t.hosts", true))
+        .unwrap();
+    assert_eq!(
+        vanilla_room_note(&store, VANILLA, Some(ROOM_PROFILE)),
+        None,
+        "the host's addons are on"
+    );
+    std::fs::remove_dir_all(&root).ok();
 }
 
 fn status(screen: Screen) -> GameStatus {
@@ -82,6 +182,7 @@ fn room(members: u32, max: u32, digest: Option<&str>) -> RoomSummary {
             ..RoomAddons::default()
         }),
         created_at: 0,
+        players: Vec::new(),
     }
 }
 
@@ -121,7 +222,11 @@ fn member(connected: bool, stage: Option<MemberStage>) -> MemberState {
         fingerprint: PrintMatch::Matches,
         relay: RelayStatus::Ready,
         stage,
+        frozen: false,
         traffic: None,
+        outdated: false,
+        other_copies: Vec::new(),
+        lost_until: None,
     }
 }
 
@@ -195,7 +300,7 @@ fn own(digest: &str, addons: &[(&str, &str)]) -> OwnPrint {
 
 #[test]
 fn describes_a_room_and_strips_its_addons_without_the_built_in_ones() {
-    assert_eq!(room_meta(&room(3, 8, None)), "swofty \u{00b7} 3/8 players");
+    assert_eq!(room_meta_players(&room(3, 8, None)), "3/8 players");
     let names = |r: &RoomSummary| {
         room_tiles(r, None)
             .into_iter()
@@ -247,6 +352,43 @@ fn lists_each_player_by_what_their_game_is_doing() {
         "Disconnected"
     );
     assert_eq!(member_word(&member(true, None)).0, "Joining\u{2026}");
+}
+
+#[test]
+fn a_frozen_game_is_named_to_the_others_until_it_draws_again() {
+    let mut s = session(Phase::InLobby, false);
+    s.members = vec![member(true, Some(MemberStage::InLobby)); 2];
+    s.members[0].me = true;
+    assert_eq!(frozen_members(&s), None);
+    s.members[0].frozen = true;
+    assert_eq!(
+        frozen_members(&s),
+        None,
+        "this player's own game has its own line"
+    );
+    s.members[1].frozen = true;
+    assert_eq!(
+        frozen_members(&s).as_deref(),
+        Some("Max's game seems to have frozen")
+    );
+    assert_eq!(member_word(&s.members[1]).0, "Game seems to have frozen");
+    s.members[1].connected = false;
+    assert_eq!(frozen_members(&s), None);
+    assert_eq!(member_word(&s.members[1]).0, "Disconnected");
+    s.members[1].connected = true;
+    s.members[1].frozen = false;
+    assert_eq!(frozen_members(&s), None);
+    assert_eq!(member_word(&s.members[1]).0, "In the lobby");
+}
+
+#[test]
+fn a_module_that_says_nothing_of_a_freeze_reads_as_none() {
+    let mut json = serde_json::to_value(member(true, Some(MemberStage::InLobby))).unwrap();
+    json.as_object_mut().unwrap().remove("frozen");
+    let read: MemberState = serde_json::from_value(json.clone()).unwrap();
+    assert!(!read.frozen);
+    json["frozen"] = true.into();
+    assert!(serde_json::from_value::<MemberState>(json).unwrap().frozen);
 }
 
 #[test]
@@ -370,9 +512,9 @@ fn a_shown_page_polls_the_game_rooms_and_addons_at_once() {
         print: Some(own("abc", &[])),
         ..Lobby::default()
     };
-    assert!(!lobby.game_due(now) && !lobby.rooms_due(now) && !lobby.print_due());
+    assert!(!lobby.game_due(now) && !lobby.rooms_due(now, false) && !lobby.print_due());
     lobby.refresh();
-    assert!(lobby.game_due(now) && lobby.rooms_due(now) && lobby.print_due());
+    assert!(lobby.game_due(now) && lobby.rooms_due(now, false) && lobby.print_due());
 }
 
 #[test]
@@ -384,7 +526,30 @@ fn a_poll_already_running_is_not_due_again() {
         print_busy: true,
         ..Lobby::default()
     };
-    assert!(!lobby.game_due(now) && !lobby.rooms_due(now) && !lobby.print_due());
+    assert!(!lobby.game_due(now) && !lobby.rooms_due(now, false) && !lobby.print_due());
+}
+
+#[test]
+fn a_previewed_room_list_is_never_polled_over() {
+    let now = Instant::now();
+    let mut lobby = Lobby {
+        rooms_previewed: true,
+        ..Lobby::default()
+    };
+    lobby.refresh();
+    assert!(!lobby.rooms_due(now, false));
+}
+
+#[test]
+fn the_room_list_is_read_less_often_beside_a_joined_room() {
+    let now = Instant::now();
+    let lobby = Lobby {
+        rooms_at: Some(now),
+        ..Lobby::default()
+    };
+    let after = |s: u64| now + Duration::from_secs(s);
+    assert!(lobby.rooms_due(after(5), false) && !lobby.rooms_due(after(14), true));
+    assert!(lobby.rooms_due(after(15), true));
 }
 
 #[test]
@@ -443,9 +608,60 @@ fn avatars_are_asked_for_once_and_only_from_the_web() {
 }
 
 #[test]
+fn a_host_back_after_a_restart_gives_up_on_a_room_that_is_gone() {
+    let soon = Duration::from_secs(1);
+    let late = RETURN_WAIT + soon;
+    let refused = |code: &str| {
+        let problem = serde_json::json!({ "code": code, "text": "why" });
+        stepped(
+            Phase::Failed("why".into()),
+            true,
+            vec![failed_step("room", problem)],
+        )
+    };
+    assert!(return_failed(&refused("room_not_found"), soon));
+    for wait in [soon, late] {
+        assert!(!return_failed(&refused("request_refused"), wait));
+    }
+    let mut trying = stepped(Phase::Connecting("going back".into()), true, Vec::new());
+    assert!(!return_failed(&trying, soon));
+    assert!(return_failed(&trying, late), "no endless wait");
+    trying.room = Some(
+        serde_json::from_value(serde_json::json!({
+            "code": "F1-ABC123", "name": "Room", "public": true, "category": "f1-2026",
+            "max_members": 10, "started": false, "host": "1", "mode": "race", "career_id": null,
+        }))
+        .unwrap(),
+    );
+    assert!(!return_failed(&trying, late));
+}
+
+#[test]
+fn joining_ones_own_listed_room_goes_back_to_hosting_it() {
+    let rooms = [room(1, 8, None)];
+    let code = rooms[0].code.to_lowercase();
+    let start = |me, code: &str| own_room(Start::Join(code.to_owned()), me, &rooms);
+    assert!(matches!(start(Some("u1"), &code), Start::Return(c) if c == code));
+    assert!(matches!(start(Some("u2"), &code), Start::Join(_)));
+    assert!(matches!(start(None, &code), Start::Join(_)));
+    assert!(matches!(start(Some("u1"), "F1-ABC123"), Start::Join(_)));
+}
+
+#[test]
+fn ones_own_room_listed_only_during_the_restart_question_is_still_gone_back_to() {
+    let rooms = [room(1, 8, None)];
+    let asked = own_room(Start::Join(rooms[0].code.clone()), Some("u1"), &[]);
+    assert!(matches!(asked, Start::Join(_)));
+    let begun = own_room(asked, Some("u1"), &rooms);
+    assert!(matches!(&begun, Start::Return(c) if *c == rooms[0].code));
+    assert!(matches!(own_room(begun, Some("u1"), &rooms), Start::Return(_)));
+}
+
+#[test]
 fn a_start_names_what_the_page_waits_on() {
     assert_eq!(starting(&Start::Create(Default::default())), "create");
     assert_eq!(starting(&Start::Join("ABCD".into())), "ABCD");
+    assert_eq!(starting(&Start::Return("ABCD".into())), "ABCD");
 }
 
 #[test]
@@ -464,6 +680,39 @@ fn a_room_offers_every_size_from_two_to_twenty_four_and_starts_at_the_servers_de
 fn the_create_form_names_the_room_after_the_player() {
     assert_eq!(default_room_name(Some("Max")), "Max's room");
     assert_eq!(default_room_name(None), "Your room");
+}
+
+const LONG_NAME: &str = "Taqulius Rontangle Swigglebottom";
+
+#[test]
+fn a_generated_room_name_stays_within_the_servers_limit() {
+    use super::career::coop_room_name;
+    assert_eq!(LONG_NAME.chars().count(), 32);
+    assert_eq!(coop_room_name(Some("Max")), "Max's career");
+    assert_eq!(default_room_name(Some(LONG_NAME)), format!("{LONG_NAME}'s room"));
+    let coop = coop_room_name(Some(LONG_NAME));
+    assert_eq!(coop.chars().count(), ROOM_NAME_MAX);
+    assert!(coop.ends_with("…'s career"), "{coop}");
+    let sixty = "x".repeat(60);
+    assert!(coop_room_name(Some(&sixty)).chars().count() <= ROOM_NAME_MAX);
+    assert!(default_room_name(Some(&sixty)).chars().count() <= ROOM_NAME_MAX);
+    let spaced = format!("  {LONG_NAME}  ");
+    assert!(coop_room_name(Some(&spaced)).chars().count() <= ROOM_NAME_MAX);
+    assert_eq!(default_room_name(Some(&spaced)), format!("{LONG_NAME}'s room"));
+    assert_eq!(coop_room_name(Some("   ")), "Co-op career");
+}
+
+#[test]
+fn a_room_name_that_cannot_fit_any_player_falls_back() {
+    let template = |n: &str| format!("{n}{}", "y".repeat(ROOM_NAME_MAX));
+    assert_eq!(
+        fit_room_name("Max", template, || "Fallback".to_owned()),
+        "Fallback"
+    );
+    let made = fit_room_name("A b", |n| format!("{n}!"), || "Fallback".to_owned());
+    assert_eq!(made, "A b!");
+    let cut = fit_room_name(&"word ".repeat(20), |n| n.to_owned(), || "Fallback".to_owned());
+    assert!(cut.ends_with("word…"), "{cut}");
 }
 
 #[test]
@@ -542,7 +791,7 @@ fn each_step_is_titled_by_its_id_for_the_host_or_a_player() {
     assert_eq!(step_title("room", false), "Join the room");
     assert_eq!(step_title("addons", false), "Downloading to match host");
     assert_eq!(step_title("game", true), "Start F1 25");
-    assert_eq!(step_title("lobby", false), "Join the host's LAN lobby");
+    assert_eq!(step_title("lobby", false), "Join the host's lobby");
     assert_eq!(step_title("race", false), "Race");
     assert_eq!(
         step_title("voice_chat", false),
@@ -642,6 +891,126 @@ fn a_failed_step_carries_its_problem_and_dims_the_steps_after_it() {
         !bare.retry && !bare.text.is_empty(),
         "a failure without a problem still offers Leave"
     );
+}
+
+#[test]
+fn the_room_servers_answer_to_too_many_rooms_gives_its_minutes() {
+    use super::model::room_limit_minutes;
+    let said =
+        |when: &str| format!("You opened or joined too many rooms in a short time. Try again in {when}");
+    assert_eq!(room_limit_minutes(&said("1 minute.")), Some(1));
+    assert_eq!(room_limit_minutes(&said("39 minutes.")), Some(39));
+    for other in [
+        said("a while."),
+        said("5 days."),
+        said(""),
+        "Too many relay credentials requested; try again later.".into(),
+        "Today's relay allowance is used up.".into(),
+    ] {
+        assert_eq!(room_limit_minutes(&other), None, "{other}");
+    }
+
+    let text = said("12 minutes.");
+    let steps = vec![failed_step(
+        "network",
+        serde_json::json!({"code": "turn_refused", "text": text, "retry": true}),
+    )];
+    let card = StepCard::of(&stepped(Phase::Connecting("x".into()), true, steps), false).unwrap();
+    let problem = row(&card, "network").problem.as_ref().unwrap();
+    assert_eq!(problem.text, text);
+    assert!(problem.retry);
+}
+
+#[test]
+fn the_room_modules_sentences_for_a_silent_relay_are_known() {
+    use super::model::relay_silent;
+    for text in [
+        "A program on this PC is blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.",
+        "A program on this PC may be blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.",
+        "The relay server didn't answer. A VPN, antivirus, firewall or your network may be blocking it. Turn those off or use another network, then try again.",
+        "The relay isn't available right now. Try again in a few minutes.",
+    ] {
+        assert_eq!(relay_silent(text), Some(text));
+    }
+    assert_eq!(relay_silent("Couldn't reach the relay."), None);
+}
+
+// The room module's tests hold these same sentences (`track_numbers.rs`: `the_warning_names_the_tracks_and_says_not_to_pick_them`
+// and `the_failed_join_names_the_track_only_as_surely_as_it_is_known`): change both sides together.
+#[test]
+fn the_room_modules_sentences_about_track_numbers_are_known() {
+    use super::model::track_numbers;
+    for text in [
+        "Hockenheim may have a different track number on another player's PC. Don't pick it for this room.",
+        "Hockenheim may have a different track number on the host's PC. Ask the host not to pick it.",
+        "Hockenheim may have a different track number on the host's PC. If it is on the calendar, you may not be able to join this career.",
+        "Hockenheim may have a different track number on another player's PC. If it is on the calendar, that player may not be able to join this career.",
+        "The host's track, Hockenheim, isn't on this PC. The host should pick another track.",
+        "The host's track isn't on this PC. It is probably Hockenheim. The host should pick another track.",
+        "The host's track isn't on this PC. The host should pick another track.",
+        "The host's track, Hockenheim, isn't on this PC.",
+        "The host's track isn't on this PC. It is probably Hockenheim.",
+        "The host's track isn't on this PC.",
+    ] {
+        assert_eq!(track_numbers(text).as_deref(), Some(text));
+    }
+    for text in [
+        "Hockenheim and Sepang may have different track numbers on another player's PC. Don't pick them for this room.",
+        "Hockenheim and Sepang may have different track numbers on the host's PC. Ask the host not to pick them.",
+        "Hockenheim and Sepang may have different track numbers on the host's PC. If one of them is on the calendar, you may not be able to join this career.",
+        "Hockenheim and Sepang may have different track numbers on another player's PC. If one of them is on the calendar, that player may not be able to join this career.",
+    ] {
+        assert_eq!(
+            track_numbers(text),
+            Some(text.replace("Hockenheim and Sepang", "Hockenheim, Sepang")),
+            "no English word between the names in another language"
+        );
+    }
+    assert_eq!(track_numbers("F1 25 left the lobby."), None);
+}
+
+// The room module's test `the_sentences_the_launcher_translates_keep_their_words` holds these same sentences: change
+// both sides together.
+#[test]
+fn the_room_modules_sentences_about_a_left_lobby_are_known() {
+    use super::model::{left_lobby, room_status, wait_in_language};
+    use swofty_core::online::multiplayer::types::{Progress, Step};
+    for text in [
+        "F1 25 left the lobby.",
+        "F1 25 left the lobby. Nobody can join until you press Retry.",
+    ] {
+        assert_eq!(left_lobby(text), Some(text));
+    }
+    assert_eq!(left_lobby("F1 25 crashed."), None);
+    let wait = |s: &str| wait_in_language(s.to_owned());
+    for host in ["Ana", "ana", "it's F1 25", "Bo."] {
+        assert_eq!(
+            wait(&format!(
+                "{host}'s F1 25 isn't in the lobby. {host} needs to press Retry in the launcher to open the lobby"
+            )),
+            format!("{host}'s F1 25 isn't in the lobby. {host} needs to press Retry in the launcher.")
+        );
+    }
+    for other in [
+        "Waiting for Ana to open the lobby",
+        "Ana's F1 25 isn't in the lobby. Bo needs to press Retry in the launcher to open the lobby",
+    ] {
+        assert_eq!(wait(other), other);
+    }
+
+    let said = "ana's F1 25 isn't in the lobby. ana needs to press Retry in the launcher to open the lobby";
+    let shown = "ana's F1 25 isn't in the lobby. ana needs to press Retry in the launcher.";
+    let mut build = step("build", "active");
+    build.detail = Some(said.into());
+    let mut state = stepped(Phase::WaitingForGame(said.into()), false, vec![build]);
+    let card = StepCard::of(&state, false).unwrap();
+    assert_eq!(row(&card, "build").detail.as_deref(), Some(shown));
+    state.progress = Some(Progress {
+        step: Step::StartingGame,
+        label: crate::ui::format::capitalised(said),
+        percent: 30,
+    });
+    assert_eq!(room_status(&state).progress.label, shown);
 }
 
 #[test]
@@ -813,7 +1182,7 @@ fn a_warning_shows_its_problem_and_fix_plan_without_stopping_the_steps_after_it(
         row.problem.as_ref().map(|p| p.text.as_str()),
         Some("Timing HUD doesn't match the host's.")
     );
-    assert_eq!(row.fixes, ["Install Timing HUD 1.2.0 from the Addon Browser"]);
+    assert_eq!(row.fixes, ["Install Timing HUD 1.2.0 from Discover"]);
     assert_eq!(row.detail.as_deref(), Some("Addons detail"));
     assert!(card.rows.iter().all(|r| !r.dimmed));
     assert_eq!(
@@ -1000,7 +1369,7 @@ fn a_fix_plan_reads_as_one_sentence_per_change() {
     assert_eq!(
         fix_lines(&plan),
         [
-            "Install 2026 Cars 2.4.1 from the Addon Browser",
+            "Install 2026 Cars 2.4.1 from Discover",
             "Turn off Telemetry HUD",
             "Set laps in t.ai to 5",
             "Set mode in t.ai to full",
@@ -1023,6 +1392,7 @@ mod room_fit {
     use std::time::{Duration, Instant};
 
     use swofty_core::catalog::{Addon, Version};
+    use swofty_core::game_folder::reading::Reading;
     use swofty_core::online::multiplayer::matching::{Have, Own, Progress};
     use swofty_core::online::multiplayer::types::{
         HostPrint, Phase, RoomAddon, RoomAddons, SessionStep, StepState,
@@ -1172,7 +1542,7 @@ mod room_fit {
         assert_eq!(installs, 3);
         assert_eq!(replaces, ["Installs Driver Manager 0.1.3, replacing your 0.1.4"]);
         assert_eq!(marks(&r, &me), [Some(Mark::Installs); 3]);
-        assert_eq!(download_line(&r, &me), "3 addons come from the Addon Browser.");
+        assert_eq!(download_line(&r, &me), "3 addons come from Discover.");
     }
 
     #[test]
@@ -1181,7 +1551,7 @@ mod room_fit {
         let me = mine(Some("sha256:mine"), &[], Vec::new());
         assert_eq!(
             room_fit(&r, Some(&me)),
-            Fit::Blocked("Private Pack 1.0.0 isn't on the Addon Browser".into())
+            Fit::Blocked("Private Pack 1.0.0 isn't on Discover".into())
         );
         assert_eq!(marks(&r, &me), [Some(Mark::Lacks)]);
         let mut other_game = hosting(Vec::new());
@@ -1195,7 +1565,19 @@ mod room_fit {
         );
         let mut other_launcher = hosting(vec![entry("x.a", "A", "1.0.0", Some('a'))]);
         other_launcher.addons.as_mut().unwrap().launcher = Some("1.10.12".into());
-        assert!(matches!(room_fit(&other_launcher, Some(&me)), Fit::Blocked(_)));
+        assert_eq!(
+            room_fit(&other_launcher, Some(&me)),
+            Fit::Blocked(
+                "The host plays on Swofty Launcher 1.10.12, older than yours; ask them to update it".into()
+            )
+        );
+        other_launcher.addons.as_mut().unwrap().launcher = Some("1.10.15".into());
+        assert_eq!(
+            room_fit(&other_launcher, Some(&me)),
+            Fit::Blocked(
+                "The host plays on Swofty Launcher 1.10.15; update to the same version to join".into()
+            )
+        );
     }
 
     #[test]
@@ -1210,7 +1592,7 @@ mod room_fit {
         assert_eq!(marks(&old, &me), [None]);
         assert_eq!(
             download_line(&old, &me),
-            "Anything you're missing comes from the Addon Browser."
+            "Anything you're missing comes from Discover."
         );
         let mut plain = hosting(Vec::new());
         plain.addons.as_mut().unwrap().count = 0;
@@ -1228,6 +1610,63 @@ mod room_fit {
             digest: digest.into(),
             ..HostPrint::default()
         }
+    }
+
+    #[test]
+    fn leaving_cancels_the_old_match_even_on_rejoining_the_same_host() {
+        use super::super::fix::MatchJob;
+
+        let mut room = RoomFix::default();
+        let old = MatchJob::new(&room.begin("host"));
+        assert!(room.owns(&old));
+        room = RoomFix::default();
+        let new = MatchJob::new(&room.begin("host"));
+        assert!(old.current().is_err());
+        assert!(!room.owns(&old));
+        assert!(new.current().is_ok());
+        assert!(room.owns(&new));
+        assert!(room.holds(Some("host"), None, Instant::now()));
+    }
+
+    #[test]
+    fn the_player_hears_once_where_a_rooms_old_addons_are_even_after_leaving() {
+        use super::super::fix::{MatchJob, kept_line};
+
+        let mut room = RoomFix::default();
+        let job = MatchJob::new(&room.begin("host"));
+        let worker = job.clone();
+        worker.keep("Look", "kept/a".into());
+        worker.keep("Track", "kept/b".into());
+        room = RoomFix::default();
+        assert!(!room.owns(&job));
+        let line = kept_line(&job.take_kept()).unwrap();
+        assert!(line.contains("Look, Track") && line.contains("kept"), "{line}");
+        assert_eq!(kept_line(&job.take_kept()), None);
+        let one = kept_line(&[("Look".into(), "kept/a".into())]).unwrap();
+        assert_eq!(one, "Your previous copy of Look is kept for 14 days in kept.");
+    }
+
+    #[test]
+    fn a_match_that_starts_again_stops_the_read_of_the_one_before() {
+        let mut fix = RoomFix::default();
+        fix.begin("host");
+        let first = fix.watch.clone();
+        fix.begin("host");
+        assert!(first.stopped() && !fix.watch.stopped());
+    }
+
+    #[test]
+    fn closing_only_a_popup_that_opens_a_room_cancels_it() {
+        use super::super::state::RoomDialog;
+        for d in [
+            RoomDialog::Create,
+            RoomDialog::Code,
+            RoomDialog::Join("ABC".into()),
+            RoomDialog::NewCareer,
+        ] {
+            assert!(d.opens_a_room());
+        }
+        assert!(!RoomDialog::CareerAddons.opens_a_room() && !RoomDialog::CareerEdits.opens_a_room());
     }
 
     #[test]
@@ -1253,6 +1692,7 @@ mod room_fit {
             name: "SWOFTY 2012".into(),
             version: "1.0.6".into(),
             replacing: None,
+            reading: None,
         };
         let Some(FixView::Running(p)) = fix.view() else {
             panic!("running");
@@ -1418,6 +1858,7 @@ mod room_fit {
             name: "Driver Manager".into(),
             version: "0.1.3".into(),
             replacing: Some("0.1.4".into()),
+            reading: None,
         };
         let mut running = state.clone();
         patch(&mut running, &FixView::Running(progress.clone()));
@@ -1433,7 +1874,7 @@ mod room_fit {
             replacing: None,
             name: "SWOFTY 2012".into(),
             version: "1.0.6".into(),
-            ..progress
+            ..progress.clone()
         };
         let mut running = state.clone();
         patch(&mut running, &FixView::Running(fresh));
@@ -1442,6 +1883,23 @@ mod room_fit {
         assert_eq!(
             row.detail.as_deref(),
             Some("Installing SWOFTY 2012 1.0.6: 1 of 3 addons, 5 of 12 MB")
+        );
+        let read = Progress {
+            reading: Some(Reading {
+                done: 3,
+                total: 14,
+                bytes: 6 << 30,
+                total_bytes: 21 << 30,
+            }),
+            ..progress
+        };
+        let mut running = state.clone();
+        patch(&mut running, &FixView::Running(read));
+        let card = StepCard::of(&running, false).unwrap();
+        let row = card.rows.iter().find(|r| r.id == "addons").unwrap();
+        assert_eq!(
+            row.detail.as_deref(),
+            Some("Checking your addons: 3 of 14, 6.00 GB of 21.00 GB")
         );
         let mut failed = state;
         patch(
@@ -1510,21 +1968,22 @@ mod room_fit {
 }
 
 mod career {
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use swofty_core::online::multiplayer::types::{
-        CAREER_PLAYERS, Career, GameStatus, MemberStage, Phase, RoomInfo, RoomMode, RoomSummary,
-        SessionState, StepState,
+        CAREER_PLAYERS, Career, GameStatus, MemberStage, Phase, RoomInfo, RoomMode, RoomSettings,
+        RoomSummary, SessionState, StepState,
     };
 
     use super::super::career::{
-        CAREERS_EVERY, CAREERS_RETRY, CareerCard, CareerNow, Careers, Listing, Offer, Part, Pick,
-        career_by_hand, career_code_hint, career_doing, career_member_word, career_meta, career_steps,
-        career_title, career_wait_lines, coop_room_name, delete_question, delete_warning, outdated_lines,
-        pickable,
+        Again, CAREERS_EVERY, CAREERS_RETRY, CareerCard, CareerNow, Careers, Listing, Offer, Part, Pick,
+        career_by_hand, career_code_hint, career_doing, career_lost_word, career_member_word, career_meta,
+        career_steps, career_title, career_wait_lines, career_waits, coop_room_name, delete_question,
+        delete_warning, open_elsewhere, outdated_lines, pickable,
     };
     use super::super::model::{
-        StepCard, after_access_change, back_word, followed, form_on, is_coop_room, kept_form, race_settings,
+        ChangeStep, JoinAnswer, OwnFix, RoomHeld, StepCard, after_access_change, back_word, change_step,
+        followed, form_on, game_unasked, is_coop_room, join_answer, kept_form, race_settings, room_held,
         strip_words,
     };
     use super::super::state::{RoomDialog, listed_rooms};
@@ -1604,7 +2063,7 @@ mod career {
 
     #[test]
     fn the_co_op_page_shows_its_careers_or_what_stands_in_for_them() {
-        const NO_ACCESS: &str = "your Discord account does not have Co-op access";
+        const NO_ACCESS: &str = "your Discord account does not have Multiplayer Access";
         let now = Instant::now();
         let mut c = Careers::default();
         assert_eq!(c.listing(), Listing::Loading, "the first read is out");
@@ -1664,13 +2123,19 @@ mod career {
             Listing::Outdated,
             "the page says so in place of the module's sentence"
         );
-        let said = outdated_lines().join(" ");
+        let said = outdated_lines(OwnFix::Restart).join(" ");
         assert!(said.contains("newer session module"), "{said}");
         assert!(said.contains("Restart the launcher to update it"), "{said}");
+        let [_, too_old] = outdated_lines(OwnFix::UpdateLauncher);
+        assert_eq!(too_old, "Update the launcher.");
+        let [_, missed] = outdated_lines(OwnFix::RestartMayHelp);
+        assert_eq!(missed, "Restarting the launcher may help.");
+        let [_, unsure] = outdated_lines(OwnFix::Nothing);
+        assert_eq!(unsure, "Restarting or updating the launcher may help.");
 
         for failed in [
             "the room server didn't answer",
-            "your Discord account does not have Co-op access",
+            "your Discord account does not have Multiplayer Access",
             "the session module isn't loaded",
         ] {
             c.took(Err(failed.into()), now);
@@ -1840,6 +2305,29 @@ mod career {
     }
 
     #[test]
+    fn a_profiles_career_stays_marked_while_the_list_has_it() {
+        let mut c = Careers {
+            focus: Some("4411".into()),
+            ..Careers::default()
+        };
+        c.settle_focus();
+        assert_eq!(c.focus.as_deref(), Some("4411"), "kept while the careers read");
+        c.took(Ok(vec![joined("4411", &[("u1", "Ana")])]), Instant::now());
+        c.settle_focus();
+        assert_eq!(c.focus.as_deref(), Some("4411"), "listed");
+        c.focus = Some("9999".into());
+        c.settle_focus();
+        assert_eq!(
+            c.focus, None,
+            "a career the list doesn't have just opens the page"
+        );
+        c.focus = Some("4411".into());
+        c.took(Ok(Vec::new()), Instant::now());
+        c.settle_focus();
+        assert_eq!(c.focus, None, "no careers");
+    }
+
+    #[test]
     fn a_career_a_room_has_open_cant_be_continued_in_a_second_room() {
         let mut open = career("4411", &[("u1", "Ana"), ("u2", "Max")]);
         open.room = Some("F1-QW8RTZ".into());
@@ -1871,7 +2359,7 @@ mod career {
     #[test]
     fn a_co_op_room_the_server_turns_away_goes_back_to_the_careers_with_its_sentence() {
         const OPEN: &str = "this career is already open in another room";
-        const NO_ACCESS: &str = "your Discord account does not have Co-op access";
+        const NO_ACCESS: &str = "your Discord account does not have Multiplayer Access";
         const NOT_YOURS: &str = "you can only continue a career you are in";
         let refused = |phase: Phase, code: &str, text: &str| {
             let problem = serde_json::json!({"code": code, "text": text, "retry": false});
@@ -1978,29 +2466,167 @@ mod career {
     }
 
     #[test]
+    fn only_a_private_race_room_takes_any_addon() {
+        let career = career_room(Some("5"));
+        let race = |public| RoomInfo {
+            public,
+            mode: RoomMode::Race,
+            career_id: None,
+            ..career.clone()
+        };
+        assert!(race(false).takes_any_addon());
+        assert!(!race(true).takes_any_addon());
+        assert!(
+            !career.public && !career.takes_any_addon(),
+            "a career's room is private too"
+        );
+        let settings = |public, mode| RoomSettings {
+            public,
+            mode,
+            ..RoomSettings::default()
+        };
+        assert!(settings(false, RoomMode::Race).takes_any_addon());
+        assert!(!settings(true, RoomMode::Race).takes_any_addon());
+        assert!(!settings(false, RoomMode::Career).takes_any_addon());
+    }
+
+    #[test]
+    fn joining_with_a_room_already_shows_it_or_says_why_not() {
+        assert_eq!(join_answer(false, RoomHeld::None), JoinAnswer::Joins);
+        for held in [RoomHeld::None, RoomHeld::In] {
+            assert_eq!(
+                join_answer(true, held),
+                JoinAnswer::Shows,
+                "an invite to the room the player is in, a previewed one too"
+            );
+        }
+        assert_eq!(
+            join_answer(false, RoomHeld::In),
+            JoinAnswer::Says("Leave your room first, then join this one.")
+        );
+        assert_eq!(
+            join_answer(false, RoomHeld::Opening),
+            JoinAnswer::Says("A room is already opening. Wait a moment, then join again.")
+        );
+        for own in [false, true] {
+            assert_eq!(
+                join_answer(own, RoomHeld::Leaving),
+                JoinAnswer::Says("Leaving the room…")
+            );
+            assert_eq!(
+                join_answer(own, RoomHeld::Over),
+                JoinAnswer::Joins,
+                "a room that is over, or the same one its host opened again"
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_room_that_is_over_makes_way_for_another() {
+        let held = |phase: Phase| {
+            let held = room_held(true, false, false, Some(&in_career_room(phase, false, None)));
+            (held, held.makes_way())
+        };
+        assert_eq!(held(Phase::InLobby), (RoomHeld::In, false));
+        assert_eq!(held(Phase::Racing), (RoomHeld::In, false));
+        assert_eq!(held(Phase::WaitingForGame("wait".into())), (RoomHeld::In, false));
+        assert_eq!(held(Phase::Ended("closed".into())), (RoomHeld::Over, true));
+        assert_eq!(held(Phase::Failed("lost".into())), (RoomHeld::Over, true));
+
+        let connecting = session(Phase::Connecting("Opening the room".into()), false);
+        let failed = session(Phase::Failed("refused".into()), false);
+        assert_eq!(
+            room_held(true, false, false, Some(&connecting)),
+            RoomHeld::Opening
+        );
+        assert_eq!(room_held(true, false, false, None), RoomHeld::Opening);
+        assert_eq!(room_held(true, false, true, None), RoomHeld::Opening);
+        assert_eq!(room_held(true, false, false, Some(&failed)), RoomHeld::Over);
+        assert_eq!(
+            room_held(true, true, false, Some(&failed)),
+            RoomHeld::Leaving,
+            "already on its way out"
+        );
+        assert_eq!(room_held(false, false, false, Some(&connecting)), RoomHeld::None);
+        assert!(!RoomHeld::Leaving.makes_way() && !RoomHeld::Opening.makes_way());
+    }
+
+    #[test]
+    fn the_next_room_opens_once_the_one_that_is_over_is_left() {
+        let (soon, late) = (Duration::from_secs(1), Duration::from_secs(16));
+        assert_eq!(change_step(RoomHeld::None, soon, false), ChangeStep::Open);
+        assert_eq!(change_step(RoomHeld::None, late, false), ChangeStep::Open);
+        for unasked in [false, true] {
+            assert_eq!(change_step(RoomHeld::Leaving, soon, unasked), ChangeStep::Wait);
+            assert_eq!(change_step(RoomHeld::Leaving, late, unasked), ChangeStep::Late);
+            for held in [RoomHeld::Opening, RoomHeld::In, RoomHeld::Over] {
+                assert_eq!(
+                    change_step(held, soon, unasked),
+                    ChangeStep::Drop,
+                    "the player opened another room meanwhile"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_game_started_while_the_last_room_is_left_is_asked_about() {
+        let step = |running: &[u32], agreed: &[u32]| {
+            let unasked = game_unasked(running, agreed);
+            change_step(RoomHeld::None, Duration::from_secs(1), unasked)
+        };
+        assert_eq!(step(&[], &[]), ChangeStep::Open);
+        assert_eq!(step(&[], &[41]), ChangeStep::Open);
+        assert_eq!(
+            step(&[41], &[41]),
+            ChangeStep::Open,
+            "the game the player agreed to close is still closing"
+        );
+        assert_eq!(step(&[52], &[]), ChangeStep::Ask, "started by hand");
+        assert_eq!(step(&[41, 52], &[41]), ChangeStep::Ask);
+    }
+
+    #[test]
+    fn a_career_open_in_the_partners_room_says_to_join_it() {
+        let members = [("u1", "Ana"), ("u2", "Max")];
+        let free = joined("4411", &members);
+        assert!(pickable(&free));
+        assert_eq!(open_elsewhere(&free, false), None);
+        let mut open = free;
+        open.room = Some("F1-7KQ2MX".into());
+        assert!(!pickable(&open));
+        assert_eq!(
+            open_elsewhere(&open, false).as_deref(),
+            Some("This career is open in room F1-7KQ2MX. Join that room to play on.")
+        );
+        assert_eq!(open_elsewhere(&open, true), None, "its card opens the room");
+    }
+
+    #[test]
     fn losing_a_page_while_looking_at_its_room_follows_the_room() {
         let (mp, coop, tt) = (Page::Multiplayer, Page::Coop, Page::Online);
-        // Co-op access goes while the player looks at their co-op room: it lives under Multiplayer now.
-        assert!(after_access_change((true, false), coop, (Some(coop), Some(mp)), false) == mp);
+        // Co-op access goes while the player looks at their co-op room: it lives under Rooms now.
+        assert!(after_access_change((true, true), coop, (Some(coop), Some(mp)), false) == mp);
         assert!(
-            after_access_change((true, false), coop, (Some(coop), Some(mp)), true) == tt,
-            "a player who stepped out to the careers has no room on the screen to follow"
+            after_access_change((true, true), coop, (Some(coop), Some(mp)), true) == coop,
+            "a player who stepped out to the careers stays on the Co-op page, which says Co-op is rolling out"
         );
         assert!(
-            after_access_change((true, false), coop, (None, None), false) == tt,
-            "without a room, off to Time Trial"
-        );
-        assert!(
-            after_access_change((false, false), coop, (Some(coop), Some(mp)), false) == tt,
+            after_access_change((true, false), coop, (Some(coop), Some(mp)), false) == tt,
             "with neither page the room has nowhere to show"
         );
         // And the other way round: multiplayer access goes while the player looks at a race room.
-        assert!(after_access_change((false, true), mp, (Some(mp), Some(coop)), false) == coop);
+        assert!(after_access_change((true, false), mp, (Some(mp), Some(coop)), false) == coop);
+        assert!(after_access_change((true, false), mp, (None, None), false) == tt);
         assert!(
-            after_access_change((true, false), mp, (Some(mp), Some(mp)), false) == mp,
+            after_access_change((true, true), mp, (Some(mp), Some(mp)), false) == mp,
             "a page that is still the player's stays"
         );
-        assert!(after_access_change((true, false), Page::News, (Some(coop), Some(mp)), false) == Page::News);
+        assert!(after_access_change((true, true), Page::News, (Some(coop), Some(mp)), false) == Page::News);
+        assert!(
+            after_access_change((false, false), mp, (Some(mp), None), false) == Page::News,
+            "signing out leaves the Multiplayer tab for Home"
+        );
     }
 
     #[test]
@@ -2199,7 +2825,10 @@ mod career {
             opens(false, &new).contains("once the host has created the career"),
             "a partner's game has nothing to open before that"
         );
-        assert!(last(true, &new).contains("wait in its lobby until your partner joins"));
+        assert_eq!(
+            last(true, &new),
+            "At \"Add Friend to Game\" choose Skip, then confirm to the end. Your partner joins by themselves once you're in the lobby."
+        );
         assert!(last(true, &saved).contains("wait in its lobby until your partner joins"));
         assert_eq!(last(false, &new), "Then make your driver if F1 25 asks.");
         assert_eq!(last(false, &saved), last(false, &new));
@@ -2330,7 +2959,7 @@ mod career {
         let mut state = stepped(Phase::WaitingForGame("loading".into()), true, steps);
         let race = StepCard::of(&state, false).unwrap();
         assert_eq!(race.rows.len(), 3);
-        assert_eq!(row(&race, "lobby").title, "Open the LAN lobby");
+        assert_eq!(row(&race, "lobby").title, "Open the lobby");
         assert_eq!(row(&race, "lobby").detail.as_deref(), Some("Lobby detail"));
 
         state.room = Some(career_room(None));
@@ -2406,6 +3035,27 @@ mod career {
     }
 
     #[test]
+    fn a_room_offers_to_show_the_game_only_while_its_cover_hides_it() {
+        use super::super::model::shows_game_button;
+        let mut state = at_lobby(true, None, None);
+        assert!(!shows_game_button(&state), "no game yet");
+        state.game = Some(game("other", false, true));
+        assert!(shows_game_button(&state), "the game starts under its cover");
+        let cover = state.game.as_mut().and_then(|g| g.cover.as_mut()).unwrap();
+        cover.step = swofty_core::online::multiplayer::types::LIFTED_STEP.into();
+        assert!(!shows_game_button(&state), "the player already sees the game");
+        for step in swofty_core::online::multiplayer::types::SAVE_STEPS {
+            state.game.as_mut().and_then(|g| g.cover.as_mut()).unwrap().step = step.into();
+            assert!(
+                !shows_game_button(&state),
+                "{step}: the player sees the game and its notice"
+            );
+        }
+        state.game = Some(game("main_menu", false, false));
+        assert!(!shows_game_button(&state), "the start is over");
+    }
+
+    #[test]
     fn a_career_rooms_wait_gets_the_lines_that_go_with_it() {
         let menu = || Some(game("main_menu", false, false));
         let lines = |state: &SessionState, wait: &str, back: bool| {
@@ -2413,17 +3063,19 @@ mod career {
         };
         let lobby = "Wait in the career's lobby until your partner joins.";
         let by_hand = career_by_hand();
+        let skip = "At \"Add Friend to Game\" choose Skip, then confirm to the end. Your partner joins by themselves once you're in the lobby.";
+        let host_skips = "They need to choose Skip at \"Add Friend to Game\" and confirm to the end.";
         let create = "Open Two Player Career in F1 25 and create the career";
         let host_new = at_lobby(true, None, menu());
         let wizard = "F1 25 opens the new career wizard by itself: create the career there.";
-        assert_eq!(lines(&host_new, create, false), [wizard, lobby, by_hand]);
+        assert_eq!(lines(&host_new, create, false), [wizard, skip, by_hand]);
         assert_eq!(
             lines(
                 &host_new,
                 "Use the wizard F1 25 opened to create the career",
                 false
             ),
-            [wizard, lobby, by_hand],
+            [wizard, skip, by_hand],
             "told by where the game is, so a session module that words its wait anew gets the same lines"
         );
         assert_eq!(
@@ -2432,7 +3084,7 @@ mod career {
                 create,
                 false
             ),
-            [wizard, lobby, by_hand],
+            [wizard, skip, by_hand],
             "also once the game opened the mode"
         );
         let host_saved = at_lobby(true, Some("4411"), menu());
@@ -2470,7 +3122,7 @@ mod career {
             lines(&host_new, create, true),
             [
                 "Two Player Career is under Career: create the career there.",
-                lobby
+                skip
             ]
         );
 
@@ -2481,12 +3133,17 @@ mod career {
             let partner_new = at_lobby(false, None, menu());
             assert_eq!(
                 lines(&partner_new, wait, false),
-                ["F1 25 opens Two Player Career by itself after that."],
+                [host_skips, "F1 25 opens Two Player Career by itself after that."],
                 "{wait}"
             );
             assert_eq!(
+                lines(&partner, wait, false),
+                ["F1 25 opens Two Player Career by itself after that."],
+                "{wait}: a saved career has no wizard"
+            );
+            assert_eq!(
                 lines(&partner_new, wait, true),
-                ["You join the career in F1 25 after that."],
+                [host_skips, "You join the career in F1 25 after that."],
                 "{wait}"
             );
         }
@@ -2580,6 +3237,69 @@ mod career {
     }
 
     #[test]
+    fn a_career_room_says_how_long_it_waits_for_a_lost_player() {
+        let mut m = member(false, Some(MemberStage::InLobby));
+        assert_eq!(career_lost_word(&m, 100), None, "an older module or server");
+        m.lost_until = Some(400);
+        assert_eq!(
+            career_lost_word(&m, 105).as_deref(),
+            Some("Lost the connection. Waiting for them, 4:55")
+        );
+        assert_eq!(career_lost_word(&m, 400), None, "the wait is over");
+        let mut state = in_career_room(Phase::InLobby, false, Some("4411"));
+        state.members = vec![m.clone()];
+        assert!(career_waits(&state, 105) && career_waits(&state, 401));
+        assert!(!career_waits(&state, 402));
+        state.phase = Phase::Ended("The host is gone".into());
+        assert!(!career_waits(&state, 105), "nothing waits in a room that is over");
+        m.connected = true;
+        assert_eq!(career_lost_word(&m, 105), None, "they are back");
+    }
+
+    #[test]
+    fn the_host_of_a_career_room_that_is_over_opens_another_for_the_same_career() {
+        let over = || Phase::Ended("The room closed".into());
+        let mut saved = career("4411", &[("u1", "Ana"), ("u2", "Ben")]);
+        saved.room = Some("F1-7KQ2MX".into());
+        let mut c = listed(vec![saved.clone()]);
+        let state = in_career_room(over(), true, Some("4411"));
+        assert_eq!(c.again(&state), None, "still open as far as the list knows");
+        c.polling = true;
+        c.saw(&state);
+        assert_eq!(c.again(&state), Some(Again::Continue("4411".into())));
+        assert!(c.outrun, "the read that is out may still list the room");
+        assert_eq!(
+            c.again(&in_career_room(Phase::InLobby, true, Some("4411"))),
+            None,
+            "the room is open"
+        );
+        assert_eq!(
+            c.again(&in_career_room(over(), false, Some("4411"))),
+            None,
+            "a partner joins the host's room"
+        );
+        assert_eq!(c.again(&session(over(), true)), None, "a race room");
+
+        saved.room = Some("F1-OTHER1".into());
+        let mut c = listed(vec![saved]);
+        c.saw(&state);
+        assert_eq!(c.again(&state), None, "another room has the career open");
+    }
+
+    #[test]
+    fn a_career_that_was_never_created_starts_again_with_the_same_settings() {
+        let state = in_career_room(Phase::Ended("The room closed".into()), true, None);
+        let mut c = listed(Vec::new());
+        assert_eq!(c.again(&state), None, "a host who came back with the code");
+        let settings = c.settings("Ana's career".into(), &Pick::New).unwrap();
+        c.asks(Some(&settings));
+        c.saw(&state);
+        assert_eq!(c.again(&state), Some(Again::Start(settings)));
+        c.left();
+        assert_eq!(c.again(&state), None);
+    }
+
+    #[test]
     fn a_career_room_is_never_in_the_room_list_and_is_joined_by_its_code() {
         let race = room(1, 2, None);
         let career = RoomSummary {
@@ -2604,7 +3324,10 @@ mod career_sets {
     use std::collections::BTreeMap;
     use std::time::Instant;
 
-    use serde_json::json;
+    use serde_json::{Value, json};
+    use swofty_core::addons::files::SinceInstall;
+    use swofty_core::manifest::AddonManifest;
+    use swofty_core::online::multiplayer::matching::{Have, Own};
     use swofty_core::online::multiplayer::types::{
         COOP_EDITOR_ADDON, Career, CareerKind, CareerProfile, CareerTerms, F1_2026_ADDON, HostPrint,
         LaunchAsk, MY_TEAM_EXISTING_ADDON, PROGRESSIVE_ADDON, Phase, SetCandidate, SetEntry, SetUpdate,
@@ -2613,8 +3336,9 @@ mod career_sets {
 
     use super::super::career::{Careers, Pick, career_meta};
     use super::super::career_set::{
-        NewCareer, Offered, Owns, Rnd, Seasons, career_kind_line, dropped_names, kind_blocked,
-        left_out_reason,
+        Checked, Lost, NewCareer, Offered, Owns, Rnd, Seasons, career_kind_line, conflicting_track,
+        dropped_names, keep_options, kind_blocked, left_out_reason, lost_addons, other_settings,
+        refused_track, unfixed_track, values_for,
     };
     use super::super::fix::{FixFailure, FixView, Target, patch, seed_sources, target};
     use super::super::preview::{DIALOGS, career_dialog, fixture, room};
@@ -2660,6 +3384,8 @@ mod career_sets {
             seasons: Seasons::of(Some(&semver::Version::new(0, 12, 0)), Vec::new()),
             needed,
             extras: vec![extra],
+            manifests: Vec::new(),
+            values: BTreeMap::new(),
         }
     }
 
@@ -2699,14 +3425,43 @@ mod career_sets {
         );
         assert_eq!(kind_blocked(CareerKind::F12026, &lacking), None);
 
-        let dir = std::env::temp_dir().join(format!("swofty-owns-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("swofty-owns-{}", std::process::id()));
+        let (data, dir) = (root.join("data"), root.join("game"));
         std::fs::create_dir_all(dir.join("swofty")).unwrap();
-        assert_eq!(Owns::read(&dir), Owns::Unknown);
-        std::fs::write(dir.join("swofty/entitlements.json"), r#"{"f1_2026": false}"#).unwrap();
-        assert_eq!(Owns::read(&dir), Owns::No);
-        std::fs::write(dir.join("swofty/entitlements.json"), r#"{"f1_2026": true}"#).unwrap();
-        assert_eq!(Owns::read(&dir), Owns::Yes);
-        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&data).unwrap();
+        let game_file = dir.join("swofty/entitlements.json");
+        let data_file = data.join("entitlements.json");
+        let say = |file: &std::path::Path, text: &str, secs_ago: u64| {
+            std::fs::write(file, text).unwrap();
+            let at = std::time::SystemTime::now() - std::time::Duration::from_secs(secs_ago);
+            std::fs::File::options()
+                .write(true)
+                .open(file)
+                .unwrap()
+                .set_times(std::fs::FileTimes::new().set_modified(at))
+                .unwrap();
+        };
+        assert_eq!(Owns::read(&data, &dir), Owns::Unknown);
+        say(&game_file, r#"{"f1_2026": false}"#, 10);
+        assert_eq!(Owns::read(&data, &dir), Owns::No);
+        say(&game_file, r#"{"f1_2026": true}"#, 10);
+        assert_eq!(Owns::read(&data, &dir), Owns::Yes);
+        std::fs::remove_file(&game_file).unwrap();
+        say(&data_file, r#"{"f1_2026": true}"#, 10);
+        assert_eq!(
+            Owns::read(&data, &dir),
+            Owns::Yes,
+            "a game folder the game can't write has only the data copy"
+        );
+        say(&game_file, r#"{"f1_2026": false}"#, 100);
+        assert_eq!(
+            Owns::read(&data, &dir),
+            Owns::Yes,
+            "a stale game folder file never hides a newer data one"
+        );
+        say(&game_file, r#"{"f1_2026": false}"#, 1);
+        assert_eq!(Owns::read(&data, &dir), Owns::No, "a newer game folder file wins");
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]
@@ -2758,7 +3513,7 @@ mod career_sets {
         form.year = Some(2008);
         assert_eq!(
             form.season_blocked().as_deref(),
-            Some("Progressive 2008 needs SWOFTY 2009, which isn't in the Addon Browser."),
+            Some("Progressive 2008 needs SWOFTY 2009, which isn't in Discover."),
             "a whole career needs the next season too"
         );
         assert_eq!(form.candidates(), None);
@@ -2813,6 +3568,260 @@ mod career_sets {
     }
 
     #[test]
+    fn two_picked_addons_that_conflict_are_named_and_stop_the_career() {
+        let (_, mut form, _) = career_dialog(true, Some("kinds-conflict".into()));
+        assert_eq!(
+            form.conflict().as_deref(),
+            Some("Pit Wall conflicts with Coop Instant Drive In. A career can't use both.")
+        );
+        assert_eq!(form.candidates(), None, "Next waits until one is left out");
+        form.extras.remove("swofty.coop-instant-drive");
+        assert_eq!(form.conflict(), None);
+        assert!(form.candidates().is_some());
+        form.extras = ["swofty.coop-instant-drive".to_owned()].into();
+        assert_eq!(form.conflict(), None, "Pit Wall isn't in the career");
+        assert!(form.candidates().is_some());
+    }
+
+    fn with_minutes(id: &str, version: &str) -> AddonManifest {
+        let doc = json!({
+            "schema_version": 1, "id": id, "name": "Short Qualifying", "version": version, "author": "a",
+            "options": [{ "id": "minutes", "type": "slider", "label": "Minutes", "min": 5, "max": 30, "step": 1,
+                "default": 15, "binds": "db" }],
+        });
+        AddonManifest::parse(&doc.to_string()).unwrap()
+    }
+
+    fn minutes(id: &str, value: i32) -> BTreeMap<String, BTreeMap<String, Value>> {
+        BTreeMap::from([(
+            id.to_owned(),
+            BTreeMap::from([("minutes".to_owned(), json!(value))]),
+        )])
+    }
+
+    fn logged(form: &NewCareer) -> usize {
+        let mut lines = 0;
+        form.settings_log(|_| lines += 1);
+        lines
+    }
+
+    #[test]
+    fn a_new_career_takes_the_hosts_settings_of_the_addons_it_uses() {
+        let mut offer = offered(Owns::Yes);
+        offer.manifests.push(with_minutes("x.drive", "0.1.0"));
+        offer.values = minutes("x.drive", 10);
+        let mut form = NewCareer {
+            offered: Some(Ok(offer)),
+            ..NewCareer::default()
+        };
+        assert!(
+            form.candidates().unwrap().iter().all(|c| c.options.is_none()),
+            "the addon isn't picked"
+        );
+        assert_eq!(logged(&form), 0);
+        form.extras.insert("x.drive".into());
+        let sent = form.candidates().unwrap();
+        for c in &sent {
+            let expected = (c.id == "x.drive").then(|| minutes("x.drive", 10)["x.drive"].clone());
+            assert_eq!(c.options, expected, "{}", c.id);
+        }
+        assert_eq!(logged(&form), 1);
+
+        let entry = |c: &SetCandidate| SetEntry {
+            id: c.id.clone(),
+            ..SetEntry::default()
+        };
+        let mut checked = Checked {
+            kind: form.kind,
+            candidates: sent.clone(),
+            verdict: SetVerdict {
+                uses: sent.iter().map(entry).collect(),
+                ..SetVerdict::default()
+            },
+        };
+        assert_eq!(form.settings(&checked), ["Short Qualifying \u{b7} Minutes: 10"]);
+        checked.verdict.uses.retain(|e| e.id != "x.drive");
+        assert!(
+            form.settings(&checked).is_empty(),
+            "the room server left the addon out"
+        );
+
+        for value in [15, 99] {
+            let Some(Ok(offer)) = &mut form.offered else {
+                unreachable!()
+            };
+            offer.values = minutes("x.drive", value);
+            let sent = form.candidates().expect("a value never stops a career");
+            assert!(sent.iter().all(|c| c.options.is_none()), "{value}");
+            assert!(
+                !serde_json::to_string(&sent).unwrap().contains("options"),
+                "sent as a launcher before this one sends it"
+            );
+        }
+        assert_eq!(logged(&form), 1, "the refused value is logged");
+    }
+
+    #[test]
+    fn only_the_copy_the_career_takes_gives_its_settings() {
+        let offer = offered(Owns::Yes);
+        let manifests = [with_minutes("x.drive", "0.1.0")];
+        let taken = |id: &str, manifests: &[AddonManifest], state: SinceInstall| {
+            values_for(minutes(id, 10), &offer.needed, manifests, |_| state)
+        };
+        assert_eq!(
+            taken("x.drive", &manifests, SinceInstall::Unchanged),
+            minutes("x.drive", 10)
+        );
+        assert_eq!(
+            taken("x.drive", &manifests, SinceInstall::NoList),
+            minutes("x.drive", 10)
+        );
+        assert!(taken("x.drive", &manifests, SinceInstall::Changed).is_empty());
+        assert!(
+            taken("x.drive", &[], SinceInstall::Unchanged).is_empty(),
+            "another version, or not installed"
+        );
+        assert!(taken("x.other", &manifests, SinceInstall::Unchanged).is_empty());
+    }
+
+    #[test]
+    fn an_update_keeps_the_settings_a_career_was_started_with() {
+        let (old, new) = ("a".repeat(64), "b".repeat(64));
+        let had = |options: Option<BTreeMap<String, Value>>| {
+            let mut c = candidate("x.drive", "0.1.0", Some(&old));
+            c.options = options;
+            [c]
+        };
+        let own = |version: &str, from: &str| Own {
+            have: BTreeMap::from([(
+                "x.drive".to_owned(),
+                Have {
+                    version: semver::Version::parse(version).unwrap(),
+                    from: Some(from.to_owned()),
+                },
+            )]),
+            ..Own::default()
+        };
+        let update = |to: (&str, &str), had: &[SetCandidate], here: Option<(&str, &str)>| {
+            let mut set = [candidate("x.drive", to.0, Some(to.1))];
+            let (installed, own) = match here {
+                Some((v, from)) => (
+                    BTreeMap::from([("x.drive".to_owned(), with_minutes("x.drive", v))]),
+                    own(v, from),
+                ),
+                None => (BTreeMap::new(), Own::default()),
+            };
+            let lost = keep_options(&mut set, had, (CareerKind::Standard, None), &installed, &own);
+            let [c] = set;
+            (c.options, lost)
+        };
+        let at = |n: i32| minutes("x.drive", n).remove("x.drive");
+        let (same, newer) = (("0.1.0", old.as_str()), ("0.2.0", new.as_str()));
+        let named = || vec!["x.drive name".to_owned()];
+        let none = Lost::default();
+
+        for career in [None, Some(BTreeMap::new())] {
+            assert_eq!(
+                update(newer, &had(career), Some(newer)),
+                (None, none.clone()),
+                "a career that records no values"
+            );
+        }
+        assert_eq!(
+            update(same, &had(at(10)), None),
+            (at(10), none.clone()),
+            "the same copy"
+        );
+        assert_eq!(
+            update(newer, &had(at(10)), Some(newer)),
+            (at(10), none.clone()),
+            "the version it moves to is installed"
+        );
+        assert_eq!(
+            update(newer, &had(at(15)), Some(newer)),
+            (None, none.clone()),
+            "at the defaults, sent as before"
+        );
+        assert_eq!(
+            update(newer, &had(at(10)), Some(same)),
+            (
+                None,
+                Lost {
+                    reset: named(),
+                    ..Lost::default()
+                }
+            ),
+            "the player is told"
+        );
+        assert_eq!(update(newer, &had(at(15)), Some(same)), (None, none.clone()));
+        assert_eq!(
+            update(newer, &had(at(10)), None),
+            (
+                None,
+                Lost {
+                    missing: named(),
+                    ..Lost::default()
+                }
+            )
+        );
+        let refused = Lost {
+            refused: named(),
+            ..Lost::default()
+        };
+        assert_eq!(
+            update(newer, &had(at(45)), Some(newer)),
+            (None, refused.clone()),
+            "the new version doesn't take the value"
+        );
+        let mut gone = at(10).unwrap();
+        gone.insert("grid".into(), json!(3));
+        assert_eq!(
+            update(newer, &had(Some(gone)), Some(newer)),
+            (at(10), refused),
+            "the new version has one of the options only"
+        );
+        assert_eq!(
+            update(newer, &had(at(45)), Some(same)),
+            (
+                None,
+                Lost {
+                    reset: named(),
+                    ..Lost::default()
+                }
+            ),
+            "another version is installed"
+        );
+    }
+
+    #[test]
+    fn a_career_keeps_its_settings_when_the_profile_has_others() {
+        let mut career = candidate("x.drive", "0.1.0", None);
+        career.options = minutes("x.drive", 10).remove("x.drive");
+        let installed = BTreeMap::from([("x.drive".to_owned(), with_minutes("x.drive", "0.1.0"))]);
+        let other = |had: &SetCandidate, own: &BTreeMap<String, BTreeMap<String, Value>>| {
+            other_settings(
+                std::slice::from_ref(had),
+                own,
+                (CareerKind::Standard, None),
+                &installed,
+            )
+        };
+        let named = vec!["x.drive".to_owned()];
+        assert!(other(&career, &minutes("x.drive", 10)).is_empty());
+        assert_eq!(other(&career, &minutes("x.drive", 20)), named);
+        assert_eq!(
+            other(&career, &BTreeMap::new()),
+            named,
+            "the profile is at the defaults"
+        );
+        career.options = None;
+        assert!(
+            other(&career, &minutes("x.drive", 20)).is_empty(),
+            "a career that records no values"
+        );
+    }
+
+    #[test]
     fn create_waits_for_a_verdict_that_keeps_the_kinds_own_addon() {
         for (name, blocked) in [("verdict", false), ("verdict-blocked", true)] {
             let (dialog, form, _) = career_dialog(true, Some(name.into()));
@@ -2852,7 +3861,7 @@ mod career_sets {
         let v = SetVerdict::default();
         assert_eq!(
             left_out_reason(&left("not_listed", &[], &[]), &v),
-            "Not on the Addon Browser"
+            "Not on Discover"
         );
         assert_eq!(
             left_out_reason(&left("needs", &["x.crew"], &["Pit Crew"]), &v),
@@ -2870,9 +3879,64 @@ mod career_sets {
     fn an_update_names_what_it_drops() {
         let (dialog, _, change) = career_dialog(true, Some("update".into()));
         assert_eq!(dialog, Some(RoomDialog::CareerAddons));
-        let (_, update): &(Vec<SetCandidate>, SetUpdate) = change.answer().unwrap();
+        let update: &SetUpdate = &change.answer().unwrap().update;
         assert_eq!(dropped_names(&update.dropped_with_data, update), ["Seats"]);
         assert_eq!(dropped_names(&["x.gone".into()], update), ["x.gone"]);
+    }
+
+    #[test]
+    fn a_picked_track_joins_a_career_only_when_nothing_else_leaves_it() {
+        let (_, _, change) = career_dialog(true, Some("update".into()));
+        let offer = change.answer().unwrap();
+        let picked = &change.added;
+        assert_eq!(offer.with(&Default::default()), offer.candidates);
+        let with = offer.with(picked);
+        assert_eq!(with.len(), offer.candidates.len() + 1);
+        assert!(with.iter().any(|c| c.id == "x.sepang"));
+        assert!(with.iter().all(|c| c.id != "x.okayama"));
+        assert!(with.iter().enumerate().all(|(i, c)| c.order == Some(i)));
+
+        let mut check = offer.update.clone();
+        assert_eq!(lost_addons(offer, &check), None, "shown as dropped before");
+        check.dropped.push("x.gone".into());
+        assert_eq!(
+            lost_addons(offer, &check).as_deref(),
+            Some("This would take x.gone out of the career. Open this again to see what the career has now.")
+        );
+        let sepang = SetEntry {
+            id: "x.sepang".into(),
+            name: "Sepang".into(),
+            ..SetEntry::default()
+        };
+        check.verdict.uses.push(sepang.clone());
+        assert_eq!(refused_track(picked, &check), None);
+        assert_eq!(unfixed_track(picked, &check), None);
+        assert_eq!(conflicting_track(picked, &check), None);
+        let answer = |doc| serde_json::from_value::<SetUpdate>(doc).unwrap();
+        for doc in [json!({}), json!({"later_ids": false})] {
+            assert!(unfixed_track(picked, &answer(doc.clone())).is_some());
+            assert_eq!(unfixed_track(&Default::default(), &answer(doc)), None);
+        }
+        let clash = answer(json!({"later_ids": true, "conflicts": [{"addon": "Sepang", "other": "Seats"}]}));
+        assert_eq!(
+            conflicting_track(picked, &clash).as_deref(),
+            Some("Sepang conflicts with Seats. A career can't use both.")
+        );
+        check.verdict.uses.pop();
+        check.verdict.cosmetic.push(sepang.clone());
+        assert_eq!(
+            refused_track(picked, &check).as_deref(),
+            Some("Sepang can't join this career: each player keeps it for themselves.")
+        );
+        check.verdict.left_out.push(SetEntry {
+            why: Some("needs".into()),
+            needs_names: vec!["Pit Crew".into()],
+            ..sepang
+        });
+        assert_eq!(
+            refused_track(picked, &check).as_deref(),
+            Some("Sepang can't join this career (Needs Pit Crew).")
+        );
     }
 
     fn listed(json: serde_json::Value) -> Career {
@@ -2953,6 +4017,62 @@ mod career_sets {
             addons: Vec::new(),
             options: BTreeMap::new(),
         }
+    }
+
+    #[test]
+    fn a_careers_calendar_is_read_again_after_a_short_break() {
+        use super::super::fix::read_calendar;
+        use swofty_core::profile::CareerCalendar;
+        let mugello = || CareerCalendar {
+            racing: vec!["rw_mugello_26".to_owned()],
+            ..CareerCalendar::default()
+        };
+        let tries = std::cell::Cell::new(0);
+        let failing = |times: i32, why: &'static str| {
+            tries.set(0);
+            let tries = &tries;
+            move || {
+                tries.set(tries.get() + 1);
+                match tries.get() > times {
+                    true => Ok(mugello()),
+                    false => Err(why.to_owned()),
+                }
+            }
+        };
+        assert_eq!(read_calendar(failing(2, "offline"), |_| {}), Ok(mugello()));
+        assert_eq!(
+            read_calendar(failing(9, "offline"), |_| {}),
+            Err("offline".to_owned())
+        );
+        assert_eq!(tries.get(), 3);
+        let not_in = "you are in no career with that id";
+        assert_eq!(
+            read_calendar(failing(9, not_in), |_| {}),
+            Ok(CareerCalendar::default())
+        );
+        assert_eq!(tries.get(), 1);
+    }
+
+    #[test]
+    fn an_update_keeps_a_careers_old_extras_in_their_order() {
+        let set: Vec<SetCandidate> = ["x.zandvoort", "x.mugello", "x.anderstorp"]
+            .map(|id| SetCandidate {
+                id: id.into(),
+                name: id.into(),
+                version: "1.0.0".into(),
+                registry: None,
+                builtin: false,
+                cosmetic: false,
+                order: None,
+                options: None,
+            })
+            .into();
+        let ids = |ids: &[&str]| -> Vec<String> { ids.iter().map(|id| (*id).to_owned()).collect() };
+        let dropped = ids(&["x.anderstorp", "x.mugello", "x.unknown", "x.zandvoort"]);
+        assert_eq!(
+            super::super::career_set::in_set_order(dropped, &set),
+            ids(&["x.zandvoort", "x.mugello", "x.anderstorp", "x.unknown"])
+        );
     }
 
     #[test]
@@ -3041,7 +4161,10 @@ mod career_sets {
         );
     }
 
-    fn career_joiner(build: &str, detail: &str) -> swofty_core::online::multiplayer::types::SessionState {
+    pub(super) fn career_joiner(
+        build: &str,
+        detail: &str,
+    ) -> swofty_core::online::multiplayer::types::SessionState {
         let mut state = session(Phase::Connecting("x".into()), false);
         state.room = Some(
             serde_json::from_value(json!({
@@ -3224,4 +4347,391 @@ mod career_sets {
         );
         assert!(fixture("terms-nope").is_none());
     }
+}
+
+mod room_copies {
+    use swofty_core::online::multiplayer::types::{MemberState, Phase, StepState};
+
+    use super::super::fix::{ADDONS_MISSING, FixView, judge_copies, note_other_copies, note_unsure, patch};
+    use super::{member, step, stepped};
+
+    fn other(name: &str, host: bool, copies: &[&str]) -> MemberState {
+        MemberState {
+            name: name.into(),
+            host,
+            other_copies: copies.iter().map(|c| (*c).to_owned()).collect(),
+            ..member(true, None)
+        }
+    }
+
+    #[test]
+    fn a_guest_with_another_copy_is_warned() {
+        let mut state = stepped(
+            Phase::WaitingForGame("game".into()),
+            false,
+            vec![step("addons", "done"), step("build", "active")],
+        );
+        let before = state.clone();
+        state.members = vec![other("Ana", true, &[]), other("Ben", false, &["Rain 1.0.0"])];
+        note_other_copies(&mut state);
+        assert_eq!(
+            state.steps, before.steps,
+            "another guest's copy is the host's to see"
+        );
+
+        state.members[0].other_copies = vec!["Snowfall 1.0.0".into()];
+        note_other_copies(&mut state);
+        let addons = &state.steps[0];
+        assert!(addons.warns());
+        assert_eq!(addons.state, StepState::Done, "a warning stops nothing");
+        assert_eq!(state.steps[1], before.steps[1]);
+        let problem = addons.problem.as_ref().unwrap();
+        assert_eq!(
+            problem.text,
+            "Your copy of this addon isn't the same as the host's"
+        );
+        assert_eq!(
+            super::super::model::fix_lines(&problem.fix_plan),
+            ["Snowfall 1.0.0"]
+        );
+        assert!(
+            problem
+                .detail
+                .as_deref()
+                .unwrap()
+                .contains("get the file from the host")
+        );
+    }
+
+    #[test]
+    fn the_addon_the_launcher_keeps_is_never_another_copy() {
+        let mut state = stepped(Phase::InLobby, false, vec![step("addons", "done")]);
+        let before = state.clone();
+        state.members = vec![other("Ana", true, &["Simplified for Swofty 0.14.6"])];
+        note_other_copies(&mut state);
+        assert_eq!(state.steps, before.steps);
+        state.members = vec![other(
+            "Ana",
+            true,
+            &[
+                "Simplified for Swofty 0.14.6",
+                "Simplified for Swofty Extras 1.0.0",
+                "Snowfall 1.0.0",
+            ],
+        )];
+        note_other_copies(&mut state);
+        let problem = state.steps[0].problem.as_ref().unwrap();
+        assert_eq!(
+            super::super::model::fix_lines(&problem.fix_plan),
+            ["Simplified for Swofty Extras 1.0.0", "Snowfall 1.0.0"]
+        );
+    }
+
+    #[test]
+    fn another_version_of_the_addon_the_launcher_keeps_says_who_is_behind() {
+        let version = |v: &str| semver::Version::parse(v).unwrap();
+        let line = |mine: Option<&str>| {
+            super::super::model::blocker_line(&swofty_core::online::multiplayer::matching::Blocker::Managed {
+                name: "Simplified for Swofty".into(),
+                version: version("0.14.6"),
+                mine: mine.map(version),
+            })
+        };
+        assert_eq!(
+            line(Some("0.14.5")),
+            "Your Simplified for Swofty is 0.14.5 and the host has 0.14.6; press Update in Swofty Launcher, restarting it first if Play doesn't say Update"
+        );
+        assert_eq!(
+            line(Some("0.15.0")),
+            "The host's Simplified for Swofty is 0.14.6, older than your 0.15.0; ask them to press Update in Swofty Launcher, restarting it first if Play doesn't say Update"
+        );
+        assert!(line(None).contains("installs it by itself"));
+    }
+
+    #[test]
+    fn the_host_sees_which_guest_has_another_copy() {
+        let mut state = stepped(Phase::InLobby, true, vec![step("addons", "done")]);
+        state.members = vec![
+            other("Ben", false, &["Snowfall 1.0.0", "Rain 1.0.0"]),
+            other("Cleo", false, &[]),
+        ];
+        note_other_copies(&mut state);
+        let problem = state.steps[0].problem.as_ref().unwrap();
+        assert_eq!(problem.text, "Not everyone has the same copy of your addons");
+        assert!(problem.detail.as_deref().unwrap().contains("doesn't start until"));
+        assert_eq!(
+            super::super::model::fix_lines(&problem.fix_plan),
+            ["Ben: Snowfall 1.0.0, Rain 1.0.0"]
+        );
+        assert_eq!(state.steps[0].state, StepState::Done);
+    }
+
+    #[test]
+    fn the_modules_own_comparison_keeps_its_words_and_says_what_to_do() {
+        let mut state = stepped(Phase::InLobby, false, vec![step("addons", "done")]);
+        state.steps[0].warning = true;
+        state.steps[0].problem = Some(
+            serde_json::from_value(serde_json::json!({
+                "code": "addons_differ", "text": "Snowfall doesn't match the host's.", "retry": false,
+            }))
+            .unwrap(),
+        );
+        state.members = vec![other("Ana", true, &["Snowfall 1.0.0"])];
+        note_other_copies(&mut state);
+        let problem = state.steps[0].problem.as_ref().unwrap();
+        assert_eq!(problem.text, "Snowfall doesn't match the host's.");
+        assert!(problem.detail.is_some());
+    }
+
+    #[test]
+    fn a_race_room_stops_only_at_copies_that_differ_and_says_where_to_get_the_hosts() {
+        use swofty_core::online::multiplayer::types::HostAddon;
+        let addon = |name: &str| -> HostAddon {
+            serde_json::from_value(serde_json::json!({"id": name, "name": name, "version": "1.0.0"})).unwrap()
+        };
+        assert_eq!(
+            judge_copies(&[], false, |_| true),
+            None,
+            "the same contents, or unsaid ones"
+        );
+        let differing = [addon("Snowfall"), addon("Rain")];
+        assert_eq!(
+            judge_copies(&differing, true, |_| true),
+            None,
+            "a career without a set stays open"
+        );
+        let detail = |listed: fn(&HostAddon) -> bool| {
+            let why = judge_copies(&differing, false, listed).unwrap();
+            let mut state = stepped(
+                Phase::Connecting("joining".into()),
+                false,
+                vec![step("addons", "active")],
+            );
+            patch(&mut state, &FixView::Failed(why));
+            assert_eq!(state.steps[0].state, StepState::Failed);
+            let problem = state.steps[0].problem.clone().unwrap();
+            assert_eq!(
+                (problem.code.as_str(), problem.retry),
+                (ADDONS_MISSING, Some(true))
+            );
+            assert_eq!(
+                problem.text,
+                "Your copies of these addons aren't the same as the host's"
+            );
+            assert_eq!(
+                super::super::model::fix_lines(&problem.fix_plan),
+                ["Snowfall 1.0.0", "Rain 1.0.0"]
+            );
+            problem.detail.unwrap()
+        };
+        assert!(detail(|_| true).contains("Remove your copy from your Library"));
+        assert!(detail(|h| h.name == "Rain").contains("Get the file from the host"));
+    }
+
+    #[test]
+    fn contents_that_cant_be_compared_only_warn() {
+        let mut state = stepped(
+            Phase::WaitingForGame("game".into()),
+            false,
+            vec![step("addons", "done"), step("build", "active")],
+        );
+        let before = state.clone();
+        note_unsure(&mut state, &[]);
+        assert_eq!(state.steps, before.steps);
+        note_unsure(&mut state, &["Snowfall 1.0.0".into()]);
+        assert!(state.steps[0].warns());
+        assert_eq!(state.steps[0].state, StepState::Done);
+        assert_eq!(state.steps[1], before.steps[1]);
+    }
+
+    #[test]
+    fn a_career_is_warned_of_another_copy_where_the_hosts_comparison_is_hidden() {
+        use super::super::fix::hide_career_host_mismatch;
+        let mut state = super::career_sets::career_joiner("active", "starting F1 25 for the room");
+        state.members = vec![other("Ana", true, &["Snowfall 1.0.0"])];
+        hide_career_host_mismatch(&mut state);
+        note_other_copies(&mut state);
+        let addons = state.steps.iter().find(|s| s.id == "addons").unwrap();
+        assert!(addons.warns());
+        assert_eq!(addons.state, StepState::Done);
+    }
+}
+
+mod room_cosmetics {
+    use swofty_core::online::multiplayer::matching::{Barred, LeftOff, RoomCheck};
+    use swofty_core::online::multiplayer::types::{Phase, StepState};
+
+    use super::super::fix::{RoomFix, note_left_off};
+    use super::super::model::{CreateCheck, barred_lines, create_check};
+    use super::{step, stepped};
+
+    fn left(name: &str, why: Barred) -> LeftOff {
+        LeftOff {
+            id: name.to_lowercase(),
+            name: name.into(),
+            why,
+        }
+    }
+
+    #[test]
+    fn only_a_public_room_blocks_a_cosmetic_addon_that_isnt_the_addon_browsers() {
+        assert_eq!(create_check(false, None), CreateCheck::Checking);
+        let barred = vec![left("Seats", Barred::NotListed)];
+        let check = RoomCheck {
+            unlisted: vec!["Seats".into(), "Handling".into()],
+            barred: barred.clone(),
+            listing: true,
+        };
+        assert_eq!(create_check(false, Some(&check)), CreateCheck::Ready);
+        assert_eq!(
+            create_check(true, Some(&check)),
+            CreateCheck::Unlisted(&check.unlisted)
+        );
+        let changed = RoomCheck {
+            unlisted: Vec::new(),
+            ..check.clone()
+        };
+        assert_eq!(create_check(true, Some(&changed)), CreateCheck::Barred(&barred));
+        assert_eq!(create_check(false, Some(&changed)), CreateCheck::Ready);
+    }
+
+    #[test]
+    fn without_a_listing_nothing_is_called_unlisted() {
+        let check = RoomCheck {
+            unlisted: vec!["Seats".into()],
+            barred: vec![left("Seats", Barred::Unreachable)],
+            listing: false,
+        };
+        assert_eq!(
+            create_check(true, Some(&check)),
+            CreateCheck::Unreachable(vec!["Seats".into()])
+        );
+        assert_eq!(create_check(false, Some(&check)), CreateCheck::Ready);
+        assert_eq!(barred_lines(&check.barred), ["Seats: Discover can't be reached"]);
+    }
+
+    #[test]
+    fn a_done_addons_step_warns_of_what_the_match_left_off() {
+        let mut state = stepped(Phase::InLobby, false, vec![step("addons", "done")]);
+        note_left_off(&mut state, &[]);
+        assert!(!state.steps[0].warns());
+        note_left_off(&mut state, &[left("Seats", Barred::Changed)]);
+        assert!(state.steps[0].warns());
+        assert_eq!(state.steps[0].state, StepState::Done);
+        let problem = state.steps[0].problem.as_ref().unwrap();
+        assert_eq!(problem.text, "1 cosmetic addon of yours is off in this room");
+        assert_eq!(problem.fix_plan.len(), 1);
+    }
+
+    #[test]
+    fn a_career_resumed_after_leaving_is_matched_again() {
+        let fix = RoomFix::default();
+        assert!(fix.due(Some("career:3"), false));
+    }
+}
+
+#[test]
+fn a_match_downloads_the_listing_again_only_for_what_a_saved_one_lacks() {
+    use std::cell::Cell;
+    use std::sync::{Arc, Mutex};
+
+    use super::fix::{Listing, MatchJob, planned};
+    use swofty_core::catalog::{Addon, Version, record_install};
+    use swofty_core::online::multiplayer::matching::{Progress, career_plan};
+    use swofty_core::online::multiplayer::types::{CareerProfile, HostAddon};
+
+    let root = std::env::temp_dir().join(format!("swofty-match-listing-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let store = Store::new(root.join("data"));
+    let progress = Arc::new(Mutex::new(Progress::default()));
+    let job = MatchJob::new(&progress);
+    let version = |v: &str, sha: char| -> Version {
+        serde_json::from_value(serde_json::json!({
+            "version": v, "game": "f1_25", "size": 1, "sha256": sha.to_string().repeat(64),
+            "url": "http://localhost/a", "published_at": ""
+        }))
+        .unwrap()
+    };
+    let addon = |id: &str, versions: &[Version]| -> Addon {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "name": id, "author": "a", "summary": "", "description": "", "versions": versions
+        }))
+        .unwrap()
+    };
+    let install = |v: &str, from: Option<char>| {
+        let src = root.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        let doc = serde_json::json!({
+            "schema_version": 1, "id": "x.k", "name": "K", "version": v, "author": "a",
+            "compat": { "game": "f1_25" }
+        });
+        std::fs::write(src.join("swofty.json"), doc.to_string()).unwrap();
+        store.install_addon(&src).unwrap();
+        std::fs::remove_file(store.registry_install_path("x.k")).ok();
+        if let Some(sha) = from {
+            record_install(&store, "x.k", &version(v, sha)).unwrap();
+        }
+    };
+    // How often the listing is downloaded, and how many addons the match then installs and lacks. The host has
+    // x.k 1.1.0 from the download `a`.
+    let run = |now: bool, saved: &[Version], fetched: Option<&[Version]>| {
+        let fetches = Cell::new(0);
+        let mut listing = Listing {
+            addons: Some(vec![addon("x.k", saved)]),
+            now,
+        };
+        let set = CareerProfile {
+            rev: 1,
+            addons: vec![HostAddon {
+                id: "x.k".into(),
+                name: "K".into(),
+                version: semver::Version::new(1, 1, 0),
+                registry: Some("a".repeat(64)),
+                content: None,
+                order: None,
+                builtin: false,
+            }],
+            options: Default::default(),
+        };
+        let made = planned(
+            &store,
+            None,
+            &job,
+            &mut listing,
+            &set.addons,
+            &[addon("x.room", &[])],
+            |own| career_plan(&set, own),
+            || {
+                fetches.set(fetches.get() + 1);
+                fetched.map(|versions| vec![addon("x.k", versions)])
+            },
+        )
+        .unwrap();
+        assert!(made.latest.iter().any(|a| a.id == "x.room"));
+        (fetches.get(), made.plan.installs.len(), made.plan.blockers.len())
+    };
+    let old = [version("1.0.0", 'b')];
+    let new = [version("1.1.0", 'a'), version("1.0.0", 'b')];
+
+    assert_eq!(run(false, &old, Some(&new)), (1, 1, 0), "published since");
+    assert_eq!(run(false, &old, Some(&old)), (1, 0, 1), "not published");
+    assert_eq!(run(false, &old, None), (1, 0, 1), "no connection");
+    assert_eq!(run(true, &old, Some(&new)), (0, 0, 1), "just downloaded");
+    assert_eq!(run(false, &new, None), (0, 1, 0), "listed");
+
+    install("1.1.0", Some('c'));
+    assert_eq!(
+        run(false, &old, Some(&new)),
+        (1, 1, 0),
+        "this player has that version from another download"
+    );
+    install("1.1.0", None);
+    assert_eq!(
+        run(false, &old, Some(&new)),
+        (1, 0, 0),
+        "from a file, which stays, but whether the host's is listed is said"
+    );
+    install("1.1.0", Some('a'));
+    assert_eq!(run(false, &old, Some(&new)), (0, 0, 0), "the host's own download");
+    std::fs::remove_dir_all(&root).ok();
 }

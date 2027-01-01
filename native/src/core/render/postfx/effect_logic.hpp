@@ -2,12 +2,64 @@
 #include "core/render/postfx/texture_logic.hpp"
 #include "core/runtime/json.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 namespace render::postfx {
+
+// Later passes can sample textures written by a failed pass. Leaving them live replays the last good frame.
+// Legacy passes have no instance and must not switch off unrelated effects that also use the -1 sentinel.
+template <class Pass> inline void disable_effect(std::vector<Pass> &passes, Pass &failed)
+{
+    failed.off = true;
+    if (failed.inst >= 0)
+        for (auto &p : passes)
+            if (p.inst == failed.inst)
+                p.off = true;
+}
+
+// Where a pass went over its GPU budget. Times read on a menu screen say little about the track: the graphics card may
+// run at a lower clock there.
+enum class OverBudget : uint8_t { NO, IN_MENU, ON_TRACK };
+
+template <class Pass> inline void restart_times(Pass &p)
+{
+    p.ms_sum = p.ms_peak = 0;
+    p.ms_frames = p.over = 0;
+}
+
+template <class Pass> inline void trip_budget(std::vector<Pass> &passes, Pass &failed, bool menu)
+{
+    disable_effect(passes, failed);
+    for (auto &p : passes)
+        if (&p == &failed || (failed.inst >= 0 && p.inst == failed.inst))
+            p.over_budget = menu ? OverBudget::IN_MENU : OverBudget::ON_TRACK;
+}
+
+// Passes the budget switched off run and are timed again. One that is off for another reason stays off.
+template <class Pass, class Which> inline size_t rearm_budget(std::vector<Pass> &passes, Which which)
+{
+    size_t rearmed = 0;
+    for (auto &p : passes)
+        if (p.over_budget != OverBudget::NO && which(p)) {
+            p.over_budget = OverBudget::NO;
+            p.off = false;
+            restart_times(p);
+            rearmed++;
+        }
+    return rearmed;
+}
+
+// The menus were left: no time read there counts on the track.
+template <class Pass> inline size_t leave_menu(std::vector<Pass> &passes)
+{
+    for (auto &p : passes)
+        restart_times(p);
+    return rearm_budget(passes, [](const Pass &p) { return p.over_budget == OverBudget::IN_MENU; });
+}
 
 inline constexpr int IN_NONE = -1, IN_ORIGINAL = -2, IN_PREVIOUS = -3;
 inline constexpr size_t MAX_INPUTS = 8, SLOTS = 32;
@@ -16,6 +68,7 @@ inline constexpr size_t MAX_INPUTS = 8, SLOTS = 32;
 inline constexpr size_t OPTIONS_AT = 8, PARAMS_AT = 36, CONSTANT_COUNT = 56;
 // Root constant index of swofty_data_size: the bytes of the pass's data in t10, 0 without any.
 inline constexpr size_t DATA_SIZE_AT = 35;
+inline constexpr size_t HAS_SPRAY_EXPOSURE_AT = 52, SCENE_LIGHTING_OFFSET_AT = 53;
 
 struct TexDecl {
     std::string name, file;
@@ -36,7 +89,7 @@ struct PassDecl {
     std::string name, dxil, output;
     std::vector<std::string> inputs;
     uint32_t threads[2] = {8, 8};
-    bool raw = false;
+    bool raw = false, requires_data = false, spray_exposure = false, scene_lighting = false;
     double budget_ms = 1.5;
 };
 
@@ -46,6 +99,15 @@ struct EffectDecl {
     std::vector<TexDecl> textures;
     std::vector<PassDecl> passes;
 };
+
+// A config can activate any compiled catalog effect without restarting the game.
+// Its scene source must therefore be tracked from resource creation onwards.
+inline bool declares_scene_lighting(const std::vector<EffectDecl> &effects)
+{
+    return std::any_of(effects.begin(), effects.end(), [](const EffectDecl &effect) {
+        return std::any_of(effect.passes.begin(), effect.passes.end(), [](const PassDecl &pass) { return pass.scene_lighting; });
+    });
+}
 
 // The effects of swofty/shaders/effects.json by id; an entry without an id or without passes is left out.
 inline std::vector<EffectDecl> parse_effects(const std::string &text)
@@ -90,6 +152,9 @@ inline std::vector<EffectDecl> parse_effects(const std::string &text)
                 x.threads[1] = uint32_t(th[1].n);
             }
             x.raw = p["raw"].type == json::Value::Bool && p["raw"].b;
+            x.requires_data = p["requires_data"].type == json::Value::Bool && p["requires_data"].b;
+            x.spray_exposure = p["spray_exposure"].type == json::Value::Bool && p["spray_exposure"].b;
+            x.scene_lighting = p["scene_lighting"].type == json::Value::Bool && p["scene_lighting"].b;
             if (p["budget_ms"].type == json::Value::Num && p["budget_ms"].n > 0)
                 x.budget_ms = p["budget_ms"].n;
             d.passes.push_back(std::move(x));

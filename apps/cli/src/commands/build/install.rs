@@ -71,8 +71,8 @@ pub fn install_session(
     r
 }
 
-/// Downloads Simplified for Swofty again when its program for this OS is gone,
-/// which an antivirus does, before the build starts it.
+/// Downloads Simplified for Swofty again when files it declares are gone, which
+/// an antivirus does, before the build needs them.
 fn repair_importer(store: &Store, profile: &str, out: &dyn Fn(&str)) {
     let on = store
         .profile(profile)
@@ -81,10 +81,10 @@ fn repair_importer(store: &Store, profile: &str, out: &dyn Fn(&str)) {
         return;
     };
     out(&format!(
-        "[repair] {} {version} is missing its program; downloading it again",
+        "[repair] {} {version} is missing files; downloading it again",
         managed::NAME
     ));
-    let repaired = managed::release_of(&version, REPAIR_TIMEOUT)
+    let repaired = managed::release_of(store, &version, REPAIR_TIMEOUT)
         .map_err(|e| e.to_string())
         .and_then(|r| managed::repair(store, &r).map_err(|e| e.to_string()));
     match repaired {
@@ -99,10 +99,17 @@ fn repair_importer(store: &Store, profile: &str, out: &dyn Fn(&str)) {
 /// Names the addon or game file a build stopped on when it is missing or cut
 /// short, and what to do about it.
 fn named(store: &Store, g: &Game, e: anyhow::Error) -> anyhow::Error {
-    match e.downcast::<swofty_core::Error>() {
-        Ok(e) => swofty_core::build::named(store, &g.dir, e).into(),
-        Err(e) => e,
-    }
+    let e = match e.downcast::<swofty_core::Error>() {
+        Ok(e) => e,
+        Err(e) => match e.downcast_ref::<std::io::Error>() {
+            Some(io) if swofty_core::platform::disk::is_out_of_room(io) => swofty_core::Error::Io {
+                path: store.root.clone(),
+                source: std::io::ErrorKind::StorageFull.into(),
+            },
+            _ => return e,
+        },
+    };
+    swofty_core::build::named(store, &g.dir, e).into()
 }
 
 /// Names the folder and the fix when Windows refused a write in the game
@@ -152,6 +159,7 @@ fn install_checked(
     progress: &dyn Fn(usize, usize),
 ) -> Result<String> {
     crate::commands::setup::gate(store)?;
+    swofty_core::diagnostics::phases::keep_in(Some(store.root.join("state/build-steps.log")));
     Blocked::clear(&store.root).ok();
     stock::Report::clear(&store.root).ok();
     // A session's wrapper checked the copy before it got here.
@@ -159,7 +167,14 @@ fn install_checked(
         check_entitled(store, g)?;
     }
     let inst = Installer::new(&store.root, g);
-    let asked = session
+    // Resolve once for both the module request and recording. Apply & restart
+    // and a retained install each get a fresh decision for their profile.
+    let unranked = if session {
+        swofty_core::online::timetrial::unranked::for_store(store, profile)?
+    } else {
+        Vec::new()
+    };
+    let asked = (session && unranked.is_empty())
         .then(|| {
             swofty_core::diagnostics::phases::time("play.fetch.integrity", || {
                 crate::commands::laps::integrity(store, out)
@@ -180,7 +195,13 @@ fn install_checked(
             && inst.resume_install(&built.plan, &built.buildhash)?
         {
             out("Reusing the installed profile. The build and game files match.");
-            crate::commands::laps::note_integrity(store, asked.as_ref(), !built.plan.loader.is_empty(), out);
+            crate::commands::laps::note_integrity(
+                store,
+                asked.as_ref(),
+                !built.plan.loader.is_empty(),
+                unranked,
+                out,
+            );
             return Ok(built.buildhash);
         }
         out("Restoring the previous profile before building and applying the current one.");
@@ -195,11 +216,29 @@ fn install_checked(
         depot: depots.as_ref().map_or(&() as &dyn DepotHashes, |d| d),
         out,
         progress,
+        keep_free: session
+            .then(|| g.start_drive())
+            .flatten()
+            .map(|dir| (dir, swofty_core::data::space::GAME_NEEDS)),
         ..inst
     };
+    let addons = store.profile(profile)?.enabled().count();
+    let start = swofty_core::data::space::build_start_line(&store.root, &g.dir, addons);
+    swofty_core::diagnostics::phases::note(start);
+    swofty_core::diagnostics::phases::note(format!(
+        "before the build: {} MB free on the game's drive, {} MB in its cache",
+        swofty_core::platform::disk::free_space(&g.dir).map_or("?".to_owned(), |f| (f >> 20).to_string()),
+        swofty_core::cache::link::size(&g.dir) >> 20
+    ));
     let built = timed_build(store, profile, g, integrity, &plugins)?;
     if session {
-        crate::commands::laps::note_integrity(store, asked.as_ref(), !built.plan.loader.is_empty(), out);
+        crate::commands::laps::note_integrity(
+            store,
+            asked.as_ref(),
+            !built.plan.loader.is_empty(),
+            unranked,
+            out,
+        );
     }
     report(profile, &built);
     let found = match swofty_core::diagnostics::phases::time("play.install", || inst.apply(&built.plan)) {

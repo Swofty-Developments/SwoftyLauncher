@@ -48,6 +48,7 @@ public:
     bool core_set_active(const char *name) const;
     bool closed() const { return closed_; }
     std::string code_owner(uintptr_t addr) const;
+    void code_owner_into(uintptr_t addr, char *out, size_t cap) const;
     std::string overwrite_on(const std::string &binding, uintptr_t at) const;
     size_t load_index(uint64_t module) const;
     std::string occupying(uintptr_t at) const;
@@ -80,5 +81,8 @@ MixinManager &mixins();
 
 // A mixin kind's name in the loader's lines: wrap, site, vtable, redirect, patch or on_load ("?" for another).
 const char *kind_name(uint32_t k);
+
+// A site and a redirect share one call only with SWOFTY_SHARED_CALL_SITES=1: off until it has run in the real game.
+bool shared_call_sites();
 
 }

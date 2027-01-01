@@ -1,21 +1,22 @@
 use super::SPLIT_AT;
+use super::model::{Sort, shown_addons};
 use crate::shell::notices::{Notification, Notify};
 use crate::shell::{Page, Shell};
-use crate::ui::label;
-use crate::ui::scale::{Hit, px};
+use crate::ui::motion::{Enter, Motion};
+use crate::ui::scale::{Hit, font_px, px};
 use crate::ui::theme::Palette;
-use crate::ui::tokens::space::GUTTER;
+use crate::ui::tokens::space::{GAP, GUTTER};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use std::path::PathBuf;
-use std::time::Duration;
 use swofty_core::addons::import::{self, Route};
 use swofty_core::profile::VANILLA;
-use swofty_i18n::{fill, tr, trf, trn};
+use swofty_i18n::{tr, trf, trn};
 
 impl Shell {
     pub(crate) fn pick_addons(&mut self, folder: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -42,8 +43,11 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let registry = self.library.registry.clone();
-        let profile = self.library.profile.clone();
+        if self.games.side().is_some() {
+            return self.drop_paths(paths, window, cx);
+        }
+        let registry = self.lib().registry.clone();
+        let profile = self.lib().profile.clone();
         let (addons, other): (Vec<PathBuf>, Vec<PathBuf>) = paths
             .into_iter()
             .partition(|p| import::route(&registry, &profile, p) == Some(Route::Addon));
@@ -116,10 +120,10 @@ impl Shell {
     /// Turns off every addon except those that are always on and those whose
     /// turning off warns about saves, which keep their own switch.
     pub(super) fn turn_off_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let registry = self.library.registry.clone();
-        let profile = &self.library.profile;
+        let registry = self.lib().registry.clone();
+        let profile = &self.lib().profile;
         let (mut off, mut kept) = (Vec::new(), Vec::new());
-        for m in self.library.listed().filter(|m| m.enabled && !m.locked) {
+        for m in self.lib().listed().filter(|m| m.enabled && !m.locked) {
             match self.turn_off_warning(&m.manifest.id) {
                 Some(_) => kept.push(m.manifest.name.clone()),
                 None => off.push(m.manifest.id.clone()),
@@ -169,26 +173,16 @@ impl Shell {
         let flagged = self.fix_bar(p, cx);
         let mut query = self.addons.search.read(cx).value().trim().to_lowercase();
         let highlight = self.sync_highlight(&mut query, cx);
-        let subtitle = self.addons_subtitle();
-        let actions = h_flex()
-            .gap(px(8.))
-            .when(!self.vanilla(), |d| {
-                d.child(self.check_button("check-conflicts-page", false, cx))
-                    .child(
-                        Button::new("turn-off-all")
-                            .outline()
-                            .icon(IconName::PowerOff)
-                            .label(tr("Turn off all"))
-                            .on_click(cx.listener(|this, _, window, cx| this.turn_off_all(window, cx))),
-                    )
-            })
-            .child(self.install_computer_button(cx));
-        let pending = self.pending_note(p);
-        let saves = self.saves_banner(false, p, cx);
+        self.keep_panel_addon(&query);
+        let side = self.games.side().is_some();
+        let saves = (!side).then(|| self.saves_banner(false, p, cx)).flatten();
+        let notes = self.side_library_notes(cx);
+        let folder = self.side_folder_line(p);
         let tracks = self.tracks_note(p, cx);
+        let updates = self.vanilla_note(p, cx);
         let split = self.layout.content_width >= SPLIT_AT;
         let selected = self.navigation.open_addon.clone().filter(|id| {
-            self.library
+            self.lib()
                 .listed()
                 .any(|a| &a.manifest.id == id && self.passes(a, &query, None))
         });
@@ -201,55 +195,142 @@ impl Shell {
         if self.vanilla() {
             self.addons.selection.clear();
         } else {
-            let listed: std::collections::HashSet<&str> =
-                self.library.listed().map(|a| a.manifest.id.as_str()).collect();
+            let listed: std::collections::HashSet<String> =
+                self.lib().listed().map(|a| a.manifest.id.clone()).collect();
             self.addons.selection.retain(|id| listed.contains(id));
         }
+        let panel_on = split && selected.is_some();
+        let beside = match panel_on {
+            true => self.workspace_width() + GAP,
+            false => 0.,
+        };
+        self.addons.list_w = self.layout.content_width - 2. * GUTTER - beside;
         let list = self.addon_list(&query, highlight.as_ref(), split, p, cx);
         let detail = selected.filter(|_| split).map(|id| {
             let panel = self.addon_detail(&id, false, p, cx);
-            if cx.reduce_motion() {
-                return panel;
-            }
-            div()
-                .h_full()
-                .flex_shrink_0()
-                .child(panel)
-                .with_animation(
-                    SharedString::from(format!("addon-detail-enter-{id}")),
-                    Animation::new(Duration::from_millis(150)).with_easing(ease_out_quint()),
-                    |el, t| el.opacity(0.65 + 0.35 * t),
-                )
-                .into_any_element()
+            div().h_full().flex_shrink_0().child(panel).enter(
+                SharedString::from(format!("addon-detail-enter-{id}")),
+                Enter::FromRight(18.),
+            )
         });
+        let toolbar = self.toolbar(&query, p, cx);
+        let footer = self.list_footer(split && !panel_on, p, cx);
         v_flex()
             .size_full()
-            .child(self.header(Page::Addons.label(), subtitle, actions, p))
-            .children(saves)
-            .children(pending)
-            .children(flagged)
-            .children(tracks)
+            .children(saves.map(|n| notice(n, "saves")))
+            .children(
+                notes
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, n)| notice(n, &format!("notes-{i}"))),
+            )
+            .children(flagged.map(|n| notice(n, "fix")))
+            .children(updates.map(|n| notice(n, "vanilla")))
+            .children(tracks.map(|n| notice(n, "tracks")))
             .child(
                 h_flex()
                     .flex_1()
                     .min_h_0()
                     .items_start()
                     .px(px(GUTTER))
-                    .pb(px(20.))
-                    .gap(px(20.))
-                    .child(self.filters(&query, p, cx))
-                    .child(list)
+                    .pt(px(GAP))
+                    .pb(px(24.))
+                    .gap(px(GAP))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w(px(400.))
+                            .h_full()
+                            .rounded(px(12.))
+                            .bg(p.surface)
+                            .overflow_hidden()
+                            .child(toolbar)
+                            .child(div().flex_1().min_h_0().flex().child(list))
+                            .child(footer),
+                    )
                     .children(detail),
             )
+            .children(folder.map(|n| notice(n, "folder")))
             .into_any_element()
+    }
+
+    fn list_footer(&self, show_room: bool, p: Palette, cx: &mut Context<Self>) -> Div {
+        let shell = cx.entity().downgrade();
+        let side = self.games.side().is_some();
+        let vanilla = self.vanilla();
+        let checkable = !vanilla && !side && !self.addons.conflicts.checking && !self.launching();
+        let folder = side.then(|| self.side_open_folder_path()).flatten();
+        let more = Button::new("addons-more")
+            .outline()
+            .h(px(40.))
+            .w(px(40.))
+            .icon(IconName::Ellipsis)
+            .tooltip(tr("More"))
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
+                if let Some(dir) = folder.clone() {
+                    menu = menu.item(
+                        PopupMenuItem::new(tr("Open folder"))
+                            .icon(IconName::FolderOpen)
+                            .on_click(move |_, _, cx| {
+                                std::fs::create_dir_all(&dir).ok();
+                                crate::services::reveal::show(&dir, cx);
+                            }),
+                    );
+                }
+                if !vanilla {
+                    let (folder_shell, check_shell, off_shell) =
+                        (shell.clone(), shell.clone(), shell.clone());
+                    menu = menu.item(
+                        PopupMenuItem::new(tr("New folder"))
+                            .icon(IconName::FolderPlus)
+                            .on_click(move |_, window, cx| {
+                                folder_shell.update(cx, |s, cx| s.new_folder(window, cx)).ok();
+                            }),
+                    );
+                    if !side {
+                        menu = menu.item(
+                            PopupMenuItem::new(tr("Check conflicts"))
+                                .icon(IconName::RefreshCw)
+                                .disabled(!checkable)
+                                .on_click(move |_, _, cx| {
+                                    check_shell.update(cx, super::AddonsPage::check).ok();
+                                }),
+                        );
+                    }
+                    menu = menu.separator().item(
+                        PopupMenuItem::new(tr("Turn off all"))
+                            .icon(IconName::PowerOff)
+                            .on_click(move |_, window, cx| {
+                                off_shell.update(cx, |s, cx| s.turn_off_all(window, cx)).ok();
+                            }),
+                    );
+                }
+                menu
+            });
+        h_flex()
+            .flex_shrink_0()
+            .gap(px(8.))
+            .px(px(14.))
+            .py(px(12.))
+            .items_center()
+            .border_t_1()
+            .border_color(p.border)
+            .child(div().flex_1().min_w_0().child(match side {
+                true => self.side_install_button("side-install", cx).into_any_element(),
+                false => self.install_computer_button(cx).into_any_element(),
+            }))
+            .child(more)
+            .when(show_room, |d| d.child(self.room_switch(p, cx)))
     }
 
     pub(crate) fn install_computer_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let shell = cx.entity().downgrade();
         Button::new("install-addon-computer")
             .outline()
+            .w_full()
+            .h(px(40.))
             .icon(IconName::Upload)
-            .label(tr("Install addon from computer"))
+            .label(tr("Install from computer"))
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
                 let (file, folder) = (shell.clone(), shell.clone());
                 menu.item(
@@ -269,97 +350,153 @@ impl Shell {
             })
     }
 
-    pub(super) fn list_heading(&self, p: Palette) -> AnyElement {
-        let title = match self.vanilla() {
-            true => tr("INSTALLED").to_owned(),
-            false if !self.prefs.use_profiles => tr("LOAD ORDER").to_owned(),
-            false => trf!(
-                "LOAD ORDER IN {name}",
-                name = self.library.profile.name.to_uppercase()
-            ),
+    pub(super) fn list_heading(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let vanilla = self.vanilla();
+        let sort = self.addons.sort;
+        let (matched, total) = self.addons.shown;
+        let shown: Vec<String> = shown_addons(&self.addons.list_items)
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        let ticks = self.addons.selection.ticks(&shown);
+        let select_all = (!vanilla && !shown.is_empty()).then(|| {
+            div()
+                .id("addons-tick-all")
+                .cursor_pointer()
+                .child(super::list::tick_box(ticks, p))
+                .tooltip(|window, cx| Tooltip::new(tr("Select all shown")).build(window, cx))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.addons.selection.toggle_all(&shown);
+                    cx.notify();
+                }))
+        });
+        let title = match (vanilla, sort) {
+            (true, _) => tr("Addon").to_owned(),
+            (false, Sort::LoadOrder) => tr("Addon, lower in the list wins").to_owned(),
+            (false, s) => trf!("Addon, sorted by {sort}", sort = s.label().to_lowercase()),
         };
-        div()
-            .px(px(12.))
-            .pt(px(8.))
-            .pb(px(6.))
-            .child(label(title, p))
+        h_flex()
+            .flex_shrink_0()
+            .h(px(38.))
+            .pl(px(14.))
+            .pr(px(20.))
+            .gap(px(super::row::COL_GAP))
+            .items_center()
+            .text_size(font_px(13.))
+            .text_color(p.text_placeholder)
+            .border_y_1()
+            .border_color(p.border)
+            .child(
+                div()
+                    .w(px(super::row::LEAD))
+                    .flex_shrink_0()
+                    .flex()
+                    .justify_end()
+                    .children(select_all),
+            )
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(8.))
+                    .child(div().truncate().child(title))
+                    .when(matched != total, |d| {
+                        d.child(div().flex_shrink_0().child(trf!(
+                            "{matched} of {total}",
+                            matched = matched,
+                            total = total
+                        )))
+                    }),
+            )
+            .child(
+                div()
+                    .w(px(super::row::ON_W))
+                    .flex_shrink_0()
+                    .flex()
+                    .justify_end()
+                    .child(tr("On")),
+            )
             .into_any_element()
     }
 }
 
 impl Shell {
-    fn addons_subtitle(&self) -> String {
-        let installed = trn(
-            self.library.listed().count(),
-            "{count} addon installed",
-            "{count} addons installed",
-        );
-        if self.vanilla() {
-            trf!(
-                "{installed} · {vanilla} plays the game without them",
-                installed = installed,
-                vanilla = VANILLA
-            )
-        } else {
-            let on = self.library.listed().filter(|m| self.addon_on(m)).count();
-            let line = match self.prefs.use_profiles {
-                true => trf!(
-                    "{installed} · {on} on in {name}",
-                    installed = installed,
-                    on = on,
-                    name = self.library.profile.name
-                ),
-                false => trf!("{installed} · {on} on", installed = installed, on = on),
-            };
-            match self.attention() {
-                0 => line,
-                n => trf!(
-                    "{line} · {amount}",
-                    line = line,
-                    amount = trn(
-                        n,
-                        "{count} addon needs attention",
-                        "{count} addons need attention"
-                    )
-                ),
-            }
+    /// The strip over the list in the vanilla profile: it plays without addons, and Switch to
+    /// the first profile that has them.
+    fn vanilla_note(&self, p: Palette, cx: &mut Context<Self>) -> Option<Div> {
+        if !self.vanilla() {
+            return None;
         }
-    }
-
-    fn pending_note(&self, p: Palette) -> Option<Div> {
-        (!self.vanilla() && !self.library.rebuild.is_empty()).then(|| {
-            let note = trn(
-                self.library.rebuild.len(),
-                "{count} database setting changed since the last build · the next launch rebuilds {name}",
-                "{count} database settings changed since the last build · the next launch rebuilds {name}",
-            );
+        let other = self
+            .lib()
+            .profiles
+            .iter()
+            .find(|pr| !pr.vanilla())
+            .map(|pr| pr.name.clone());
+        let switch = other.map(|name| {
+            Button::new("vanilla-switch")
+                .outline()
+                .tap_sm()
+                .label(trf!("Switch to {name}", name = name))
+                .on_click(cx.listener(move |this, _, window, cx| this.switch_profile(&name, window, cx)))
+        });
+        Some(
             h_flex()
-                .px(px(GUTTER))
-                .pb(px(12.))
-                .gap(px(8.))
+                .mx(px(GUTTER))
+                .mt(px(GAP))
+                .px(px(16.))
+                .py(px(12.))
+                .gap(px(12.))
                 .flex_shrink_0()
-                .text_size(px(13.))
-                .text_color(p.text_muted)
+                .items_center()
+                .rounded(px(12.))
+                .bg(p.surface)
                 .child(
-                    Icon::new(IconName::CircleAlert)
-                        .size(px(14.))
-                        .text_color(p.warning),
+                    Icon::new(IconName::ShieldCheck)
+                        .size(px(18.))
+                        .flex_shrink_0()
+                        .text_color(p.text_muted),
                 )
-                .child(fill(&note, &[("name", self.library.profile.name.to_string())]))
-        })
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(2.))
+                        .child(
+                            div()
+                                .text_size(font_px(14.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(match self.games.side() {
+                                    Some(side) => trf!(
+                                        "{vanilla} plays {game} without addons",
+                                        vanilla = VANILLA,
+                                        game = side.def.info.name
+                                    ),
+                                    None => trf!("{vanilla} plays F1 25 without addons", vanilla = VANILLA),
+                                }),
+                        )
+                        .child(div().text_size(font_px(13.)).text_color(p.text_muted).child(tr(
+                            "Your addons stay installed. Switch to a profile to turn them on and set their order.",
+                        )))
+                        .children(self.vanilla_career_line(p, cx)),
+                )
+                .children(switch),
+        )
     }
+}
 
+impl Shell {
     fn tracks_note(&self, p: Palette, cx: &mut Context<Self>) -> Option<Div> {
-        let hidden = self.library.addons.iter().filter(|m| m.track).count()
-            - self.library.listed().filter(|m| m.track).count();
-        self.library.tracks_page.filter(|_| hidden > 0).map(|i| {
+        let hidden = self.lib().addons.iter().filter(|m| m.track).count()
+            - self.lib().listed().filter(|m| m.track).count();
+        self.lib().tracks_page.filter(|_| hidden > 0).map(|i| {
             h_flex()
                 .px(px(GUTTER))
-                .pb(px(12.))
+                .pt(px(12.))
                 .gap(px(8.))
                 .flex_shrink_0()
                 .items_center()
-                .text_size(px(13.))
+                .text_size(font_px(13.))
                 .text_color(p.text_muted)
                 .child(Icon::new(IconName::Map).size(px(14.)))
                 .child(trn(
@@ -376,4 +513,10 @@ impl Shell {
                 )
         })
     }
+}
+
+fn notice(el: impl IntoElement + 'static, tag: &str) -> AnyElement {
+    div()
+        .child(el)
+        .enter(SharedString::from(format!("addons-note-{tag}")), Enter::Rise(6.))
 }

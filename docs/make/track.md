@@ -285,43 +285,77 @@ TrackHighlights_N
 TrackVideo_N
 ```
 
+### Keep the object count below 24,000
+
+The game draws about 25,000 fixed models of a track. The rest is missing, without an error or a crash. Two tracks with 33,138 and 26,127 fixed models showed it in game: the same fence was complete up to about number 24,900 to 25,000 and gone after that. One track author's track with 51,718 objects was only partly drawn: some of the scenery was missing, although no layer held more than 3,883 of one tree model. The same author saw everything with 24,495 objects.
+
+Count the models of all layers that one session loads, also hidden and parked ones, but not objects without a model or with the template `PhysicsEntity`. Counted that way, the game's own Bahrain has 21,742 and Spa 20,688. Keep your track below 24,000, and remove models you don't need instead of parking them.
+
+Merge small objects that stand close together, such as spectators, trees and grass, into one model. A merged group counts as one object. Don't raise the setting: a test with 60,000 ended in a [crash as the session began](/reference/crash-causes#native-addons). [Known limits](/reference/known-limits#rendering) has the measurements and what isn't known yet.
+
+### Keep each tree layer under the 8 MiB limit
+
+Some tracks with many SpeedTree trees were drawn almost empty, with only the crowds left. Collision and the AI kept working. Two track authors tested it:
+
+| Most placed tree model | What the game drew |
+|---|---|
+| 3,900, four older models (`st_`) with that many each | Everything |
+| 5,868 in one layer | Everything |
+| 6,100 of a newer model (`spt_`), in one layer and in two | Everything |
+| 6,100 of an older model (`st_`) in one layer | Everything |
+| 1,800, with 18,800 trees in total | Everything |
+| 6,002, and 4,131 of a second model, both older (`st_`) | Only the crowds |
+| 7,477 in one layer | Only the crowds and a few buildings |
+| 7,477, split over two layers (3,883 and 3,594), the 51,718-object track above | Part of the scenery |
+
+In that last track either limit could be the cause. The type of tree wasn't recorded for the 5,868 and 7,477 tests.
+
+The number of trees alone doesn't explain it: 6,100 of one model and 18,800 trees in total were drawn. What counts is the tree layer's file. If its last table starts at 8 MiB (8,388,608 bytes) or later, the game leaves out the whole layer, without a crash. This is confirmed in game: with the same 18,800 trees, a layer 50 KB past that point showed no tree at all, and one 50 KB before it showed all of them ([One layer file](/reference/known-limits#one-layer-file)). It most likely emptied the track with 16,142 trees too. The file sizes of the 5,868 and 7,477 tests aren't known.
+
+Split a tree layer that gets this big into two. Using more different tree models doesn't help against this limit.
+
+The launcher warns when it adds a track with more than 4,096 of one tree model. That number lies between two older tests and isn't a limit of the game. The launcher counts models whose name starts with `st_` or that lie in a `speedtree` folder, so it misses `spt_` models in other folders. It doesn't check the size of a layer, and it doesn't count trees or objects in total yet.
+
 ### Give it its own circuit intro
 
-Before a session the game plays a circuit intro, the track's map with its corners and DRS zones. Hockenheim clones Austria's, so it would show the Red Bull Ring. To show Hockenheim's, add a Bink 2 file to the addon and name it in the record:
+Use `"broadcast_intro": true` in the track record for the race title, opening shots, commentary and weather. If you have a rendered circuit map, supplying a `video` enables those shots automatically for its series.
+
+If your addon already uses `track.add` without any track records, put the same video fields in the track's [manifest.json](/std/systems/tracks#track-packages). Keep your existing activation, operations and names.
 
 ```json [registry/track.json]
-{ "track": { "hockenheim": { "code": "hockenheim", "base": "game/austria", "files": "track/", "video": "videos/hockenheim.bk2" } } }
+{
+  "track": {
+    "hockenheim": {
+      "code": "hockenheim",
+      "base": "game/austria",
+      "files": "track/",
+      "names": {
+        "title": { "literal": "Hockenheimring" },
+        "gp": { "literal": "German Grand Prix" },
+        "acronym": "HOC"
+      },
+      "video": {
+        "f1": "videos/track_map/hockenheim.bk2",
+        "f1_2026": "videos/track_map/26/hockenheim.bk2",
+        "f2": "videos/track_map/f2/hockenheim_f2.bk2"
+      }
+    }
+  }
+}
 ```
-
-In the C++ version, set `extra["video"] = "videos/hockenheim.bk2"` on the record. The build places the file at `videos/track_map/swofty/mod.hockenheim/hockenheim.bk2` and a copy in `videos/track_map/26/swofty/mod.hockenheim/` for the F1 2026 box, and the core points the track's `TrackVideo_N` row at it when it clones the rows at boot.
-
-- The file is Bink 2 (it starts with `KB2`) and at most 256 MB. The game's own are 1920x1080, 30 fps, about 16 s, with no audio. Encode yours as [Make a startup video](/make/startup-video#_3-encode-bink-2) does: `radvideo64 binkc`.
-- Without `video`, Hockenheim plays Austria's intro, as before.
-- A missing file, a name that doesn't end in `.bk2`, a file that isn't Bink 2 or one over the limit is a build warning. Hockenheim is still added and plays Austria's intro.
-
-The core logs `circuit intro track_map/swofty/mod.hockenheim/hockenheim.bk2` for the track at boot, and `circuit intro opened: <path>` each time the game plays one. See [Circuit intro video](/std/systems/tracks#circuit-intro-video).
 
 #### A video per box
 
-The F1 2026 box has its own set of intros, so a track can bring a different one for it. Make `video` an object with a file per box:
+- `"video": "videos/track_map/hockenheim.bk2"` covers both F1 seasons. Either F1 key also works on its own. F2 uses only `video.f2`.
+- Put videos in the addon. In `registry/track.json`, give paths relative to the addon root. The launcher places these files before the game starts.
+- Reuse the same `names.title` and `names.gp` as the menus. For another event name in F2, put a `names.gp` layer on the track's `track.data` record for `f2`.
+- Render a silent 1920×1080 map with its corner numbers and DRS zones. The game's clips last about 16 seconds. [Encode as Bink 2](/make/startup-video#_3-encode-bink-2), up to 256 MiB per file.
 
-```json [registry/track.json]
-{ "track": { "hockenheim": { "code": "hockenheim", "base": "game/austria", "files": "track/",
-  "video": { "f1": "videos/hockenheim.bk2", "f1_2026": "videos/hockenheim-2026.bk2" } } } }
-```
-
-| Key | Plays in | Placed at |
-|---|---|---|
-| `f1` | the F1 boxes before 2026 | `videos/track_map/swofty/mod.hockenheim/hockenheim.bk2` |
-| `f1_2026` | the F1 2026 box | `videos/track_map/26/swofty/mod.hockenheim/hockenheim.bk2` |
-
-- A string is the same file for every box. With only `f1`, both play it; with only `f1_2026`, both play that, since the track has one row.
-- There is no key for F2: no row of the database names an F2 intro, so it can't be pointed at an add-on's file. An `f2` key is a build warning and the whole `video` is ignored.
-- A key whose file can't be used is a build warning, and that box falls back to the other key.
+See [Circuit intro video](/std/systems/tracks#circuit-intro-video) for the camera sequences, names and the file the game opens for each box.
 
 #### The Time Trial background
 
-The Time Trial track select plays a background video of the selected track. Give Hockenheim one with `time_trial_video`, a string or the same per-box object:
+The Time Trial track select plays a background video of the selected track. Give Hockenheim one with `time_trial_video`, a string or an object with the F1 keys.
 
 ```json [registry/track.json]
 { "track": { "hockenheim": { "code": "hockenheim", "base": "game/austria", "files": "track/",
@@ -339,7 +373,7 @@ The build places the files at `videos/track_select/hockenheim.bk2` and `videos/t
 
 <Split>
 
-[Each box's track list](/std/systems/tracks#a-track-is-in-every-year) offers Hockenheim wherever it fits: room for its grid, AI data for its cars, and Time Trial support where the box has Time Trial. A box where it doesn't fit leaves it out. To hide it from a box where it fits but you don't want it, set `offered` to false.
+[Each box's track list](/std/systems/tracks#the-tracks-a-box-offers) offers Hockenheim wherever it fits: room for its grid, AI data for its cars, and Time Trial support where the box has Time Trial. A box where it doesn't fit leaves it out. To hide it from a box where it fits but you don't want it, set `offered` to false.
 
 <template #example>
 <Example root="mod.hockenheim" code-file="native/src/track.cpp" data-file="registry/layers.json" files="swofty.json, registry.json, registry/track.json, track/hockenheim.erp">
@@ -427,7 +461,7 @@ A career addon's calendar names `venue/hockenheimring`, and gets whichever enabl
 
 <Split>
 
-Package the assets with a root `manifest.json`, then import `hockenheim.zip`. The [track importer](/std/systems/tracks#imported-tracks) creates `mod.hockenheim`, its file-placement operation and `registry/track.json`.
+Package the assets with a root `manifest.json`, then import `hockenheim.zip`. The [track importer](/std/systems/tracks#imported-tracks) creates an addon with a `track.add` operation.
 
 <template #example>
 <Example root="hockenheim.zip" data-file="manifest.json" files="hockenheim.erp, mipmaps/hockenheim_d.tif.mipmaps, ui/images.json, ui/minimap.json">
@@ -469,7 +503,7 @@ swofty build
 
 Import installs and enables the addon in the active profile. The imported package remains under `track/`, alongside `ops/track.json`; preserve the generated manifest and operations.
 
-A [track zip's display name](/reference/mods/tracks#the-track-s-name) doesn't supply menu strings, and the importer never guesses a venue from a track's code name. Add the **Without code** records from step 1 to the imported addon's `registry/track.json`, including `"provides": ["venue/hockenheimring"]`, and keep any other records the importer wrote.
+For a package with only `track.add`, supply [menu names](/reference/mods/tracks#the-track-s-name) and [intro videos](/std/systems/tracks#track-packages) in `track/manifest.json`. The track's display name alone does not supply menu strings. If you choose the **Without code** records from step 1 for an explicit venue, move the names, videos and race settings into the records as well. A track record transfers database activation to the core for every track in the addon.
 
 ## Try it
 
@@ -508,7 +542,7 @@ These lines confirm registration and track-data application. Verify world loadin
 
 ## When something's missing
 
-A missing `requires` entry stops Play and names the requirement; a missing hard reference leaves its record unresolved and can hide or guard the affected content. An optional calendar venue drops that round when the career starts, as described under [missing references](/std/dependencies#when-a-reference-is-missing).
+A missing `requires` entry stops Play and names the requirement; a missing hard reference leaves its record unresolved and can hide the affected content. An optional calendar venue drops that round when the career starts, as described under [missing references](/std/dependencies#when-a-reference-is-missing).
 
 ```text
 [registry] career.calendar swofty.classic-seasons-2016/f1_2016: round 12 dropped (venue/hockenheimring: no
@@ -538,11 +572,17 @@ Once a career has raced Hockenheim, its [dependency record](/std/dependencies#ca
 }
 ```
 
-This is an excerpt of career-owned data, not a file to ship. Removing or disabling `mod.hockenheim` makes the launcher warn that the career cannot load; the core's [dependency guard](/std/dependencies#guards) stops Continue with a “Missing addons for this career” popup directing the player to restore the addon.
+This is an excerpt of career-owned data, not a file to ship. Removing or disabling `mod.hockenheim` makes the launcher warn about the career, and in game [Resume Career](/std/dependencies#resume-career) asks **Load Anyway** or **Back** before it loads it.
 
 A career that skipped Hockenheim records it under `dropped`; enabling the track later does not make that career depend on it.
 
-For a career identified only after loading from the save-slot list, the popup tells the player to quit without saving and restore the addon. The launcher's session backup protects recovery.
+Nothing in the core stops a career that has loaded without the track. The launcher's backup of the save before the session protects recovery.
+
+## Co-op careers
+
+A track without native code needs nothing extra for Co-op careers in F1 25: the host can pick it for the career, and the partner's launcher installs the same version. Set [`"coop": false`](/reference/addons/manifest#coop) in `swofty.json` if yours shouldn't be used there.
+
+A picked track isn't on the calendar by itself. The host plays the career with the partner until Team HQ once, then chooses the track for a later round in **Edit career** on the Co-op page.
 
 ## Publish
 

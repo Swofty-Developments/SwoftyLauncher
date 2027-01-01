@@ -125,6 +125,30 @@ impl AddonManifest {
                 return fail(format!("compat.platforms {p:?} is not one of \"steam\", \"ea\""));
             }
         }
+        let actions = self
+            .options
+            .iter()
+            .filter(|o| o.kind == OptionType::Action)
+            .count();
+        if actions > crate::option::MAX_ACTIONS {
+            return fail(format!(
+                "at most {} actions per addon",
+                crate::option::MAX_ACTIONS
+            ));
+        }
+        if actions > 0 && self.operations.native.is_empty() {
+            return fail("an action requires a native plugin".into());
+        }
+        let limit = crate::option::MAX_KEYBINDS;
+        if self
+            .options
+            .iter()
+            .filter(|o| o.kind == OptionType::Keybind)
+            .count()
+            > limit
+        {
+            return fail(format!("at most {limit} keybinds per addon"));
+        }
         let mut seen = BTreeMap::new();
         for o in &self.options {
             if seen.insert(o.id.as_str(), ()).is_some() {
@@ -136,6 +160,12 @@ impl AddonManifest {
             if o.needs.iter().any(|n| n.id == self.id) {
                 return fail(format!("option {}: needs names the addon itself", o.id));
             }
+        }
+        if let Err(error) = crate::option::visibility_tests(&self.options) {
+            return fail(error);
+        }
+        if let Err(error) = super::graph::validate(self) {
+            return fail(error);
         }
         let mut screens = BTreeMap::new();
         for s in &self.operations.screens {
@@ -270,14 +300,7 @@ impl AddonManifest {
             validate_mfd_page(h.mfd_page.as_ref(), rows).or_else(fail)?;
         }
         if let Some(l) = &self.launcher {
-            if l.program.is_empty() {
-                return fail("launcher.program names no program".into());
-            }
-            if let Some(e) = l.imports.iter().find(|e| e.is_empty() || e.contains('.')) {
-                return fail(format!(
-                    "launcher.imports: {e:?} must be an extension without the dot"
-                ));
-            }
+            l.check().or_else(fail)?;
         }
         Ok(())
     }
@@ -465,7 +488,7 @@ impl AddonManifest {
             let Some(o) = self.options.iter().find(|o| &o.id == r) else {
                 return Err(format!("row {r} names no option of this addon"));
             };
-            if o.kind == OptionType::Slider {
+            if !matches!(o.kind, OptionType::Toggle | OptionType::Choice) {
                 return Err(format!("row {r}: only toggle and choice options can be MFD rows"));
             }
             if o.label.as_deref().unwrap_or(&o.id).chars().count() > MFD_TEXT_MAX {

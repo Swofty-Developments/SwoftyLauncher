@@ -36,12 +36,14 @@ constinit ProcessInfo process{};
 
 namespace {
 
-/* One loader.log line about the player's hardware_settings_config.xml, written at attach before the game's
+/* Two loader.log lines about the player's hardware_settings_config.xml, written at attach before the game's
    InitSequence reads it: its Documents path, whether that is under OneDrive, its size and attributes, and a read
-   test that opens without recalling a cloud-only file and does not read one at all. */
+   test that opens without recalling a cloud-only file and does not read one at all; then its speed and texture
+   settings. */
 void log_hardware_settings()
 {
     hw_settings::Probe p;
+    std::string xml;
     wchar_t docs[MAX_PATH] = {};
     using GetFolder = HRESULT(WINAPI *)(HWND, int, HANDLE, DWORD, LPWSTR);
     HMODULE shell = GetModuleHandleW(L"shell32.dll");
@@ -68,6 +70,13 @@ void log_hardware_settings()
                 if (h != INVALID_HANDLE_VALUE && ReadFile(h, buf, sizeof buf, &n, nullptr)) {
                     p.read_ok = true;
                     p.read_bytes = n;
+                    if (p.size <= hw_settings::XML_LIMIT) {
+                        std::string all(buf, n);
+                        while (all.size() < p.size && ReadFile(h, buf, sizeof buf, &n, nullptr) && n)
+                            all.append(buf, n);
+                        if (all.size() >= p.size)
+                            xml = std::move(all);
+                    }
                 } else {
                     p.read_error = GetLastError();
                 }
@@ -77,6 +86,7 @@ void log_hardware_settings()
         }
     }
     logger.api->log("%s", hw_settings::line(p).c_str());
+    logger.api->log("%s", hw_settings::quality_line(p, xml).c_str());
 }
 
 }
@@ -110,6 +120,30 @@ void crash_close_asked(const char *msg)
     capture.close_msg = msg;
     capture.close_ms = GetTickCount64();
     cl("[crash] the game's window got %s; an exit within %llu s is that close, with no crash report", msg,
+       (unsigned long long)(exit_logic::CLOSE_MS / 1000));
+}
+
+bool game_closing()
+{
+    ULONGLONG asked = capture.close_ms;
+    return capture.exited || (asked && GetTickCount64() - asked < exit_logic::CLOSE_MS);
+}
+
+/* The game's root flow state (StateApp) exits only when the game quits, from its menu or after its window was asked to
+   close. That quit counts as a close the game was asked for, from when it started: a close already under way keeps its
+   own time, so a fatal-class exception between the two still gets a report. */
+void crash_flow(uint32_t hash, uint32_t to)
+{
+    constexpr uint32_t STATE_APP = 0xe11edb87, EXITING = 3;
+    if (hash != STATE_APP || to != EXITING)
+        return;
+    ULONGLONG now = GetTickCount64();
+    if (capture.close_ms && now - capture.close_ms < exit_logic::CLOSE_MS)
+        return;
+    capture.close_msg = "the game's own quit (its app state exiting)";
+    capture.close_ms = now;
+    cl("[crash] the game's app state is exiting, so the game is quitting; an exit within %llu s is that quit, with no "
+       "crash report",
        (unsigned long long)(exit_logic::CLOSE_MS / 1000));
 }
 
@@ -160,6 +194,10 @@ void crash_attach(SwoftyApi *a, const std::wstring &dir)
     v[0] = 0;
     GetEnvironmentVariableA("SWOFTY_CRASH_DUMP", v, sizeof v);
     report_writer.dump_mode = !_stricmp(v, "full") ? DUMP_FULL : !_stricmp(v, "off") || !strcmp(v, "0") ? DUMP_OFF : DUMP_NORMAL;
+    v[0] = 0;
+    GetEnvironmentVariableA("SWOFTY_EARLY_REPORT", v, sizeof v);
+    report_writer.early.off = !strcmp(v, "0");
+    open_exe_file();
     wchar_t sys[MAX_PATH];
     UINT n = GetSystemDirectoryW(sys, MAX_PATH);
     if (n && n < MAX_PATH - 16) {
@@ -172,6 +210,8 @@ void crash_attach(SwoftyApi *a, const std::wstring &dir)
     HMODULE kb = GetModuleHandleW(L"kernelbase.dll");
     process.query_thread =
         reinterpret_cast<ThreadInfoFn>(reinterpret_cast<void *>(GetProcAddress(ntdll, "NtQueryInformationThread")));
+    process.query_memory =
+        reinterpret_cast<QueryMemoryFn>(reinterpret_cast<void *>(GetProcAddress(ntdll, "NtQueryVirtualMemory")));
     process.wine_version =
         reinterpret_cast<const char *(*)()>(reinterpret_cast<void *>(GetProcAddress(ntdll, "wine_get_version")));
     auto describe = reinterpret_cast<HRESULT(WINAPI *)(HANDLE, PCWSTR)>(
@@ -183,6 +223,9 @@ void crash_attach(SwoftyApi *a, const std::wstring &dir)
     report_writer.go_event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     report_writer.text_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     report_writer.done_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    report_writer.early.done_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (report_writer.early.done_event)
+        report_writer.early.go_event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     HANDLE t =
         report_writer.out.b && report_writer.go_event && report_writer.text_event && report_writer.done_event
             ? CreateThread(nullptr, 1 << 20, writer_main, nullptr, STACK_SIZE_PARAM_IS_A_RESERVATION, &report_writer.writer_tid)
@@ -199,6 +242,8 @@ void crash_attach(SwoftyApi *a, const std::wstring &dir)
             continue;
         prune(d, L"crash-*.txt", KEEP_REPORTS);
         prune(d, L"crash-*.dmp", KEEP_DUMPS);
+        prune(d, L"crash-*.dmp.part", 0);
+        prune(d, L"jump-*.txt", KEEP_EARLY);
     }
     AddVectoredExceptionHandler(1, veh);
     AddVectoredExceptionHandler(0, last_chance);

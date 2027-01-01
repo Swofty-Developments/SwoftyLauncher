@@ -27,7 +27,7 @@ namespace swofty_core::apply::content {
 
 inline constexpr int LAYOUT_TABS = 8;
 inline constexpr int LAYOUT_TAB_ROWS = 10;
-inline constexpr int LAYOUT_STEPS_MAX = 100;
+inline constexpr int LAYOUT_STEPS_MAX = 160;
 
 struct LayoutRow {
     int slider = -1;
@@ -89,14 +89,14 @@ inline LayoutVerdict check_layout(const Layout &l)
             if (r.min && r.max && *r.min == *r.max)
                 return {false, "a row's min and max must differ"};
             if (r.steps && (*r.steps < 1 || *r.steps > LAYOUT_STEPS_MAX))
-                return {false, "a row's steps are 1 to 100"};
+                return {false, "a row's steps are 1 to 160"};
             if (r.decimals && (*r.decimals < 0 || *r.decimals > 3))
                 return {false, "a row's decimals are 0 to 3"};
             if (!r.format.empty() && r.format.find("{v}") == std::string::npos)
                 return {false, "a row's format needs {v}"};
             if (!r.labels.empty()) {
                 if (r.labels.size() < 2 || int(r.labels.size()) > LAYOUT_STEPS_MAX + 1)
-                    return {false, "a row's labels are 2 to 101"};
+                    return {false, "a row's labels are 2 to 161"};
                 for (const auto &t : r.labels)
                     if (t.empty())
                         return {false, "a label is empty"};
@@ -348,6 +348,22 @@ inline std::vector<CellSwap> cell_swaps(const Layout &l)
     return out;
 }
 
+// The steps cells with the layout on, from the cells without it.
+inline SetupSteps steps_with(const Layout &l, SetupSteps steps)
+{
+    for (const auto &c : cell_swaps(l))
+        if (c.steps && c.slider >= 0 && c.slider < SETUP_SLIDER_COUNT)
+            steps[size_t(c.slider)] = c.steps;
+    return steps;
+}
+
+// Whether a layout may be on. Once the setup screen opened, always; before that only when the setup messages of a network
+// session do not depend on it (setup_wire_hooks.cpp) and SWOFTY_SETUP_LAYOUT_EARLY=0 is not set.
+inline constexpr bool layout_may_be_on(bool screen_opened, bool messages_apart, bool early_off)
+{
+    return screen_opened || (messages_apart && !early_off);
+}
+
 struct LangSet {
     std::string key, text;
 };
@@ -395,6 +411,23 @@ public:
     }
     const std::string &active() const { return active_; }
     size_t saved() const { return saved_.size(); }
+    // The steps cells without the layout: `steps` holds the cells as they are now.
+    void without(SetupSteps &steps) const
+    {
+        for (auto it = saved_.rbegin(); it != saved_.rend(); ++it)
+            if (it->slider >= 0 && it->slider < SETUP_SLIDER_COUNT)
+                steps[size_t(it->slider)] = it->steps;
+    }
+
+    // The steps to write a car setup message with, from the cells as they are now. A launcher that reads a layout only when
+    // the setup screen opens has none on before that, so until then the message has the steps without it, unless every
+    // game in the room is known to read a message in the steps it was written with.
+    SetupSteps message_steps(SetupSteps now, bool screen_opened, bool room_reads_layout) const
+    {
+        if (!screen_opened && !room_reads_layout)
+            without(now);
+        return now;
+    }
 
 private:
     std::vector<CellSnapshot> saved_;

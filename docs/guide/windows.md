@@ -14,7 +14,7 @@ Follow [Installation](/guide/installation) to install the launcher with the inst
 1. Make sure you have F1 25 installed with Steam.
 2. Open **Swofty Launcher** from the Start menu, or `bin\swofty-launcher.exe` in the install folder.
 
-Watch the status line next to **Play**: you'll see **Detecting F1 25…** while the launcher looks for the game, then **Ready** when it finds it.
+Watch the line under the game's name in the top bar: it reads **Looking…** while the launcher looks for the game, then **Steam**, **EA app** or **Folder** when it finds it. **Not found** means it didn't.
 
 ### If the game is not found
 
@@ -38,6 +38,8 @@ You'll see **Launching…** on the button, then **Stop** while the game runs. Wh
 
 To follow the logs as you play, select the arrow next to **Play** and choose **Play with console**, or run `swofty run` from a terminal.
 
+If a launch stops because a drive is full, free up space on the drive it names and press **Play** again; **Settings > Storage** shows what takes the room.
+
 ## If the mods don't load
 
 An antivirus such as Windows Defender can delete, quarantine or block the launcher's `version.dll` and its other DLLs, and F1 25 would then run without mods.
@@ -47,16 +49,17 @@ An antivirus such as Windows Defender can delete, quarantine or block the launch
 - When `swofty.exe` is gone from the launcher's `bin` folder, **Play** shows **Could not launch F1 25** with how to restore it from quarantine, which folder to exclude, and to reinstall the launcher if it isn't there.
 - When `swofty.exe` crashes before it writes why, **Play** says **the swofty command crashed** with its exit code, such as `0xc0000005`, and to reinstall the launcher with the [installer](/guide/installation#install-with-the-installer). Your addons and settings are kept.
 - On the EA app copy, the launcher checks offline play's `EAAntiCheat.GameServiceLauncher.exe` in the game folder 2 seconds after placing it, before it sends the EA app the launch link. If the file is gone, the EA app is not asked to start F1 25 and starts no repair: the game folder goes back to vanilla and a **Your antivirus blocked a Swofty program** dialog names the file and the folder to exclude. The same dialog ends the wait at once when the EA app logs that it can't find that file after the link.
+- The launcher keeps checking that file every second until F1 25 starts. If it stays gone for 60 seconds, the wait ends, EA's file is put back and a **Your antivirus may have removed a Swofty program** dialog says what to do. An antivirus is the likely cause, not a certain one: an EA app repair or update, or a cleanup or security program, can remove the file too. When EA's file could not be put back, the dialog says to repair F1 25 in the EA app. Add an exclusion for the Swofty data folder too (`%LOCALAPPDATA%\Swofty`, or where you moved it). `state\wrapper-run.log` gives the time the file vanished.
 - When `f1op_stub.exe` alone is gone from `%LOCALAPPDATA%\Swofty\extensions\offline-play`, **Play** downloads it again, and `state\wrapper-run.log` says an antivirus most likely removed it, what to restore and what to exclude.
-- When `bin\simplified-helper.exe` is gone from Simplified for Swofty's folder, **Play** downloads and installs Simplified for Swofty again. When another addon's helper program is gone, the error names it and says to allow the addon's folder in the antivirus, then reinstall the addon.
+- When `bin\simplified-helper.exe` is gone from Simplified for Swofty's folder, **Play** downloads and installs Simplified for Swofty again. When the helper program of another addon that adds database rows, such as drivers, is gone, F1 25 is not started: the message names the program and the addon's folder. Restore the program from the antivirus's quarantine and allow that folder, or turn the addon off. Without the helper of any other addon, the game is built without what that addon adds, and a warning names the program.
 - When the launcher's own `loader` folder is gone from its install, F1 25 is not started and a **Swofty Launcher's loader folder is missing** dialog says to reinstall the launcher. Your addons and settings are kept.
 - Once the game runs, the launcher checks that the mods loaded. If they did not, a **Mods did not load** dialog appears, and the game keeps running without mods.
 
 To fix it:
 
 1. Close F1 25 if it is running.
-2. Open **Windows Security** > **Virus & threat protection** > **Protection history** and restore the files the dialog names.
-3. Add exclusions for the game folder and the launcher folder (`%LOCALAPPDATA%\Programs\SwoftyLauncher`).
+2. Open **Windows Security** > **Virus & threat protection** > **Protection history** and restore the files the dialog names. With another antivirus program, look in its own quarantine or security history, restore the files and exclude the launcher folder and `%LOCALAPPDATA%\Swofty`.
+3. Add exclusions for the game folder and the launcher folder (`%LOCALAPPDATA%\Programs\SwoftyLauncher`). McAfee drops an exclusion when the file changes, so after a launcher update the block can come back: exclude the folder if McAfee lets you, or report the false alarm to McAfee.
 4. Press **Play** again.
 
 ### If version.dll stays in the game folder but doesn't load
@@ -112,7 +115,7 @@ The next launch checks the game again and continues once it matches Steam's copy
 
 ## If an addon needs a newer F1 25
 
-Addons are made for the latest F1 25 update. When an addon's changes don't apply to an older F1 25, F1 25 is not started and the play bar names the addon, your F1 25 version and the version it needs. Update F1 25 in Steam or the EA app, then press **Play** again. The original error is in the launch log, under **View log**.
+Addons are made for the latest F1 25 update. When an addon's changes don't apply to an older F1 25, F1 25 is not started and a strip across the top of the page names the addon, your F1 25 version and the version it needs. Update F1 25 in Steam or the EA app, then press **Play** again. The original error is in the launch log, under **View log**.
 
 ## If a program is set to run as administrator
 

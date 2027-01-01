@@ -2,6 +2,7 @@
 //! drivers' seats and numbers, over what the career's game last wrote of them. Both games make the changes the
 //! next time the career loads. The model is [`swofty_core::online::multiplayer::edits`].
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName;
@@ -11,19 +12,23 @@ use gpui_kit::component::{Disableable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use serde_json::json;
+use swofty_core::install::Game;
 use swofty_core::online::multiplayer::client as diag;
 use swofty_core::online::multiplayer::edits::{
-    BatchOutcome, CareerEdits, CareerReport, Draft, DraftDriver, DraftRound, EditBatch, EditOp, Refusal,
-    TrackPick, read_report, track_picks,
+    BatchOutcome, CalendarHold, CareerEdits, CareerReport, Draft, DraftDriver, DraftRound, EditBatch, EditOp,
+    Refusal, TrackPick, read_report, track_picks, wrong_tracks,
 };
-use swofty_core::online::multiplayer::matching::ROOM_PROFILE;
+use swofty_core::online::multiplayer::matching::CAREER_PROFILE;
+use swofty_core::online::multiplayer::types::SetCandidate;
+use swofty_core::store::Store;
+use swofty_core::tracks::SetTracks;
 use swofty_i18n::{tr, trf, trn};
 
 use super::career::career_title;
 use super::room_dialog::dialog_card;
 use super::state::RoomDialog;
 use crate::shell::Shell;
-use crate::ui::scale::{Hit, px};
+use crate::ui::scale::{Hit, font_px, px};
 use crate::ui::theme::Palette;
 use crate::ui::tokens::Tone;
 use crate::ui::{Callout, Pill, badge, label};
@@ -37,6 +42,12 @@ pub(crate) struct CareerEditor {
     report: Option<Option<CareerReport>>,
     draft: Draft,
     picks: Vec<TrackPick>,
+    /// Why no modded track is among `picks`, when this career's own build can't name them.
+    no_modded: Option<&'static str>,
+    /// The career's tracks that can't be among `picks`, since only the game knows their ids.
+    in_game: Vec<String>,
+    /// The weekends still to come that hold another track id than their track has in this career's own build.
+    wrong: Vec<String>,
     edits: Option<CareerEdits>,
     listing: bool,
     sending: bool,
@@ -57,6 +68,9 @@ impl CareerEditor {
             report: None,
             draft: Draft::default(),
             picks: Vec::new(),
+            no_modded: None,
+            in_game: Vec::new(),
+            wrong: Vec::new(),
             edits: None,
             listing: false,
             sending: false,
@@ -68,12 +82,24 @@ impl CareerEditor {
         }
     }
 
-    fn took_local(&mut self, report: Option<CareerReport>, picks: Vec<TrackPick>) {
+    fn took_local(&mut self, local: LocalCareer) {
         if self.draft.is_empty() {
-            self.draft = report.as_ref().map(Draft::new).unwrap_or_default();
+            self.draft = local.report.as_ref().map(Draft::new).unwrap_or_default();
         }
-        self.report = Some(report);
-        self.picks = picks;
+        self.report = Some(local.report);
+        self.took_tracks(local.tracks);
+    }
+
+    fn took_tracks(&mut self, tracks: LocalTracks) {
+        self.picks = tracks.picks;
+        self.no_modded = tracks.no_modded;
+        self.in_game = tracks.in_game;
+        self.wrong = tracks.wrong;
+    }
+
+    /// Whether `r` still has the wrong track id its game reported: a track the draft gives it has the right one.
+    fn marks(&self, r: &DraftRound) -> bool {
+        !r.retracked && self.wrong.contains(&r.weekend)
     }
 
     fn took_list(&mut self, result: Result<CareerEdits, String>) {
@@ -82,6 +108,37 @@ impl CareerEditor {
             Ok(edits) => self.edits = Some(edits),
             Err(e) => self.error = Some(e),
         }
+    }
+
+    /// Why the calendar takes no change now, `Some(None)` while the waiting changes aren't known.
+    fn held(&self) -> Option<Option<CalendarHold>> {
+        let report = self.report.as_ref()?.as_ref()?;
+        match &self.edits {
+            Some(edits) => edits.calendar_hold(report).map(Some),
+            None => Some(None),
+        }
+    }
+
+    fn move_round(&mut self, from: u32, to: u32) {
+        if self.held().is_none() {
+            let r = self.draft.move_round(from, to);
+            self.refused(r);
+        }
+    }
+
+    fn set_track(&mut self, was: u32, pick: TrackPick) {
+        if self.held().is_none() {
+            let r = self.draft.set_track(was, pick);
+            self.refused(r);
+        }
+    }
+
+    /// Whether the draft can go out: its calendar changes can't while others wait or may wait.
+    fn sendable(&self) -> bool {
+        !self.sending
+            && !self.listing
+            && !self.draft.is_empty()
+            && !(self.draft.changes_calendar() && self.held().is_some())
     }
 
     fn refused(&mut self, result: Result<(), Refusal>) {
@@ -119,33 +176,139 @@ fn refusal_text(r: Refusal) -> &'static str {
     }
 }
 
-/// Reads the career's report from the game folder and the tracks the room's build (else this profile's) can race.
-fn read_local(
-    data: &Path,
-    dir: Option<PathBuf>,
-    profile: &str,
-    career_id: &str,
-) -> (Option<CareerReport>, Vec<TrackPick>) {
+/// What this PC knows of a career: its game's last report and the tracks a round can race instead.
+#[derive(Default)]
+struct LocalCareer {
+    report: Option<CareerReport>,
+    tracks: LocalTracks,
+}
+
+#[derive(Clone, Default)]
+struct LocalTracks {
+    picks: Vec<TrackPick>,
+    no_modded: Option<&'static str>,
+    in_game: Vec<String>,
+    wrong: Vec<String>,
+}
+
+impl LocalTracks {
+    /// These tracks while the room server doesn't have the ids the career's modded ones keep: the partner's PC may
+    /// give them others.
+    fn without_modded(mut self) -> Self {
+        self.picks.retain(|t| !t.modded);
+        self.no_modded = Some(tr(
+            "Modded tracks aren't offered yet: the player who started this career has to host it once with its current addons, so its tracks have the same numbers on both PCs.",
+        ));
+        self
+    }
+}
+
+fn season_of(report: &CareerReport) -> Vec<String> {
+    let rounds = report.calendar.iter().flat_map(|c| &c.rounds);
+    rounds.map(|r| r.weekend.clone()).collect()
+}
+
+/// Reads the career's report its game wrote last, and the game's own tracks its rounds can race. Nothing here waits
+/// for the server.
+fn read_local(data: &Path, dir: Option<PathBuf>, career_id: &str) -> LocalCareer {
     let Some(dir) = dir else {
-        return (None, Vec::new());
+        return LocalCareer::default();
     };
-    let report = read_report(&dir, career_id);
-    let season: Vec<String> = report
-        .as_ref()
-        .and_then(|r| r.calendar.as_ref())
-        .map(|c| c.rounds.iter().map(|r| r.weekend.clone()).collect())
-        .unwrap_or_default();
-    let picks = swofty_core::install::Game::locate(data, dir)
+    let Some(report) = read_report(data, &dir, career_id) else {
+        return LocalCareer::default();
+    };
+    let stock = Game::locate(data, dir)
         .ok()
-        .and_then(|game| {
-            swofty_core::tracks::for_profile(data, &game, ROOM_PROFILE)
-                .ok()
-                .filter(|t| t.built)
-                .or_else(|| swofty_core::tracks::for_profile(data, &game, profile).ok())
+        .and_then(|game| swofty_core::tracks::stock(data, &game).ok());
+    LocalCareer {
+        tracks: LocalTracks {
+            picks: stock
+                .map(|t| track_picks(&t.tracks, &season_of(&report)))
+                .unwrap_or_default(),
+            no_modded: Some(tr("Reading the career's modded tracks…")),
+            ..Default::default()
+        },
+        report: Some(report),
+    }
+}
+
+/// The tracks of the career's own build for its rounds, or why no modded one is offered. Asks the server for the
+/// career's addons, which can take a while.
+fn read_tracks(
+    data: &Path,
+    dir: PathBuf,
+    token: &str,
+    career_id: &str,
+    report: &CareerReport,
+) -> Result<LocalTracks, &'static str> {
+    let game = Game::locate(data, dir)
+        .map_err(|_| tr("Modded tracks aren't offered: the game folder couldn't be read."))?;
+    let (set, fixed) = diag::career_addons(token, career_id).map_err(|e| {
+        diag::line(format!(
+            "launcher: couldn't read career {career_id}'s addons: {e}"
+        ));
+        tr("Modded tracks aren't offered now: the career's addons couldn't be read. Try again in a moment.")
+    })?;
+    let tracks = tracks_for(data, &game, set, report)?;
+    Ok(match fixed {
+        Some(false) => tracks.without_modded(),
+        _ => tracks,
+    })
+}
+
+/// The tracks a career with the addons in `set` can race by its game's `report` and the build on this PC.
+fn tracks_for(
+    data: &Path,
+    game: &Game,
+    set: Option<Vec<SetCandidate>>,
+    report: &CareerReport,
+) -> Result<LocalTracks, &'static str> {
+    let set = career_tracks(data, game, set, report.at)?;
+    let complete = set.in_game.is_empty();
+    Ok(LocalTracks {
+        picks: track_picks(&set.tracks, &season_of(report)),
+        no_modded: None,
+        wrong: report
+            .calendar
+            .as_ref()
+            .map(|c| wrong_tracks(c, &set.tracks, complete))
+            .unwrap_or_default(),
+        in_game: set.in_game,
+    })
+}
+
+/// The tracks of the build the career last ran in, which hold its addons' tracks at the ids its save uses, or why
+/// that build can't be used. The profile's builds are shared by every career of this player, so it has to hold this
+/// career's set, and the game has to have shown this career (`shown_at`, in Unix milliseconds) since.
+fn career_tracks(
+    data: &Path,
+    game: &Game,
+    set: Option<Vec<SetCandidate>>,
+    shown_at: u64,
+) -> Result<SetTracks, &'static str> {
+    let set = set.ok_or_else(|| {
+        tr("Modded tracks aren't offered: this career was made before careers kept their own addons.")
+    })?;
+    let addons: BTreeMap<String, String> = set
+        .into_iter()
+        .filter(|a| !a.builtin)
+        .map(|a| (a.id, a.version))
+        .collect();
+    let played_since = swofty_core::profile::conflicts::last(&Store::new(data.to_path_buf()), CAREER_PROFILE)
+        .is_some_and(|built| shown_since(shown_at, built.built_at));
+    played_since
+        .then(|| swofty_core::tracks::for_addons(data, game, CAREER_PROFILE, &addons).ok())
+        .flatten()
+        .flatten()
+        .ok_or_else(|| {
+            tr("Modded tracks aren't offered yet: play this career until Team HQ once with its current addons, then open this again.")
         })
-        .map(|t| track_picks(&t.tracks, &season))
-        .unwrap_or_default();
-    (report, picks)
+}
+
+/// Whether the game showed a career at `shown_at` (Unix milliseconds) after the build made at `built_at` (Unix
+/// seconds).
+fn shown_since(shown_at: u64, built_at: f64) -> bool {
+    shown_at as f64 / 1000. >= built_at
 }
 
 impl Shell {
@@ -173,16 +336,36 @@ impl Shell {
         e.report = None;
         let id = e.career_id.clone();
         let data = self.store.root.clone();
-        let profile = self.library.profile.name.clone();
+        let token = e.account.clone();
         cx.spawn(async move |this, cx| {
-            let asked = id.clone();
-            let (report, picks) = cx
+            let (asked, at, root) = (id.clone(), dir.clone(), data.clone());
+            let local = cx
                 .background_executor()
-                .spawn(async move { read_local(&data, dir, &profile, &asked) })
+                .spawn(async move { read_local(&root, at, &asked) })
                 .await;
+            let report = local.report.clone();
             this.update(cx, |s, cx| {
                 if let Some(e) = s.rooms.editor.as_mut().filter(|e| e.career_id == id) {
-                    e.took_local(report, picks);
+                    e.took_local(local);
+                }
+                cx.notify();
+            })
+            .ok();
+            let (Some(dir), Some(report)) = (dir, report) else {
+                return;
+            };
+            let (asked, read) = (id.clone(), report.clone());
+            let tracks = cx
+                .background_executor()
+                .spawn(async move { read_tracks(&data, dir, &token, &asked, &report) })
+                .await;
+            this.update(cx, |s, cx| {
+                let shown = |e: &&mut CareerEditor| e.career_id == id && e.report == Some(Some(read.clone()));
+                if let Some(e) = s.rooms.editor.as_mut().filter(shown) {
+                    match tracks {
+                        Ok(tracks) => e.took_tracks(tracks),
+                        Err(why) => e.no_modded = Some(why),
+                    }
                 }
                 cx.notify();
             })
@@ -192,7 +375,12 @@ impl Shell {
     }
 
     fn career_edit_list(&mut self, cx: &mut Context<Self>) {
-        let Some(e) = self.rooms.editor.as_mut().filter(|e| !e.listing && !e.demo) else {
+        let Some(e) = self
+            .rooms
+            .editor
+            .as_mut()
+            .filter(|e| !e.listing && !e.sending && !e.demo)
+        else {
             return;
         };
         e.listing = true;
@@ -225,10 +413,10 @@ impl Shell {
         let Some(version) = self.rooms.careers.find(&e.career_id).map(|c| c.version) else {
             return;
         };
-        let ops = e.draft.ops();
-        if ops.is_empty() || e.sending {
+        if !e.sendable() {
             return;
         }
+        let ops = e.draft.ops();
         let Some(e) = self.rooms.editor.as_mut() else {
             return;
         };
@@ -256,6 +444,7 @@ impl Shell {
                     e.sending = false;
                     match result {
                         Ok(_) => {
+                            e.edits = None;
                             e.draft.clear();
                             e.swap_from = None;
                             e.notice = Some(
@@ -341,12 +530,12 @@ impl Shell {
         .icon(IconName::Info);
         let body: AnyElement = match &e.report {
             None => div()
-                .text_size(px(13.))
+                .text_size(font_px(13.))
                 .text_color(p.text_muted)
                 .child(tr("Reading the career\u{2026}"))
                 .into_any_element(),
             Some(None) => Callout::warning(tr(
-                "Your game hasn't shown this career to the editor yet. Turn on Co-op Career Editor, load the career in its room, then open this again.",
+                "Your game hasn't shown this career to the editor yet. The lobby isn't enough: start the career with your partner until you're at Team HQ, and stay there for half a minute. Then leave the room and open this again.",
             ))
             .into_any_element(),
             Some(Some(report)) => self.editor_body(e, report, p, cx),
@@ -397,7 +586,7 @@ impl Shell {
             .child(
                 div()
                     .flex_1()
-                    .text_size(px(12.))
+                    .text_size(font_px(12.))
                     .text_color(p.text_muted)
                     .child(trf!("As your game last showed it, {when}", when = seen)),
             )
@@ -430,15 +619,58 @@ impl Shell {
         let rounds = e.draft.rounds();
         let first = rounds.iter().find(|r| r.editable && !r.current).map(|r| r.round);
         let last = rounds.len() as u32;
+        let note = |text: &'static str| div().text_size(font_px(12.)).text_color(p.text_muted).child(text);
         let rows: Vec<AnyElement> = rounds
             .iter()
-            .map(|r| self.round_row(r, (first, last), &rounds, &e.picks, p, cx))
+            .map(|r| self.round_row(r, (first, last), &rounds, e, p, cx))
             .collect();
         v_flex()
             .gap(px(8.))
             .child(label(tr("CALENDAR"), p))
+            .children(self.calendar_hold(e, cx))
+            .child(note(tr(
+                "The first round keeps the game's own track, and a track you choose here is raced this season only.",
+            )))
+            .children(e.no_modded.map(note))
+            .when(!e.in_game.is_empty(), |d| {
+                d.child(
+                    div()
+                        .text_size(font_px(12.))
+                        .text_color(p.text_muted)
+                        .child(trf!(
+                            "Not offered, since only the game knows their track numbers: {tracks}.",
+                            tracks = e.in_game.join(", ")
+                        )),
+                )
+            })
+            .when(rounds.iter().any(|r| e.marks(r)), |d| {
+                d.child(Callout::warning(tr(
+                    "A marked round has a modded track under a wrong number, so the game may race another track there or crash. Choose another track for it.",
+                )))
+            })
             .child(list_box(p).children(rows))
             .into_any_element()
+    }
+
+    fn calendar_hold(&self, e: &CareerEditor, cx: &mut Context<Self>) -> Option<Callout> {
+        Some(match e.held()?? {
+            CalendarHold::Waiting(seq) => Callout::warning(tr(
+                "Calendar changes you sent are still waiting, so the calendar can't change again yet. It opens again once the game has gone through them at Team HQ and the career is saved.",
+            ))
+            .actions(
+                Button::new("career-edit-hold-drop")
+                    .ghost()
+                    .tap_sm()
+                    .label(tr("Drop the waiting changes"))
+                    .tooltip(tr("Drops everything you sent together with them, driver changes too."))
+                    .loading(e.dropping == Some(seq))
+                    .disabled(e.dropping.is_some())
+                    .on_click(cx.listener(move |this, _, _, cx| this.career_edit_drop(seq, cx))),
+            ),
+            CalendarHold::Outdated => Callout::warning(tr(
+                "The calendar here may not be the one the career has now, so it can't change yet. Load the career once until Team HQ on this PC, and it opens again. If it still says so afterwards, press Send logs.",
+            )),
+        })
     }
 
     fn round_row(
@@ -446,7 +678,7 @@ impl Shell {
         r: &DraftRound,
         (first, last): (Option<u32>, u32),
         rounds: &[DraftRound],
-        picks: &[TrackPick],
+        e: &CareerEditor,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -454,6 +686,8 @@ impl Shell {
             Some(Pill::new(tr("Done")))
         } else if r.current {
             Some(Pill::new(tr("Now")).tone(Tone::Info))
+        } else if e.marks(r) {
+            Some(Pill::new(tr("Wrong track")).tone(Tone::Warning))
         } else if r.retracked {
             Some(Pill::new(tr("Changed")).tone(Tone::Warning))
         } else {
@@ -468,10 +702,7 @@ impl Shell {
             .tooltip(tr("Earlier"))
             .disabled(!movable || first.is_none_or(|f| place <= f))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.career_edit_with(cx, |e| {
-                    let r = e.draft.move_round(place, place - 1);
-                    e.refused(r);
-                });
+                this.career_edit_with(cx, |e| e.move_round(place, place - 1));
             }));
         let down = Button::new(SharedString::from(format!("career-edit-down-{place}")))
             .ghost()
@@ -480,13 +711,11 @@ impl Shell {
             .tooltip(tr("Later"))
             .disabled(!movable || place >= last)
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.career_edit_with(cx, |e| {
-                    let r = e.draft.move_round(place, place + 1);
-                    e.refused(r);
-                });
+                this.career_edit_with(cx, |e| e.move_round(place, place + 1));
             }));
         let taken: Vec<String> = rounds.iter().map(|x| x.weekend.clone()).collect();
-        let choices: Vec<TrackPick> = picks
+        let choices: Vec<TrackPick> = e
+            .picks
             .iter()
             .filter(|t| !taken.contains(&t.weekend))
             .cloned()
@@ -511,10 +740,7 @@ impl Shell {
                         let pick = pick.clone();
                         shell
                             .update(cx, |s, cx| {
-                                s.career_edit_with(cx, |e| {
-                                    let r = e.draft.set_track(was, pick);
-                                    e.refused(r);
-                                })
+                                s.career_edit_with(cx, |e| e.set_track(was, pick));
                             })
                             .ok();
                     }));
@@ -529,7 +755,7 @@ impl Shell {
             .child(
                 div()
                     .w(px(22.))
-                    .text_size(px(13.))
+                    .text_size(font_px(13.))
                     .text_color(p.text_muted)
                     .child(place.to_string()),
             )
@@ -538,12 +764,14 @@ impl Shell {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(14.))
+                    .text_size(font_px(14.))
                     .when(r.completed, |d| d.text_color(p.text_placeholder))
                     .child(r.label.clone()),
             )
             .children(state)
-            .when(r.editable, |d| d.child(up).child(down).child(track))
+            .when(r.editable && e.held().is_none(), |d| {
+                d.child(up).child(down).child(track)
+            })
             .into_any_element()
     }
 
@@ -663,7 +891,7 @@ impl Shell {
             .child(
                 div()
                     .w(px(32.))
-                    .text_size(px(13.))
+                    .text_size(font_px(13.))
                     .text_color(p.text_muted)
                     .child(number),
             )
@@ -672,7 +900,7 @@ impl Shell {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(14.))
+                    .text_size(font_px(14.))
                     .child(d.name.clone()),
             )
             .when(d.changed, |r| {
@@ -699,8 +927,8 @@ impl Shell {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(13.))
-                            .child(e.draft.describe(c)),
+                            .text_size(font_px(13.))
+                            .child(change_line(&e.draft.describe(c))),
                     )
                     .child(
                         Button::new(SharedString::from(format!("career-edit-undo-{i}")))
@@ -721,7 +949,7 @@ impl Shell {
             .icon(IconName::Send)
             .label(tr("Send changes"))
             .loading(e.sending)
-            .disabled(!ready || changes.is_empty() || e.sending)
+            .disabled(!ready || !e.sendable())
             .on_click(cx.listener(|this, _, _, cx| this.career_edit_send(cx)));
         let discard = Button::new("career-edit-discard")
             .ghost()
@@ -760,7 +988,7 @@ impl Shell {
                 tr("The changes on the room server couldn't be read.")
             };
             return div()
-                .text_size(px(12.))
+                .text_size(font_px(12.))
                 .text_color(p.text_muted)
                 .child(text)
                 .into_any_element();
@@ -768,7 +996,7 @@ impl Shell {
         let pending = edits.pending();
         if pending.is_empty() {
             return div()
-                .text_size(px(12.))
+                .text_size(font_px(12.))
                 .text_color(p.text_muted)
                 .child(tr("No changes wait for the career's next load."))
                 .into_any_element();
@@ -780,7 +1008,7 @@ impl Shell {
                 let ops = b
                     .ops
                     .iter()
-                    .map(|o| o.label.clone().unwrap_or_else(|| o.op.clone()))
+                    .map(|o| o.label.as_deref().map_or_else(|| o.op.clone(), change_line))
                     .collect::<Vec<_>>()
                     .join(" \u{00b7} ");
                 h_flex()
@@ -795,11 +1023,11 @@ impl Shell {
                             .gap(px(2.))
                             .child(
                                 div()
-                                    .text_size(px(13.))
+                                    .text_size(font_px(13.))
                                     .font_weight(FontWeight::MEDIUM)
                                     .child(trn(b.ops.len(), "{count} change", "{count} changes")),
                             )
-                            .child(div().text_size(px(12.)).text_color(p.text_muted).child(ops)),
+                            .child(div().text_size(font_px(12.)).text_color(p.text_muted).child(ops)),
                     )
                     .child(
                         Button::new(SharedString::from(format!("career-edit-drop-{seq}")))
@@ -819,6 +1047,37 @@ impl Shell {
             .child(list_box(p).children(rows))
             .into_any_element()
     }
+}
+
+/// A change's `label` in the player's language. The label itself stays in English, as the room server keeps it and
+/// both games' reports name the change by it. One in other words shows as it is.
+fn change_line(label: &str) -> String {
+    let round = |n: &str| n.parse::<u32>().is_ok();
+    let rounds = label
+        .strip_prefix("Round ")
+        .and_then(|l| l.split_once(" moves to round "));
+    if let Some((from, to)) = rounds.filter(|(from, to)| round(from) && round(to)) {
+        return trf!("Round {from} moves to round {to}", from = from, to = to);
+    }
+    let order = label
+        .strip_prefix("New order for rounds ")
+        .and_then(|l| l.split_once(" to "));
+    if let Some((from, to)) = order.filter(|(from, to)| round(from) && round(to)) {
+        return trf!("New order for rounds {from} to {to}", from = from, to = to);
+    }
+    if let Some((a, b)) = label
+        .strip_suffix(" swap seats")
+        .and_then(|l| l.split_once(" and "))
+    {
+        return trf!("{a} and {b} swap seats", a = a, b = b);
+    }
+    if let Some((driver, number)) = label.rsplit_once(" races #").filter(|(_, n)| round(n)) {
+        return trf!("{driver} races #{number}", driver = driver, number = number);
+    }
+    if let Some((new, old)) = label.split_once(" instead of ") {
+        return trf!("{new} instead of {old}", new = new, old = old);
+    }
+    label.to_owned()
 }
 
 fn list_box(p: Palette) -> Div {
@@ -841,7 +1100,7 @@ fn last_results(report: &CareerReport, p: Palette) -> Option<AnyElement> {
                 let what = if o.label.is_empty() {
                     o.op.clone()
                 } else {
-                    o.label.clone()
+                    change_line(&o.label)
                 };
                 match &o.error {
                     Some(why) => format!("{what}: {why}"),
@@ -865,7 +1124,7 @@ fn last_results(report: &CareerReport, p: Palette) -> Option<AnyElement> {
     if missed.is_empty() {
         return Some(
             div()
-                .text_size(px(12.))
+                .text_size(font_px(12.))
                 .text_color(p.success)
                 .child(trn(
                     own.ops.len(),
@@ -888,7 +1147,7 @@ pub(super) const PREVIEW_CAREER: &str = "4411";
 /// The previewed editor called `name`, one of [`super::preview::EDITS`].
 pub(super) fn preview_editor(name: &str) -> Option<CareerEditor> {
     let (has_report, changes, swap, missed) = match name {
-        "edits" => (true, false, false, false),
+        "edits" | "edits-waiting" => (true, false, false, false),
         "edits-changes" => (true, true, false, false),
         "edits-swap" => (true, true, true, false),
         "edits-missed" => (true, false, false, true),
@@ -908,7 +1167,13 @@ pub(super) fn preview_editor(name: &str) -> Option<CareerEditor> {
         pick("rw_portimao", 28, "Portimao", false),
         pick("rw_okayama", 43, "Okayama", true),
     ];
-    e.took_local(has_report.then(|| preview_report(missed)), picks.clone());
+    e.took_local(LocalCareer {
+        report: has_report.then(|| preview_report(missed)),
+        tracks: LocalTracks {
+            picks: picks.clone(),
+            ..Default::default()
+        },
+    });
     let op = |op: &str, label: &str| EditOp {
         op: op.into(),
         args: json!({}),
@@ -921,10 +1186,13 @@ pub(super) fn preview_editor(name: &str) -> Option<CareerEditor> {
         batches: vec![EditBatch {
             seq: 3,
             base_version: 12,
-            ops: vec![
-                op("drivers.swap", "Pierre Gasly and Esteban Ocon swap seats"),
-                op("season.calendar.set_round", "Portimao instead of Qatar"),
-            ],
+            ops: match name {
+                "edits-waiting" => vec![
+                    op("drivers.swap", "Pierre Gasly and Esteban Ocon swap seats"),
+                    op("season.calendar.set_round", "Portimao instead of Qatar"),
+                ],
+                _ => vec![op("drivers.swap", "Pierre Gasly and Esteban Ocon swap seats")],
+            },
             by: Some("u-ana".into()),
             at: Some(1_796_889_600),
             applied_version: None,
@@ -1039,10 +1307,242 @@ fn preview_report(missed: bool) -> CareerReport {
 
 #[cfg(test)]
 mod tests {
-    use swofty_core::online::multiplayer::edits::Refusal;
+    use std::path::{Path, PathBuf};
+
+    use serde_json::json;
+    use swofty_core::game_folder::baseline::Identity;
+    use swofty_formats::gvdb::{Gvdb, Record};
+
+    use swofty_core::online::multiplayer::edits::{Refusal, TrackPick};
 
     use super::super::preview::{EDITS, career_edits};
-    use super::{PREVIEW_CAREER, preview_editor, refusal_text};
+    use super::{
+        CAREER_PROFILE, CalendarHold, Game, PREVIEW_CAREER, SetCandidate, Store, change_line, preview_editor,
+        read_report, refusal_text, shown_since, tracks_for,
+    };
+
+    #[test]
+    fn a_build_made_after_the_career_was_last_shown_is_not_its_own() {
+        assert!(shown_since(2_000_500, 2_000.));
+        assert!(!shown_since(1_999_900, 2_000.));
+        assert!(!shown_since(0, 2_000.));
+    }
+
+    #[test]
+    fn a_change_is_shown_in_the_players_language_and_sent_in_english() {
+        let labels = [
+            ("Round 9 moves to round 12", "Runde 9 wird zu Runde 12"),
+            ("Portimao instead of Qatar", "Portimao statt Qatar"),
+            (
+                "Pierre Gasly and Esteban Ocon swap seats",
+                "Pierre Gasly und Esteban Ocon tauschen die Cockpits",
+            ),
+            ("Kimi Antonelli races #12", "Kimi Antonelli fährt mit #12"),
+            (
+                "New order for rounds 8 to 24",
+                "Neue Reihenfolge für die Runden 8 bis 24",
+            ),
+        ];
+        for (label, _) in labels {
+            assert_eq!(change_line(label), label);
+        }
+        let sent = |e: &super::CareerEditor| serde_json::to_string(&e.draft.ops()).unwrap();
+        let editor = preview_editor("edits-changes").unwrap();
+        let before = sent(&editor);
+        swofty_i18n::set_language(Some("de"));
+        let shown: Vec<String> = labels.iter().map(|(label, _)| change_line(label)).collect();
+        let other = change_line("season.calendar.set_round");
+        let described: Vec<String> = editor
+            .draft
+            .changes()
+            .iter()
+            .map(|c| change_line(&editor.draft.describe(c)))
+            .collect();
+        let after = sent(&editor);
+        let named = (
+            super::super::career::coop_room_name(Some("Ana")),
+            super::super::model::default_room_name(None),
+        );
+        swofty_i18n::set_language(None);
+        assert_eq!(shown, labels.map(|(_, german)| german));
+        assert_eq!(other, "season.calendar.set_round");
+        assert_eq!(after, before);
+        assert!(before.contains("swap seats"), "{before}");
+        assert!(
+            described.iter().any(|l| l.ends_with("tauschen die Cockpits")),
+            "{described:?}"
+        );
+        assert_eq!(named, ("Ana's career".to_owned(), "Your room".to_owned()));
+    }
+
+    /// A data folder with one build of the career profile, made at 2,000 s from Okayama 1.2.0 (id 43) and, when
+    /// `in_game`, a track only the game adds. Its game folder is `game`.
+    fn built_career(name: &str, in_game: bool) -> (PathBuf, Game) {
+        let data = std::env::temp_dir().join(format!("swofty-career-edits-{name}-{}", std::process::id()));
+        std::fs::remove_dir_all(&data).ok();
+        let store = Store::new(data.clone());
+        let build = data.join("cache/overlay").join(CAREER_PROFILE).join("one");
+        let db = build.join(swofty_core::build::GVDB);
+        std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+        let mut rows = vec![
+            ("tracks._Track_instancecount_".to_owned(), "2"),
+            ("content_sets._content_set_instancecount_".to_owned(), "1"),
+            ("content_sets.content_set_0._metadata_".to_owned(), "2025"),
+            (
+                "content_sets.content_set_0._available_tracks_instancecount_".to_owned(),
+                "1",
+            ),
+            (
+                "content_sets.content_set_0.available_tracks_0.tracks".to_owned(),
+                "suzuka,okayama",
+            ),
+            (
+                "schedule.all_track_events._fixed_event_instancecount_".to_owned(),
+                "1",
+            ),
+            (
+                "schedule.all_track_events.fixed_event_0._metadata_".to_owned(),
+                "rw_suzuka",
+            ),
+            (
+                "schedule.all_track_events.fixed_event_0.activity".to_owned(),
+                "suzuka",
+            ),
+        ];
+        for (i, [code, id, resource]) in [["suzuka", "13", "2019"], ["okayama", "43", "swofty_okayama"]]
+            .into_iter()
+            .enumerate()
+        {
+            rows.push((format!("tracks.Track_{i}._metadata_"), code));
+            rows.push((format!("tracks.Track_{i}.statId"), id));
+            rows.push((format!("tracks.Track_{i}.track_resource"), resource));
+        }
+        let records = rows.iter().map(|(path, v)| Record::new(path, 2, *v)).collect();
+        std::fs::write(&db, Gvdb::new(records).to_bytes()).unwrap();
+        let mut tracks = vec![json!({"code": "okayama", "name": "Okayama", "addon": "mod.okayama"})];
+        if in_game {
+            tracks.push(json!({"code": "sepang", "name": "Sepang", "addon": "mod.okayama"}));
+        }
+        let plan = json!({
+            "buildhash": name,
+            "addons": {"mod.okayama": "1.2.0"},
+            "tracks": tracks,
+        });
+        std::fs::write(build.join("plan.json"), plan.to_string()).unwrap();
+        let built = json!({"profile": CAREER_PROFILE, "built_at": 2_000., "pairs": []});
+        std::fs::write(
+            swofty_core::profile::conflicts::path(&store, CAREER_PROFILE),
+            built.to_string(),
+        )
+        .unwrap();
+        let game = Game {
+            dir: data.join("game"),
+            user_reg: None,
+            identity: Identity {
+                build_id: "1".into(),
+                exe_sha256: "0".repeat(64),
+            },
+        };
+        (data, game)
+    }
+
+    /// The report the game writes at `at` (Unix ms) for a season at Okayama with `okayama` as its track id, at Suzuka
+    /// and at a track with the id 60.
+    fn written_report(data: &Path, game: &Game, at: u64, okayama: u32) -> super::CareerReport {
+        let round = |n: u32, weekend: &str, id: u32| {
+            json!({"round": n, "weekend": weekend, "track": "", "track_stat_id": id,
+                   "completed": false, "current": false, "editable": true})
+        };
+        let report = json!({
+            "career_id": "4411", "role": "host", "version": 3, "at": at,
+            "calendar": {"ready": true, "current_round": null, "rounds": [
+                round(1, "rw_okayama", okayama), round(2, "rw_suzuka", 13), round(3, "rw_sepang", 60),
+            ]},
+        });
+        let path = swofty_core::online::multiplayer::edits::report_path(&game.dir, "4411");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, report.to_string()).unwrap();
+        read_report(data, &game.dir, "4411").expect("the report reads")
+    }
+
+    fn career_set(version: &str) -> Option<Vec<SetCandidate>> {
+        let set = json!([
+            {"id": "mod.okayama", "name": "Okayama", "version": version},
+            {"id": "swofty.core", "name": "SWOFTY", "version": "9.9.9", "builtin": true},
+        ]);
+        Some(serde_json::from_value(set).unwrap())
+    }
+
+    #[test]
+    fn a_report_and_the_careers_build_give_its_tracks_and_its_wrong_rounds() {
+        let (data, game) = built_career("tracks", false);
+        let right = tracks_for(
+            &data,
+            &game,
+            career_set("1.2.0"),
+            &written_report(&data, &game, 2_500_000, 43),
+        )
+        .unwrap_or_else(|why| panic!("{why}"));
+        let picks: Vec<_> = right
+            .picks
+            .iter()
+            .map(|t| (t.weekend.as_str(), t.track_stat_id, t.modded))
+            .collect();
+        assert_eq!(picks, [("rw_suzuka", 13, false), ("rw_okayama", 43, true)]);
+        assert_eq!(right.no_modded, None);
+        let unfixed = right.clone().without_modded();
+        assert!(unfixed.picks.iter().all(|t| !t.modded) && !unfixed.picks.is_empty());
+        assert!(unfixed.no_modded.is_some());
+        assert!(right.in_game.is_empty());
+        assert_eq!(right.wrong, ["rw_sepang"], "no track of this build has its id");
+
+        let wrong = tracks_for(
+            &data,
+            &game,
+            career_set("1.2.0"),
+            &written_report(&data, &game, 2_500_000, 44),
+        )
+        .unwrap_or_else(|why| panic!("{why}"));
+        assert_eq!(wrong.wrong, ["rw_okayama", "rw_sepang"]);
+        std::fs::remove_dir_all(&data).ok();
+    }
+
+    #[test]
+    fn a_track_only_the_game_adds_is_named_and_its_round_not_marked() {
+        let (data, game) = built_career("in-game", true);
+        let tracks = tracks_for(
+            &data,
+            &game,
+            career_set("1.2.0"),
+            &written_report(&data, &game, 2_500_000, 43),
+        )
+        .unwrap_or_else(|why| panic!("{why}"));
+        assert_eq!(tracks.in_game, ["Sepang"]);
+        assert!(tracks.wrong.is_empty());
+        std::fs::remove_dir_all(&data).ok();
+    }
+
+    #[test]
+    fn a_build_that_is_not_the_careers_offers_no_modded_track_and_says_why() {
+        let (data, game) = built_career("reasons", false);
+        let why = |set: Option<Vec<SetCandidate>>, at: u64| {
+            tracks_for(&data, &game, set, &written_report(&data, &game, at, 43))
+                .err()
+                .expect("no modded track")
+        };
+        let load = "Modded tracks aren't offered yet: play this career until Team HQ once with its current addons, then open this again.";
+        assert_eq!(
+            why(career_set("1.2.0"), 1_999_000),
+            load,
+            "built after the report"
+        );
+        assert_eq!(why(career_set("1.3.0"), 2_500_000), load, "another version");
+        assert_eq!(
+            why(None, 2_500_000),
+            "Modded tracks aren't offered: this career was made before careers kept their own addons."
+        );
+        std::fs::remove_dir_all(&data).ok();
+    }
 
     #[test]
     fn only_a_debug_build_previews_the_editor() {
@@ -1081,6 +1581,71 @@ mod tests {
         assert_eq!(pending.iter().map(|b| b.seq).collect::<Vec<_>>(), [3, 4]);
         assert_eq!(pending[1].ops.len(), 4);
         assert!(e.notice.is_some());
+    }
+
+    #[test]
+    fn a_sent_calendar_change_holds_the_calendar_until_it_is_dropped() {
+        let mut e = preview_editor("edits").unwrap();
+        let track = e.picks[0].clone();
+        assert_eq!(e.held(), None, "a waiting swap leaves the calendar open");
+        e.move_round(10, 12);
+        assert!(e.sendable());
+        e.demo_send(12);
+
+        assert_eq!(e.held(), Some(Some(CalendarHold::Waiting(4))));
+        e.set_track(10, track.clone());
+        e.move_round(10, 12);
+        assert!(e.draft.is_empty(), "round 10 will be another race by then");
+        e.draft.swap(102, 115).unwrap();
+        assert!(e.sendable(), "seats go by driver and team, so they stay open");
+        e.draft.set_track(10, track.clone()).unwrap();
+        assert!(!e.sendable(), "a calendar change drafted before the list came");
+
+        e.draft.clear();
+        e.edits.as_mut().unwrap().batches.retain(|b| b.seq != 4);
+        e.set_track(10, track);
+        assert_eq!(e.draft.changes().len(), 1);
+        assert!(e.sendable());
+        e.edits = None;
+        assert_eq!(e.held(), Some(None), "nobody knows what waits");
+        assert!(!e.sendable());
+    }
+
+    #[test]
+    fn an_older_report_holds_the_calendar_and_leaves_the_seats_open() {
+        let mut e = preview_editor("edits").unwrap();
+        let edits = e.edits.as_mut().unwrap();
+        (edits.applied, edits.version) = (3, 13);
+        edits.batches.clear();
+        assert_eq!(e.held(), Some(Some(CalendarHold::Outdated)));
+        e.move_round(10, 12);
+        assert!(e.draft.is_empty());
+        e.draft.swap(102, 115).unwrap();
+        assert!(e.sendable());
+    }
+
+    #[test]
+    fn a_round_keeps_its_wrong_mark_until_the_draft_gives_it_a_track() {
+        let mut e = preview_editor("edits").unwrap();
+        e.wrong = vec!["rw_abu_dhabi".into()];
+        let marked = |e: &super::CareerEditor| -> Vec<u32> {
+            e.draft
+                .rounds()
+                .iter()
+                .filter(|r| e.marks(r))
+                .map(|r| r.was)
+                .collect()
+        };
+        assert_eq!(marked(&e), [24]);
+        let other = e.picks[0].clone();
+        let same = TrackPick {
+            weekend: "rw_abu_dhabi".into(),
+            ..other.clone()
+        };
+        e.draft.set_track(24, other).unwrap();
+        assert!(marked(&e).is_empty());
+        e.draft.set_track(10, same).unwrap();
+        assert!(marked(&e).is_empty(), "round 10 has the track's right number");
     }
 
     #[test]

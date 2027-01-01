@@ -1,5 +1,7 @@
 #include "core/career/content_state.hpp"
 #include "core/career/resume_list.hpp"
+#include "core/career/resume_press_logic.hpp"
+#include "core/career/wizard_state.hpp"
 #include "core/runtime/build.hpp"
 #include "core/runtime/runtime.hpp"
 
@@ -11,6 +13,7 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <vector>
 
 // Router (FeTile_Route_CareerItem, wrapped): every career tile press ends in it; the wrap records
 // the pressed tile's data group (pressed()), fires career.content.pressed and, after the game's
@@ -157,6 +160,12 @@ void redirect_resume(Action *out)
                     route);
         return;
     }
+    if (rl::started_unlisted(my_team)) {
+        swofty::log("[career] resume screen: route %s opens the stock continue screen: a career started in this session is not "
+                    "in the list until the next Play",
+                    route);
+        return;
+    }
     if (!rl::redirects(true, n, route, my_team)) {
         swofty::log("[career] resume screen: settings.json lists no row for the list screen; the stock Resume Career screen "
                     "opens for route %s",
@@ -166,6 +175,29 @@ void redirect_resume(Action *out)
     reinterpret_cast<MakeStr *>(b.make_str)(&out->str, rl::LIST_ROUTE, 0, 0);
     swofty::log("[career] resume screen: Resume Career (route %s) is rewritten to route %s, the list screen with %zu row(s)",
                 route, rl::LIST_ROUTE, n);
+}
+
+}
+
+namespace {
+
+constexpr uintptr_t ITEM_WIZARD_FROM = 0x140, ITEM_WIZARD_TO = 0x1c0;
+
+void note_tile_wizard(HomeItem *item, const std::string &group)
+{
+    if (!item || group.empty() ||
+        !mem::readable(reinterpret_cast<uint8_t *>(item) + ITEM_WIZARD_FROM, ITEM_WIZARD_TO - ITEM_WIZARD_FROM))
+        return;
+    std::vector<uintptr_t> words;
+    for (uintptr_t at = ITEM_WIZARD_FROM; at < ITEM_WIZARD_TO; at += 8)
+        words.push_back(content::at<uintptr_t>(item, at));
+    int hit = career::resume_list::wizard_word_with_group(words, group, [](uintptr_t w) {
+        return w && !(w & 7) && mem::readable(reinterpret_cast<void *>(w), 0x200)
+                   ? career::wizard::wizard_group(reinterpret_cast<void *>(w))
+                   : std::string();
+    });
+    if (hit >= 0)
+        career::wizard::note_wizard(reinterpret_cast<void *>(words[hit]));
 }
 
 }
@@ -187,6 +219,7 @@ Action *route_entry(HomeItem *item, Action *out)
     runtime::career_calendar_pressed(g);
     Action *r = route.route_item(item, out);
     runtime::wizard_tile_routed(g, out);
+    note_tile_wizard(item, g);
     redirect_resume(out);
     return r;
 }

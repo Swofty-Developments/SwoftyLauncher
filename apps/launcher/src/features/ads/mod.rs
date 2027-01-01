@@ -21,20 +21,25 @@ use crate::shell::notices::Notification;
 
 /// How long the game runs before the slots close. A game that stops sooner,
 /// such as one that crashes as it starts, leaves them as they were.
-pub(crate) const RELEASE_AFTER: Duration = Duration::from_secs(30);
+const RELEASE_AFTER: Duration = Duration::from_secs(30);
 
-#[cfg(target_os = "linux")]
+#[cfg(test)]
+mod fake;
+#[cfg(test)]
+use fake::{Backend, Closing, Opener, View};
+#[cfg(all(target_os = "linux", not(test)))]
 mod linux;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(test)))]
 use linux::{Backend, Closing, Opener, View};
-#[cfg(windows)]
+#[cfg(all(windows, not(test)))]
 mod windows;
-#[cfg(windows)]
+#[cfg(all(windows, not(test)))]
 use windows::{Backend, Closing, Opener, View};
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", test)))]
 mod none;
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", test)))]
 use none::{Backend, Closing, Opener, View};
+pub(crate) mod release;
 mod stand_in;
 mod ui;
 
@@ -68,8 +73,7 @@ impl Unit {
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Home => "right-rail-1",
-            Self::Addon => "left-rail-1",
-            Self::Discover | Self::Online => "leaderboard-1",
+            Self::Discover | Self::Addon | Self::Online => "leaderboard-1",
             Self::Video => "video",
             Self::Consent => "consent",
         }
@@ -78,8 +82,8 @@ impl Unit {
     /// In CSS pixels, which match the window's logical pixels whatever the UI scale.
     pub(crate) fn size(self) -> Size<Pixels> {
         match self {
-            Self::Home | Self::Addon => size(px(300.), px(250.)),
-            Self::Discover | Self::Online => size(px(728.), px(90.)),
+            Self::Home => size(px(300.), px(250.)),
+            Self::Discover | Self::Addon | Self::Online => size(px(728.), px(90.)),
             Self::Video => size(px(400.), px(225.)),
             Self::Consent => size(px(680.), px(420.)),
         }
@@ -119,10 +123,9 @@ fn notice(skip: Skip, windows: bool) -> Option<Notification> {
         ))
         .title(tr("Ad folder can't be written"))
         .autohide(false)
-        .action(
-            tr("Restart as administrator"),
-            crate::dialogs::admin_needed::restart_elevated,
-        ),
+        .action(tr("Restart as administrator"), |window, cx| {
+            crate::dialogs::admin_needed::restart_elevated(None, window, cx)
+        }),
     )
 }
 
@@ -267,13 +270,23 @@ impl Host {
 }
 
 #[must_use]
-pub(crate) struct Released(Vec<Closing>);
+struct Released {
+    closing: Vec<Closing>,
+    /// The open webviews before and after the slots were taken out.
+    before: usize,
+    left: usize,
+}
 
 impl Released {
-    pub(crate) fn finish(self) {
-        for closing in self.0 {
-            closing.finish();
-        }
+    /// Returns the open webviews before and after, counting one that didn't close as still open.
+    fn finish(self) -> (usize, usize) {
+        let failed = self
+            .closing
+            .into_iter()
+            .map(Closing::finish)
+            .filter(|closed| !closed)
+            .count();
+        (self.before, self.left + failed)
     }
 }
 
@@ -282,6 +295,8 @@ pub(crate) struct Ads {
     host: Option<Rc<RefCell<Host>>>,
     pub(crate) video: Option<crate::features::ads::AdVideo>,
     notice: Option<Notification>,
+    /// See [`release`].
+    background: bool,
 }
 
 impl Ads {
@@ -297,6 +312,7 @@ impl Ads {
                     host: None,
                     video: None,
                     notice: notice(skip, cfg!(windows)),
+                    background: false,
                 };
             }
         };
@@ -315,6 +331,7 @@ impl Ads {
             host: Some(host),
             video: None,
             notice: None,
+            background: release::in_background(),
         }
     }
 
@@ -328,15 +345,15 @@ impl Ads {
         self.host.as_ref().is_some_and(|h| !h.borrow().paused)
     }
 
-    /// Whether the game is running. Returns true as it starts, when the shell
-    /// should call [`Ads::release_for_game`] after [`RELEASE_AFTER`]. The
+    /// Whether the game is running. Returns true as it starts, when
+    /// [`Ads::release_for_game`] is due after [`RELEASE_AFTER`]. The
     /// slots open again once it has stopped.
-    pub(crate) fn game(&self, running: bool) -> bool {
+    fn game(&self, running: bool, now: Instant) -> bool {
         let Some(host) = &self.host else { return false };
         let host = &mut *host.borrow_mut();
         match (running, host.game_since) {
             (true, None) => {
-                host.game_since = Some(Instant::now());
+                host.game_since = Some(now);
                 true
             }
             (false, Some(_)) => {
@@ -353,16 +370,23 @@ impl Ads {
     /// didn't. Destroying a slot's window runs the launcher's own window
     /// procedure, which needs the app, so the caller finishes the [`Released`]
     /// once it is out of any app update.
-    pub(crate) fn release_for_game(&self) -> Option<Released> {
+    fn release_for_game(&self, now: Instant) -> Option<Released> {
         let host = self.host.as_ref()?;
         let host = &mut *host.borrow_mut();
-        let long = host.game_since.is_some_and(|t| t.elapsed() >= RELEASE_AFTER);
+        let long = host
+            .game_since
+            .is_some_and(|t| now.duration_since(t) >= RELEASE_AFTER);
         if !long || host.paused {
             return None;
         }
+        let before = host.backend.open();
         let closing = host.release();
         host.paused = true;
-        Some(Released(closing))
+        Some(Released {
+            closing,
+            before,
+            left: host.backend.open(),
+        })
     }
 
     /// At the start of the shell's render: whether an overlay could be over a slot.
@@ -382,6 +406,13 @@ impl Ads {
                 .filter(|(_, s)| s.shown)
                 .map(|(u, s)| (*u, s.area));
             host.backend.moved(shown);
+        }
+    }
+
+    /// Whether the window's frames show, which they don't while it is minimised.
+    pub(crate) fn window_visible(&self, visible: bool) {
+        if let Some(host) = self.host.as_ref().filter(|_| self.background) {
+            host.borrow_mut().backend.minimised(!visible);
         }
     }
 
@@ -664,6 +695,7 @@ mod tests {
             host: None,
             video: None,
             notice: Some(told),
+            background: false,
         };
         assert!(ads.take_notice().is_some());
         assert!(ads.take_notice().is_none());

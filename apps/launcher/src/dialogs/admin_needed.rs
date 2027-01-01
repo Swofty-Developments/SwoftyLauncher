@@ -2,6 +2,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use crate::shell::notices::{Notification, Notify};
+use crate::ui::Answers;
 use crate::ui::scale::px;
 use gpui_kit::component::WindowExt;
 use gpui_kit::prelude::FluentBuilder;
@@ -9,7 +10,7 @@ use gpui_kit::*;
 use swofty_core::install::Source;
 use swofty_core::{game_folder::copies, platform::run_as_admin as compat};
 
-use crate::app::app_log;
+use crate::app::{app_log, one_launcher};
 use crate::services::game::Install;
 use crate::shell::Shell;
 use swofty_i18n::{tr, trf};
@@ -82,13 +83,20 @@ pub(crate) fn run_as_admin_text(r: &compat::RunAsAdmin) -> String {
 
 impl Shell {
     /// The game folder is one this launcher can't write in: say so and offer
-    /// to restart as administrator, on Windows.
+    /// to restart as administrator, on Windows. The administrator copy opens
+    /// `open` ([`compat::OPEN_ARG`]), such as the room the player was in.
     pub(crate) fn show_admin_needed(
         &mut self,
         install: &Install,
+        open: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        app_log::note(&format!(
+            "[play] stopped: F1 25's folder needs administrator rights ({}); asked to restart as administrator, then open {}",
+            install.dir.display(),
+            open.as_deref().unwrap_or("the start page")
+        ));
         let windows = cfg!(windows);
         let text = text(&install.dir, install.source, windows);
         window.open_alert_dialog(cx, move |alert, _, _| {
@@ -100,12 +108,13 @@ impl Shell {
                     if !windows {
                         return a.ok_text("OK");
                     }
-                    a.ok_text("Restart as administrator")
-                        .show_cancel(true)
-                        .on_ok(|_, window, cx| {
-                            restart_elevated(window, cx);
+                    a.footer(Answers::new("Restart as administrator")).on_ok({
+                        let open = open.clone();
+                        move |_, window, cx| {
+                            restart_elevated(open.clone(), window, cx);
                             true
-                        })
+                        }
+                    })
                 })
         });
     }
@@ -125,10 +134,14 @@ fn not_restarted(text: String, window: &mut Window, cx: &mut App) {
 
 /// Starts the administrator copy and closes this one once it is still
 /// running a few seconds later. One that closes before then is reported.
-pub(crate) fn restart_elevated(window: &mut Window, cx: &mut App) {
-    app_log::note("restart as administrator: asking Windows");
+pub(crate) fn restart_elevated(open: Option<String>, window: &mut Window, cx: &mut App) {
+    app_log::note(&format!(
+        "restart as administrator: asking Windows; the new copy opens {}",
+        open.as_deref().unwrap_or("the start page")
+    ));
+    one_launcher::pause();
     let started = cx.background_executor().spawn(async move {
-        std::thread::spawn(compat::relaunch_elevated)
+        std::thread::spawn(move || compat::relaunch_elevated(open.as_deref()))
             .join()
             .unwrap_or_else(|_| Err("the administrator prompt failed".to_owned()))
     });
@@ -144,6 +157,7 @@ fn elevated_started(started: Result<compat::Elevated, String>, window: &mut Wind
     let elevated = match started {
         Ok(e) => e,
         Err(why) => {
+            one_launcher::resume();
             app_log::note(&format!("restart as administrator: {why}"));
             return not_restarted(
                 trf!(
@@ -162,6 +176,7 @@ fn elevated_started(started: Result<compat::Elevated, String>, window: &mut Wind
             .map(|pid| format!(", process {pid}"))
             .unwrap_or_default()
     ));
+    one_launcher::release();
     window.minimize_window();
     let wait = cx
         .background_executor()
@@ -172,12 +187,16 @@ fn elevated_started(started: Result<compat::Elevated, String>, window: &mut Wind
             cx.update(|window, cx| match exited {
                 None => {
                     app_log::note("restart as administrator: the administrator copy is running; closing");
+                    crate::features::multiplayer::closing::stay();
                     cx.quit();
                 }
                 Some(code) => {
                     app_log::note(&format!(
                         "restart as administrator: the administrator copy closed with exit code {code:#x}"
                     ));
+                    if !one_launcher::take_back(cx) {
+                        return;
+                    }
                     window.activate_window();
                     not_restarted(
                         trf!(

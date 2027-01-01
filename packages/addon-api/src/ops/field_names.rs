@@ -16,6 +16,18 @@ pub trait FieldNames {
         false
     }
 
+    /// Whether `key` is a row count the file's ops may raise but not lower.
+    fn keeps_count(&self, key: u64) -> bool {
+        let _ = key;
+        false
+    }
+
+    /// Whether `key` is in a row the file's ops may not write into.
+    fn keeps_row(&self, key: u64) -> bool {
+        let _ = key;
+        false
+    }
+
     /// Whether `key` is a record a track's activation added to the database.
     fn track(&self, key: u64) -> bool {
         let _ = key;
@@ -40,6 +52,11 @@ pub trait RowIds {
     /// The key of this addon's row labelled `label` in `table`'s rows named `row`, claimed for this
     /// build, and the id kept for it.
     fn claim(&self, table: &str, row: &str, label: &str) -> Claimed;
+
+    /// The id a room's host lends this addon's next row labelled `label`, whatever id the addon sets on it.
+    fn lent(&self, _table: &str, _row: &str, _label: &str) -> Option<i64> {
+        None
+    }
 
     /// Whether `id` of `table`'s rows named `row` is kept for a row other than `key`, or held by a
     /// record of the core's registry.
@@ -121,6 +138,14 @@ impl FieldNames for Schema<'_> {
 
     fn track(&self, key: u64) -> bool {
         self.names.track(key)
+    }
+
+    fn keeps_count(&self, key: u64) -> bool {
+        self.names.keeps_count(key)
+    }
+
+    fn keeps_row(&self, key: u64) -> bool {
+        self.names.keeps_row(key)
     }
 
     fn reserved(&self, table: &str, row: &str, id: i64) -> bool {

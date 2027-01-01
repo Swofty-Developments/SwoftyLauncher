@@ -47,6 +47,18 @@ struct Loaded {
     std::string box;
 };
 
+// A lobby can load a box without a press, and a Time Trial can keep its
+// active content across loads. The rev bar still needs the actual list.
+// An unknown host list restores its original engine. An unread list leaves it alone.
+enum class RevLights { keep, apply, restore };
+
+inline RevLights rev_lights_at_load(const Loaded &loaded, std::string_view setup, std::string_view host)
+{
+    if (setup != host || loaded.kind == Kind::unread)
+        return RevLights::keep;
+    return loaded.kind == Kind::box ? RevLights::apply : RevLights::restore;
+}
+
 // The game's own boxes are pressed by the name of their Grand Prix list, while a Time Trial loads the setup
 // mode's custom team list (f1_2025 pressed, f1_custom_team of setup mode f1 loaded).
 inline std::string stock_box(std::string_view setup_mode, std::string_view list)
@@ -82,9 +94,12 @@ inline std::string active_label(std::string_view box, std::string_view package)
     return package.empty() ? STOCK_BOX + std::string(box) : CONTENT + std::string(package);
 }
 
-inline std::string board_content(std::string_view package)
+// The content's name in the follow line: the package, else the game's own box. Both F1 boxes of the game share one content.
+inline std::string board_content(std::string_view package, std::string_view box)
 {
-    return package.empty() ? std::string("game/f1_2025") : std::string(package);
+    if (!package.empty())
+        return std::string(package);
+    return box == "f1_2026" ? std::string("game/f1_2025") : "game/" + std::string(box);
 }
 
 enum class Action : uint8_t { keep, follow, no_board };
@@ -107,8 +122,9 @@ inline Follow follow(const Loaded &loaded, std::string_view package, std::string
     if (active == active_label(loaded.box, package))
         return {};
     return {Action::follow, loaded.box,
-            "[boards] content follows the loaded list: " + board_content(package) + " (box " + loaded.box + "; box pressed was " +
-                was + ", active was " + (active.empty() ? std::string("nothing") : std::string(active)) + ")"};
+            "[boards] content follows the loaded list: " + board_content(package, loaded.box) + " (box " + loaded.box +
+                "; box pressed was " + was + ", active was " + (active.empty() ? std::string("nothing") : std::string(active)) +
+                ")"};
 }
 
 // Whether a session load of `mode` (a facts mode, as facts::box_mode gives it) follows its list with follow_grand_prix:

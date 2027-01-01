@@ -1,4 +1,4 @@
-use super::dto::{TrackDto, aids_of, input_of, setup_of};
+use super::dto::{SetupListDto, TrackDto, aids_of, input_of, setup_of};
 use super::*;
 
 #[test]
@@ -138,6 +138,34 @@ fn encodes_the_slash_and_colon() {
 }
 
 #[test]
+fn a_transient_http_error_is_retried_but_a_missing_board_is_not() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    fn serve(listener: &TcpListener, status: &str) {
+        let (mut client, _) = listener.accept().unwrap();
+        let mut request = [0u8; 1024];
+        assert!(client.read(&mut request).unwrap() > 0);
+        write!(
+            client,
+            "HTTP/1.1 {status}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+        )
+        .unwrap();
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let api = HttpBoards::with_server(&format!("http://{}", listener.local_addr().unwrap()));
+    let server = std::thread::spawn(move || {
+        serve(&listener, "503 Service Unavailable");
+        serve(&listener, "200 OK");
+        serve(&listener, "404 Not Found");
+    });
+    assert!(api.overview(&Category::default()).unwrap().is_empty());
+    assert_eq!(api.overview(&Category::default()).unwrap_err().status, 404);
+    server.join().unwrap();
+}
+
+#[test]
 fn an_unreachable_server_is_a_network_error() {
     let e = HttpBoards::with_server("http://127.0.0.1:1")
         .overview(&Category::default())
@@ -199,4 +227,42 @@ fn a_rows_assists_and_input_are_read_from_the_server_shape() {
     let direct = serde_json::json!("pad");
     assert_eq!(input_of(Some(&direct), None), Some(InputDevice::Controller));
     assert!(aids_of(Some(&serde_json::json!({}))).is_none());
+}
+
+#[test]
+fn a_page_of_shared_setups_keeps_the_seasons_the_boards_list() {
+    let dto: SetupListDto = serde_json::from_str(
+        r#"{"total":3,"limit":50,"offset":0,
+          "contents":[{"content":"swofty.swofty-seasons-2019/sw_2019","name":"SWOFTY 2019","setups":2,"tracks":[{"track":"monza","name":"Monza","country":"it","layout":"/l.svg","setups":2},{"track":"a.b:old_ring","setups":1}]},{"content":"x.unlisted/f1","name":"X","setups":1}],
+          "rows":[
+            {"lap_id":"a","user":{"id":"1","name":"d"},"content":"swofty.swofty-seasons-2019/sw_2019","name":"SWOFTY 2019","track":"monza","track_name":"Monza","weather":"wet","car":{"team":"ferrari"},"car_label":"Ferrari","time_ms":80000,"setup":{"front_wing":25,"changed":false}},
+            {"lap_id":"b","user":{"id":"2","name":"e"},"content":"swofty.swofty-seasons-2019/sw_2019","name":"SWOFTY 2019","track":"spa","weather":"dry","car":{},"time_ms":90000,"setup":{}},
+            {"lap_id":"c","user":{"id":"3","name":"f"},"content":"x.unlisted/f1","name":"X","track":"spa","weather":"dry","car":{},"time_ms":90000,"setup":{"front_wing":3}}]}"#,
+    )
+    .unwrap();
+    let mut list = setup_list("https://s", dto);
+    assert_eq!(list.seasons.iter().map(|s| s.setups).collect::<Vec<_>>(), [2]);
+    let tracks = &list.seasons[0].tracks;
+    assert_eq!(tracks[0].layout.as_deref(), Some("https://s/l.svg"));
+    assert_eq!((tracks[0].flag.as_deref(), tracks[0].setups), (Some("it"), 2));
+    assert_eq!(tracks[1].name, "Old Ring");
+    assert_eq!(
+        list.rows.len(),
+        1,
+        "one setup is empty and one season isn't listed"
+    );
+    let r = &list.rows[0];
+    assert_eq!(
+        (r.track.as_str(), r.car.as_str(), r.wet),
+        ("Monza", "Ferrari", true)
+    );
+    assert_eq!(r.setup.get("front_wing"), Some(25.));
+    assert!(!list.more(), "the rows left out still count as read");
+    list.total = 60;
+    assert!(list.more());
+    list.add(SetupList {
+        total: 60,
+        ..SetupList::default()
+    });
+    assert!(!list.more(), "an empty page is the end");
 }

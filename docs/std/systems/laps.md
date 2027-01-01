@@ -5,7 +5,7 @@ description: The lap files the Time Trial plugin records, and the two events aro
 
 # Laps
 
-While Time Trial boards are on and the player is signed in with Discord, every completed Time Trial lap is recorded to a file under `laps/` in the launcher's data folder. When the data folder can't be written, the file goes under `swofty/laps/` in the game folder instead. An addon reads those files, adds a section to one before it is written, or reacts when one lands.
+When Time Trial boards are on, the player is signed in with Discord and no enabled addon requests [unranked practice](#unranked-practice), every completed Time Trial lap is recorded to a file under `laps/` in the launcher's data folder. When the data folder can't be written, the file goes under `swofty/laps/` in the game folder instead. An addon reads those files, adds a section to one before it is written, or reacts when one lands.
 
 The recorder is part of the [Time Trial plugin](#the-time-trial-plugin). It runs when the launcher writes `"tt_boards": true` into `swofty/tt.json` and the session is a Time Trial. It samples the player's car at 60 Hz. A lap starts at a line crossing and ends at the next one. The lap out of the garage is not recorded. A lap is dropped when the car is reset or moved, when the session ends, or when it is too short or too long to be a lap.
 
@@ -182,6 +182,14 @@ if (host->version >= 4 && host->size >= SWOFTY_LAP_HOST_V3_SIZE + sizeof(void *)
 
 `input` answers 0 for a NULL table or one shorter than `SwoftyLapInput`. It reads nothing from the game.
 
+From lap host version 5 `share_setup` answers 1 while the driver's choice on the Time Trial team select is to share the car setup, and 0 otherwise:
+
+```c
+bool shared = host->version >= 5 && host->size > SWOFTY_LAP_HOST_V4_SIZE && host->share_setup() == 1;
+```
+
+The plugin then writes `"setup_shared": true` beside `setup` in the lap's header. Swofty's server shows a setup to others only with it.
+
 Without the plugin no lap is recorded and the in-game boards are off.
 
 The plugin records laps and runs the in-game boards on Steam F1 25 1.0.141 and 1.0.145.2472 and on the EA app's 1.0.141 and 1.0.145. On any other build of the game, a game update included, `loader.log` says `[boards] off: ...` and, in a Time Trial, `[laps] NO LAP IS RECORDED IN THIS SESSION: ...`.
@@ -302,7 +310,7 @@ The launcher asks for the session nonce with the sha256 of the game's exe, `{"ga
 
 ## In-game boards
 
-The Time Trial plugin shows addon content on the game's own Time Trial leaderboard screen, the Time Trial track select's View Leaderboards. It is off until the launcher writes `"tt_bridge": true` into `swofty/tt.json`, which it does when Time Trial boards in the game is on. Each step logs one `[boards]` line.
+The Time Trial plugin shows addon content on the game's own Time Trial leaderboard screen, the Time Trial track select's View Leaderboards. It is off until the launcher writes `"tt_bridge": true` into `swofty/tt.json`, which it does when Time Trial boards in the game is on. It leaves the key out of a start from a room or a co-op career, where the multiplayer plugin already holds the hook the requests are answered through. Laps are recorded there as usual. Each step logs one `[boards]` line.
 
 The game names a board `LBV` + the descriptor id (2 digits) + the track (2 digits) + `D` or `W`: `LBV0605D` is descriptor 6, track 5, dry. Descriptors 0 to 5 are the game's own. Descriptors 6 and up are addon boards.
 
@@ -318,6 +326,14 @@ A request for an addon board or a custom track's board goes to the launcher inst
 The launcher answers with `tt/inbox/<seq>.json` beside it, `{ "seq": 12, "status": 200, "body": "<JSON text>" }`. Both sides write a `.tmp` file and rename it, and both ignore files older than 60 seconds. A request with no answer after 8 seconds completes with status 504 and the body `{"Message":"The request timed out","Data":null}`. Requests for the game's own boards go to the game's servers unchanged.
 
 Guards are off. `"tt_guards": true` in `swofty/tt.json` or `SWOFTY_TT_GUARDS=1` turns them on. A lap in addon content or on a custom track then does not reach the publisher's boards.
+
+## Unranked practice
+
+If any addon enabled in the launch profile declares [`"time_trial": "unranked"`](../../reference/addons/manifest.md#time-trial), Time Trial remains playable for practice. The launcher's Time Trial page names the enabled addons. In the game the same warning appears at the top of the screen only in Time Trial.
+
+The wrapper checks the profile before requesting the integrity module. It starts no lap watcher or nonce request. It writes the warning to `swofty/tt.json` as `tt_unranked` and removes any previous `tt_boards`, `tt_nonce`, `tt_challenge`, `tt_bridge` and `tt_ghost` keys. The notice goes away on exit. The player's Time Trial boards setting is unchanged.
+
+This is independent of the server's barred list. Disabled addons have no effect. Every launch, including Apply & restart, checks the enabled addons again.
 
 ## Barred addons
 
@@ -343,7 +359,7 @@ While the game is in Time Trial, in the menus and on track, the core paints one 
 
 ```
 [tt-barred] Not allowed in Time Trial, laps won't count: AI Drive
-[tt-barred] the present hook arms for the Time Trial barred addons warning
+[tt-barred] the present hook arms for the Time Trial addon warning
 [tt-barred] warning shown: the game is in Time Trial
 [tt-barred] warning hidden
 ```

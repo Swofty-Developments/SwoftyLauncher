@@ -3,6 +3,7 @@ use std::process::ExitStatus;
 use std::time::{Duration, SystemTime};
 
 use anyhow::Result;
+use swofty_core::diagnostics::gpu_memory::GpuMemory;
 use swofty_core::diagnostics::launch;
 use swofty_core::platform::process::{descends_from, game_processes, stop_process};
 use swofty_core::session::{STOP_FILE, SessionEnd, SessionRecord};
@@ -11,7 +12,6 @@ use swofty_core::store::Store;
 use crate::commands::run::wrapper::copies::other_copies;
 use crate::console::output::{info, say};
 use crate::signals::ending;
-use crate::time::now_secs;
 
 /// How the game's run ended, as the wait saw it.
 pub(super) struct Played {
@@ -20,6 +20,10 @@ pub(super) struct Played {
     pub(super) via_ea: bool,
     /// Why the session closed the game itself, before the player saw it.
     pub(super) closed: Option<&'static str>,
+    /// Whether a second F1 25 ran after the one `code` is from.
+    pub(super) second: bool,
+    /// When the game ended, in Unix seconds. The wait for a second start comes after it.
+    pub(super) ended: f64,
 }
 
 /// Settle how the session ended, record it in the session folder, and stop
@@ -32,9 +36,8 @@ pub(super) fn end_session(
     launched: SystemTime,
     usage: Option<swofty_core::online::server::usage::Session>,
 ) -> Result<i32> {
-    let loader = std::fs::read(dir.join("loader.log"))
-        .ok()
-        .map(|b| launch::LoaderSeen::scan(&String::from_utf8_lossy(&b)));
+    let loader = swofty_core::diagnostics::known_problems::read_capped(&dir.join("loader.log"))
+        .map(|text| launch::LoaderSeen::scan(&text));
     let stopped = if let Some(why) = played.closed {
         Some(why)
     } else if dir.join(STOP_FILE).exists() {
@@ -44,7 +47,13 @@ pub(super) fn end_session(
     } else {
         None
     };
-    let end = SessionEnd::resolve(played.code, &played.unread, stopped, loader.as_ref());
+    let end = SessionEnd::resolve_relaunched(
+        played.code,
+        &played.unread,
+        stopped,
+        loader.as_ref(),
+        played.second,
+    );
     say(
         "info",
         &format!("session end: {}, {}", end.end.as_str(), end.reason),
@@ -55,7 +64,10 @@ pub(super) fn end_session(
     let code = end.exit_code.unwrap_or(-1);
     end.write(dir)?;
     std::fs::write(dir.join("exit_code"), format!("{code}\n"))?;
-    std::fs::write(dir.join("game_end"), format!("{}\n", now_secs()))?;
+    std::fs::write(dir.join("game_end"), format!("{}\n", played.ended))?;
+    if let Err(e) = GpuMemory::record(dir) {
+        info(&format!("could not record the graphics memory use: {e}"));
+    }
     note_known_problem(store, game, dir, end.end == swofty_core::session::Ending::Crash);
     for g in game_processes()
         .into_iter()
@@ -85,6 +97,7 @@ fn note_known_problem(store: &Store, game: &Path, dir: &Path, crashed: bool) {
             .or_else(|| swofty_core::diagnostics::known_problems::logos(&record, Some(game), store))
             .or_else(|| swofty_core::diagnostics::known_problems::saves(&record, Some(game), store))
             .or_else(|| swofty_core::diagnostics::known_problems::overlay_hidden(&record, Some(game), store))
+            .or_else(|| swofty_core::diagnostics::known_problems::dropped(&record, Some(game), store))
         {
             say("warning", &format!("known problem {}: {}", d.id, d.title));
         }
@@ -112,7 +125,7 @@ pub(crate) fn why_no_code(status: ExitStatus) -> String {
 /// failed, which the session says and records instead of passing it off as
 /// a normal quit.
 fn note_failed_launch(store: &Store, loader: Option<launch::LoaderSeen>, code: i32, ran: Duration) {
-    let ours = loader.and_then(|l| l.pid).filter(|_| cfg!(windows));
+    let ours = loader.as_ref().and_then(|l| l.pid).filter(|_| cfg!(windows));
     let Some(cause) = launch::classify(code, ran, loader.as_ref(), || other_copies(ours)) else {
         return;
     };

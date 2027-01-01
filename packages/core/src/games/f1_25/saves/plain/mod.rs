@@ -21,6 +21,8 @@ mod loss;
 mod manifest;
 mod prune;
 pub mod rewrite;
+mod share;
+mod slots;
 mod split;
 
 use std::collections::BTreeMap;
@@ -29,6 +31,8 @@ use std::path::{Path, PathBuf};
 pub use loss::{Loss, Lost, PutBack, put_backs};
 pub use manifest::{Container, Event, Manifest, SCHEMA, SLOT_SUFFIX, Slot, Source, is_mode_half, mode_of};
 pub use prune::{Keep, Pruned, prune_all_held};
+pub use share::{Shared, share_all_held};
+pub(crate) use slots::{HIDDEN, bag_at, slots_of, small_of, text_in, text_of, unsigned_of};
 pub use split::{Moved, Outcome, SPLIT, SPLIT_ASIDE, Split, split_all_held, split_profile};
 
 use crate::{Result, io_err};
@@ -114,6 +118,46 @@ pub fn root_of_session(
     }
 }
 
+/// Whether a session of `data` or F1 25 runs. The copy a restore needs is made as a session starts, and "Apply &
+/// restart" loads the save again without a new one, so a restore asked for now could run without it.
+pub fn session_runs(data: &Path) -> bool {
+    crate::game_folder::recovery::SessionLock::held_elsewhere(data)
+        || crate::saves::vault::restore::Running::now().game
+}
+
+/// [`Plain::restore_mode`] on the store of `source`, only while no session runs. It holds the session lock, so a
+/// Play pressed meanwhile starts after the request is written and copies the save for it.
+pub fn ask_restore(
+    data: &Path,
+    source: &str,
+    generation: u64,
+    mode: &str,
+    now: i64,
+) -> Result<Vec<inject::Request>> {
+    let lock = crate::game_folder::recovery::SessionLock::try_acquire(data)?;
+    if lock.is_none() || crate::saves::vault::restore::Running::now().game {
+        return Err(crate::Error::Other(
+            "F1 25 is running, or its files are still being put back; close the game, wait a moment, then ask for the restore again".to_owned(),
+        ));
+    }
+    Plain::of_source(data, source).restore_mode(generation, mode, now)
+}
+
+/// [`Plain::remove_mode`] on the newest generation of `source`, under the same session lock as [`ask_restore`].
+pub fn ask_remove(data: &Path, source: &str, mode: &str, now: i64) -> Result<Vec<inject::Request>> {
+    let lock = crate::game_folder::recovery::SessionLock::try_acquire(data)?;
+    if lock.is_none() || crate::saves::vault::restore::Running::now().game {
+        return Err(crate::Error::Other(
+            "F1 25 is running, or its files are still being put back; close the game, wait a moment, then ask for the removal again".to_owned(),
+        ));
+    }
+    let plain = Plain::of_source(data, source);
+    let newest = plain
+        .newest()
+        .ok_or_else(|| crate::Error::Other("the plain store has no generation".to_owned()))?;
+    plain.remove_mode(newest.generation, mode, now)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plain {
     pub root: PathBuf,
@@ -181,22 +225,22 @@ impl Plain {
     }
 
     pub fn generations(&self) -> Vec<Manifest> {
-        let Some(current) = self.current() else {
-            return Vec::new();
-        };
-        self.numbers()
+        self.newest_first().collect()
+    }
+
+    /// The generations, newest first, each read when it is asked for: one that isn't needed costs no look at its
+    /// files.
+    fn newest_first(&self) -> impl Iterator<Item = Manifest> + '_ {
+        let current = self.current();
+        let numbers = current.map(|_| self.numbers()).unwrap_or_default();
+        numbers
             .into_iter()
-            .filter(|n| *n <= current)
+            .filter(move |n| Some(*n) <= current)
             .filter_map(|n| self.manifest(n))
-            .collect()
     }
 
     pub fn newest(&self) -> Option<Manifest> {
-        let current = self.current()?;
-        self.numbers()
-            .into_iter()
-            .filter(|n| *n <= current)
-            .find_map(|n| self.manifest(n))
+        self.newest_first().next()
     }
 
     /// The newest generation a session with the core wrote at a profile save: the one the core puts containers back
@@ -211,20 +255,32 @@ impl Plain {
             .find(Manifest::is_session_save)
     }
 
+    /// The played slots of the newest generation, the ones of a mode the game did not register included.
     pub fn careers(&self) -> Vec<CareerRow> {
         let Some(m) = self.newest() else {
             return Vec::new();
+        };
+        let unlisted = |c: &Container| {
+            !c.registered && c.name.ends_with(SLOT_SUFFIX) && m.halves(&c.mode()).all(|h| h.slots.is_empty())
         };
         let mut out: Vec<CareerRow> = m
             .containers
             .iter()
             .flat_map(|c| {
-                c.slots.iter().map(|s| CareerRow {
+                let slots = match unlisted(c) {
+                    true => self
+                        .kept_slots(m.generation, c)
+                        .into_iter()
+                        .filter(|s| s.last_played != 0 && s.flags & HIDDEN == 0)
+                        .collect(),
+                    false => c.slots.clone(),
+                };
+                slots.into_iter().map(|slot| CareerRow {
                     mode: c.mode(),
                     container: c.name.clone(),
                     registered: c.registered,
                     source: c.source,
-                    slot: s.clone(),
+                    slot,
                     generation: m.generation,
                     event: m.event,
                 })

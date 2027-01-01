@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::ffi::OsStr;
 
 use serde_json::{Value, json};
+use swofty_core::manifest::AddonManifest;
 use swofty_core::online::multiplayer::client::state_of;
 use swofty_core::online::multiplayer::types::{
     COOP_EDITOR_ADDON, Career, CareerKind, F1_2026_ADDON, MY_TEAM_EXISTING_ADDON, PROGRESSIVE_ADDON,
@@ -14,9 +15,9 @@ use swofty_core::online::multiplayer::types::{
 
 use super::career_edits::CareerEditor;
 use super::career_set::{
-    Checked, NewCareer, Offered, Owns, Rnd, Seasons, SetChange, companion_label, season_label,
+    Checked, Lost, NewCareer, Offered, Owns, Rnd, Seasons, SetChange, SetOffer, companion_label, season_label,
 };
-use super::model::Mark;
+use super::model::{Mark, OwnFix};
 use super::state::RoomDialog;
 use super::tracker::Here;
 
@@ -44,13 +45,16 @@ pub(super) const DIALOGS: &[&str] = &[
     "kinds",
     "kinds-unknown",
     "kinds-not-owned",
+    "kinds-conflict",
     "progressive",
     "progressive-whole",
     "progressive-missing",
     "verdict",
     "verdict-blocked",
+    "verdict-settings",
     "update",
     "update-first",
+    "update-reset",
     "update-refused",
 ];
 
@@ -58,6 +62,7 @@ pub(super) const DIALOGS: &[&str] = &[
 pub(super) const EDITS: &[&str] = &[
     "edits",
     "edits-changes",
+    "edits-waiting",
     "edits-swap",
     "edits-missed",
     "edits-no-report",
@@ -98,6 +103,24 @@ fn entry(id: &str, name: &str, version: &str, why: Option<&str>, needs: &[&str])
         needs: needs.iter().map(|n| (*n).to_owned()).collect(),
         ..SetEntry::default()
     }
+}
+
+/// An installed addon that declares a conflict with the addon `other`.
+fn conflicting(id: &str, name: &str, other: &str) -> AddonManifest {
+    let text = json!({
+        "schema_version": 1,
+        "id": id,
+        "name": name,
+        "version": "1.0.0",
+        "author": "swofty",
+        "conflicts": [{ "id": other }],
+        "options": [
+            { "id": "gap", "type": "slider", "label": "Gap to the car ahead", "min": 1, "max": 10, "step": 1,
+              "default": 3, "binds": "native" },
+            { "id": "radio", "type": "toggle", "label": "Radio calls", "default": true, "binds": "native" },
+        ],
+    });
+    AddonManifest::parse(&text.to_string()).expect("a valid manifest")
 }
 
 /// The New career popup's reads: each kind's own addons, the Co-op Career Editor, the season addons from 2009 on
@@ -141,6 +164,8 @@ fn offered(owns: Owns) -> Offered {
         seasons: Seasons::of(Some(&semver::Version::new(0, 12, 0)), Vec::new()),
         needed,
         extras,
+        manifests: vec![conflicting("x.pitwall", "Pit Wall", "swofty.coop-instant-drive")],
+        values: Default::default(),
     }
 }
 
@@ -208,6 +233,7 @@ pub(super) fn career_dialog(
         "kinds"
         | "kinds-unknown"
         | "kinds-not-owned"
+        | "kinds-conflict"
         | "progressive"
         | "progressive-whole"
         | "progressive-missing" => {
@@ -217,6 +243,11 @@ pub(super) fn career_dialog(
                 _ => Owns::Yes,
             };
             new.offered = Some(Ok(offered(owns)));
+            if name.trim() == "kinds-conflict" {
+                new.extras = ["swofty.coop-instant-drive", "x.pitwall"]
+                    .map(str::to_owned)
+                    .into();
+            }
             if name.trim().starts_with("progressive") {
                 new.kind = CareerKind::Progressive;
                 new.single = name.trim() == "progressive";
@@ -232,8 +263,9 @@ pub(super) fn career_dialog(
             }
             RoomDialog::NewCareer
         }
-        "verdict" | "verdict-blocked" => {
+        "verdict" | "verdict-blocked" | "verdict-settings" => {
             let blocked = name.trim() == "verdict-blocked";
+            let settings = name.trim() == "verdict-settings";
             new.kind = if blocked {
                 CareerKind::F12026
             } else {
@@ -241,15 +273,23 @@ pub(super) fn career_dialog(
             };
             new.single = true;
             new.year = Some(2012);
-            new.offered = Some(Ok(offered(Owns::Yes)));
+            let mut offer = offered(Owns::Yes);
+            let mut said = verdict(new.kind, blocked);
+            if settings {
+                let own = [("gap".to_owned(), json!(5)), ("radio".to_owned(), json!(false))];
+                offer.values.insert("x.pitwall".to_owned(), own.into());
+                new.extras.insert("x.pitwall".into());
+                said.uses.push(entry("x.pitwall", "Pit Wall", "1.0.0", None, &[]));
+            }
+            new.offered = Some(Ok(offer));
             new.checked = Some(Ok(Checked {
                 kind: new.kind,
                 candidates: new.candidates().unwrap_or_default(),
-                verdict: verdict(new.kind, blocked),
+                verdict: said,
             }));
             RoomDialog::NewCareer
         }
-        "update" | "update-first" | "update-refused" => {
+        "update" | "update-first" | "update-refused" | "update-reset" => {
             change.career_id = if name.trim() == "update-first" {
                 "4398".into()
             } else {
@@ -265,9 +305,26 @@ pub(super) fn career_dialog(
                 verdict: kept,
                 dropped: vec!["x.seats".into()],
                 dropped_with_data: vec!["x.seats".into()],
+                later_ids: Some(true),
+                ..SetUpdate::default()
             };
             let candidates = offered(Owns::Yes).needed.into_values().collect();
-            change.asked = Some(Ok((candidates, update)));
+            let track = |id: &str, name: &str| candidate(id, name, "1.0.0", true, false);
+            change.asked = Some(Ok(SetOffer {
+                candidates,
+                update,
+                more: vec![track("x.okayama", "Okayama"), track("x.sepang", "Sepang")],
+                lost: if name.trim() == "update-reset" {
+                    Lost {
+                        reset: vec!["Pit Wall".into()],
+                        missing: vec!["Race Start".into()],
+                        refused: vec!["Short Qualifying".into()],
+                    }
+                } else {
+                    Lost::default()
+                },
+            }));
+            change.added.insert("x.sepang".into());
             if name.trim() == "update-refused" {
                 change.error =
                     Some("A room has this career open. Update its addons once the room has closed.".into());
@@ -365,6 +422,10 @@ fn here_of(v: &Value) -> Here {
             .and_then(|n| u32::try_from(n).ok())
             .unwrap_or(0),
         entered: flag("entered"),
+        saved_copy: flag("saved_copy"),
+        own_fix: OwnFix::default(),
+        loading_silent: flag("loading_silent"),
+        not_responding: flag("not_responding"),
     }
 }
 
@@ -584,7 +645,7 @@ fn terms(name: &str) -> Option<Value> {
         "terms-needs" => (
             json!({"id": "addons", "state": "failed"}),
             json!({"code": "addons_missing", "text": "This career needs Pit Wall 1.0.0", "retry": true,
-                   "detail": "Neither the Addon Browser nor the Co-op addons have them. Add them to your Library, then check again.",
+                   "detail": "Neither Discover nor the Co-op addons have them. Add them to your Library, then check again.",
                    "fix_plan": [{"action": "manual", "line": "Pit Wall 1.0.0"}]}),
         ),
         "terms-content-missing" => {
@@ -676,13 +737,24 @@ pub(super) fn fixture(name: &str) -> Option<Value> {
             d["launcher"] = json!({"running": true, "closing": (name == "restarting"), "taken": 1});
             d
         }
-        "lobby" | "lobby-host" => answer(
-            "in_lobby",
-            None,
-            name == "lobby-host",
-            steps("race", "active", Some("waiting for the race to start")),
-            "in_lobby",
-        ),
+        "lobby" | "lobby-host" => {
+            let mut d = answer(
+                "in_lobby",
+                None,
+                name == "lobby-host",
+                steps("race", "active", Some("waiting for the race to start")),
+                "in_lobby",
+            );
+            if let Some(members) = d["state"]["members"].as_array_mut() {
+                members.extend([
+                    member("100000000000000002", "Jordi", 3, false, false, "in_lobby"),
+                    member("100000000000000003", "Ashton", 4, false, false, "in_lobby"),
+                    member("100000000000000004", "Mia", 5, false, false, "in_lobby"),
+                    member("100000000000000005", "Kenji", 6, false, false, "in_lobby"),
+                ]);
+            }
+            d
+        }
         "racing" => {
             let mut d = answer("racing", None, true, steps("race", "done", None), "in_lobby");
             d["state"]["room"]["started"] = json!(true);
@@ -732,7 +804,7 @@ pub(super) fn fixture(name: &str) -> Option<Value> {
             d["state"]["room"]["name"] = json!("Private room");
             d["steps"][at("addons")]["problem"] = json!({
                 "code": "addons_missing", "text": "Add these 2 addons to your Library to join", "retry": true,
-                "detail": "They aren't on the Addon Browser, so get them from the host. The rest of the host's addons are already on in this room's profile.",
+                "detail": "They aren't on Discover, so get them from the host. The rest of the host's addons are already on in this room's profile.",
                 "fix_plan": [{"action": "manual", "line": "League Stewarding 1.1.0"},
                              {"action": "manual", "line": "Private Liveries 0.4.2"}],
             });
@@ -795,10 +867,10 @@ pub(super) fn fixture(name: &str) -> Option<Value> {
         }
         // An older session module at a career room: the server turns the create or the join away.
         "module-outdated" => {
-            refused("this room needs a newer session module; restart the launcher to update it")
+            refused("this room needs a newer session module; restarting or updating the launcher may help")
         }
         // A career room joined by its code from an account without Co-op access.
-        "join-refused" => refused("your Discord account does not have Co-op access"),
+        "join-refused" => refused("your Discord account does not have Multiplayer Access"),
         name if name.starts_with("terms-") => terms(name)?,
         name => career(name)?,
     };
@@ -836,12 +908,67 @@ pub(super) fn marks(debug: bool, file: Option<&OsStr>) -> HashMap<(String, Strin
     out
 }
 
-/// The rooms the list in `file` holds, in a `debug` build.
+/// The rooms the list in `file` holds, or made-up rooms with their players for `mock`, in a `debug` build.
 pub(super) fn rooms(debug: bool, file: Option<&OsStr>) -> Option<Vec<RoomSummary>> {
     if !debug {
         return None;
     }
-    serde_json::from_str(&std::fs::read_to_string(file?).ok()?).ok()
+    let file = file?;
+    if file == OsStr::new("mock") {
+        return serde_json::from_value(mock_rooms()).ok();
+    }
+    serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()
+}
+
+/// Open rooms as the room server lists them, with players: a friend-hosted one, a full-ish one and one alone.
+fn mock_rooms() -> Value {
+    let player = |id: &str, name: &str, host: bool, friend: bool| {
+        let mut v = json!({"id": id, "name": name, "avatar": null, "host": host});
+        if friend {
+            v["friend"] = json!(true);
+        }
+        v
+    };
+    let room = |code: &str, name: &str, max: u32, players: Vec<Value>| {
+        json!({
+            "code": code, "name": name, "host": players.first().cloned(), "members": players.len(),
+            "max_members": max, "category": "f1_2025", "created_at": 0, "players": players,
+        })
+    };
+    json!([
+        room(
+            "F1-LAWSON",
+            "Liam Lawson's room",
+            5,
+            vec![
+                player("u_liam", "Liam Lawson", true, false),
+                player("u_max", "Max", false, false),
+                player("100000000000000002", "Jordi", false, true),
+                player("100000000000000005", "Kenji", false, true),
+            ]
+        ),
+        room(
+            "F1-SUNDAY",
+            "Sunday league",
+            10,
+            vec![
+                player("100000000000000003", "Ashton", true, true),
+                player("100000000000000008", "Priya", false, false),
+                player("100000000000000009", "Oscar", false, false),
+                player("100000000000000010", "Felix", false, false),
+                player("100000000000000004", "Mia", false, true),
+                player("100000000000000011", "Nyx", false, false),
+                player("100000000000000012", "Sam", false, false),
+                player("100000000000000017", "Theo", false, false),
+            ]
+        ),
+        room(
+            "F1-WETSPA",
+            "Wet Spa practice",
+            8,
+            vec![player("100000000000000016", "Hana", true, false)]
+        ),
+    ])
 }
 
 /// The saved careers the list in `file` holds, in a `debug` build.
@@ -903,6 +1030,23 @@ mod tests {
         assert_eq!(list[0].max_members, 10);
         assert!(rooms(true, None).is_none());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_made_up_room_list_names_its_players() {
+        let mock = std::ffi::OsStr::new("mock");
+        assert!(rooms(false, Some(mock)).is_none(), "a release build");
+        let list = rooms(true, Some(mock)).expect("a debug build");
+        assert_eq!(list.len(), 3);
+        assert!(
+            list.iter()
+                .all(|r| u32::try_from(r.players.len()).ok() == Some(r.members))
+        );
+        assert!(
+            list.iter()
+                .all(|r| r.players.first().is_some_and(|p| p.host && p.id == r.host.id))
+        );
+        assert!(list[0].players.iter().any(|p| p.friend));
     }
 
     #[test]
@@ -974,10 +1118,10 @@ mod tests {
         assert_eq!(
             refusal(
                 true,
-                Some("your Discord account does not have Co-op access".into())
+                Some("your Discord account does not have Multiplayer Access".into())
             )
             .as_deref(),
-            Some("your Discord account does not have Co-op access")
+            Some("your Discord account does not have Multiplayer Access")
         );
         assert_eq!(refusal(true, Some("  ".into())), None);
         assert_eq!(

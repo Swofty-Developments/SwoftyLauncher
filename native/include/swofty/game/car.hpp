@@ -131,30 +131,38 @@ struct CarObfFloat {
     uint32_t a; // L2 experimental
     uint8_t _pad_0x4[0x4];
     uint32_t b; // L2 experimental
+    uint8_t _pad_0xc[0x4];
 };
 static_assert(offsetof(CarObfFloat, a) == 0x0);
 static_assert(offsetof(CarObfFloat, b) == 0x8);
+static_assert(sizeof(CarObfFloat) == 0x10);
 
 struct CarEngine {
     uint8_t _pad_0x0[0x8];
     CarLive *car; // L2 experimental
     uint8_t _pad_0x10[0x8a0];
     CarObfFloat vtf_limiter_rotation_rate; // L2 experimental
-    uint8_t _pad_0x8bc[0x8ac];
+    uint8_t _pad_0x8c0[0x8a8];
     CarObfFloat wear_ice_rate; // L2 experimental
-    uint8_t _pad_0x1174[0x554];
+    uint8_t _pad_0x1178[0x550];
     CarObfFloat wear_tc_rate; // L2 experimental
-    uint8_t _pad_0x16d4[0x2ac];
+    uint8_t _pad_0x16d8[0x2a8];
     CarObfFloat wear_mguh_rate; // L2 experimental
-    uint8_t _pad_0x198c[0x554];
+    uint8_t _pad_0x1990[0x550];
     CarObfFloat wear_ce_rate; // L2 experimental
-    uint8_t _pad_0x1eec[0x62c];
+    uint8_t _pad_0x1ef0[0x628];
     CarObfFloat max_torque; // L3 stable
-    uint8_t _pad_0x2524[0x4];
     float limiter_rotation_rate; // L3 stable
     uint8_t _pad_0x252c[0xc];
     float rotation_rate; // L3 stable
-    uint8_t _pad_0x253c[0x38];
+    uint8_t _pad_0x253c[0x10];
+    float wear_ice; // L2 experimental
+    float wear_tc; // L2 experimental
+    float wear_es; // L2 experimental
+    float wear_mguh; // L2 experimental
+    float wear_mguk; // L2 experimental
+    float wear_ce; // L2 experimental
+    uint8_t _pad_0x2564[0x10];
     float throttle; // L3 stable
 };
 static_assert(offsetof(CarEngine, car) == 0x8);
@@ -166,6 +174,12 @@ static_assert(offsetof(CarEngine, wear_ce_rate) == 0x1ee0);
 static_assert(offsetof(CarEngine, max_torque) == 0x2518);
 static_assert(offsetof(CarEngine, limiter_rotation_rate) == 0x2528);
 static_assert(offsetof(CarEngine, rotation_rate) == 0x2538);
+static_assert(offsetof(CarEngine, wear_ice) == 0x254c);
+static_assert(offsetof(CarEngine, wear_tc) == 0x2550);
+static_assert(offsetof(CarEngine, wear_es) == 0x2554);
+static_assert(offsetof(CarEngine, wear_mguh) == 0x2558);
+static_assert(offsetof(CarEngine, wear_mguk) == 0x255c);
+static_assert(offsetof(CarEngine, wear_ce) == 0x2560);
 static_assert(offsetof(CarEngine, throttle) == 0x2574);
 
 struct CarErsMode {
@@ -297,37 +311,21 @@ static_assert(offsetof(CarF1Aero, lift_scale) == 0x19a4);
 struct CarFuelEcu {
     uint8_t _pad_0x0[0x28];
     CarObfFloat fuel_burn_scale_lean; // L2 experimental
-    uint8_t _pad_0x34[0x4];
     CarObfFloat fuel_burn_scale_standard; // L2 experimental
-    uint8_t _pad_0x44[0x4];
     CarObfFloat fuel_burn_scale_rich; // L2 experimental
-    uint8_t _pad_0x54[0x4];
     CarObfFloat fuel_burn_scale_max; // L2 experimental
-    uint8_t _pad_0x64[0x4];
     CarObfFloat fuel_power_scale_lean; // L2 experimental
-    uint8_t _pad_0x74[0x4];
     CarObfFloat fuel_power_scale_standard; // L2 experimental
-    uint8_t _pad_0x84[0x4];
     CarObfFloat fuel_power_scale_rich; // L2 experimental
-    uint8_t _pad_0x94[0x4];
     CarObfFloat fuel_power_scale_max; // L2 experimental
-    uint8_t _pad_0xa4[0x4];
     CarObfFloat fuel_revs_scale_lean; // L2 experimental
-    uint8_t _pad_0xb4[0x4];
     CarObfFloat fuel_revs_scale_standard; // L2 experimental
-    uint8_t _pad_0xc4[0x4];
     CarObfFloat fuel_revs_scale_rich; // L2 experimental
-    uint8_t _pad_0xd4[0x4];
     CarObfFloat fuel_revs_scale_max; // L2 experimental
-    uint8_t _pad_0xe4[0x4];
     CarObfFloat temperature_scale_lean; // L2 experimental
-    uint8_t _pad_0xf4[0x4];
     CarObfFloat temperature_scale_standard; // L2 experimental
-    uint8_t _pad_0x104[0x4];
     CarObfFloat temperature_scale_rich; // L2 experimental
-    uint8_t _pad_0x114[0x4];
     CarObfFloat temperature_scale_max; // L2 experimental
-    uint8_t _pad_0x124[0x4];
     int32_t fuel_mode; // L3 stable
 };
 static_assert(offsetof(CarFuelEcu, fuel_burn_scale_lean) == 0x28);
@@ -353,7 +351,7 @@ struct CarFuelTank {
     CarLive *car; // L2 experimental
     uint8_t _pad_0x10[0x88];
     CarObfFloat fuel_capacity; // L3 stable
-    uint8_t _pad_0xa4[0x5c];
+    uint8_t _pad_0xa8[0x58];
     float fuel_mass; // L3 stable
     uint8_t _pad_0x104[0x4];
     float fuel_flow; // L3 stable
@@ -368,27 +366,17 @@ struct CarGearBox {
     CarLive *car; // L2 experimental
     uint8_t _pad_0x10[0x18];
     CarObfFloat final_drive_ratio; // L2 experimental
-    uint8_t _pad_0x34[0x4];
     CarObfFloat gear_ratio_reverse; // L2 experimental
-    uint8_t _pad_0x44[0x14];
+    uint8_t _pad_0x48[0x10];
     CarObfFloat gear_ratio1st; // L2 experimental
-    uint8_t _pad_0x64[0x4];
     CarObfFloat gear_ratio2nd; // L2 experimental
-    uint8_t _pad_0x74[0x4];
     CarObfFloat gear_ratio3rd; // L2 experimental
-    uint8_t _pad_0x84[0x4];
     CarObfFloat gear_ratio4th; // L2 experimental
-    uint8_t _pad_0x94[0x4];
     CarObfFloat gear_ratio5th; // L2 experimental
-    uint8_t _pad_0xa4[0x4];
     CarObfFloat gear_ratio6th; // L2 experimental
-    uint8_t _pad_0xb4[0x4];
     CarObfFloat gear_ratio7th; // L2 experimental
-    uint8_t _pad_0xc4[0x4];
     CarObfFloat gear_ratio8th; // L2 experimental
-    uint8_t _pad_0xd4[0x4];
     CarObfFloat gear_ratio9th; // L2 experimental
-    uint8_t _pad_0xe4[0x4];
     float max_clutch_torque; // L2 experimental
     uint8_t _pad_0xec[0x454];
     uint8_t use_setup_ratios; // L2 experimental
@@ -428,7 +416,9 @@ struct CarLive {
     uint32_t teleport_flags; // L2 experimental
     uint8_t _pad_0x98[0x50];
     uint8_t vehicle_id; // L3 stable
-    uint8_t _pad_0xe9[0x2af];
+    uint8_t _pad_0xe9[0x113];
+    uint32_t state_flags; // L2 experimental
+    uint8_t _pad_0x200[0x198];
     uint32_t system_count; // L3 stable
     uint8_t _pad_0x39c[0x104];
     void *upgrades_allocator; // L2 experimental
@@ -462,6 +452,7 @@ static_assert(offsetof(CarLive, teleport_new_mtx) == 0x50);
 static_assert(offsetof(CarLive, teleport_dt) == 0x90);
 static_assert(offsetof(CarLive, teleport_flags) == 0x94);
 static_assert(offsetof(CarLive, vehicle_id) == 0xe8);
+static_assert(offsetof(CarLive, state_flags) == 0x1fc);
 static_assert(offsetof(CarLive, system_count) == 0x398);
 static_assert(offsetof(CarLive, upgrades_allocator) == 0x4a0);
 static_assert(offsetof(CarLive, engine) == 0x530);
@@ -482,6 +473,12 @@ static_assert(offsetof(CarLive, ers) == 0x5a8);
 static_assert(offsetof(CarLive, f1_wing_damage) == 0x5c8);
 static_assert(offsetof(CarLive, f1_suspension_damage) == 0x5d0);
 static_assert(offsetof(CarLive, handling_version) == 0x9f40);
+
+struct CarPhysicsRecord {
+    uint8_t _pad_0x0[0x58];
+    void *car; // L2 experimental
+};
+static_assert(offsetof(CarPhysicsRecord, car) == 0x58);
 
 struct CarSteering {
     uint8_t _pad_0x0[0x8];
@@ -561,6 +558,8 @@ inline constexpr address<"Car_Differential_Reset_Thunk"> Car_Differential_Reset_
 inline constexpr address<"Car_Engine_ComputeDerived_Thunk"> Car_Engine_ComputeDerived_Thunk{}; // L2 experimental
 using Car_Engine_UpdateWear_t = void(void *engine, float dt);
 inline constexpr fn<"Car_Engine_UpdateWear", Car_Engine_UpdateWear_t> Car_Engine_UpdateWear{}; // L2 experimental
+using Car_Ffb_TyreForceReal_Update_t = void *(void *plugin, float *out4, float dt);
+inline constexpr fn<"Car_Ffb_TyreForceReal_Update", Car_Ffb_TyreForceReal_Update_t> Car_Ffb_TyreForceReal_Update{}; // L2 experimental
 using Car_FrontWing_Init_t = void(void *front_wing, char reset);
 inline constexpr fn<"Car_FrontWing_Init", Car_FrontWing_Init_t> Car_FrontWing_Init{}; // L2 experimental
 inline constexpr address<"Car_FrontWing_OnCollision"> Car_FrontWing_OnCollision{}; // L2 experimental
@@ -591,6 +590,8 @@ inline constexpr fn<"Car_Register_DetachablePart_Thunk", Car_Register_Detachable
 using Car_Reset_LastFittedUpgrade_t = void(void *inst);
 inline constexpr fn<"Car_Reset_LastFittedUpgrade", Car_Reset_LastFittedUpgrade_t> Car_Reset_LastFittedUpgrade{}; // L2 experimental
 inline constexpr address<"Car_Setup_ApplyTuning"> Car_Setup_ApplyTuning{}; // L3 stable
+using Car_State_Read_Snapshot_t = void(void *car_recordable, void *stream, float blend);
+inline constexpr fn<"Car_State_Read_Snapshot", Car_State_Read_Snapshot_t> Car_State_Read_Snapshot{}; // L2 experimental
 inline constexpr address<"Car_SteeringWheelLeds_Update"> Car_SteeringWheelLeds_Update{}; // L2 experimental
 inline constexpr address<"Car_Surface_LookupVehicleEntry"> Car_Surface_LookupVehicleEntry{}; // L2 experimental
 using Car_SuspensionDamage_OnCollision_t = void(void *susp_damage, void *contact);
@@ -615,13 +616,17 @@ using Car_Tyre_CurveMap_FindBracketA_t = void(void *curves, float key, void **br
 inline constexpr fn<"Car_Tyre_CurveMap_FindBracketA", Car_Tyre_CurveMap_FindBracketA_t> Car_Tyre_CurveMap_FindBracketA{}; // L2 experimental
 using Car_Tyre_CurveMap_FindBracketB_t = void(void *curves, float key, void **bracket);
 inline constexpr fn<"Car_Tyre_CurveMap_FindBracketB", Car_Tyre_CurveMap_FindBracketB_t> Car_Tyre_CurveMap_FindBracketB{}; // L2 experimental
-inline constexpr address<"Car_Tyre_GripScale"> Car_Tyre_GripScale{}; // L2 experimental
+using Car_Tyre_GripScale_t = float(void *wheel_tyre);
+inline constexpr fn<"Car_Tyre_GripScale", Car_Tyre_GripScale_t> Car_Tyre_GripScale{}; // L2 experimental
 using Car_Tyre_IsCompoundAllowed_t = bool(const void *set);
 inline constexpr fn<"Car_Tyre_IsCompoundAllowed", Car_Tyre_IsCompoundAllowed_t> Car_Tyre_IsCompoundAllowed{}; // L2 experimental
 inline constexpr address<"Car_Tyre_MagicFormula"> Car_Tyre_MagicFormula{}; // L2 experimental
 using Car_Tyre_SetWearFactor_t = void(void *tyre_component, bool apply_set, uint16_t force);
 inline constexpr fn<"Car_Tyre_SetWearFactor", Car_Tyre_SetWearFactor_t> Car_Tyre_SetWearFactor{}; // L2 experimental
-inline constexpr address<"Car_Tyre_Step"> Car_Tyre_Step{}; // L2 experimental
+using Car_Tyre_Step_t = void(void *wheel, void *car, float dt);
+inline constexpr fn<"Car_Tyre_Step", Car_Tyre_Step_t> Car_Tyre_Step{}; // L2 experimental
+using Car_Tyre_UpdateTemperature_t = void(void *tyre_state, void *wheel, float dt);
+inline constexpr fn<"Car_Tyre_UpdateTemperature", Car_Tyre_UpdateTemperature_t> Car_Tyre_UpdateTemperature{}; // L2 experimental
 inline constexpr address<"Car_Tyre_UpdateWear"> Car_Tyre_UpdateWear{}; // L2 experimental
 inline constexpr address<"Car_TyresPitstopComplete_ForCarPair"> Car_TyresPitstopComplete_ForCarPair{}; // L2 experimental
 inline constexpr address<"Car_Tyres_ApplySetToCar"> Car_Tyres_ApplySetToCar{}; // L2 experimental
@@ -645,6 +650,7 @@ inline constexpr address<"Car_Write_Turbo"> Car_Write_Turbo{}; // L2 experimenta
 inline constexpr data<"g_Car_Contact_LastRecord", void *> g_Car_Contact_LastRecord{}; // L2 experimental
 inline constexpr data<"g_Car_FfbForceWetMultiple", float> g_Car_FfbForceWetMultiple{}; // L2 experimental
 inline constexpr data<"g_Car_FfbFrictionWetMultiple", float> g_Car_FfbFrictionWetMultiple{}; // L2 experimental
+inline constexpr data<"g_Car_PhysicsCutsceneActive", uint8_t> g_Car_PhysicsCutsceneActive{}; // L2 experimental
 inline constexpr site<"site_Car_AeroStoreRearDownforce"> site_Car_AeroStoreRearDownforce{}; // L2 experimental
 inline constexpr site<"site_Car_AeroStoreTotalDrag"> site_Car_AeroStoreTotalDrag{}; // L2 experimental
 inline constexpr site<"site_Car_AeroStoreTotalLift"> site_Car_AeroStoreTotalLift{}; // L2 experimental
@@ -666,6 +672,8 @@ inline constexpr site<"site_Car_TerminalDamage_MessageCheck"> site_Car_TerminalD
 inline constexpr site<"site_Car_TerminalDamage_RecordAppend"> site_Car_TerminalDamage_RecordAppend{}; // L2 experimental
 inline constexpr site<"site_Car_TerminalDamage_SystemReady"> site_Car_TerminalDamage_SystemReady{}; // L2 experimental
 inline constexpr site<"site_Car_TerminalDamage_SystemSize"> site_Car_TerminalDamage_SystemSize{}; // L2 experimental
+inline constexpr site<"site_Car_TyreTemp64_AiClampBranch"> site_Car_TyreTemp64_AiClampBranch{}; // L2 experimental
+inline constexpr site<"site_Car_TyreTemp68_AiClampBranch"> site_Car_TyreTemp68_AiClampBranch{}; // L2 experimental
 inline constexpr site<"site_Car_UpgradeSectionApplyCall"> site_Car_UpgradeSectionApplyCall{}; // L2 experimental
 inline constexpr site<"site_Car_VehicleTableRemove"> site_Car_VehicleTableRemove{}; // L3 stable
 inline constexpr vtable<"vt_Car_SystemsContainer", 1> vt_Car_SystemsContainer{}; // L2 experimental

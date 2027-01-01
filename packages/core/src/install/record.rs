@@ -38,6 +38,9 @@ impl<'a> Installer<'a> {
             self.session,
         )?;
         j.game = Some(self.game.dir.clone());
+        if self.session {
+            j.addons = crate::store::Store::new(self.data).versions_on(&plan.profile);
+        }
         for rel in plan.data.keys() {
             placed.insert(rel, after[rel.as_str()].clone(), true);
         }
@@ -103,10 +106,11 @@ impl<'a> Installer<'a> {
                 Some(after[rel.as_str()].clone()),
             ));
         }
+        // Each folder is looked at once: thousands of files share a few hundred.
         let mut dirs = BTreeSet::new();
         for rel in plan.added.keys().chain(plan.loader.keys()) {
             for dir in rel_parts(rel) {
-                if !self.path(&dir).is_dir() && dirs.insert(dir.clone()) {
+                if dirs.insert(dir.clone()) && !self.path(&dir).is_dir() {
                     steps.push((Op::CreateDir, dir, None, None));
                 }
             }

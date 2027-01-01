@@ -61,12 +61,12 @@ The game's corrupt-save upload to Steam is off in these sessions.
 The first launcher start after updating to 1.7.0, while F1 25 isn't running, copies the Steam save of the copy Play uses into every profile's store that is empty. A store that already holds files is left alone. Each import is snapshotted in the vault as `Imported from Steam saves`, and `$DATA/saves/imported.json` records that the import ran, so it never repeats on its own:
 
 ```text
-swofty-launcher: saves: copied the Steam save (2 file(s), 961752 bytes, /home/you/.local/share/Steam/userdata/843502855/3059520/remote) into the launcher saves of profile default (/home/you/.local/share/swofty/saves/default/remote); the vault holds it as snapshot 20261031-201502-imported
+swofty-launcher: saves: copied the Steam save (2 file(s), 961752 bytes, /home/you/.local/share/Steam/userdata/123456789/3059520/remote) into the launcher saves of profile default (/home/you/.local/share/swofty/saves/default/remote); the vault holds it as snapshot 20261031-201502-imported
 swofty-launcher: saves: copied the Steam save (2 file(s), 961752 bytes, ...) into the launcher saves of profile progressive (...)
 ```
 
 ```json
-{ "at": 1793477702, "launcher": "1.7.0", "profiles": ["default", "progressive"], "note": "imported from /home/you/.local/share/Steam/userdata/843502855/3059520/remote", "seen": false }
+{ "at": 1793477702, "launcher": "1.7.0", "profiles": ["default", "progressive"], "note": "imported from /home/you/.local/share/Steam/userdata/123456789/3059520/remote", "seen": false }
 ```
 
 The launcher shows one dialog about the import when `profiles` isn't empty and `seen` is `false`, then writes `"seen": true`. `launcher_saves::notice_due` and `launcher_saves::mark_seen` are the two calls.
@@ -79,8 +79,8 @@ When F1 25 is running at that start, the launcher logs that the import waits and
 
 ```text
 $ swofty saves import
-[info] saves: imported 2 file(s) from /home/you/.local/share/Steam/userdata/843502855/3059520/remote into the launcher saves of profile default
-imported 2 file(s), 400416 bytes, from /home/you/.local/share/Steam/userdata/843502855/3059520/remote into /home/you/.local/share/swofty/saves/default/remote
+[info] saves: imported 2 file(s) from /home/you/.local/share/Steam/userdata/123456789/3059520/remote into the launcher saves of profile default
+imported 2 file(s), 400416 bytes, from /home/you/.local/share/Steam/userdata/123456789/3059520/remote into /home/you/.local/share/swofty/saves/default/remote
 the vault holds it as snapshot 20261031-153037-imported
 
 $ swofty saves import --from-profile default --profile progressive
@@ -90,7 +90,7 @@ the vault holds it as snapshot 20261031-153038-imported-profile
 
 $ swofty saves export --to steam --profile default
 the Steam save it replaced is snapshot 20261031-203010-before-restore
-exported the launcher saves of profile default into /home/you/.local/share/Steam/userdata/843502855/3059520/remote
+exported the launcher saves of profile default into /home/you/.local/share/Steam/userdata/123456789/3059520/remote
 start Steam to upload the exported save; if it asks which copy to keep, keep the local files (this computer)
 ```
 
@@ -123,7 +123,7 @@ The core ends F1 25 before the title screen, with exit code 93, when it can't ar
 [saves] LAUNCHER SAVES FAILED: the save device's m_storeInCloud (+0x3e8) is off: it would read and write the player's local save folder (Steam.cloudEnabled is false), which the sandbox does not cover. The game quits now (exit code 93), before the title screen can load a save (profile default); the launcher offers to play once with your Steam saves
 ```
 
-The core writes the reason to `swofty/launcher-saves.json` in the game folder, and the session ends as stopped. The play bar says `Launcher saves could not be used, so F1 25 closed before loading a save` with **Play once with your Steam saves**, which runs one session with launcher saves off:
+The core writes the reason to `swofty/launcher-saves.json` in the game folder, and the session ends as stopped. A strip across the top of the page says `Launcher saves could not be used, so F1 25 closed before loading a save` with **Play once with your Steam saves**, which runs one session with launcher saves off:
 
 ```text
 $ swofty run --steam-saves-once
@@ -187,7 +187,7 @@ A `.bag` is one root container as `Game_SaveData_WriteBag` emits it. The load ge
 
 At load the core takes the newest `event: "save"` generation written by a session that had the core and brings back each container the loaded tree lacks. A container whose mode is not registered joins the splice's kept set, so the next profile save writes it back. A container whose mode is registered and that the file lacks is read by the root's registered child from a bag made from our bytes after the root has loaded. A mode reads its container once: its tables keep what a read put in them, so a second read appends to them and runs past their end. The core never reads a container the game has read again, so a container the file holds with no careers stays as the game read it and the core logs `did not put back <mode>: the loaded save holds it without careers ...`; a **Restore** of that mode puts it back at the next Play. The two halves of a mode's pair (`gm_<mode>` and `<mode>_SaveSlotGameModeComponent`) come back or are replaced together from one generation, never one half from another generation; an absent half joins a present one only when the present half has the same SHA-256 as in the generation, otherwise the core logs `did not put back <name>: <why>`. The game's own container with careers is never replaced, and a container the newest save generation lacks is not restored from an older one, so a deletion stays. Only the halves of a mode's pair and `swofty_registry` come back into the kept set; any other container the loaded tree lacks logs `did not put back <name>: it is not a game mode's container`.
 
-Only the profile save has a plain store generation. The game's other saves, such as the race highlights (`savegame@highlights000`), have a root container of the same class with their own registered children; the core tells the profile's root by its `options_options` child (or, where the root's children don't read, by the address of the first root the game loads at boot) and leaves the others alone: no kept containers, no `career.saving` or `career.saved`, no generation, and the kept set stays as the profile load left it. A save generation an older core wrote at a highlights save lists `ReplayHighlights_ReplayHighlights` as its only registered container. The core passes over a save generation whose registered containers include neither `options_options` nor a mode's pair, and logs `plain store: generation <n> was written at another save than the profile's (such as the race highlights); nothing is put back from it`. A profile load that finds `ReplayHighlights_ReplayHighlights` among the profile's own children leaves it out of the kept set and logs `left out ReplayHighlights_ReplayHighlights, the race highlights save's own container, ...`.
+Only the profile save has a plain store generation. The game's other saves, such as the race highlights (`savegame@highlights000`), have a root container of the same class with their own registered children; the core tells the profile's root by its `options_options` child (or, where the root's children don't read, by the address of the first root the game loads at boot) and leaves the others alone: no kept containers, no `career.saving` or `career.saved`, no generation, and the kept set stays as the profile load left it. A mid-session save (`savegame@midsessions0`) is read into the profile's own root: a load of that root whose file holds no `options_options` leaves the career list, the kept set and the plain store as the profile load left them, and logs `profile load skipped: ...` with whether the game read the file and which file it was. A save the game makes through that root that registers no `options_options`, a mid-session save or a highlights save, writes no plain store generation: it would hold part of the profile's containers. A save generation an older core wrote at a highlights save lists `ReplayHighlights_ReplayHighlights` as its only registered container. The core passes over a save generation whose registered containers include neither `options_options` nor a mode's pair, and logs `plain store: generation <n> was written at another save than the profile's (such as the race highlights); nothing is put back from it`. A profile load that finds `ReplayHighlights_ReplayHighlights` among the profile's own children leaves it out of the kept set and logs `left out ReplayHighlights_ReplayHighlights, the race highlights save's own container, ...`.
 
 ```text
 [saves] put back driver_career_progressive: 2 career(s) from generation 41
@@ -232,6 +232,12 @@ Every session logs where the game's saves come from, also with launcher saves of
 [saves] profile load 1: container swofty_registry: 912 bytes (no loaded game mode claims it)
 ```
 
+When the game can't read a container, one line before the `FAILED to read` line names it and gives the game's error number:
+
+```text
+[saves] profile load 1: the game could not read gm_my_team (returned 22)
+```
+
 Send Logs lists these lines in the `Saves` section of summary.txt.
 
 ## Career vault
@@ -242,8 +248,8 @@ A snapshot is taken at launcher start, before every Play, after every Play once 
 
 ```text
 $ swofty saves list
-vault /home/you/.local/share/swofty/career-vault/steam-843502855: 6 snapshot(s), 4.7 MB of 500.0 MB
-save /home/you/.local/share/Steam/userdata/843502855/3059520/remote: 2 file(s), 961752 bytes, Steam Cloud: synced
+vault /home/you/.local/share/swofty/career-vault/steam-123456789: 6 snapshot(s), 4.7 MB of 500.0 MB
+save /home/you/.local/share/Steam/userdata/123456789/3059520/remote: 2 file(s), 961752 bytes, Steam Cloud: synced
 20261031-201502-after-session  after Play, profile default, 2 file(s), 961752 bytes
 20261031-183010-before-session  before Play, profile default, 2 file(s), 958120 bytes
 20261031-120044-changed-outside  changed outside the launcher, 2 file(s), 640312 bytes
@@ -263,7 +269,7 @@ The vault is in your [data folder](/guide/installation#where-your-files-are-stor
 
 ```text
 career-vault/
-  steam-843502855/                     # userdata/<steamid3> of the account
+  steam-123456789/                     # userdata/<steamid3> of the account
     blobs/<sha256>                     # one file per distinct save file content, stored as-is
     snapshots/20261031-201502-after-session.json
     events.jsonl                       # what the vault did, one JSON object per line
@@ -296,9 +302,9 @@ Highlights, ghosts and mid-session saves stay out. Steam and the launcher saves 
   "profile": "default",
   "launcher": "1.7.0",
   "exe_sha256": "9c1e…",
-  "source": "steam-843502855",
+  "source": "steam-123456789",
   "layout": "steam",
-  "save_dir": "/home/you/.local/share/Steam/userdata/843502855/3059520/remote",
+  "save_dir": "/home/you/.local/share/Steam/userdata/123456789/3059520/remote",
   "files": [
     {
       "name": "profile/NXDSMWW.BWW",
@@ -331,7 +337,7 @@ Highlights, ghosts and mid-session saves stay out. Steam and the launcher saves 
 $ swofty saves show 20261030-221500-after-session
 20261030-221500-after-session  after Play, profile progressive, 2 file(s), 961336 bytes, pinned (before-outside-change)
 taken 2026-10-30 22:15 UTC by launcher 1.7.0
-save folder /home/you/.local/share/Steam/userdata/843502855/3059520/remote
+save folder /home/you/.local/share/Steam/userdata/123456789/3059520/remote
 session 91aa03d1
 F1_25.exe sha256 9c1e…
 Steam Cloud when taken: synced
@@ -454,6 +460,8 @@ A generation counts when it is not newer than `CURRENT`, its manifest parses, an
 
 The launcher prunes generations at launcher start, never while F1 25 runs or a session holds the lock. It keeps the newest 60, `CURRENT`, every generation in `pins.json` (a restore request pins its generation) and the newest `save` generation of each session.
 
+After that it makes the container files of 16 KB and more that are the same in several generations hard links to one file, which it first checks against the SHA-256 in the manifest. A file that no longer has that checksum is replaced by one that does. Generations share within each 128 numbers in a row (`n / 128`), so one damaged file never reaches all of them. The launcher does this for up to 4 seconds at a start and goes on at the next. On a drive without hard links every generation keeps its own files.
+
 ### Careers the newest generation lacks
 
 A profile with **Use launcher saves** off keeps its careers in the Steam save. An F1 25 started from Steam without the launcher runs without the profile's addons and drops the career containers no loaded game mode claims (`gm_driver_career_progressive`) when it saves; Steam Cloud then uploads that save.
@@ -467,7 +475,7 @@ Only modes with careers count: a mode whose containers list career slots, or one
 let loss = vault.probable_loss();   // Option<Loss { snapshot, at, plain, .. }>
 ```
 
-The launcher checks at its start, before Play, when F1 25 closes outside it and after a session. The Career Saves page and the Addons page show the careers, the date of that generation and **Restore**; the play bar shows the same line with **Restore** and **Open Career saves**. **Restore** asks the core to put the lost containers back (below). **Dismiss** hides the banner for that pair of generations. `swofty run` prints the same notice:
+The launcher checks at its start, before Play, when F1 25 closes outside it and after a session. The **Saves** view and the **Addons** view of the Library show the careers, the date of that generation and **Restore**; the strip across the top of the page shows the same line with **Restore** and **Open Career saves**. **Restore** asks the core to put the lost containers back (below). **Dismiss** hides the banner for that pair of generations. `swofty run` prints the same notice:
 
 ```text
 [warning] saves: Progressive 2016, season 2016, round 7 is in the last save a launcher session wrote but not in the save the game read since. The launcher's plain store keeps it in generation 41. Put it back with `swofty saves restore-career driver_career_progressive`; the game applies it at the next Play
@@ -511,7 +519,9 @@ $ swofty saves restore-career driver_career_progressive --generation 37
 
 A mode whose containers the newest generation holds as kept ones (no loaded mode claimed them) and that no installed addon gives (its setup pages, hub tab and the career index's recorded owner name no installed addon) shows the pill **From an add-on that isn't installed** and a **Remove** button. The splice keeps such containers forever, and the game's own Delete cannot reach them, so **Remove** is the way to drop one. The in-game Resume Career list marks the same careers **From an add-on that isn't installed** and does not load them (`loadable: false`).
 
-**Remove** does not need F1 25 to be closed once the game is not running, and it works like a restore. It pins the newest generation (`pins.json`, reason `removed`), copies both halves into `plain/removed/<time>-<mode>/` and writes a request for each half with `remove: true`; `generation` names the backed up one and nothing is read from it:
+The page reads such careers from the kept bytes, because the manifest lists no slots for them, and shows the game's own careers from the index beside them when the store holds none (the EA build).
+
+**Remove** takes the whole mode, so it asks first and names the careers it can show. It is refused while F1 25 runs or starts, and it works like a restore. It pins the newest generation (`pins.json`, reason `removed`), copies both halves into `plain/removed/<time>-<mode>/` and writes a request for each half with `remove: true`; `generation` names the backed up one and nothing is read from it:
 
 ```json
 {"schema":1,"requests":[
@@ -543,11 +553,11 @@ Playing from Steam or the EA app runs F1 25 without the launcher. The vault noti
 
 The change alone raises no notice. The file's size decides nothing: a notice comes from [the plain store](#careers-the-newest-generation-lacks) when a container or career is missing.
 
-### A save that stalls at load
+### Starts that stop on the start page
 
-A profile save last played with addon content that is off now (a career, livery or item from an addon the profile or Vanilla leaves out) can keep F1 25 on Loading... after Press any button: the spinner turns and team radio plays, and the main menu never comes. It does the same from Steam or the EA app without the launcher, through Verify and reinstalls, because the save is the cause.
+F1 25 can stay on Loading... after Press any button: the spinner turns and team radio plays, and the main menu never comes. The game reads the profile save just before that, on every start, so a start that stops there doesn't show that the save is the cause.
 
-The save is encrypted, so the launcher learns such a save from its sessions. A session stalled on the save when the core logged a profile load and the session's perf.log (kept from `state/perf-fallback.log` in the data folder when the game can't write in its folder) ends on `screen splash_transition` for 120 s or more (99 in 100 menu loads take under 82 s), with no addon known to stall the boot on and no [withdrawn](/using/addons#withdrawn) addon on. Two such sessions on the same save, or one of 15 minutes, make it a stalling save, keyed by the SHA-256 of `savegame@profile#NXDSMWW.BWW` from the session's `before-session` snapshot. A save that any session got past the boot screens with, or that the game wrote during the session, never counts. `$DATA/state/stalled-saves.json` keeps what was learned and offered:
+The launcher records which save such a start had read. A session counts when the core logged a profile load and the session's perf.log (kept from `state/perf-fallback.log` in the data folder when the game can't write in its folder) ends on `screen splash_transition` for 120 s or more (99 in 100 menu loads take under 82 s), with no addon known to stall the boot on and no [withdrawn](/using/addons#withdrawn) addon on. Two such sessions on the same save, or one of 15 minutes, make it a recorded save, keyed by the SHA-256 of `savegame@profile#NXDSMWW.BWW` from the session's `before-session` snapshot. A save that any session got past the boot screens with, or that the game wrote during the session, never counts. `$DATA/state/stalled-saves.json` keeps the record:
 
 ```json
 {
@@ -555,24 +565,18 @@ The save is encrypted, so the launcher learns such a save from its sessions. A s
     { "sha256": "9f1c…", "size": 932920, "sessions": ["20261104-023037", "20261104-023146"], "secs": 162, "profile": "colorgrading-testing", "found_at": 1793770000 }
   ],
   "moved": [
-    { "source": "launcher-colorgrading-testing", "sha256": "9f1c…", "kept": "20261104-023003-manual", "offer": "20261101-123709-after-session", "dismissed": false, "at": 1793770000 }
+    { "source": "launcher-colorgrading-testing", "sha256": "9f1c…", "kept": "20261104-023003-manual", "at": 1793770000 }
   ]
 }
 ```
 
-At launcher start and before every Play, `stall::sweep` looks at every profile's launcher saves and the Steam or EA app save of the copy Play uses. It never swaps or empties a save. A stalling save gets a snapshot pinned `stalled-at-load`, and the newest snapshot of the same vault that isn't a stalling save becomes the offer. The Career Saves page shows a banner with **Restore** and **Dismiss**; the player decides. **Restore** is the whole-save restore of the offered snapshot, which keeps the save it replaces as `before-restore`. **Dismiss** leaves the save as it is. With no earlier snapshot the banner says so and offers no restore. Each find is one line:
+At launcher start and before every Play, `stall::sweep` looks at every profile's launcher saves and the Steam or EA app save of the copy Play uses. A recorded save gets a snapshot pinned `stalled-at-load`, once per save folder. Nothing else happens to it: the save is never swapped or emptied, no page offers another version, and import, Copy careers to… and Export to Steam treat it like any other save. Each find is one line:
 
 ```text
-saves: the profile save in C:\Users\you\AppData\Local\Swofty\saves\colorgrading-testing\remote kept F1 25 on Loading... after Press any button; the career vault keeps a pinned snapshot of it (20261104-023003-manual) and the Career Saves page offers the version from 2026-11-01 12:37 UTC (20261101-123709-after-session); the save is left as it is
+saves: the profile save in C:\Users\you\AppData\Local\Swofty\saves\colorgrading-testing\remote kept F1 25 on Loading... after Press any button; the career vault keeps a pinned snapshot of it (20261104-023003-manual); the save is left as it is
 ```
 
-A save the sweep found once is not flagged again. Import, Copy careers to… and Export to Steam refuse a stalling save:
-
-```text
-swofty: the profile save in /home/you/.local/share/Steam/userdata/843502855/3059520/remote kept F1 25 on Loading... after Press any button, so the launcher does not copy it; the career vault keeps it to restore once the addons it was saved with are back
-```
-
-A session that read the profile save and then sat on the start screen for 120 s or more shows the known problem `stalled_save` (**F1 25 stayed on the loading screen after reading your save**) in the crash window.
+A session that read the profile save and then sat on the start screen for 120 s or more shows the known problem `stalled_save` (**F1 25 didn't get past its start page**) in the crash window. It says that this doesn't mean anything is wrong with the save, and asks to press Play again and to send the logs if it happens again.
 
 ### A save stuck in a started race weekend
 
@@ -597,6 +601,8 @@ saves: session 20261120-104632 ended with its career in the round 12 of 22 (hung
 
 While a learned save is in its save folder, the Career Saves page and the Addons page show a banner that names the round, with **Restore**, **Review the restore** and **Dismiss**. The offer is the newest snapshot of the same vault that is not a learned save. **Restore** is the whole-save restore of the offered snapshot, which keeps the save it replaces as `before-restore`; every career in the save goes back to that version. **Dismiss** leaves the save as it is. With no other version the banner says so and offers no restore. The launcher never changes the save by itself.
 
+A career can also run out of race dates before its last round: the game then moves on to the first day of the next season and starts the next round there, with no date to race on. The launcher reads that from the calendar items the core lists after the weekend line. A running `StartSeason` item in round 2 or later sets `"no_race_dates": true` on the weekend. An earlier save of the same season will most likely end up in the same place, so the banner offers no restore, says to keep the save and points to the support forum. In round 1 the season itself may have just started, so that banner stays as it is. A save learned by an older launcher, with no `no_race_dates`, is looked at once more, while its session folder is still there.
+
 A session that ended this way shows the known problem `stuck_weekend` (**Your career is stuck at the start of a race weekend**) in the crash window, also when F1 25 then hit its error on closing.
 
 ### Back up and restore
@@ -606,9 +612,9 @@ $ swofty saves backup
 saved and pinned snapshot 20261031-170210-manual (961752 bytes)
 
 $ swofty saves restore 20261030-221500-after-session
-[info] [vault] restored 20261030-221500-after-session into /home/you/.local/share/Steam/userdata/843502855/3059520/remote
+[info] [vault] restored 20261030-221500-after-session into /home/you/.local/share/Steam/userdata/123456789/3059520/remote
 the save it replaced is snapshot 20261031-120044-changed-outside
-restored 20261030-221500-after-session into /home/you/.local/share/Steam/userdata/843502855/3059520/remote
+restored 20261030-221500-after-session into /home/you/.local/share/Steam/userdata/123456789/3059520/remote
 start Steam to upload the restored save; if it asks which copy to keep, keep the local files (this computer)
 
 $ swofty saves restore 20261031-201502-imported --source launcher-default

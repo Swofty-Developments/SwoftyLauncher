@@ -2,16 +2,21 @@
 //! started to play with the host uses. The player's own profiles stay as they are.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use serde_json::Value;
 
+use super::fingerprint::{counted_options, same_copy};
 use super::types::{CareerKind, CareerProfile, HostAddon, HostPrint, RoomAddons, SetCandidate, is_companion};
 use crate::addons::builtin::CORE_ID;
+use crate::addons::files::{SinceInstall, since_install};
 use crate::catalog::requires::Event;
 use crate::catalog::{self, Addon, Stage};
+use crate::game_folder::reading::{ReadWatch, Reading};
 use crate::install::Game;
-use crate::manifest::{AddonManifest, Multiplayer};
-use crate::profile::Profile;
+use crate::manifest::{AddonManifest, AddonOption, Binds, Multiplayer};
+use crate::profile::{CareerCalendar, Profile};
 use crate::store::Store;
 
 /// The profile a game started to play with a host builds; the profile picker leaves it out.
@@ -105,9 +110,17 @@ pub enum Unlisted {
 pub enum Blocker {
     Launcher {
         host: String,
+        /// The host's launcher is the older one, so the host is the one who has to update.
+        host_older: bool,
     },
     Game,
     Dlc,
+    /// The addon the launcher keeps up to date itself, which this player lacks or has at another version.
+    Managed {
+        name: String,
+        version: semver::Version,
+        mine: Option<semver::Version>,
+    },
     /// A built-in addon the host's launcher has and this one doesn't, at that version.
     Builtin {
         name: String,
@@ -162,6 +175,7 @@ pub fn listed_addons(addons: &RoomAddons) -> Option<Vec<HostAddon>> {
                 name: a.name.clone(),
                 version: semver::Version::parse(a.version.as_deref()?).ok()?,
                 registry: a.registry.clone(),
+                content: None,
                 order: a.order,
                 builtin: a.builtin,
             })
@@ -191,6 +205,66 @@ pub fn listing<'a>(
     Ok((addon, v))
 }
 
+/// Whether the host's copy of an addon and this player's hold the same files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Copies {
+    Same,
+    Differ,
+    /// One side didn't name its contents, as launchers and session modules from before it don't, or two imports
+    /// of one file or two copies of an addon with a helper program differ ([`same_copy`]).
+    Unknown,
+}
+
+/// Compares `h` with this player's copy at the same version, whose contents are `mine`
+/// ([`AddonPrint::content`](super::fingerprint::AddonPrint::content)). The downloads the copies came from say
+/// nothing: the same files packed twice have two checksums, and files can be changed after an install.
+pub fn copies(h: &HostAddon, mine: Option<&str>) -> Copies {
+    match (h.content.as_deref(), mine) {
+        (Some(host), Some(mine)) => match same_copy(host, mine) {
+            Some(true) => Copies::Same,
+            Some(false) => Copies::Differ,
+            None => Copies::Unknown,
+        },
+        _ => Copies::Unknown,
+    }
+}
+
+/// How this player's copies of the host's addons compare, by the contents of the ones at the same version.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Compared {
+    /// The host's copy holds other files.
+    pub differing: Vec<HostAddon>,
+    /// It can't be told ([`Copies::Unknown`]), and the copies aren't known to come from one download.
+    pub unsure: Vec<HostAddon>,
+}
+
+/// Compares the copies of the `host`'s addons in this player's room profile, whose fingerprint is `mine`. An
+/// addon the room doesn't compare is in neither fingerprint. A built-in one, and the one the launcher keeps up to
+/// date itself, go by their versions.
+pub fn compare_copies(host: &[HostAddon], mine: &super::fingerprint::Fingerprint) -> Compared {
+    let mut out = Compared::default();
+    let installed_by_players = |h: &&HostAddon| !h.builtin && !crate::updates::managed::is_managed(&h.id);
+    for h in host.iter().filter(installed_by_players) {
+        let Some(a) = mine
+            .addons
+            .iter()
+            .find(|a| a.id == h.id && a.version == h.version)
+        else {
+            continue;
+        };
+        let one_download = match (&h.registry, &a.registry) {
+            (Some(host), Some(own)) => host.eq_ignore_ascii_case(own),
+            _ => false,
+        };
+        match copies(h, a.content.as_deref()) {
+            Copies::Differ => out.differing.push(h.clone()),
+            Copies::Unknown if !one_download => out.unsure.push(h.clone()),
+            Copies::Unknown | Copies::Same => {}
+        }
+    }
+    out
+}
+
 /// What one of the host's addons needs here.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Need {
@@ -217,6 +291,16 @@ pub fn needs(addons: &[HostAddon], launcher: Option<&str>, own: &Own) -> Vec<Nee
                 }
                 return Need::Have;
             }
+            if crate::updates::managed::is_managed(&h.id) {
+                return match mine {
+                    Some(m) if m.version == h.version => Need::Have,
+                    _ => Need::Blocked(Blocker::Managed {
+                        name: h.name.clone(),
+                        version: h.version.clone(),
+                        mine: mine.map(|m| m.version.clone()),
+                    }),
+                };
+            }
             let other_copy = |m: &Have| match (&m.from, &h.registry) {
                 (Some(from), Some(host)) => !from.eq_ignore_ascii_case(host),
                 _ => false,
@@ -239,6 +323,30 @@ pub fn needs(addons: &[HostAddon], launcher: Option<&str>, own: &Own) -> Vec<Nee
         .collect()
 }
 
+/// Whether a newer listing than `own`'s could have the host's copy of one of `addons`: this one doesn't, and this
+/// player's copy isn't that download. [`needs`] doesn't tell, as another copy at the host's version is one it has
+/// when the host's isn't listed.
+pub fn may_be_listed_since(addons: &[HostAddon], own: &Own) -> bool {
+    let current = semver::Version::parse(&own.launcher).unwrap_or_else(|_| semver::Version::new(0, 0, 0));
+    addons
+        .iter()
+        .filter(|h| !h.builtin && !crate::updates::managed::is_managed(&h.id))
+        .filter_map(|h| Some((h, h.registry.as_deref()?)))
+        .any(|(h, sha)| {
+            let same = own.have.get(&h.id).is_some_and(|m| {
+                m.version == h.version
+                    && m.from
+                        .as_deref()
+                        .is_some_and(|from| from.eq_ignore_ascii_case(sha))
+            });
+            !same
+                && matches!(
+                    listing(&own.catalog, h, &current),
+                    Err(Unlisted::NotListed | Unlisted::OtherCopy)
+                )
+        })
+}
+
 /// What matching the host's `addons` takes, with `launcher`, `game` and `dlc` from the host when known.
 pub fn plan(
     addons: &[HostAddon],
@@ -249,8 +357,12 @@ pub fn plan(
 ) -> Plan {
     let mut out = Plan::default();
     if let Some(host) = launcher.filter(|l| *l != own.launcher) {
+        let version = |v: &str| semver::Version::parse(v).ok();
         out.blockers.push(Blocker::Launcher {
             host: host.to_owned(),
+            host_older: version(host)
+                .zip(version(&own.launcher))
+                .is_some_and(|(host, mine)| host < mine),
         });
     }
     if own.plays_another_game(game) {
@@ -296,6 +408,8 @@ pub struct Progress {
     pub name: String,
     pub version: String,
     pub replacing: Option<String>,
+    /// How far reading the addon files is, once the installs are in.
+    pub reading: Option<Reading>,
 }
 
 /// Installs one listed version, reporting the bytes downloaded so far.
@@ -325,16 +439,17 @@ pub fn install_all(
             name: one.addon.name.clone(),
             version: one.version.version.clone(),
             registry: Some(one.version.sha256.clone()),
+            content: None,
             order: None,
             builtin: false,
         };
         let listed = listing(latest, &wanted, launcher).map_err(|why| match why {
             Unlisted::OtherCopy => format!(
-                "the Addon Browser's {} {} is no longer the host's copy",
+                "Discover's {} {} is no longer the host's copy",
                 one.addon.name, one.version.version
             ),
             Unlisted::NotListed | Unlisted::NeedsLauncher => format!(
-                "the Addon Browser no longer lists {} {}",
+                "Discover no longer lists {} {}",
                 one.addon.name, one.version.version
             ),
         })?;
@@ -356,15 +471,16 @@ pub fn install_all(
 
 /// Installs a listed version from the Addon Browser the way its page does, with what it requires, into no
 /// profile in particular: a new addon goes into every profile, off. The download is checked against the
-/// listing's SHA-256.
+/// listing's SHA-256. `kept` is told the name of each addon whose copy it replaced, and where that copy is now.
 pub fn install_listed(
     store: &Store,
     catalog: &[Addon],
     addon: &Addon,
     v: &catalog::Version,
+    kept: &dyn Fn(&str, PathBuf),
     bytes: &dyn Fn(u64),
 ) -> Result<(), String> {
-    catalog::requires::install(store, catalog, addon, v, &|e| {
+    catalog::requires::install_for_room(store, catalog, addon, v, kept, &|e| {
         if let Event::Stage(Stage::Downloading(n)) = e {
             bytes(n);
         }
@@ -434,17 +550,7 @@ fn built_profile(
         }
     }
     loop {
-        let set: BTreeSet<&str> = on.iter().map(String::as_str).chain([CORE_ID]).collect();
-        let lacking: Vec<String> = on
-            .iter()
-            .filter(|id| {
-                installed[id.as_str()]
-                    .requires
-                    .iter()
-                    .any(|r| !set.contains(r.id.as_str()))
-            })
-            .cloned()
-            .collect();
+        let lacking = lacking(&on, installed);
         if lacking.is_empty() {
             break;
         }
@@ -473,6 +579,52 @@ fn built_profile(
     p
 }
 
+/// The addons of `on` that require one `on` doesn't have.
+fn lacking(on: &[String], installed: &BTreeMap<String, AddonManifest>) -> Vec<String> {
+    let set: BTreeSet<&str> = on.iter().map(String::as_str).chain([CORE_ID]).collect();
+    on.iter()
+        .filter(|id| {
+            installed
+                .get(id.as_str())
+                .is_some_and(|m| m.requires.iter().any(|r| !set.contains(r.id.as_str())))
+        })
+        .cloned()
+        .collect()
+}
+
+/// Gives `p` the player's `own` option values that a match leaves out. A cosmetic addon plays with the player's
+/// own values, unless the room compares it. Any other addon takes them only for
+/// its cosmetic options that have no value yet: a value the host or a career's setup gives stays. One that binds
+/// the database changes what the build makes of the addon, which the match compares, so it keeps its default;
+/// the core's own are counted the same whatever their value.
+fn keep_own_options(p: &mut Profile, own: &Profile, installed: &BTreeMap<String, AddonManifest>) {
+    let on: Vec<String> = p.enabled().map(str::to_owned).collect();
+    for m in on.iter().filter_map(|id| installed.get(id)) {
+        let own = own.options.get(&m.id);
+        if m.multiplayer() == Multiplayer::Cosmetic && !p.compared.contains(&m.id) {
+            p.options.remove(&m.id);
+            if let Some(own) = own {
+                p.options.insert(m.id.clone(), own.clone());
+            }
+            continue;
+        }
+        for o in m
+            .options
+            .iter()
+            .filter(|o| o.multiplayer == Some(Multiplayer::Cosmetic))
+            .filter(|o| m.id == CORE_ID || o.binds != Binds::Db)
+        {
+            if let Some(value) = own.and_then(|own| own.get(&o.id)) {
+                p.options
+                    .entry(m.id.clone())
+                    .or_default()
+                    .entry(o.id.clone())
+                    .or_insert_with(|| value.clone());
+            }
+        }
+    }
+}
+
 /// Whether `m`, installed from the Addon Browser download `from`, is the version `catalog` lists with that
 /// download: the copy anyone in a room can install to match it.
 pub fn is_listed(catalog: &[Addon], m: &AddonManifest, from: Option<&str>) -> bool {
@@ -486,58 +638,299 @@ pub fn is_listed(catalog: &[Addon], m: &AddonManifest, from: Option<&str>) -> bo
     })
 }
 
-/// The names of the addons `profile` has on that the Addon Browser doesn't list as installed here: not built
-/// in, and not installed from the Addon Browser download of the installed version. A public room can't use
-/// them, as the players who join couldn't install them.
-pub fn unlisted_on(store: &Store, profile: &str) -> crate::Result<Vec<String>> {
-    let installed = store.addons()?;
-    let profile = store.profile(profile)?;
-    let catalog = catalog::cached(&store.root).unwrap_or_default();
-    Ok(profile
-        .enabled()
-        .filter_map(|id| installed.get(id))
-        .filter(|m| m.id != CORE_ID && !m.is_builtin() && m.id != crate::updates::managed::ID)
-        .filter(|m| !is_listed(&catalog, m, catalog::installed_from(store, m).as_deref()))
-        .map(|m| m.name.clone())
-        .collect())
+/// The Addon Browser's listing as it is now, else as the launcher last saved it.
+pub fn listing_now(root: &Path) -> Option<Vec<Addon>> {
+    catalog::fetch(root).ok().or_else(|| catalog::cached(root))
 }
 
-/// Writes the room profile for the host's addons ([`room_profile`]) with this player's cosmetic addons from
-/// `own_profile` when that profile reads, and returns it as the store reads it back.
+/// The listing to check the installed addons against: the saved one while it is [`catalog::recent`] and as new as
+/// they are, else [`listing_now`].
+pub fn listing_for_installed(store: &Store) -> Option<Vec<Addon>> {
+    recent_for_installed(store).or_else(|| listing_now(&store.root))
+}
+
+/// The recent saved listing, unless an addon was installed since from a download it doesn't list. One installed before
+/// it was saved was taken off the Addon Browser, and a newer listing says the same.
+fn recent_for_installed(store: &Store) -> Option<Vec<Addon>> {
+    let (listed, saved) = catalog::recent(&store.root)?;
+    let since = |m: &AddonManifest| {
+        std::fs::metadata(store.registry_install_path(&m.id))
+            .and_then(|f| f.modified())
+            .is_ok_and(|at| at >= saved)
+    };
+    store
+        .addons()
+        .ok()?
+        .values()
+        .filter(|m| since(m))
+        .all(|m| {
+            let from = catalog::installed_from(store, m);
+            from.is_none() || is_listed(&listed, m, from.as_deref())
+        })
+        .then_some(listed)
+}
+
+/// Why a room's game leaves off a cosmetic addon of the player's own. The Addon Browser's copy, as installed,
+/// is not part of the match between players. Any other goes only into a private race room whose host has it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Barred {
+    /// The installed copy isn't a download the Addon Browser lists.
+    NotListed,
+    /// The addon's folder was changed after the install.
+    Changed,
+    /// The install left no file list to check the folder with.
+    NoList,
+    /// The Addon Browser's listing can't be read.
+    Unreachable,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeftOff {
+    pub id: String,
+    pub name: String,
+    pub why: Barred,
+}
+
+/// What a room can't use of the addons a profile has on.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RoomCheck {
+    /// The addons the Addon Browser doesn't list as installed here. A public room can't use them, as the
+    /// players who join couldn't install them.
+    pub unlisted: Vec<String>,
+    /// The cosmetic addons only a private race room can use, which compares them ([`host_compares`]).
+    pub barred: Vec<LeftOff>,
+    /// Whether the Addon Browser's listing was read.
+    pub listing: bool,
+}
+
+/// Addons a player installs: not built in, and not the one the launcher keeps up to date itself.
+fn players_own(store: &Store, m: &AddonManifest) -> bool {
+    !store.is_builtin(&m.id) && m.id != crate::updates::managed::ID
+}
+
+fn barred(store: &Store, listed: Option<&[Addon]>, m: &AddonManifest) -> Option<LeftOff> {
+    let why = match listed {
+        None => Barred::Unreachable,
+        Some(listed) if !is_listed(listed, m, catalog::installed_from(store, m).as_deref()) => {
+            Barred::NotListed
+        }
+        Some(_) => match since_install(&store.addon_dir(&m.id)) {
+            SinceInstall::Unchanged => return None,
+            SinceInstall::Changed => Barred::Changed,
+            SinceInstall::NoList => Barred::NoList,
+        },
+    };
+    Some(LeftOff {
+        id: m.id.clone(),
+        name: m.name.clone(),
+        why,
+    })
+}
+
+/// The cosmetic addons among `on` that a room can't use. `listing` is read only when there is one to check.
+fn barred_among<'a>(
+    store: &Store,
+    on: impl Iterator<Item = &'a str>,
+    installed: &BTreeMap<String, AddonManifest>,
+    listing: impl FnOnce() -> Option<Vec<Addon>>,
+) -> Vec<LeftOff> {
+    let cosmetic: Vec<&AddonManifest> = on
+        .filter_map(|id| installed.get(id))
+        .filter(|m| players_own(store, m) && m.multiplayer() == Multiplayer::Cosmetic)
+        .collect();
+    if cosmetic.is_empty() {
+        return Vec::new();
+    }
+    let listed = listing();
+    cosmetic
+        .into_iter()
+        .filter_map(|m| barred(store, listed.as_deref(), m))
+        .collect()
+}
+
+/// The cosmetic addons `profile` has on that its player, hosting a private race room, lists for everyone to have:
+/// the ones that aren't the Addon Browser's own copies, or can't be checked. It reads their files, so keep it off
+/// the UI thread.
+pub fn host_compares(
+    store: &Store,
+    profile: &Profile,
+    listing: impl FnOnce() -> Option<Vec<Addon>>,
+) -> crate::Result<Vec<String>> {
+    let left_off = barred_among(store, profile.enabled(), &store.addons()?, listing);
+    Ok(left_off.into_iter().map(|l| l.id).collect())
+}
+
+/// [`host_compares`] for one room, read again only once the profile has other addons or versions on. What was
+/// read without the Addon Browser's listing isn't kept.
+#[derive(Default)]
+pub struct HostCompares(Mutex<Option<(Vec<String>, Vec<String>)>>);
+
+impl HostCompares {
+    pub fn ids(
+        &self,
+        store: &Store,
+        profile: &Profile,
+        listing: impl FnOnce() -> Option<Vec<Addon>>,
+    ) -> crate::Result<Vec<String>> {
+        let installed = store.addons()?;
+        let on: Vec<String> = profile
+            .enabled()
+            .filter_map(|id| installed.get(id))
+            .map(|m| format!("{} {}", m.id, m.version))
+            .collect();
+        let mut known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, ids)) = known.as_ref().filter(|(at, _)| *at == on) {
+            return Ok(ids.clone());
+        }
+        let mut unchecked = false;
+        let ids = host_compares(store, profile, || {
+            let listed = listing();
+            unchecked = listed.is_none();
+            listed
+        })?;
+        *known = (!unchecked).then(|| (on, ids.clone()));
+        Ok(ids)
+    }
+}
+
+/// The cosmetic addons `profile` has on that a room can't use. It reads their files, so keep it off the UI
+/// thread.
+pub fn barred_on(
+    store: &Store,
+    profile: &str,
+    listing: impl FnOnce() -> Option<Vec<Addon>>,
+) -> crate::Result<Vec<LeftOff>> {
+    let installed = store.addons()?;
+    let profile = store.profile(profile)?;
+    Ok(barred_among(store, profile.enabled(), &installed, listing))
+}
+
+/// Turns off in the profile `name`, one a room built, the cosmetic addons a room can't use, with what
+/// requires them: for a game started again after the profile was written.
+pub fn turn_off_barred(
+    store: &Store,
+    name: &str,
+    listing: impl FnOnce() -> Option<Vec<Addon>>,
+) -> crate::Result<Vec<LeftOff>> {
+    let installed = store.addons()?;
+    let mut profile = store.profile(name)?;
+    let left_off = barred_among(store, profile.enabled(), &installed, listing);
+    if left_off.is_empty() {
+        return Ok(left_off);
+    }
+    let mut off: Vec<String> = left_off.iter().map(|l| l.id.clone()).collect();
+    while !off.is_empty() {
+        for id in &off {
+            profile.set_enabled(id, false).ok();
+        }
+        let on: Vec<String> = profile.enabled().map(str::to_owned).collect();
+        off = lacking(&on, &installed);
+        off.retain(|id| id != CORE_ID);
+    }
+    store.save_profile(&profile)?;
+    Ok(left_off)
+}
+
+/// What a room being created can't use of the addons `profile` has on.
+pub fn room_check(
+    store: &Store,
+    profile: &str,
+    listing: impl FnOnce() -> Option<Vec<Addon>>,
+) -> crate::Result<RoomCheck> {
+    let installed = store.addons()?;
+    let profile = store.profile(profile)?;
+    let own: Vec<&AddonManifest> = profile
+        .enabled()
+        .filter_map(|id| installed.get(id))
+        .filter(|m| players_own(store, m))
+        .collect();
+    if own.is_empty() {
+        return Ok(RoomCheck {
+            listing: true,
+            ..RoomCheck::default()
+        });
+    }
+    let listed = listing();
+    let catalog = listed.as_deref().unwrap_or_default();
+    Ok(RoomCheck {
+        unlisted: own
+            .iter()
+            .filter(|m| !is_listed(catalog, m, catalog::installed_from(store, m).as_deref()))
+            .map(|m| m.name.clone())
+            .collect(),
+        barred: own
+            .iter()
+            .filter(|m| m.multiplayer() == Multiplayer::Cosmetic)
+            .filter_map(|m| barred(store, listed.as_deref(), m))
+            .collect(),
+        listing: listed.is_some(),
+    })
+}
+
+/// Writes the room profile for the host's addons ([`room_profile`]) with this player's cosmetic addons and
+/// cosmetic option values from `own_profile` when that profile reads, and returns it as the store reads it
+/// back, with the cosmetic addons it left off ([`Barred`]). A stopped `watch` leaves the saved one as it is, also when
+/// it stops while the listing is fetched: the player may be on the way to another room by then.
 pub fn write_room_profile(
     store: &Store,
     addons: &[HostAddon],
     options: &BTreeMap<String, BTreeMap<String, Value>>,
     own_profile: &str,
-) -> crate::Result<Profile> {
+    listing: impl FnOnce() -> Option<Vec<Addon>>,
+    watch: &ReadWatch,
+) -> crate::Result<(Profile, Vec<LeftOff>)> {
     let installed = store.addons()?;
-    let cosmetic: Vec<String> = store
-        .profile(own_profile)
-        .map(|p| p.enabled().map(str::to_owned).collect())
-        .unwrap_or_default();
+    let own = store.profile(own_profile).ok();
+    let mut cosmetic: Vec<String> = own.iter().flat_map(|p| p.enabled().map(str::to_owned)).collect();
+    let mut left_off = barred_among(store, cosmetic.iter().map(String::as_str), &installed, listing);
+    cosmetic.retain(|id| left_off.iter().all(|l| l.id != *id));
     let kept = store.profile(ROOM_PROFILE).ok();
-    let p = room_profile(addons, options, &cosmetic, &installed, kept.as_ref());
+    let mut p = room_profile(addons, options, &cosmetic, &installed, kept.as_ref());
+    p.compared = p
+        .enabled()
+        .filter(|id| addons.iter().any(|h| h.id == *id))
+        .filter(|id| {
+            installed
+                .get(*id)
+                .is_some_and(|m| m.multiplayer() == Multiplayer::Cosmetic)
+        })
+        .map(str::to_owned)
+        .collect();
+    if let Some(own) = &own {
+        keep_own_options(&mut p, own, &installed);
+    }
+    left_off.retain(|l| p.enabled().all(|id| id != l.id));
+    watch.check()?;
     store.save_profile(&p)?;
-    store.profile(ROOM_PROFILE)
+    Ok((store.profile(ROOM_PROFILE)?, left_off))
 }
 
-/// Writes the career profile for a career's set ([`career_profile`]) with this player's cosmetic addons from
-/// `own_profile`, and returns it as the store reads it back.
+/// Writes the career profile for a career's set ([`career_profile`]) with this player's cosmetic addons and
+/// cosmetic option values from `own_profile`, and returns it as [`write_room_profile`] does. `calendar` is the race
+/// weekends the career's calendar was given, whose tracks the build keeps first.
 pub fn write_career_profile(
     store: &Store,
     set: &CareerProfile,
     left_out: &[String],
+    calendar: CareerCalendar,
     own_profile: &str,
-) -> crate::Result<Profile> {
+    listing: impl FnOnce() -> Option<Vec<Addon>>,
+) -> crate::Result<(Profile, Vec<LeftOff>)> {
     let installed = store.addons()?;
-    let cosmetic: Vec<String> = store
-        .profile(own_profile)
-        .map(|p| p.enabled().map(str::to_owned).collect())
-        .unwrap_or_default();
+    let own = store.profile(own_profile).ok();
+    let mut cosmetic: Vec<String> = own.iter().flat_map(|p| p.enabled().map(str::to_owned)).collect();
+    cosmetic.retain(|id| !left_out.contains(id));
+    let mut left_off = barred_among(store, cosmetic.iter().map(String::as_str), &installed, listing);
+    cosmetic.retain(|id| left_off.iter().all(|l| l.id != *id));
     let kept = store.profile(CAREER_PROFILE).ok();
-    let p = career_profile(set, left_out, &cosmetic, &installed, kept.as_ref());
+    let mut p = career_profile(set, left_out, &cosmetic, &installed, kept.as_ref());
+    p.calendar = calendar;
+    if let Some(own) = &own {
+        keep_own_options(&mut p, own, &installed);
+    }
+    left_off.retain(|l| p.enabled().all(|id| id != l.id));
     store.save_profile(&p)?;
-    store.profile(CAREER_PROFILE)
+    Ok((store.profile(CAREER_PROFILE)?, left_off))
 }
 
 /// `set` as a career of `kind` plays it: with the options the career's `setup` gives the kind's own addon over
@@ -607,6 +1000,82 @@ pub fn career_candidates(
         }
     }
     if missing.is_empty() { Ok(out) } else { Err(missing) }
+}
+
+/// The most the room server takes of one addon's option values, as JSON with every character in ASCII.
+const SET_OPTIONS_MAX: usize = 8 << 10;
+
+/// The option values an addon goes into a career's set with.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CareerOptions {
+    /// Every value the match counts, the ones at their default too: the room server compares the whole list with
+    /// each player's fingerprint. `None` when all are at their default, which needs no list.
+    pub values: Option<BTreeMap<String, Value>>,
+    /// The options that aren't at their default because of the player's values, with those.
+    pub changed: Vec<(AddonOption, Value)>,
+    /// Why a value stays at its default, for the log.
+    pub refused: Vec<String>,
+}
+
+/// What a career of `kind` with `setup` takes of `given`, one player's option values for its addon `m`. An option
+/// that is cosmetic, a key, hidden or on a career setup page doesn't count: the career or each player decides it.
+/// A value `m` doesn't take stays at its default.
+pub fn career_options(
+    m: &AddonManifest,
+    given: &BTreeMap<String, Value>,
+    kind: CareerKind,
+    setup: Option<&Value>,
+) -> CareerOptions {
+    let mut out = CareerOptions::default();
+    if given.is_empty() || m.multiplayer() == Multiplayer::Cosmetic {
+        return out;
+    }
+    let pages = [&m.career_setup, &m.career_setup_my_team];
+    let set_up = |id: &String| pages.into_iter().flatten().any(|page| page.options.contains(id));
+    let mut p = Profile::new(CAREER_PROFILE);
+    let mut values = BTreeMap::new();
+    for (id, value) in given {
+        let Some(o) = m.options.iter().find(|o| o.id == *id) else {
+            out.refused.push(format!("{} has no option {id}", m.id));
+            continue;
+        };
+        if o.hidden || o.kind.is_button() || o.multiplayer == Some(Multiplayer::Cosmetic) || set_up(id) {
+            continue;
+        }
+        match o.normalise(value) {
+            None => out
+                .refused
+                .push(format!("{}.{id} doesn't take the value it has", m.id)),
+            Some(v) if v == o.default_value() => {}
+            Some(v) => {
+                out.changed.push((o.clone(), v.clone()));
+                values.insert(id.clone(), v);
+            }
+        }
+    }
+    if values.is_empty() {
+        return out;
+    }
+    if kind.addons().first() == Some(&m.id.as_str()) {
+        values.extend(kind.setup_options(setup));
+    }
+    p.options.insert(m.id.clone(), values);
+    let counted = counted_options(m, &p);
+    if ascii_len(&counted) > SET_OPTIONS_MAX {
+        out.changed.clear();
+        out.refused
+            .push(format!("{}'s values are more than a career's set holds", m.id));
+        return out;
+    }
+    out.values = Some(counted);
+    out
+}
+
+fn ascii_len(values: &BTreeMap<String, Value>) -> usize {
+    let text = serde_json::to_string(values).unwrap_or_default();
+    text.chars()
+        .map(|c| if c.is_ascii() { 1 } else { 6 * c.len_utf16() })
+        .sum()
 }
 
 /// `catalog` with the addons only career rooms list (`room`) that it doesn't have.

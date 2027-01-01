@@ -16,6 +16,7 @@
 #include "core/hooks/hooks.hpp"
 #include "core/registry/table.hpp"
 #include "core/runtime/settings.hpp"
+#include "core/career/resume_list.hpp"
 #include "core/career/save_splice_logic.hpp"
 #include "core/career/snapshots/clock.hpp"
 #include "core/career/snapshots/snapshots.hpp"
@@ -301,7 +302,7 @@ void season_start(const sn::Moment &m)
     if (m.fire)
         hk::events::career_season_start(m.year, m.index);
     else if (m.dated)
-        swofty_core::apply::moments::career_dated(m.year);
+        swofty_core::apply::moments::career_dated(m.year, m.index);
 }
 
 snap::format::Freeze freeze_of(const std::string &data_group)
@@ -388,11 +389,13 @@ int on_created(void *, SwoftyHookCall *)
 
 int on_season_start(void *, SwoftyHookCall *call)
 {
-    int year = 0;
+    int year = 0, index = -1;
     if (call && call->payload) {
         auto *p = static_cast<const swofty::career::events::SeasonStart *>(call->payload);
-        if (p->size >= offsetof(swofty::career::events::SeasonStart, season_index) + sizeof(int))
+        if (p->size >= offsetof(swofty::career::events::SeasonStart, season_index) + sizeof(int)) {
             year = p->year;
+            index = p->season_index;
+        }
     }
     if (!year)
         if (auto f = hk::core().current(); f && f->career)
@@ -401,7 +404,7 @@ int on_season_start(void *, SwoftyHookCall *call)
         swofty::log("[registry] career.season.start without a year; nothing frozen");
         return 0;
     }
-    swofty_core::apply::moments::career_season(year);
+    swofty_core::apply::moments::career_season(year, index);
     book().season_start(year, facts_context());
     return 0;
 }
@@ -554,6 +557,7 @@ std::string snapshots_career_loaded(const char *key, unsigned mode, bool room, c
                                  ++provisional_count)
             : k;
     seen = false;
+    career::resume_list::career_loaded(mode == SWOFTY_CAREER_MY_TEAM, have);
     if (have)
         swofty::log("[registry] career id %s (save slot %llu, guid %016llx; the career tracker's key '%s')", committed_id.c_str(),
                     (unsigned long long)id, (unsigned long long)guid, k.c_str());

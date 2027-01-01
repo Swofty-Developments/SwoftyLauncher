@@ -47,6 +47,7 @@ struct Package {                                   // a GP/TT season build: an e
     std::vector<std::string> from_lists;           // since 1.10: the virtual lists read into this one on a press (see Composed lists)
     bool drivers_by_seat = false;                  // since 1.11: composed seats keep this list's own drivers (see Composed lists)
     bool piece = false;                            // since 1.11: a virtual list a composed box reads, never a box (see Composed lists)
+    std::optional<World> world;                    // since 1.7: the box's own world, with SWOFTY_BOX_OWN_WORLDS=1 (see Tracks)
     StatId stat_id = StatId::automatic;            // the entrant list's id
 };
 
@@ -492,16 +493,16 @@ swofty::era::add_box({
 ```json
 "era.box": { "preview": { "package": "mod.example/preview", "order": 2008, "only": "time_trial" } }
 ```
-- **Tyre classes.** A car's tyres come from its own compound class (the `compound class` of its car template; a car built on the F2 template gets an F2 class), while the session's tyre sets come from the setup mode's class. A Time Trial at an F1 track narrows an F2 class's dry options to the track's F1 compounds, which it lacks, so only its Wet option is left. The game then refits every such car through a missing option and faults on session enter. Since launcher 1.6.12 the core's tyre slot guard gives the set a slot with the compounds of another option of the car's own class, dry first, so the car runs on its Wet compound instead of crashing, and logs a `[tyres] slot guard` line for the first 8 repairs. A box whose cars race under F1 rules should give them an F1-layout class (`f1`), as F1 1990 does with `Sess_TyreClass_FromName`.
+- **Tyre classes.** A car's tyres come from its own compound class (the `compound class` of its car template; a car built on the F2 template gets an F2 class), while the session's tyre sets come from the setup mode's class. A session at an F1 track narrows an F2 class's dry options to the track's F1 compounds, which it lacks, so the game leaves only its Wet option and faults where it looks a dry one up. Since launcher 1.13.24 the core's tyre compounds guard gives those options the F2 compounds the class's own track data names at that track, so the car runs dry tyres of its own class, and logs a `[tyres] compounds guard` line for the first 8 tables. Such a class has no softer compound: a Softer set runs as Medium, an Intermediate set as Wet. Launchers from 1.6.12 up to that one ran those cars on their Wet compound (`[tyres] slot guard`), which still stands behind the compounds guard. A box whose cars race under F1 rules should give them an F1-layout class (`f1`), as F1 1990 does with `Sess_TyreClass_FromName`.
 
 ```text
 [era]      box ex_f1_2012 from mod.example registered (title lng_ex_f1_2012, image #overrides.home_screen.tiles_solo_6x6[ex_f1_2012], order 2012, Time Trial list ex_f1_2012_tt): live from the next build of the picker
 [era]      box ex_f1_2016 from mod.other skipped in Time Trial: its Time Trial list ex_f1_2016 holds 24 cars; Time Trial holds at most 23 (the game adds 3 cars of its own to a table of 26). Give the box a Time Trial entrant list of at most 23 cars
 [era]      swofty_f1 keeps ex_f1_2016 out of Time Trial while a stock box is picked: it holds 24 cars; Time Trial holds at most 23 (the game adds 3 cars of its own to a table of 26)
 [era]      swofty_f1 keeps bdx_s5_2012 out of Time Trial while a stock box is picked: it holds 24 cars; Time Trial holds at most 23 (the game adds 3 cars of its own to a table of 26); no list of it fits, so it offers none until the next press
-[era]      the Time Trial session's list f1_custom_team (leaderboard 0, f1) draws 11 cars from 1 list(s) of its leaderboard; with the game's 4 entries 15 of the 26-slot vehicle table; left out until the session unloads: ex_2012 (12 cars)
+[era]      the Time Trial session's list f1_custom_team (leaderboard 0, f1) names 11 distinct cars in 1 list(s) of its leaderboard; with the game's 4 entries at least 15 of the 26-slot vehicle table; left out until the session unloads: ex_2012 (12 cars)
 [era]      StateUnloadSession Exiting: the lists the Time Trial guards left out are back in 1 entrant setup mode(s)
-[era]      Time Trial fill at Sess_Setup_VehicleComponents made 27 vehicles where the budget expected 15
+[era]      Time Trial fill at Sess_Setup_VehicleComponents made 27 vehicles; the list budget counted 15 distinct cars (the game can make one for each list entry)
 [era]      Time Trial session loads list f1_2025 (20 cars) of setup mode f1 (box pressed: f1_2025)
 [era]      the Time Trial session's list ex_f1_2016 (setup mode swofty_f1) holds 24 cars; Time Trial holds at most 23 (the game adds 3 cars of its own to a table of 26); loading ex_f1_2017 instead
 [era]      the Time Trial session's list ex_2012 (setup mode ex_2012_mode) holds 24 cars; Time Trial holds at most 23 (the game adds 3 cars of its own to a table of 26); its entrant setup mode offers no list of at most 23 cars; the session draws at most 23 cars (max_entrants 24 -> 23 until the session ends)
@@ -672,11 +673,11 @@ case Ownership::unknown:   /* the game has no answer yet: ask again later */ bre
 - **`not_owned`** is reported once the check has returned false for about a minute in a row. Until then the answer stays `unknown`.
 - **`owned` is final** for the session. `not_owned` is rechecked every ten seconds or so and becomes `owned` if the content is installed later.
 - **The core logs the answer once** as `[entitlements] f1_2026: owned` or `not owned`.
-- **`swofty/entitlements.json`** is written in the game folder when the answer is known: `{"f1_2026": true}` or `{"f1_2026": false}`.
+- **`swofty/entitlements.json`** is written in the game folder when the answer is known: `{"f1_2026": true}` or `{"f1_2026": false}`. A game folder the core can't write to (an EA app copy under Program Files) gets the file in the launcher's data folder (the state folder) instead, and readers take the newer of the two.
 
 ## Readiness and limits
 
-- **Packages and boxes: ready.** The core's era picker (`era_picker.cpp`, up to 64 boxes) and the entrant pipeline are L2, mapped and verified in the game. Classic Seasons ships nine seasons on them.
+- **Packages and boxes: ready.** The core's era picker (`era_picker.cpp`, up to 255 boxes) and the entrant pipeline are L2, mapped and verified in the game. Classic Seasons ships nine seasons on them.
 - **The entrant list must be in `swofty_f1`,** the host setup mode the core narrows to the pressed season.
 - **Every team needs a team row the game can see.** A team's entrants and standings name the `entrants.teams` row of its `team` record: a `team.identity` record's row is labelled with its key, and a `game/` team is the game's own row. A team with no `team` names the row labelled like its car, which is how Classic Seasons' teams find their rows. A team whose `team` gives no row the game sees falls back to its car's row when that one exists, and the boot log says so. The game reads that row without checking it exists, so a package with a team whose row is missing would crash the game at boot. A team with no `team` whose car is an addon's own is only reported when its row is missing, since the addon's database operations add rows like Classic Seasons' `cs<year>_` ones. The core refuses a package whose team gives a missing row, or whose `game/` car has none, and names the missing row: `content.package <id>: team <key> names entrants.teams row <label>, which the game database lacks; not applied, so the game can boot`. To add a team, give it a `team` (a `game/` team, or a `team.identity` record with a donor), or give its car a `team_from`. A car whose `entrants.vehicles` row is missing is only reported.
 - **Shared lists compose.** Every season appends its entrant list to `content_sets[2025|2026].available_entrant_lists_0` and `entrant_setup_modes[swofty_f1]`. The core merges the appends.

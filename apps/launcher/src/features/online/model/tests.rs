@@ -67,7 +67,14 @@ fn the_trail_pushes_pops_and_cuts_back_to_a_crumb() {
     assert_eq!(t.crumbs(), [(2, "2016"), (3, "Suzuka")]);
     t.jump(2);
     assert_eq!(*t.current(), Screen::Season("2016".into()));
-    t.push(Screen::Profile("7".into()), "swofty");
+    t.push(
+        Screen::Board(BoardKey {
+            content: "c".into(),
+            track: "monza".into(),
+            weather: "dry".into(),
+        }),
+        "Monza",
+    );
     assert!(t.back());
     assert_eq!(t.depth(), 2);
     t.push(Screen::Season("2016".into()), "2016");
@@ -443,42 +450,6 @@ fn a_full_board_pins_the_own_lap_only_when_its_rows_lack_it() {
     assert_eq!(pinned_row(&rows, own_row(&rows, None, Some("9"))), None);
 }
 
-#[test]
-fn the_time_trial_card_lists_the_season_viewed_last_else_the_first() {
-    let season = |id: &str| SeasonCard {
-        id: id.into(),
-        name: id.into(),
-        cover: None,
-        tracks: 0,
-        drivers: 0,
-        top: Vec::new(),
-    };
-    let recent = |id: &str| RecentSeason {
-        id: id.into(),
-        name: id.into(),
-    };
-    let seasons = [season("2016"), season("2017"), season("2018")];
-    let id = |s: Option<&SeasonCard>| s.map(|s| s.id.clone());
-    assert_eq!(
-        id(preview_season(&seasons, &[recent("gone"), recent("2018")])).as_deref(),
-        Some("2018")
-    );
-    assert_eq!(
-        id(preview_season(&seasons, &[recent("gone")])).as_deref(),
-        Some("2016")
-    );
-    assert_eq!(id(preview_season(&seasons, &[])).as_deref(), Some("2016"));
-    assert_eq!(preview_season(&[], &[recent("2018")]), None);
-}
-
-#[test]
-fn the_time_trial_card_shows_the_players_best_against_the_record() {
-    assert_eq!(own_gap(None, Some(90_000)), OwnGap::NoLap);
-    assert_eq!(own_gap(Some(90_000), Some(90_000)), OwnGap::Record);
-    assert_eq!(own_gap(Some(91_234), Some(90_000)), OwnGap::Behind(1_234));
-    assert_eq!(own_gap(Some(91_234), None), OwnGap::Record);
-}
-
 fn me_with(global: u32, seasons: &[(&str, u32, f32)]) -> (Me, Profile) {
     let driver = Driver {
         id: "7".into(),
@@ -535,4 +506,77 @@ fn the_you_row_hides_when_the_season_is_missing_or_the_profile_not_loaded() {
     let (me, profile) = me_with(996, &[("2012", 84, 10.18)]);
     assert!(me.standing(Some(&profile), "2013").is_none());
     assert!(me.standing(None, "2012").is_none());
+}
+
+fn setup_season(id: &str, name: &str, tracks: &[(&str, u32)]) -> SetupSeason {
+    SetupSeason {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        setups: tracks.iter().map(|(_, n)| n).sum(),
+        tracks: tracks
+            .iter()
+            .map(|(name, n)| SetupTrack {
+                id: name.to_lowercase(),
+                name: (*name).to_owned(),
+                flag: None,
+                layout: None,
+                setups: *n,
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn setup_seasons_go_by_year_and_include_those_without_setups() {
+    let card = |id: &str, name: &str| SeasonCard {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        cover: Some(id.to_owned()),
+        tracks: 1,
+        drivers: 1,
+        top: Vec::new(),
+    };
+    let shared = [
+        setup_season("a/2008", "SWOFTY 2008", &[("Monza", 2)]),
+        setup_season("a/f3", "Formula 3", &[("Spa", 1)]),
+        setup_season("b/2026", "F1 25 (stock, 2026 cars)", &[("Spa", 4)]),
+    ];
+    let all = [
+        card("c/2026", "Another 2026"),
+        card("a/2012", "SWOFTY 2012"),
+        card("a/2008", "SWOFTY 2008"),
+    ];
+    let boxes = season_boxes(&shared, &all);
+    let order: Vec<_> = boxes
+        .iter()
+        .map(|b| (b.id.as_str(), b.year.as_deref(), b.setups))
+        .collect();
+    assert_eq!(
+        order,
+        [
+            ("b/2026", Some("2026"), 4),
+            ("c/2026", Some("2026"), 0),
+            ("a/2012", Some("2012"), 0),
+            ("a/2008", Some("2008"), 2),
+            ("a/f3", None, 1),
+        ]
+    );
+    assert_eq!(boxes[3].cover.as_deref(), Some("a/2008"));
+}
+
+#[test]
+fn a_setup_search_finds_tracks_in_the_open_season_or_in_all() {
+    let seasons = [
+        setup_season("a", "A", &[("Monza", 2), ("Spa", 1)]),
+        setup_season("b", "B", &[("Monza", 1)]),
+    ];
+    let found = |within, query| {
+        tracks_named(&seasons, within, query)
+            .iter()
+            .map(|(s, t)| format!("{} {}", s.id, t.name))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(found(None, "MON"), ["a Monza", "b Monza"]);
+    assert_eq!(found(Some("b"), "mon"), ["b Monza"]);
+    assert!(found(None, "ferrari").is_empty());
 }

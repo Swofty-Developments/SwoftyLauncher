@@ -29,6 +29,11 @@ pub struct Overrides {
     /// registry holds none for it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub registry: BTreeMap<String, BTreeMap<String, i64>>,
+    /// The ids are those a co-op career keeps, lent to the player who hosts it. The room server keeps the id a
+    /// row they don't name gets in this build, so such a row gives way to them and takes one that no row of the
+    /// career has, those of addons that left it included.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub career: bool,
 }
 
 /// The file in the game's `swofty` folder that carries a room's [`Overrides::registry`] to the core.
@@ -56,6 +61,20 @@ impl Overrides {
         (!ids.is_empty()).then(|| serde_json::json!({ "version": 1, "ids": ids }))
     }
 
+    /// The host's ids of the tracks the core adds from their registry records when the game starts.
+    pub fn track_records(&self) -> impl Iterator<Item = i64> {
+        let entries = self.registry.values().flatten();
+        entries
+            .filter(|(key, _)| key.starts_with("track:"))
+            .map(|(_, id)| *id)
+    }
+
+    /// Whether the host lent an id of a track a build adds.
+    pub fn lends_tracks(&self) -> bool {
+        let mut rows = self.rows.values().flat_map(BTreeMap::keys);
+        rows.any(|row| row.split('/').next() == Some(super::tracks::TRACK_TABLE))
+    }
+
     /// These overrides with `newer` laid over them: a row, option or order `newer` has wins.
     pub fn merged(mut self, newer: Overrides) -> Overrides {
         for (addon, rows) in newer.rows {
@@ -65,6 +84,7 @@ impl Overrides {
             self.options.entry(addon).or_default().extend(options);
         }
         self.registry.extend(newer.registry);
+        self.career |= newer.career;
         if !newer.order.is_empty() {
             self.order = newer.order;
         }
@@ -98,6 +118,39 @@ impl Overrides {
             .collect()
     }
 
+    /// The rows of the career's addons outside `order`, as [`Self::keys`] names them. None unless the ids are a
+    /// career's.
+    fn left_out(&self, order: &[String]) -> BTreeMap<String, i64> {
+        let gone: Vec<String> = self
+            .rows
+            .keys()
+            .filter(|a| self.career && !order.contains(a))
+            .cloned()
+            .collect();
+        self.keys(&gone)
+    }
+
+    /// The addons in `order` whose cars the finished build numbered otherwise than the host's, with how
+    /// many: the game crashes on a race the host starts with a car whose id its own table lacks. `built`
+    /// holds the ids of the database the game loads, by addon.
+    pub fn cars_missed(
+        &self,
+        order: &[String],
+        built: &BTreeMap<String, BTreeMap<String, i64>>,
+    ) -> BTreeMap<String, usize> {
+        let missed = |addon: &String| {
+            let (host, ours) = (self.rows.get(addon)?, built.get(addon)?);
+            let n = host
+                .iter()
+                .filter(|(row, id)| {
+                    row.starts_with("entrants.vehicles.vehicle/") && ours.get(*row).is_some_and(|o| o != *id)
+                })
+                .count();
+            (n > 0).then(|| (addon.clone(), n))
+        };
+        order.iter().filter_map(missed).collect()
+    }
+
     /// What goes into the build's cache key for the addons in `order`; empty when none apply.
     pub fn stamp(&self, order: &[String]) -> Option<String> {
         let keys = self.keys(order);
@@ -127,6 +180,13 @@ impl Overrides {
             out += &format!(
                 "room registry ids {};",
                 serde_json::to_string(&registry).expect("serialisable")
+            );
+        }
+        let kept = self.left_out(order);
+        if self.career && !(out.is_empty() && kept.is_empty()) {
+            out += &format!(
+                "career row ids {};",
+                serde_json::to_string(&kept).expect("serialisable")
             );
         }
         (!out.is_empty()).then_some(out)
@@ -198,6 +258,10 @@ impl Store {
                 ids.remove(&old);
             }
         }
+        for (key, id) in overrides.left_out(order) {
+            self.insert(key.clone(), id);
+            self.career_left_out.insert(key);
+        }
         let mut given: HashMap<(&str, i64), &str> = HashMap::new();
         for (key, &id) in &wanted {
             let table = table_of(key);
@@ -209,7 +273,8 @@ impl Store {
                 ));
             }
             given.insert((table, id), key);
-            if let Some(other) = self.by_id.get(table).and_then(|ids| ids.get(&id))
+            if !overrides.career
+                && let Some(other) = self.by_id.get(table).and_then(|ids| ids.get(&id))
                 && order.iter().any(|a| a == addon_of(other))
             {
                 self.lent_moved.push((other.clone(), id, key.clone()));
@@ -228,6 +293,7 @@ impl Store {
             self.from.insert(key.clone(), IdFrom::Seeded);
         }
         self.lent = wanted;
+        self.lent_career = overrides.career;
         self.read_only = true;
         Ok(self.lent.len())
     }
@@ -238,6 +304,7 @@ impl Store {
         let addon = addon_of(key);
         let adds = self.adds_to.contains(&(addon.to_owned(), table.to_owned()));
         (!self.building.contains(addon) || (!adds && !self.claimed.contains(key)))
+            && !self.career_left_out.contains(key)
             && !self
                 .career_held
                 .get(pool(table))
@@ -275,11 +342,18 @@ impl Store {
 
     /// The first lent row the build gave another id than the host's, or the first row that gave up its id
     /// to a host's row and that the build adds after all, as the message that refuses the build.
-    pub fn lent_missed(&self) -> Option<String> {
+    ///
+    /// A track that gave up its id refuses none: the host's track has the host's id, and only the player's own track
+    /// has another. A track that didn't get the host's refuses a career's build, the host's or a guest's, whose calendar
+    /// may name it: another track has that id here, so the game would load that one. `career` is given for such a
+    /// build, and names the track that has an id. In a race room every other track can be raced, and the room warns
+    /// about this one.
+    pub fn lent_missed(&self, career: Option<&dyn Fn(i64) -> Option<String>>) -> Option<String> {
+        let track = |key: &str| table_of(key) == super::tracks::TRACK_TABLE;
         let added = self
             .lent_moved
             .iter()
-            .find(|(other, _, _)| self.claimed.contains(other));
+            .find(|(other, _, key)| self.claimed.contains(other) && !track(key));
         if let Some((other, id, key)) = added {
             return Some(format!(
                 "the host's stat id {id} for {} is the one your {} uses",
@@ -287,15 +361,24 @@ impl Store {
                 row_name(other)
             ));
         }
-        self.lent.iter().find_map(|(key, &id)| {
-            let got = self.rows.get(key).copied();
-            (got != Some(id)).then(|| {
-                format!(
-                    "the host's stat id {id} for {} can't be used here: the build gave it {}",
-                    row_name(key),
-                    got.map_or("none".to_owned(), |g| g.to_string())
-                )
+        self.lent
+            .iter()
+            .filter(|(key, _)| career.is_some() || !track(key))
+            .find_map(|(key, &id)| {
+                let got = self.rows.get(key).copied();
+                (got != Some(id)).then(|| {
+                    if let Some(other) = career.filter(|_| track(key)).and_then(|holder| holder(id)) {
+                        return format!(
+                            "the host's stat id {id} for {} can't be used here: your track {other} has it",
+                            row_name(key)
+                        );
+                    }
+                    format!(
+                        "the host's stat id {id} for {} can't be used here: the build gave it {}",
+                        row_name(key),
+                        got.map_or("none".to_owned(), |g| g.to_string())
+                    )
+                })
             })
-        })
     }
 }

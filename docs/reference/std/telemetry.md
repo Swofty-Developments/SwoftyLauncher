@@ -86,9 +86,9 @@ typedef struct SwoftySessionState {
     uint32_t total_laps;
     uint32_t participant_count;
     uint32_t player_index;       // your player's participant index, for car() and participant()
-    float session_time;
-    float session_time_left;
-    float track_temp, air_temp;
+    float session_time;          // seconds since the session started
+    float session_time_left;     // seconds
+    float track_temp, air_temp;  // degrees Celsius
     // version 2, filled from the UDP packets
     uint32_t safety_car_status;  // 0 none, 1 safety car, 2 virtual safety car, 3 formation lap
     uint32_t track_length;       // metres
@@ -115,20 +115,20 @@ typedef struct SwoftyCarState {
     float rpm;
     float max_rpm;
     int32_t gear;
-    float throttle, brake, clutch, steer;
-    float tyre_temp[4];                   // per wheel
-    float tyre_wear[4];
-    float brake_temp[4];
-    float fuel;
-    float fuel_laps;
-    int32_t position;
+    float throttle, brake, clutch, steer; // throttle, brake and clutch 0 to 1; steer -1 left to +1 right
+    float tyre_temp[4];                   // per wheel, surface temperature in degrees Celsius
+    float tyre_wear[4];                   // per wheel, percent
+    float brake_temp[4];                  // per wheel, degrees Celsius
+    float fuel;                           // kg
+    float fuel_laps;                      // the MFD's fuel delta: laps of fuel to spare at the finish, negative when short
+    int32_t position;                     // 1-based
     uint32_t lap;
     uint32_t sector;
-    float last_lap_time, current_lap_time, best_lap_time;
-    float sector_time[3];
-    float lap_distance;
-    float world_pos[3];
-    float world_vel[3];
+    float last_lap_time, current_lap_time, best_lap_time; // seconds; best_lap_time is always 0 for now
+    float sector_time[3];                 // seconds
+    float lap_distance;                   // metres
+    float world_pos[3];                   // metres
+    float world_vel[3];                   // m/s
     // version 2
     uint8_t tyre_compound;                // actual compound id: 16 C5, 17 C4, 18 C3, 19 C2, 20 C1, 21 C0, 22 C6, 7 inter, 8 wet
     uint8_t tyre_visual;                  // visual compound id: 16 soft, 17 medium, 18 hard, 7 inter, 8 wet
@@ -164,8 +164,13 @@ typedef struct SwoftyCarState {
 | 6 | `IN_GARAGE` | `driver_status` is 0 |
 | 7 | `DRS_ALLOWED` | the game allows DRS |
 | 8 | `LAP_INVALID` | the current lap is invalid |
+| 9 | `OVERTAKE_KNOWN` | a Car Telemetry 2 packet (2026) reports the car's overtake state |
+| 10 | `OVERTAKE_AVAILABLE` | the game reports overtake mode is available to the car |
+| 11 | `OVERTAKE_ACTIVE` | the game reports overtake mode is active on the car |
 
-`tyre_temp`, `tyre_wear` and `brake_temp` use the game's wheel order: rear left, rear right, front left, front right. `tyre_temp` is the surface temperature in degrees, `tyre_wear` is percent, `speed` is m/s, `clutch` is 0 to 1.
+`tyre_temp`, `tyre_wear` and `brake_temp` use the game's wheel order: rear left, rear right, front left, front right. `tyre_temp` is the surface temperature in degrees Celsius, `tyre_wear` is percent (0 new, 100 worn out), `speed` is m/s, `throttle`, `brake` and `clutch` are 0 to 1, and `steer` is -1 for full left to +1 for full right, normalised to the steering lock.
+
+`best_lap_time` in `SwoftyCarState` and `SwoftyParticipant` is not filled yet and reads 0. For a car's best lap, use [`live::car_detail`](./live#car-detail) and `live::best_lap_ms`.
 
 ## participant
 
@@ -183,8 +188,8 @@ typedef struct SwoftyParticipant {
     uint32_t team;
     int32_t position;
     uint32_t lap;
-    float lap_distance;
-    float best_lap_time;
+    float lap_distance;           // metres
+    float best_lap_time;          // seconds; always 0 for now
     // version 2
     uint32_t driver_id;           // the game's driver id
     uint8_t race_number, ai_controlled, nationality, my_team;
@@ -324,7 +329,7 @@ Swofty Track (200), packetVersion 1, 98 B
   34  char   m_trackKey[64]  "<addon id>/<track code>", NUL-terminated
 ```
 
-The game's own packet ids are `0..=15`. Overlays that don't know packet id 200 skip it; a tool that fails on an unknown packet id needs `SWOFTY_UDP_TRACK_PACKET=0`, which keeps the `m_trackId` rewrite and sends no Swofty Track packet. Stock tracks keep their `m_trackId` and get no Swofty Track packet. The 2026 Session packet's layout is not catalogued, so in that format the track id stays as the game sends it.
+The game's own packet ids are `0..=16`. Overlays that don't know packet id 200 skip it; a tool that fails on an unknown packet id needs `SWOFTY_UDP_TRACK_PACKET=0`, which keeps the `m_trackId` rewrite and sends no Swofty Track packet. Stock tracks keep their `m_trackId` and get no Swofty Track packet. In 2026 format the core reads session data without changing the outgoing track id.
 
 `swofty/udp_ids.json` carries `tracks` (`statId` -> key, the tracks the launcher gave a `statId`), `track_ids` (key -> Swofty track id, every track package in the build) and `track_udp` (key -> listed `m_trackId`); the core adds the track records it gives a `statId` at boot.
 
@@ -340,7 +345,7 @@ The game's own packet ids are `0..=15`. Overlays that don't know packet id 200 s
 "experimental_features": ["telemetry"]
 ```
 
-With the feature on, the core drives the feed from the events module's frame-tick and session-start hooks and hooks the results finalise itself. A session is live from `Game_GameModule_OnSessionEnter` until the results are finalised; in it the feed's `frame` and `session.session_time` advance.
+With the feature on, the core drives the feed from the events module. A session is live from [`session.start`](./events) until `session.end`; in it `session.session_time` advances, starting at zero. Handlers of `session.end` can still read the session. After them every read returns `unavailable` and the feed's values are zero until the next session starts. A restart keeps the session live. `SWOFTY_TELEMETRY_SESSION_END=0` keeps it live after its end.
 
 Each field group has two writers, and the core picks one per field:
 
@@ -360,7 +365,9 @@ session                 type, track length, safety car, red flag,  Session (1)
 events                  retirement, collision (bus), overtake     Event (3)
 ```
 
-What memory does not give stays with UDP, and in the 2026 format it stays zero: `tyre_temp`, `brake_temp`, `tyre_wear`, `fuel`, `fuel_laps`, `tyre_age_laps`, the lap and sector times, `driver_status`, `grid_position`, the weather and temperatures, `total_laps`, `session_time_left`, `pit_speed_limit`, and the participant names. Everything above in 2024 and 2025 formats comes from the packets.
+For 2026-regulation cars, Car Telemetry 2 (packet 16) sets `SWOFTY_CAR_FLAG_OVERTAKE_KNOWN` in `SwoftyCarState.flags`. Check `SWOFTY_CAR_FLAG_OVERTAKE_AVAILABLE` and `SWOFTY_CAR_FLAG_OVERTAKE_ACTIVE` separately. Active aero can change independently of both.
+
+The 926-byte 2026 Session packet supplies the countdown, lap total, weather, temperatures and pit speed limit. The 2026 participant packet supplies names, nationalities, race numbers and My Team flags for up to 24 cars. Other fields can still be zero when unavailable, including `tyre_temp`, `brake_temp`, `tyre_wear`, `fuel`, `fuel_laps`, `tyre_age_laps`, the lap and sector times, `driver_status` and `grid_position`. Everything above in 2024 and 2025 formats comes from the packets.
 
 The participant index of the car and participant reads is the game's vehicle id for memory-filled values. The two agree when the game creates its cars in participant order, which the [cross-check](#memory-source) tests.
 
@@ -368,7 +375,7 @@ When the memory source is on, `session.udp_format` reads 2026 even before a pack
 
 `pit_status` follows the game's own mapping: 0 on track, 2 while the car's pit state is 4, otherwise 1 once the car has a pit-lane flag set, and `pit_stops` is the low byte of the car's stop counter. `IN_PIT_LANE` is set for status 1 and 2.
 
-The game's UDP output still has to be on for the 2024 and 2025 names, temperatures and wear, for any group that is not verified on your build, and for the values the [live state reads from UDP](./live#from-the-games-udp-packets). The core hooks `sendto` while the telemetry feature is on, and the hook costs a table lookup per packet.
+The game's UDP output still has to be on for the 2024 and 2025 names, temperatures and wear, for any group that is not verified on your build, and for the values the [live state reads from UDP](./live#from-the-game-s-udp-packets). The core hooks `sendto` while the telemetry feature is on, and the hook costs a table lookup per packet.
 
 ## Memory source
 

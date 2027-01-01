@@ -3,7 +3,7 @@
 use swofty_formats::pkg::{Node, Val};
 
 use super::page_rows::{Row, RowKind, number, state_value};
-use super::text::{fit, tagged};
+use super::text::{clip_lines, fit, tagged, wrap_text};
 use super::{ADJUST_TOOLTIP, Entry, LIGHT_TAG, PAGE_LAYOUT, STATE, Sources, TAG_STYLE, VISIBLE_ROWS};
 use crate::Result;
 use crate::manifest::OptionType;
@@ -21,7 +21,7 @@ pub(in crate::games::f1_25::ui) fn as_group(n: &mut Node) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn adjust_tip(fr: &mut Frame) -> Result<()> {
+pub(super) fn adjust_tip(fr: &mut Frame, keep_select: bool) -> Result<()> {
     let old = fr.tooltips_old.clone();
     let tips = fr.tooltips.slot_mut(CHILDREN)?;
     let mut c = tips
@@ -32,9 +32,19 @@ pub(super) fn adjust_tip(fr: &mut Frame) -> Result<()> {
     rename_refs(&mut c, &format!("{old}.select"), &format!("{old}.adjust"));
     rename(&mut c, "adjust")?;
     set_prop_value(&mut c, "tooltipsName", Val::str(ADJUST_TOOLTIP))?;
-    tips.retain(|x| x.name() != "select");
+    if !keep_select {
+        tips.retain(|x| x.name() != "select");
+    }
     tips.push(c);
     Ok(())
+}
+
+fn about_text(e: &Entry) -> String {
+    fit([e.details(), e.description.to_owned()]
+        .into_iter()
+        .filter(|x| !x.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n"))
 }
 
 pub(super) fn panel(
@@ -44,11 +54,7 @@ pub(super) fn panel(
     first_title: &str,
     first_body: &str,
 ) -> Result<[Node; 2]> {
-    let body = fit([e.details(), e.description.to_owned()]
-        .into_iter()
-        .filter(|x| !x.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n"));
+    let body = about_text(e);
     let upper = fit(e.upper());
     let mut cat = instance(
         src.t("settings_edit_description_category")?,
@@ -85,7 +91,7 @@ pub(super) fn build_page(src: &Sources, e: &Entry, rows: &[Row], adjustable: boo
     let scr = src.screen(sname, PAGE_LAYOUT)?;
     let mut fr = src.frame(sname)?;
     if adjustable {
-        adjust_tip(&mut fr)?;
+        adjust_tip(&mut fr, rows.iter().any(|r| matches!(r.kind, RowKind::Button(_))))?;
     } else {
         fr.tooltips.slot_mut(CHILDREN)?.retain(|x| x.name() != "select");
     }
@@ -96,10 +102,46 @@ pub(super) fn build_page(src: &Sources, e: &Entry, rows: &[Row], adjustable: boo
     ];
     let first = rows.first().ok_or_else(|| err(format!("{sname} has no rows")))?;
     kids.extend(panel(src, sname, e, &first.title, &first.body)?);
+    let start = kids.len();
     let mut rows_at = Vec::new();
+    let has_previews = !e.all.is_empty() && e.options.iter().any(|o| o.o.graph.is_some());
     for r in rows {
         let key = r.key.as_str();
+        if let Some(section) = r.section {
+            // The stock header is a group with a label. Leave it out of the focus chain and view model.
+            kids.push(instance(
+                src.t("settings_edit_group_header")?,
+                sname,
+                &format!("section_{key}"),
+                &[("label", &fit(section.to_owned()))],
+                false,
+            )?);
+        }
         let mut t = match &r.kind {
+            RowKind::Button(opt) if opt.o.kind == OptionType::Action => command_button(
+                src,
+                sname,
+                key,
+                &format!("o{}", opt.local),
+                &format!("swofty_action:{}", opt.local),
+            )?,
+            RowKind::Button(opt) => {
+                let mut control = command_button(
+                    src,
+                    sname,
+                    key,
+                    &format!("o{}", opt.local),
+                    &format!("swofty_bind:{}", opt.local),
+                )?;
+                for (event_name, direction) in [("navLeft", "prev"), ("navRight", "next")] {
+                    let cmd = format!("swofty_bind_{direction}:{}", opt.local);
+                    add_events(
+                        &mut control,
+                        vec![event(event_name, vec![raise_cmd(sname, event_name, &cmd, &cmd)])],
+                    )?;
+                }
+                control
+            }
             RowKind::Info(value) => {
                 let mut t = instance(
                     src.t("settings_edit_toggle")?,
@@ -183,23 +225,45 @@ pub(super) fn build_page(src: &Sources, e: &Entry, rows: &[Row], adjustable: boo
                 t
             }
         };
-        let mut evs = vec![event(
-            "focused",
-            vec![
-                sig_with(
-                    &format!("{sname}.description.set.title"),
-                    "setText",
-                    "focused",
-                    &[("text", r.title.as_str().into())],
-                ),
-                sig_with(
-                    &format!("{sname}.description.set.body"),
-                    "setText",
-                    "focused",
-                    &[("text", r.body.as_str().into())],
-                ),
-            ],
-        )];
+        // Keep the stock description above the preview. Restore the full addon summary on other rows.
+        let preview = has_previews
+            && match &r.kind {
+                RowKind::Slider(opt) | RowKind::Toggle(opt) | RowKind::Button(opt) => opt.o.graph.is_some(),
+                _ => false,
+            };
+        let body = if preview {
+            fit(clip_lines(&wrap_text(&r.body, 40), 5, 40))
+        } else {
+            r.body.clone()
+        };
+        let mut focused = vec![
+            sig_with(
+                &format!("{sname}.description.set.title"),
+                "setText",
+                "focused",
+                &[("text", r.title.as_str().into())],
+            ),
+            sig_with(
+                &format!("{sname}.description.set.body"),
+                "setText",
+                "focused",
+                &[("text", body.as_str().into())],
+            ),
+        ];
+        if has_previews {
+            let about = if preview {
+                fit(clip_lines(&wrap_text(&e.details(), 40), 1, 40))
+            } else {
+                about_text(e)
+            };
+            focused.push(sig_with(
+                &format!("{sname}.about.body"),
+                "setText",
+                "focused",
+                &[("text", about.as_str().into())],
+            ));
+        }
+        let mut evs = vec![event("focused", focused)];
         if let RowKind::Slider(opt) | RowKind::Toggle(opt) = &r.kind {
             let k = opt.k;
             evs.push(event(
@@ -215,34 +279,59 @@ pub(super) fn build_page(src: &Sources, e: &Entry, rows: &[Row], adjustable: boo
         rows_at.push(kids.len());
         kids.push(t);
     }
-    chain_focus(sname, &mut kids, &rows_at)?;
-    scroll_rows(sname, &mut kids, &rows_at)?;
+    // Custom career and standalone pages have a separate option list and no full manifest.
+    if !e.all.is_empty() && super::dynamic::needed(rows) {
+        super::dynamic::bind(sname, rows, &rows_at, &mut kids, &mut fr)?;
+    } else {
+        chain_focus(sname, &mut kids, &rows_at)?;
+        fr.before_focus = scroll_rows(sname, &mut kids, start, &rows_at)?;
+    }
     let first = kids[rows_at[0]].name().to_owned();
     finish(scr, fr, kids, &first)
 }
 
-pub(super) fn scroll_rows(sname: &str, kids: &mut [Node], rows_at: &[usize]) -> Result<()> {
-    if rows_at.len() <= VISIBLE_ROWS {
-        return Ok(());
+/// The stacker counts every child from `start`, including headings. Only the rows
+/// in `rows_at` can take focus, so a single step can scroll more than one child.
+pub(super) fn scroll_rows(
+    sname: &str,
+    kids: &mut [Node],
+    start: usize,
+    rows_at: &[usize],
+) -> Result<Vec<Node>> {
+    if kids.len() - start <= VISIBLE_ROWS {
+        return Ok(Vec::new());
     }
-    let paths: Vec<String> = rows_at
+    let paths: Vec<String> = kids[start..]
         .iter()
-        .map(|&k| format!("{sname}.{}", kids[k].name()))
+        .map(|k| format!("{sname}.{}", k.name()))
         .collect();
-    for (i, &k) in rows_at.iter().enumerate() {
-        let mut evs = Vec::new();
-        if i + 1 < paths.len() && i + 1 >= VISIBLE_ROWS {
-            evs.push(event(
-                "navDown",
-                vec![sig(&paths[i + 1 - VISIBLE_ROWS], "hide", "navDown")],
-            ));
+    let mut top = 0;
+    for pair in rows_at.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let hidden = |row: usize| (row + 1 - start).saturating_sub(VISIBLE_ROWS);
+        let hide = &paths[hidden(a)..hidden(b)];
+        if !hide.is_empty() {
+            add_events(
+                &mut kids[a],
+                vec![event(
+                    "navDown",
+                    hide.iter().map(|p| sig(p, "hide", "navDown")).collect(),
+                )],
+            )?;
         }
-        if i > 0 {
-            evs.push(event("navUp", vec![sig(&paths[i - 1], "show", "navUp")]));
-        }
-        add_events(&mut kids[k], evs)?;
+        // Bring the previous setting and its heading back together.
+        let show = &paths[top..=a - start];
+        add_events(
+            &mut kids[b],
+            vec![event(
+                "navUp",
+                show.iter().map(|p| sig(p, "show", "navUp")).collect(),
+            )],
+        )?;
+        top = a + 1 - start;
     }
-    Ok(())
+    // The game keeps hidden rows across visits. Restore them before the frame focuses row zero.
+    Ok(super::home::scroll_to(&paths, 0, VISIBLE_ROWS, "opened_screen"))
 }
 
 pub(super) fn retitle(scr: &mut Node, e: &Entry) -> Result<()> {
@@ -256,6 +345,40 @@ pub(super) fn retitle(scr: &mut Node, e: &Entry) -> Result<()> {
         scr.child_mut("about")?.child_mut("title")?,
         &tagged(&upper, tag, TAG_STYLE),
     )
+}
+
+pub(super) fn command_button(
+    src: &Sources,
+    screen: &str,
+    key: &str,
+    binding: &str,
+    command: &str,
+) -> Result<Node> {
+    let mut button = instance(
+        src.t("settings_edit_button_text")?,
+        screen,
+        key,
+        &[("label", ""), ("value", "")],
+        false,
+    )?;
+    button
+        .slot_mut(CHILDREN)?
+        .retain(|c| !matches!(c.name(), "button_pressed" | "reset"));
+    set_bool(button.child_mut("indicator")?, "visible", false)?;
+    set_bool(button.child_mut("button_icon")?, "visible", false)?;
+    bind_label(button.child_mut("label")?, &format!("{binding}.label"))?;
+    bind_label(button.child_mut("value")?, &format!("{binding}.text"))?;
+    add_events(
+        &mut button,
+        vec![event(
+            "pressed",
+            vec![
+                sig(&format!("{screen}.audio_theme_trigger"), "confirm", "pressed"),
+                raise_cmd(screen, "pressed", command, command),
+            ],
+        )],
+    )?;
+    Ok(button)
 }
 
 pub(super) fn bind_label(n: &mut Node, path: &str) -> Result<()> {
@@ -274,6 +397,9 @@ pub(super) fn vm_page(scr: &mut Node, e: &Entry) -> Result<()> {
     set_prop(scr, "allowVMBinding", prop(boolv(true), None))?;
     for opt in &e.options {
         let o = opt.o;
+        if o.kind.is_button() {
+            continue;
+        }
         let row = scr.child_mut(&format!("row_{}", opt.k))?;
         let loc = format!("o{}", opt.local);
         let cmd = format!("{}:{}", e.id, o.id);

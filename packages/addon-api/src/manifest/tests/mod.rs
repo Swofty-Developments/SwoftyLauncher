@@ -28,6 +28,32 @@ const GRID24: &str = r#"{
     }"#;
 
 #[test]
+fn time_trial_accepts_only_the_unranked_string() {
+    let old = AddonManifest::parse(GRID24).unwrap();
+    assert_eq!(old.time_trial, None);
+    assert!(serde_json::to_value(&old).unwrap().get("time_trial").is_none());
+    let with = |value: &str| {
+        let field = format!(r#""time_trial": {value}, "operations":"#);
+        AddonManifest::parse(&GRID24.replace(r#""operations":"#, &field))
+    };
+    let m = with(r#""unranked""#).unwrap();
+    assert_eq!(m.time_trial, Some(TimeTrial::Unranked));
+    assert_eq!(serde_json::to_value(&m).unwrap()["time_trial"], "unranked");
+    for bad in [
+        r#""ranked""#,
+        r#""Unranked""#,
+        "true",
+        "false",
+        "null",
+        "0",
+        "[]",
+        r#"{"unranked":null}"#,
+    ] {
+        assert!(with(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn source_url_is_the_repository_when_it_is_https() {
     let with = |value: &str| {
         let field = format!(r#""repository": {value}, "operations":"#);
@@ -106,4 +132,33 @@ fn coop_is_optional_and_round_trips() {
             .coop()
     );
     assert!(AddonManifest::parse(&with(r#""coop": "yes""#)).is_err());
+}
+
+#[test]
+fn a_track_without_code_is_coop_unless_it_says_no() {
+    let coop = |extra: serde_json::Value| {
+        let mut m = serde_json::json!({
+            "schema_version": 1,
+            "id": "demo.track",
+            "name": "Track",
+            "version": "1.0.0",
+            "author": "swofty",
+            "category": "tracks",
+        });
+        m.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        AddonManifest::parse(&m.to_string()).unwrap().coop()
+    };
+    let native = serde_json::json!({"native": [{"dll": "native/p.dll"}]});
+    assert!(coop(serde_json::json!({})));
+    assert!(!coop(serde_json::json!({"coop": false})));
+    assert!(!coop(serde_json::json!({"operations": native})));
+    assert!(coop(serde_json::json!({"operations": native, "coop": true})));
+    let program = serde_json::json!({"linux": "bin/helper", "windows": "bin/helper.exe"});
+    assert!(coop(serde_json::json!({"launcher": {"program": program}})));
+    assert!(!coop(
+        serde_json::json!({"launcher": {"program": program, "build": true}})
+    ));
+    assert!(!coop(serde_json::json!({"category": "cars"})));
 }

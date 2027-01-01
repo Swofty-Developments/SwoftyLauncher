@@ -10,13 +10,58 @@
 #   armed [ers] mode guard armed: a car whose ERS mode is out of range gets its ERS reset to Medium instead of faulting
 #   not_installed [ers] mode guard did not install (see the [core] lines)
 #
-# with part_unresolved, part_armed and part_not_installed lines for each part, in order. A MidHookSpec guard, under
-# its hook guard's name:
+# with part_unresolved, part_armed and part_not_installed lines for each part, in order, and part_off for one that is off
+# by default. A MidHookSpec guard, under its hook guard's name:
 #
 #   [hook teammate_pairs]
 #   off [strategy] teammate pairs guard off (SWOFTY_TEAMMATE_PAIRS_GUARD=%s)
 #   failed [strategy] teammate pairs guard: the hook failed: %s
 #   armed [strategy] teammate pairs guard armed: a team with more than two cars pairs its first two for strategy instead of throwing
+
+[hook replay_page]
+off [replay] page write guard off (SWOFTY_REPLAY_PAGE_GUARD=%s)
+failed [replay] page write guard: the hook failed: %s
+armed [replay] page write guard armed: a replay page written again waits for the next page's queued write instead of hanging the game
+
+[hook leverage_event]
+off [career] leverage event guard off (SWOFTY_LEVERAGE_EVENT_GUARD=%s)
+failed [career] leverage event guard: the hook failed: %s
+armed [career] leverage event guard armed: a leverage entry whose driver is not among the career's entrants is skipped instead of walking off the list
+
+[hook phys_freed_body]
+off [physics] freed body guard off (SWOFTY_PHYS_FREED_BODY_GUARD=%s)
+failed [physics] freed body guard: the hook failed: %s
+armed [physics] freed body guard armed: a freed body still in the list of moving bodies is taken out before the step moves it
+
+[hook pit_route]
+off [session] pit stop route guard off (SWOFTY_PIT_ROUTE_GUARD=%s)
+failed [session] pit stop route guard: the hook failed: %s
+armed [session] pit stop route guard armed: a track whose finish line lies next to the pit entry or exit loads instead of running out of memory
+
+[hook audio_cue_route]
+off [audio] track limits cue guard off (SWOFTY_AUDIO_CUE_ROUTE_GUARD=%s)
+failed [audio] track limits cue guard: the hook failed: %s
+armed [audio] track limits cue guard armed: a car on none of the track's AI routes gets the cue from the track's own instead of faulting
+
+[hook compound_notice]
+off [hud] tyre notice guard off (SWOFTY_COMPOUND_NOTICE_GUARD=%s)
+failed [hud] tyre notice guard: the hook failed: %s
+armed [hud] tyre notice guard armed: a tyre and compound notice whose tyre list has no entry for the car's compound is skipped instead of faulting
+
+[hook results_points]
+off [session] results points guard off (SWOFTY_RESULTS_POINTS_GUARD=%s)
+failed [session] results points guard: the hook failed: %s
+armed [session] results points guard armed: a session whose results table has no points record shows no points instead of faulting
+
+[hook ui_walk]
+off [ui] walk guard off (SWOFTY_UI_WALK_GUARD=%s)
+failed [ui] walk guard: the hook failed: %s
+armed [ui] walk guard armed: a UI tree walk that fills its stack stops walking that tree instead of ending the game
+
+[hook ai_behaviour_cell]
+off [ai] behaviour cell guard off (SWOFTY_AI_BEHAVIOUR_CELL_GUARD=%s)
+failed [ai] behaviour cell guard: the hook failed: %s
+armed [ai] behaviour cell guard armed: a car whose AI object has no cell record for its behaviour test block takes the block's zero path instead of faulting
 
 [hook ai_ers]
 off [ai] ers corner guard off (SWOFTY_AI_ERS_GUARD=%s)
@@ -57,6 +102,12 @@ off [phys] non-finite log off (SWOFTY_PHYS_NONFINITE_LOG=%s)
 unresolved [phys] non-finite log off: needs Ne_PhysUpdateStage_FinishStepNotifyBodies, which this build does not resolve
 armed [phys] non-finite log armed: each physics body that holds a value that is not finite after a step is logged once
 not_installed [phys] non-finite log did not install (see the [core] lines)
+
+[race_end_probe]
+off [race-end] probe off (SWOFTY_RACE_END_HOOKS=%s)
+unresolved [race-end] probe off: needs Sess_Result_ChangeVehicleStatus and Sess_Classification_CompareEntries, which this build does not resolve
+armed [race-end] probe armed: a car's finish is logged with its callers, and the sort at the flag with each car's status, progress, race time and penalty; a finish that carries more progress than the race has laps is written with the race's laps
+not_installed [race-end] probe did not install (see the [core] lines)
 
 [ai_marker_cap]
 off [ai] marker cap guard off (SWOFTY_AI_MARKER_CAP_GUARD=%s)
@@ -126,3 +177,187 @@ off [tow] slipstream pass off (SWOFTY_TOW_PASS=%s)
 unresolved [tow] slipstream pass off: needs site_Car_PhysicsPreAdvance_TowStart and site_Car_PhysicsPreAdvance_CarsAdvance, which this build does not resolve
 armed [tow] slipstream pass armed: the slipstream pass of a step with more than 26 cars runs in the core, up to 26 the game's
 not_installed [tow] slipstream pass did not install (see the [core] lines)
+
+[season_track]
+off [season] missing track guard off (SWOFTY_SEASON_TRACK_GUARD=%s)
+unresolved [season] missing track guard off: needs site_Game_SeasonDocument_MissingTrack, which this build does not resolve
+armed [season] missing track guard armed: a championship event whose track this game does not have unpacks with an empty track record and track byte 0 instead of faulting
+not_installed [season] missing track guard did not install (see the [core] lines)
+part_unresolved [season] empty track row guard off: needs site_Game_SeasonDocument_EmptyTrackRow, which this build does not resolve
+part_armed [season] empty track row guard armed: a championship event whose track id no track of this game has unpacks with an empty track record and track byte 0 while the session plugin ends the join, instead of faulting
+part_not_installed [season] empty track row guard did not install (see the [core] lines)
+
+[camera_target_key]
+off [camera] target key guard off (SWOFTY_CAMERA_TARGET_KEY_GUARD=%s)
+unresolved [camera] target key guard off: needs site_Game_CameraTargetKeyReadA, site_Game_CameraTargetKeyReadB, site_Game_CameraTargetKeyReadC and site_Game_CameraTargetKeyReadD, which this build does not resolve
+armed [camera] target key guard armed: a camera target table entry with no key is read as having no entity instead of faulting after a session ends
+not_installed [camera] target key guard did not install (see the [core] lines)
+
+[hook grid_reveal]
+off [session] grid reveal team guard off (SWOFTY_GRID_REVEAL_GUARD=%s)
+failed [session] grid reveal team guard: the hook failed: %s
+armed [session] grid reveal team guard armed: a grid reveal with more than 12 teams lines up 10 of them instead of faulting
+
+[hook track_probe]
+off [session] track probe set guard off (SWOFTY_TRACK_PROBE_GUARD=%s)
+failed [session] track probe set guard: the hook failed: %s
+armed [session] track probe set guard armed: a team with no probe entry on a track loads it without that asset group instead of faulting
+
+[hook blank_element]
+off [session] blank UI element guard off (SWOFTY_BLANK_ELEMENT_GUARD=%s)
+failed [session] blank UI element guard: the hook failed: %s
+armed [session] blank UI element guard armed: a UI definition with no known type is left out of its screen instead of faulting
+
+[hook reflect_delay]
+off [audio] reflection delay guard off (SWOFTY_REFLECT_DELAY_GUARD=%s)
+failed [audio] reflection delay guard: the hook failed: %s
+armed [audio] reflection delay guard armed: a reflection more than 21 s behind its sound is muted and its delay line is held at 21 s
+
+[empty_stints]
+off [session] empty stint list guard off (SWOFTY_EMPTY_STINTS_GUARD=%s)
+unresolved [session] empty stint list guard off: needs Sess_RaceStrategy_UpdateVehicle and Sess_RaceStrategy_BuildRedFlagStints, which this build does not resolve
+armed [session] empty stint list guard armed: a car without a race strategy stint gets no pit calls instead of faulting
+not_installed [session] empty stint list guard did not install (see the [core] lines)
+part_unresolved [session] empty tyre candidate list guard off: needs Sess_RaceStrategy_BuildTyreCandidates and Sess_RaceStrategy_EvaluateStintTyre, which this build does not resolve
+part_off [session] empty tyre candidate list guard off (SWOFTY_TYRE_CANDIDATES=1 turns it on)
+part_armed [session] empty tyre candidate list guard armed: a car on a tyre without a strategy candidate counts it as worn out instead of faulting
+part_not_installed [session] empty tyre candidate list guard did not install (see the [core] lines)
+
+[entrant_vehicle]
+off [session] entrant vehicle guard off (SWOFTY_ENTRANT_VEHICLE_GUARD=%s)
+unresolved [session] entrant vehicle guard off: needs site_Sess_Parse_Entrant_VehicleRef, which this build does not resolve
+armed [session] entrant vehicle guard armed: an entrant whose vehicle has no entrants.vehicles row is read without a vehicle instead of faulting
+not_installed [session] entrant vehicle guard did not install (see the [core] lines)
+
+[hook option_condition]
+off [options] restriction condition guard off (SWOFTY_OPTION_CONDITION_GUARD=%s)
+failed [options] restriction condition guard: the hook failed: %s
+armed [options] restriction condition guard armed: a restriction condition of an unknown kind is skipped and a moved condition list ends its walk, instead of faulting
+
+[ai_corner_marker_guard]
+off [ai] corner marker guard off (SWOFTY_AI_CORNER_MARKER_GUARD=%s)
+unresolved [ai] corner marker guard off: needs Ai_TrackLine_FindSideMarkerInCorner, which this build does not resolve
+armed [ai] corner marker guard armed: a car whose corner start line or its marker is missing gets no side marker inside that corner
+not_installed [ai] corner marker guard did not install (see the [core] lines)
+
+[hook decal_body]
+off [session] decal material guard off (SWOFTY_DECAL_BODY_GUARD=%s)
+failed [session] decal material guard: the hook failed: %s
+armed [session] decal material guard armed: a car whose decal material or its body entry is not found is looked up again, then goes on without its baked decals
+
+[hook race_event_car]
+off [session] race control car guard off (SWOFTY_RACE_CONTROL_NO_CAR_GUARD=%s)
+failed [session] race control car guard: the hook failed: %s
+armed [session] race control car guard armed: a grid penalty event with no car is skipped instead of walking off the car list
+
+[hook penalty_car]
+off [session] penalty car guard off (SWOFTY_PENALTY_CAR_GUARD=%s)
+failed [session] penalty car guard: the hook failed: %s
+armed [session] penalty car guard armed: a penalty for a car the session has not made is left out instead of faulting
+
+[hook career_steps]
+off [career] setup steps guard off (SWOFTY_CAREER_STEPS_GUARD=%s)
+failed [career] setup steps guard: the hook failed: %s
+armed [career] setup steps guard armed: a career setup with more steps than its screen has rows leaves the rest out instead of faulting
+
+[ai_merge_line_guard]
+off [ai] merge line guard off (SWOFTY_AI_MERGE_LINE_GUARD=%s)
+unresolved [ai] merge line guard off: needs site_Ai_MergeLine_WalkStart, site_Ai_MergeLine_WalkStep and site_Ai_MergeLine_WalkDone, which this build does not resolve
+armed [ai] merge line guard armed: a search for the next corner stops after one pass of the line's corner list or one line length
+not_installed [ai] merge line guard did not install (see the [core] lines)
+
+[slow_load]
+off [boot] slow load guard off (SWOFTY_SLOW_LOAD_GUARD=%s)
+unresolved [boot] slow load guard off: needs site_Game_Startup_JobsBegin, site_Game_Startup_JobsEnd, site_Ne_JobSignal_SecondWait, site_Ne_JobSignal_LateFinish and site_Ne_FatalAbort_Entry, which this build does not resolve
+armed [boot] slow load guard armed: a startup job that finishes after the game's 15 s limit, within 6 minutes in all, no longer closes the game (createUpdateModulesJob, createRenderModulesJob, createSingleThreadedUpdateModulesJob, StartupModuleJob, PostConnectModuleJob and every other job wait of the startup sequence)
+not_installed [boot] slow load guard did not install (see the [core] lines)
+
+[pad_focus]
+off [overlay] pad focus hold off (SWOFTY_PAD_FOCUS_GUARD=%s)
+unresolved [overlay] pad focus hold off: needs site_FeInput_XInput_PollResult, which this build does not resolve
+armed [overlay] pad focus hold armed: for an addon that asks, the game reads an XInput pad as untouched while it has focus, never while the car can be driven
+not_installed [overlay] pad focus hold did not install (see the [core] lines)
+part_unresolved [overlay] PlayStation pad focus hold off: needs Game_ScePad_ReadData, which this build does not resolve
+part_armed [overlay] PlayStation pad focus hold armed: for an addon that asks, the game reads a PlayStation pad as untouched while it has focus, never while the car can be driven
+part_not_installed [overlay] PlayStation pad focus hold did not install (see the [core] lines)
+
+[track_space_gap]
+off [trackspace] gap guard off (SWOFTY_TRACK_SPACE_GAP_GUARD=%s)
+unresolved [trackspace] gap guard off: needs Game_TrackSpace_LapDistance and Game_TrackSpace_NearestVolume, which this build does not resolve
+armed [trackspace] gap guard armed: a position outside the track's track space takes the lap distance of the nearest part of the track instead of faulting
+not_installed [trackspace] gap guard did not install (see the [core] lines)
+
+[particle_life]
+off [vfx] particle lifetime guard off (SWOFTY_PARTICLE_LIFE_GUARD=%s)
+unresolved [vfx] particle lifetime guard off: needs Render_VfxJob_RunParallelForEach and g_Game_Vfx_FloatParams, which this build does not resolve
+armed [vfx] particle lifetime guard armed: a car value that is not a number is read as 0 by the particle effects, so their particles expire instead of filling the PARAMETER_STUDIO heap
+not_installed [vfx] particle lifetime guard did not install (see the [core] lines)
+
+[ffb_reset]
+off [ffb] reset guard off (SWOFTY_FFB_RESET_GUARD=%s)
+unresolved [ffb] reset guard off: needs Ne_InputDeviceDirectInput_ResetForceFeedback, site_Ne_InputDeviceDirectInput_ResetResult and site_Ne_InputDeviceDirectInput_ResetEnd, which this build does not resolve
+armed [ffb] reset guard armed: a wheel that stops answering the force feedback reset gets no effects until it answers again, instead of ending the game
+not_installed [ffb] reset guard did not install (see the [core] lines)
+
+[cutscene_car]
+off [cutscene] car guard off (SWOFTY_CUTSCENE_CAR_GUARD=%s)
+unresolved [cutscene] car guard off: needs site_Game_CutScene_SpawnDriverVehicle, site_Game_CutScene_PartOptions_VehicleRead and site_Game_CutScene_PartOptions_Return, which this build does not resolve
+armed [cutscene] car guard armed: a scene driver whose car is not loaded skips its part options instead of faulting
+not_installed [cutscene] car guard did not install (see the [core] lines)
+
+[cutscene_driver]
+off [cutscene] driver guard off (SWOFTY_CUTSCENE_DRIVER_GUARD=%s)
+unresolved [cutscene] driver guard off: needs Game_Entrants_FindDriverStatIdByEntrant, which this build does not resolve
+armed [cutscene] driver guard armed: a finishing scene that asks for a car with no driver record should get another car's driver instead of faulting
+not_installed [cutscene] driver guard did not install (see the [core] lines)
+
+[coop_list]
+off [era] co-op list guard off (SWOFTY_COOP_LIST_GUARD=%s)
+unresolved [era] co-op list guard off: needs site_Sess_GarageSlots_ListStandings and site_Sess_GarageSlots_ListAssignments, which this build does not resolve
+armed [era] co-op list guard armed: a session whose list of cars is not on this PC stops with a message instead of faulting in the garage step
+not_installed [era] co-op list guard did not install (see the [core] lines)
+
+[scene_head]
+off [career] scene head guard off (SWOFTY_SCENE_HEAD_GUARD=%s)
+unresolved [career] scene head guard off: needs site_Game_CareerEvent_ShowHeadWorld, site_Game_CareerEvent_HideHeadWorld and site_Game_CareerEvent_OnEventKeyReturn, which this build does not resolve
+armed [career] scene head guard armed: a career scene that shows or hides the driver's head without a world skips that step instead of faulting
+not_installed [career] scene head guard did not install (see the [core] lines)
+
+[lobby_tab]
+off [lobby] tab guard off (SWOFTY_LOBBY_TAB_GUARD=%s)
+unresolved [lobby] tab guard off: needs site_Game_FrontendLobbyTab_ReleaseData and site_Game_FrontendLobbyTab_ReleaseMode, which this build does not resolve
+armed [lobby] tab guard armed: a lobby tab that closes before it has its data skips releasing it instead of faulting
+not_installed [lobby] tab guard did not install (see the [core] lines)
+
+[saved_race]
+off [replay] saved race log off (SWOFTY_SAVED_RACE_LOG=%s)
+unresolved [replay] saved race log off: needs Car_State_Read_Snapshot, Game_MidSessionSave_GetReplayBuffers and Game_MidSessionSave_Validate, which this build does not resolve
+armed [replay] saved race log armed: a mid-race save and the race restored from it are logged with each car's parts, the restored one with each car's place in it
+not_installed [replay] saved race log did not install (see the [core] lines)
+
+[save_pool]
+off [saves] temp pool guard off (SWOFTY_SAVE_POOL_FIT=%s)
+unresolved [saves] temp pool guard off: needs Ne_MemoryHeap_GetLargestFreeBlock, site_Game_SavePool_Ready, site_Game_LoadPool_ReadyA and site_Game_LoadPool_ReadyB, which this build does not resolve
+armed [saves] temp pool guard armed: when Windows is short of memory a save takes a smaller temp pool that fits
+not_installed [saves] temp pool guard did not install (see the [core] lines)
+
+[hook spare_heap]
+off [render] spare heap guard off (SWOFTY_GRAPHICS_HEAP_SPARE=%s)
+failed [render] spare heap guard: the hook failed: %s
+armed [render] spare heap guard armed: a spare block of graphics memory that Windows refuses is left out instead of freezing or ending the game
+
+[hook acclim_mode]
+off [acclim] track acclimatisation mode guard off (SWOFTY_ACCLIM_GUARD=%s)
+failed [acclim] track acclimatisation mode guard: the hook failed: %s
+armed [acclim] track acclimatisation mode guard armed: a programme loaded before any game mode is read without one instead of faulting
+
+[hook audio_zones]
+off [session] track audio guard off (SWOFTY_AUDIO_ZONE_GUARD=%s)
+failed [session] track audio guard: the hook failed: %s
+armed [session] track audio guard armed: a track line without zone entries is skipped instead of dividing by zero
+
+[pit_stint]
+off [session] pit strategy guard off (SWOFTY_PIT_STRATEGY_GUARD=%s)
+unresolved [session] pit strategy guard off: needs site_Hud_PitEditorVm_StintTyreIndex and site_Hud_PitEditorVm_StintUnchanged, which this build does not resolve
+armed [session] pit strategy guard armed: a strategy stint row without a tyre compound or tyre list is left unchanged instead of faulting
+not_installed [session] pit strategy guard did not install (see the [core] lines)

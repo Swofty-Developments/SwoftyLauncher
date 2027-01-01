@@ -1,4 +1,7 @@
-use crate::ui::scale::{Hit, px};
+use std::time::Instant;
+
+use crate::ui::motion::{Enter, Motion};
+use crate::ui::scale::{Hit, font_px, line_px, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::spinner::Spinner;
@@ -6,10 +9,14 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use swofty_core::game::GameId;
+use swofty_core::games::f1_manager_24::multiplayer as manager;
+use swofty_core::online::multiplayer::client;
 use swofty_core::online::multiplayer::types::SessionState;
 use swofty_i18n::{tr, trf};
 
-use super::model::{StepCard, room_status};
+use super::career::is_career;
+use super::model::{OwnFix, StepCard, newer_line, room_status};
 use super::tracker::{Act, Banner, Focus, Here, Mark, Node, Note, Tracker};
 use crate::shell::Shell;
 use crate::ui::side_scroll;
@@ -36,7 +43,28 @@ impl Shell {
             held: m.game.held.is_some(),
             taken: m.game.ask_seq,
             entered: m.game.entered,
+            saved_copy: m.game.saved_copy() || client::saved_copy(),
+            own_fix: OwnFix::of(self.updates.knows_newer_launcher(), m.newer_module),
+            loading_silent: self.game.loading_silent,
+            not_responding: self.game.session.as_ref().is_some_and(|s| s.not_responding()),
         }
+    }
+
+    /// Asks at once whether the server has newer room software for the game shown.
+    pub(super) fn ask_room_software(&self) {
+        let Some(token) = self.room_token() else {
+            return;
+        };
+        match self.games.active {
+            GameId::F1Manager24 => manager::NEWER.ask_now(&token),
+            _ => client::NEWER.ask_now(&token),
+        }
+    }
+
+    /// Says before a room is opened or joined that a restart gets newer room software. A room says it itself.
+    pub(super) fn room_software_line(&self) -> Option<&'static str> {
+        let here = self.room_here();
+        newer_line(here.own_fix, here.running).filter(|_| !self.rooms.occupied())
     }
 
     /// The room strip's line under the room's name: what the room page's detail area says, else the session's
@@ -109,13 +137,17 @@ impl Shell {
     }
 
     fn step_detail(&self, focus: &Focus, state: &SessionState, p: Palette, cx: &mut Context<Self>) -> Div {
-        let line = |text: String| div().text_size(px(13.)).text_color(p.text_muted).child(text);
+        let line = |text: String| div().text_size(font_px(13.)).text_color(p.text_muted).child(text);
         let title_color = match focus.mark {
             Mark::Failed => p.error,
             Mark::Warning => p.warning,
             _ => p.text,
         };
-        let buttons: Vec<Button> = focus.acts.iter().map(|act| self.act_button(*act, cx)).collect();
+        let buttons: Vec<Button> = focus
+            .acts
+            .iter()
+            .map(|act| self.act_button(*act, state, cx))
+            .collect();
         let race = focus.race.then(|| self.race_button(state, cx)).flatten();
         v_flex()
             .gap(px(4.))
@@ -124,7 +156,7 @@ impl Shell {
             .border_color(p.border_variant)
             .child(
                 div()
-                    .text_size(px(11.))
+                    .text_size(font_px(11.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(p.text_placeholder)
                     .child(focus.caption.clone()),
@@ -140,7 +172,7 @@ impl Shell {
                             .gap(px(3.))
                             .children(focus.title.clone().map(|t| {
                                 div()
-                                    .text_size(px(15.))
+                                    .text_size(font_px(15.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(title_color)
                                     .child(t)
@@ -155,6 +187,31 @@ impl Shell {
             .when(!buttons.is_empty(), |d| {
                 d.child(h_flex().pt(px(8.)).gap(px(8.)).flex_wrap().children(buttons))
             })
+    }
+
+    /// The warning that the PC is short of memory, until the room's F1 25 runs; with Start anyway while the start
+    /// waits for it.
+    pub(super) fn memory_note(
+        &self,
+        state: &SessionState,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let here = self.room_here();
+        if here.running || here.leaving || state.phase.is_over() {
+            return None;
+        }
+        let left = self.rooms.game.memory.seconds_left(Instant::now());
+        let note = super::room_memory::note(self.room_memory_line()?, left);
+        Some(self.step_note(&note, p, cx).when(left.is_some(), |d| {
+            d.child(
+                Button::new("mp-start-anyway")
+                    .outline()
+                    .tap_sm()
+                    .label(tr("Start anyway"))
+                    .on_click(cx.listener(|this, _, window, cx| this.room_start_anyway(window, cx))),
+            )
+        }))
     }
 
     fn step_note(&self, note: &Note, p: Palette, cx: &mut Context<Self>) -> Div {
@@ -180,15 +237,16 @@ impl Shell {
                     .gap(px(3.))
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(font_px(13.))
                             .text_color(p.text)
                             .child(note.text.clone()),
                     )
-                    .children(
-                        note.lines
-                            .iter()
-                            .map(|l| div().text_size(px(13.)).text_color(p.text_muted).child(l.clone())),
-                    )
+                    .children(note.lines.iter().map(|l| {
+                        div()
+                            .text_size(font_px(13.))
+                            .text_color(p.text_muted)
+                            .child(l.clone())
+                    }))
                     .children(note.fixes.iter().map(|fix| bullet(fix, p))),
             )
             .when(note.retry, |d| {
@@ -203,7 +261,7 @@ impl Shell {
             })
     }
 
-    fn act_button(&self, act: Act, cx: &mut Context<Self>) -> Button {
+    fn act_button(&self, act: Act, state: &SessionState, cx: &mut Context<Self>) -> Button {
         match act {
             Act::RestartGame => Button::new("mp-restart-game")
                 .primary()
@@ -220,6 +278,17 @@ impl Shell {
                 .icon(IconName::RefreshCw)
                 .label(tr("Retry"))
                 .on_click(cx.listener(|this, _, _, cx| this.room_retry(cx))),
+            Act::SendLogs => {
+                let description = startup_report(state.host, is_career(state));
+                Button::new("mp-problem-logs")
+                    .outline()
+                    .tap_sm()
+                    .icon(crate::dialogs::send_logs::icon())
+                    .label(crate::dialogs::send_logs::label())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_logs_with_description(description, window, cx);
+                    }))
+            }
             Act::Leave => Button::new("mp-problem-leave")
                 .outline()
                 .tap_sm()
@@ -270,7 +339,7 @@ fn banner_row(banner: &Banner, p: Palette) -> Div {
             div()
                 .flex_1()
                 .min_w_0()
-                .text_size(px(15.))
+                .text_size(font_px(15.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(text),
         )
@@ -280,14 +349,14 @@ fn bullet(fix: &str, p: Palette) -> Div {
     h_flex()
         .gap(px(6.))
         .items_start()
-        .text_size(px(13.))
+        .text_size(font_px(13.))
         .text_color(p.text_muted)
         .child(div().flex_shrink_0().child("\u{2022}"))
         .child(div().flex_1().min_w_0().child(fix.to_owned()))
 }
 
 /// One node: its mark between the line from the step before and the line to the step after, and its title under
-/// it in at most two lines. The tooltip gives the whole title and its state in words.
+/// it in at most three lines. The tooltip gives the whole title and its state in words.
 fn step_node(node: &Node, before: Option<Hsla>, after: Option<Hsla>, p: Palette) -> Stateful<Div> {
     let (icon, color) = match node.mark {
         _ if node.dimmed => (IconName::Circle, p.text_placeholder.opacity(0.6)),
@@ -340,7 +409,14 @@ fn step_node(node: &Node, before: Option<Hsla>, after: Option<Hsla>, p: Palette)
                                 d.child(Spinner::new().icon(icon).with_size(px(ICON)).color(color))
                             }
                             _ => d.child(Icon::new(icon).size(px(ICON)).text_color(color)),
-                        }),
+                        })
+                        .enter(
+                            SharedString::from(format!(
+                                "mp-step-mark-{}-{:?}-{}",
+                                node.id, node.mark, node.dimmed
+                            )),
+                            Enter::Fade,
+                        ),
                 )
                 .child(segment(after)),
         )
@@ -349,12 +425,41 @@ fn step_node(node: &Node, before: Option<Hsla>, after: Option<Hsla>, p: Palette)
                 .w_full()
                 .px(px(4.))
                 .text_center()
-                .text_size(px(12.))
-                .line_height(px(16.))
-                .line_clamp(2)
+                .text_size(font_px(12.))
+                .line_height(line_px(16.))
+                .line_clamp(3)
+                .text_ellipsis()
                 .text_color(title_color)
                 .when(node.current, |d| d.font_weight(FontWeight::SEMIBOLD))
                 .child(node.title.clone()),
         )
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+}
+
+fn startup_report(host: bool, career: bool) -> &'static str {
+    match (host, career) {
+        (true, true) => "Step 5 online checks failed while hosting a co-op career.",
+        (false, true) => "Step 5 online checks failed while joining a co-op career.",
+        (true, false) => "Step 5 online checks failed while hosting a multiplayer race.",
+        (false, false) => "Step 5 online checks failed while joining a multiplayer race.",
+    }
+}
+
+#[cfg(test)]
+mod startup_report_tests {
+    #[test]
+    fn the_editable_report_names_the_role_and_mode_and_can_be_sent_as_is() {
+        for host in [true, false] {
+            for career in [true, false] {
+                let text = super::startup_report(host, career);
+                assert!(swofty_core::diagnostics::send_logs::check_message(text).is_ok());
+                assert!(text.contains(if host { "hosting" } else { "joining" }));
+                assert!(text.contains(if career {
+                    "co-op career"
+                } else {
+                    "multiplayer race"
+                }));
+            }
+        }
+    }
 }

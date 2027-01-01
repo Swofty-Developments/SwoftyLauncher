@@ -1,7 +1,7 @@
 #[cfg(target_os = "linux")]
 use std::process::Command;
 
-use super::antivirus::{STUB, virus_code};
+use super::antivirus::{STUB, antivirus_text, virus_blocked, virus_code};
 use super::consent::consent_path;
 use super::exec::exec_mode_in;
 #[cfg(target_os = "linux")]
@@ -18,12 +18,20 @@ use crate::game_folder::baseline::{DepotHashes, sha256_file};
 use crate::{Error, Result, io_err, write_json};
 
 mod antivirus;
+mod as_installed;
 mod consent;
 mod exec;
 mod fetch;
 mod heal;
 mod journal;
 mod stub;
+
+#[cfg(windows)]
+fn make_read_only(path: &Path) {
+    let mut permissions = std::fs::metadata(path).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(path, permissions).unwrap();
+}
 
 fn temp(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("swofty-offline-{name}-{}", std::process::id()));

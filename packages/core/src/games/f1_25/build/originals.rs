@@ -1,9 +1,12 @@
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use swofty_formats::erp::MAGIC;
 use swofty_formats::gvdb::Gvdb;
 
 use super::GVDB;
+use crate::activation::ers;
 use crate::game_folder::baseline::{Baseline, Objects};
 use crate::install::Game;
 use crate::{Error, Result};
@@ -48,6 +51,51 @@ pub fn original(data: &Path, game: &Game, rel: &str) -> PathBuf {
     }
 }
 
+/// A car archive the build reads that does not start as an ERP archive does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BadCarArchive {
+    pub rel: String,
+    /// The damaged file is the launcher's backup of the game file, which the build reads in its place.
+    pub backup: bool,
+}
+
+/// The car archives that are not ERP archives, by the first bytes of the copy of each that a build reads.
+pub fn bad_car_archives(data: &Path, game: &Game) -> Vec<BadCarArchive> {
+    let mut rels = Vec::new();
+    for teams in [ers::TEAMS, ers::TEAMS_2025] {
+        archives_under(&game.dir, teams, &mut rels);
+    }
+    rels.sort();
+    rels.into_iter()
+        .filter_map(|rel| {
+            let read = original(data, game, &rel);
+            let mut head = Vec::with_capacity(MAGIC.len());
+            std::fs::File::open(&read)
+                .ok()?
+                .take(MAGIC.len() as u64)
+                .read_to_end(&mut head)
+                .ok()?;
+            let backup = read != game.dir.join(&rel);
+            (head != MAGIC).then_some(BadCarArchive { rel, backup })
+        })
+        .collect()
+}
+
+fn archives_under(game: &Path, rel: &str, out: &mut Vec<String>) {
+    let Ok(entries) = std::fs::read_dir(game.join(rel)) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let child = format!("{rel}/{name}");
+        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            archives_under(game, &child, out);
+        } else if crate::erp::is_archive_name(&name) {
+            out.push(child);
+        }
+    }
+}
+
 /// The highest stat id the stock game database gives each team, vehicle and driver table
 /// (`row_ids::stock_max_ids`). Empty when the database can't be read.
 pub fn stock_max_ids(data: &Path, game: &Game) -> BTreeMap<String, i64> {
@@ -59,7 +107,9 @@ pub fn stock_max_ids(data: &Path, game: &Game) -> BTreeMap<String, i64> {
 /// game file differs from it, else the newest original backed up for another game build. None when no journal
 /// may be open, F1 25 runs or no clean copy is on record.
 pub fn heal_stale(data: &Path, game: &Game, rel: &str) -> Result<Option<String>> {
-    if !crate::game_folder::journal::Journal::open(data)?.is_empty()
+    if !crate::install::Installer::new(data, game)
+        .own_journals()?
+        .is_empty()
         || crate::platform::process::game_running_in(&game.dir)
     {
         return Ok(None);
@@ -70,6 +120,12 @@ pub fn heal_stale(data: &Path, game: &Game, rel: &str) -> Result<Option<String>>
     let mut baseline = Baseline::load_or_new(data, &game.identity)?;
     let path = game.dir.join(rel);
     let now = crate::game_folder::baseline::sha256_opt(&path)?;
+    if let Some(now) = &now
+        && crate::game_folder::placed::Placed::load(data)?.wrote(rel, now)
+    {
+        eprintln!("heal: {rel} is left as it is: the launcher wrote the game folder's copy itself");
+        return Ok(None);
+    }
     let recorded = baseline.files.get(rel).map(|r| r.sha256.clone());
     let Some(stale) = recorded.clone().or_else(|| now.clone()) else {
         return Ok(None);
@@ -164,4 +220,64 @@ pub(super) fn check_originals(data: &Path, game: &Game) -> Result<()> {
     }
     crate::game_folder::setup::redo(data)?;
     Err(Error::Other(crate::game_folder::setup::backups_missing(&missing)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game_folder::baseline::{FileRecord, Identity, Source};
+
+    #[test]
+    fn a_wrong_car_archive_is_told_apart_from_a_wrong_backup_of_one() {
+        let root = std::env::temp_dir().join(format!("swofty-bad-cars-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let data = root.join("data");
+        let game = Game {
+            dir: root.join("game"),
+            user_reg: None,
+            identity: Identity {
+                build_id: "1".into(),
+                exe_sha256: "0".repeat(64),
+            },
+        };
+        let car = |team: &str| format!("{}/{team}/wep/{team}.erp", ers::TEAMS);
+        for (team, bytes) in [("good", "ERPKrest"), ("bad", "PK\x03\x04"), ("kept", "ERPKrest")] {
+            let path = game.dir.join(car(team));
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        }
+        let double = game.dir.join(car("good")).with_file_name("._good.erp");
+        std::fs::write(double, [0, 5, 0x16, 7]).unwrap();
+        let sha = "f".repeat(64);
+        let mut baseline = Baseline::new(&game.identity);
+        baseline.files.insert(
+            car("kept"),
+            FileRecord {
+                size: 4,
+                sha256: sha.clone(),
+                source: Source::FirstSight,
+            },
+        );
+        baseline.save(&data).unwrap();
+        let backup = Objects {
+            root: data.join("baseline/objects"),
+        }
+        .path(&sha);
+        std::fs::create_dir_all(backup.parent().unwrap()).unwrap();
+        std::fs::write(backup, "junk").unwrap();
+        assert_eq!(
+            bad_car_archives(&data, &game),
+            [
+                BadCarArchive {
+                    rel: car("bad"),
+                    backup: false
+                },
+                BadCarArchive {
+                    rel: car("kept"),
+                    backup: true
+                },
+            ]
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
 }

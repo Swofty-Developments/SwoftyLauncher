@@ -76,6 +76,22 @@ int main()
     expect(r.on_update(ds::STATE_ONLINE_FRONTEND, ds::LINK_STAY, false) == ds::LINK_STAY,
            "a room target lets home take the lobby link itself");
 
+    {
+        ds::Driver h;
+        h.arm(ds::room_target());
+        auto holds = [&](uint32_t link) {
+            ds::Phase before = h.phase;
+            return ds::held_by(before, ds::STATE_FTUE, link, h.on_update(ds::STATE_FTUE, link, false));
+        };
+        expect(holds(ds::LINK_STAY) == ds::Phase::off, "a first-run state still busy is not held by the start");
+        expect(holds(FTUE_DONE) == ds::Phase::profile, "one that is done is held for the profile");
+        expect(ds::held_by(h.phase, ds::STATE_INTRO, FTUE_DONE, ds::LINK_STAY) == ds::Phase::off, "no other state counts");
+        h.profile_loaded();
+        expect(holds(FTUE_DONE) == ds::Phase::setup, "then for the room's set-up");
+        h.setup_result(ds::Setup::done);
+        expect(holds(FTUE_DONE) == ds::Phase::off, "and then for nothing");
+    }
+
     expect(ds::link_needed(ds::Phase::profile, true, false, 0, 0, 60000, false) &&
                ds::link_needed(ds::Phase::setup, false, false, 0, 0, 60000, false) &&
                ds::link_needed(ds::Phase::leave, false, false, 0, 0, 60000, false),
@@ -116,6 +132,15 @@ int main()
            "the failure lists the held names without the empty slots");
     expect(ds::unknown_list_why(held, "x", 2).find("f1_2025 sw_f1_2011 and 1 more)") != std::string::npos,
            "a long list of names is cut");
+
+    expect(ds::test_race_length(7, 1) == 1 && ds::test_race_length(7, 2) == 11 && ds::test_race_length(7, 3) == 2 &&
+               ds::test_race_length(7, 5) == 3,
+           "a short test race of a full weekend gets the length of its laps");
+    expect(ds::test_race_length(7, 4) == 3 && ds::test_race_length(7, 8) == 3, "laps with no length of their own get 5 laps");
+    expect(ds::test_race_length(7, 9) == 7 && ds::test_race_length(7, 57) == 7, "a race long enough for the tyre rule keeps it");
+    expect(ds::test_race_length(3, 2) == 3 && ds::test_race_length(4, 2) == 4 && ds::test_race_length(12, 2) == 12,
+           "a length that was chosen stays");
+    expect(ds::test_race_length(7, 0) == 7, "no laps change nothing");
 
     std::printf("%s\n", failed ? "FAILED" : "all passed");
     return failed ? 1 : 0;

@@ -1,8 +1,6 @@
 //! The screens a menu build adds to ADDON SETTINGS beside its pages: the addons' options pages and career
 //! setup pages, the routes that open each screen, and the checks every screen passes.
 
-use std::path::PathBuf;
-
 use swofty_formats::pkg::Node;
 
 use super::node::{NodeExt, ObjExt, boolv, err, s, uidb_var};
@@ -12,7 +10,7 @@ use super::{
     ANCHOR, FLOW, MfdRow, PageRow, ROUTES, SETUP_BACK_ERP, SETUP_FLOW_ERP, catalog, check, patch,
     screen_flow, ui_file,
 };
-use super::{career_row, stock_rows};
+use super::{Input, career_row, stock_rows};
 use crate::addons::settings::SessionSettings;
 use crate::manifest::{CAREER_SETUP_BACK, CAREER_SETUP_MY_TEAM_ENTRY, CAREER_SETUP_MY_TEAM_MESSAGE};
 use crate::{Error, Result};
@@ -74,7 +72,7 @@ pub(super) fn options_pages(
 /// Builds the home and rows screens of each addon's career setup page and adds them to `built`. Returns
 /// the routes each setup needs, found in the game's flows, and the line the build logs for each.
 pub(super) fn career_setups(
-    input: &dyn Fn(&str) -> PathBuf,
+    input: Input,
     src: &Sources,
     flow: &[Entry],
     built: &mut Screens,
@@ -142,7 +140,7 @@ pub(super) struct Resume {
 /// when the list is off: the stock Career menu then stays as it is.
 pub(super) fn resume_screen(
     settings: &SessionSettings,
-    input: &dyn Fn(&str) -> PathBuf,
+    input: Input,
     src: &Sources,
     built: &mut Screens,
 ) -> Result<Option<Resume>> {
@@ -297,6 +295,8 @@ pub(super) fn screen_problems(built: &Screens) -> Result<Vec<String>> {
 pub(super) struct Targets {
     pub(super) homes: Vec<HomePage>,
     pub(super) pages: Vec<(String, String, String)>,
+    pub(super) session_homes: Vec<HomePage>,
+    pub(super) session_pages: Vec<(String, String, String)>,
     pub(super) setup_ids: Vec<String>,
 }
 
@@ -334,8 +334,30 @@ impl Targets {
         Self {
             homes,
             pages,
+            session_homes: Vec::new(),
+            session_pages: Vec::new(),
             setup_ids,
         }
+    }
+
+    pub(super) fn add_session(&mut self, session: &[Entry]) {
+        self.session_homes = pages::session_home_plan(session.len());
+        self.session_pages = session
+            .iter()
+            .enumerate()
+            .map(|(i, e)| {
+                let home = self
+                    .session_homes
+                    .iter()
+                    .find(|h| h.tiles.contains(&i))
+                    .expect("session entry has a page");
+                (
+                    format!("open_{}_{}", e.kind.key(), e.index),
+                    e.screen.clone(),
+                    home.screen.clone(),
+                )
+            })
+            .collect();
     }
 
     /// Every route group name, in the order the route check reads them.
@@ -344,6 +366,11 @@ impl Targets {
         groups.push("fe_home.mod_menu");
         groups.extend(self.pages.iter().map(|(_, s, _)| s.as_str()));
         groups.extend(self.setup_ids.iter().map(String::as_str));
+        if !self.session_homes.is_empty() {
+            groups.push("pause.swofty_session_menu");
+            groups.extend(self.session_homes.iter().map(|h| h.screen.as_str()));
+            groups.extend(self.session_pages.iter().map(|(_, s, _)| s.as_str()));
+        }
         groups
     }
 }

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <mutex>
+#include <cstring>
 #include <string>
 
 namespace runtime::replay_grid {
@@ -64,6 +65,38 @@ inline int grown_class(const HolderClass *t, int n, int from, uint64_t state)
 }
 
 inline int grown_class(int from, uint64_t state) { return grown_class(CLASSES, CLASS_COUNT, from, state); }
+
+struct Moved {
+    HolderClass from{}, to{};
+    uintptr_t was = 0, now = 0;
+};
+
+inline uint64_t &frame_slot(uint8_t *frame, uint32_t off) { return *reinterpret_cast<uint64_t *>(frame + off); }
+
+inline uint64_t capacity_of(uint64_t raw) { return raw & 0xffffffffull; }
+
+// Moves a holder of class `m.from` at `m.was` into the zeroed block `m.now` of class `m.to`: its header and both buffers, the
+// registry slot, and what the recorder or the reader keeps of it in its frame (both keep it in the same slots).
+inline void move_holder(uint8_t *frame, uint64_t &registry_slot, const Moved &m, uintptr_t image)
+{
+    auto *src = reinterpret_cast<const uint8_t *>(m.was);
+    auto *fresh = reinterpret_cast<uint8_t *>(m.now);
+    memset(fresh, 0, HEADER + 2 * size_t(m.to.buf));
+    memcpy(fresh, src, HEADER);
+    frame_slot(fresh, 0) = image + m.to.vtable_rva;
+    memcpy(fresh + HEADER, src + HEADER, m.from.buf);
+    memcpy(fresh + HEADER + m.to.buf, src + HEADER + m.from.buf, m.from.buf);
+    registry_slot = m.now;
+    frame_slot(frame, HOLDER) = m.now;
+    for (uint32_t off : HEADER_SLOTS)
+        if (frame_slot(frame, off) >= m.was && frame_slot(frame, off) < m.was + HEADER)
+            frame_slot(frame, off) += m.now - m.was;
+    frame_slot(frame, CUR_SLOT) = m.now + HEADER;
+    frame_slot(frame, PREV_SLOT) = m.now + HEADER + m.to.buf;
+    for (uint32_t off : CAP_SLOTS)
+        if (capacity_of(frame_slot(frame, off)) == m.from.cap)
+            frame_slot(frame, off) = m.to.cap;
+}
 
 inline bool skips_read(uint32_t stored_size, bool recorded_as_nothing) { return stored_size == 0 && recorded_as_nothing; }
 
@@ -180,8 +213,6 @@ private:
 
 inline std::atomic<int64_t> session_vehicles{-1};
 
-inline uint64_t capacity_of(uint64_t raw) { return raw & 0xffffffffull; }
-
 inline bool guards(int64_t cars) { return cars < 0 || cars > STOCK_GRID_MAX; }
 
 inline bool outgrew(uint64_t pos, uint64_t base, uint64_t capacity)
@@ -246,6 +277,53 @@ inline std::string room_line(int64_t cars, const std::string &recordable, uint64
              "for (track or session data larger than the game sized it for), %s",
              count, name.c_str(), static_cast<unsigned long long>(state), static_cast<unsigned long long>(room), outcome);
     return buf;
+}
+
+// VehicleResetToGarageComponent's replay state: a u64 record count, then 11 bytes per car (two floats and three flags).
+// The game's reader writes record i into item i of the component's pointer array without looking at the array's size.
+constexpr uintptr_t RESET_ITEMS_BEGIN = 0x28, RESET_ITEMS_END = 0x30, RESET_STREAM_CURSOR = 8;
+constexpr uint64_t RESET_COUNT_BYTES = 8, RESET_RECORD_BYTES = 4 + 4 + 1 + 1 + 1;
+
+inline uint64_t reset_items(uintptr_t begin, uintptr_t end) { return begin && end >= begin ? (end - begin) / 8 : 0; }
+
+// A count past the cap is a damaged file: it is left to the game's read, so the cursor is never moved by it.
+constexpr uint64_t RESET_MAX_RECORDS = 64;
+
+inline bool reset_overruns(uint64_t records, uint64_t items) { return records > items && records <= RESET_MAX_RECORDS; }
+
+inline bool reset_damaged(uint64_t records, uint64_t items) { return records > items && records > RESET_MAX_RECORDS; }
+
+inline uintptr_t reset_cursor_after(uintptr_t cursor, uint64_t records)
+{
+    return cursor + uintptr_t(RESET_COUNT_BYTES + records * RESET_RECORD_BYTES);
+}
+
+struct ResetSeen {
+    uintptr_t component = 0;
+    uint64_t records = 0, items = 0;
+
+    bool fresh(uintptr_t at, uint64_t r, uint64_t i)
+    {
+        if (component == at && records == r && items == i)
+            return false;
+        component = at, records = r, items = i;
+        return true;
+    }
+};
+
+inline std::string reset_damaged_line(uint64_t records, uint64_t items)
+{
+    return "[replay] reset-to-garage state: a count of " + std::to_string(records) +
+           " car records (this session's component has " + std::to_string(items) + " item(s)) is past " +
+           std::to_string(RESET_MAX_RECORDS) + ", a damaged replay; the game reads it as it is";
+}
+
+inline std::string reset_line(uint64_t records, uint64_t items)
+{
+    return "[replay] reset-to-garage state: the replay holds " + std::to_string(records) +
+           " car record(s), this session's component has " + std::to_string(items) +
+           " item(s); the records are read past and not applied, so the garage reset timers and flags of the cars are "
+           "not restored from the replay";
 }
 
 }

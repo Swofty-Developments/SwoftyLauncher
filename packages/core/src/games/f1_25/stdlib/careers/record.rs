@@ -9,7 +9,7 @@ use serde_json::Value;
 use super::index_file::{data_path, read};
 use super::play::in_save_of;
 use super::rows::{settle_rows, stock_max_for};
-use super::{CAR_WHY, Career, CareerAddon, is_guess, same_or_patch};
+use super::{CAR_WHY, Career, CareerAddon, LOOK_WHY, is_guess, only_calendar};
 use crate::manifest::AddonManifest;
 
 /// The save slot's vehicle id of a My Team career is this flag and the id of its custom vehicle.
@@ -78,7 +78,10 @@ pub(super) fn prove(
     installed: &BTreeMap<String, AddonManifest>,
 ) -> bool {
     match c.addons.iter_mut().find(|a| a.id == addon) {
-        Some(a) if is_guess(a) => {
+        Some(a) if is_guess(a) || (only_calendar(a) && why != LOOK_WHY) => {
+            if only_calendar(a) {
+                a.calendar = a.why.take();
+            }
             a.why = Some(why.to_owned());
             true
         }
@@ -89,47 +92,67 @@ pub(super) fn prove(
                 version: installed.get(addon).map(|m| m.version.to_string()),
                 need: None,
                 why: Some(why.to_owned()),
+                look: false,
+                calendar: None,
             });
             true
         }
     }
 }
 
-/// Whether the game saved the career in the session that last listed its slot: the slot's date
-/// (`last_played`, in seconds) is at or after the start of that session (`listed_session`, the core's
-/// start in milliseconds).
-fn saved_in_session(c: &Career) -> bool {
-    let listed = c.extra.get("listed_session").and_then(|v| {
-        v.as_str()
-            .and_then(|s| s.parse::<i64>().ok())
-            .or_else(|| v.as_i64())
-    });
-    let played = c.extra.get("last_played").and_then(Value::as_i64);
-    matches!((listed, played), (Some(l), Some(p)) if p.saturating_mul(1000) >= l)
-}
-
-/// Records the installed version of each addon a career of `in_save` needs when the game saved the career
-/// in the session ([`saved_in_session`]) with that addon on in load order `on` at a patch update of the
-/// version recorded ([`same_or_patch`]). Another major or minor version, an older one and an addon that was
-/// off keep the version recorded. Returns whether any career changed.
-pub fn refresh_versions(
+/// Gives the calendar needs the core listed, which carry no version, the version installed now.
+pub(super) fn version_calendar_needs(
     list: &mut [Career],
-    in_save: &dyn Fn(&Career) -> bool,
-    on: &[String],
     installed: &BTreeMap<String, AddonManifest>,
 ) -> bool {
     let mut changed = false;
+    for a in list.iter_mut().flat_map(|c| &mut c.addons) {
+        if a.version.is_none()
+            && only_calendar(a)
+            && let Some(m) = installed.get(&a.id)
+        {
+            a.version = Some(m.version.to_string());
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// What a session ran with: when its install was made (unix milliseconds) and the addons it was built
+/// with, each at the version then installed.
+pub struct Built<'a> {
+    pub since_ms: Option<i64>,
+    pub addons: &'a BTreeMap<String, String>,
+}
+
+/// Whether the game loaded the career and saved it since `since_ms`: the core stamps `last_saved`
+/// (milliseconds) only on the career that is loaded as a save is written, and the slot's own date
+/// (`last_played`, seconds) moves only when the slot is written, as it is by a mid-session save.
+fn loaded_and_saved(c: &Career, since_ms: i64) -> bool {
+    let number = |key: &str| c.extra.get(key).and_then(Value::as_i64);
+    number("last_saved").is_some_and(|at| at >= since_ms)
+        && number("last_played").is_some_and(|at| at.saturating_mul(1000) >= since_ms)
+}
+
+/// Records, on each addon a career of `in_save` needs, the version the session was built with, when the
+/// game loaded and saved the career in it ([`loaded_and_saved`]). An addon the build did not hold keeps the
+/// version recorded, as does every addon of a career that wasn't saved and of an online career, which has no
+/// save slot. Needs are neither added nor removed. Returns whether any career changed.
+pub fn refresh_versions(list: &mut [Career], in_save: &dyn Fn(&Career) -> bool, built: &Built<'_>) -> bool {
+    let Some(since) = built.since_ms else {
+        return false;
+    };
+    let mut changed = false;
     for c in list.iter_mut().filter(|c| !c.is_gone() && c.in_slots()) {
-        if !in_save(c) || !saved_in_session(c) {
+        if !in_save(c) || !loaded_and_saved(c, since) {
             continue;
         }
-        for a in c.addons.iter_mut().filter(|a| !is_guess(a) && on.contains(&a.id)) {
-            let (Some(was), Some(m)) = (a.version.as_deref(), installed.get(&a.id)) else {
+        for a in c.addons.iter_mut().filter(|a| !is_guess(a)) {
+            let Some(now) = built.addons.get(&a.id) else {
                 continue;
             };
-            let now = m.version.to_string();
-            if was != now && same_or_patch(was, &m.version) {
-                a.version = Some(now);
+            if a.version.as_ref().is_some_and(|was| was != now) {
+                a.version = Some(now.clone());
                 changed = true;
             }
         }
@@ -140,11 +163,12 @@ pub fn refresh_versions(
 /// After a session of `profile`: records in the data folder's career index the addons that own the
 /// team, car or driver row of each career ([`settle_rows`], with the stock maximum ids `stock_max`
 /// gives), the addons whose My Team cars the session's loader.log names as lost ([`record_cars`]) and
-/// the patch updates the careers the game saved were saved with ([`refresh_versions`]).
+/// the versions `built` that the careers the game saved were saved with ([`refresh_versions`]).
 pub fn record_session(
     data: &Path,
     profile: &str,
     loader_log: &str,
+    built: &Built<'_>,
     stock_max: impl FnOnce() -> BTreeMap<String, i64>,
 ) -> crate::Result<()> {
     let mut list = read(&data_path(data));
@@ -181,9 +205,8 @@ pub fn record_session(
             &installed,
         );
     }
-    if let Some(on) = on.as_deref() {
-        changed |= refresh_versions(&mut list, &in_save, on, &installed);
-    }
+    changed |= refresh_versions(&mut list, &in_save, built);
+    changed |= version_calendar_needs(&mut list, &installed);
     if changed {
         crate::write_json_shared(
             &data_path(data),

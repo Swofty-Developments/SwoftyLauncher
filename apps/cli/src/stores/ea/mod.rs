@@ -20,7 +20,8 @@ use swofty_core::store::Store;
 
 use self::setup::{desktop_opener, handoff, handoff_failed};
 use self::stub::{
-    NoGame, antivirus, check_stub, no_game, refused_after_link, removed_after_link, restage, stub_block,
+    NoGame, STARTING, VANISH_GRACE, WAITING_STAGES, antivirus, check_stub, no_game, refused_after_link,
+    removed_after_link, restage, start_refused_after_link, stub_block, vanished_after_link,
 };
 use crate::console::output::say;
 use crate::signals::{StopPhase, ending, session_stop};
@@ -28,6 +29,7 @@ use crate::stores::steam::StageFile;
 pub use setup::{
     StoreStart, check_elevation, check_recorded, dll_setting, refused_program, stages_offline, store_start,
 };
+pub(crate) use stub::check_as_installed;
 pub use stub::note_stub_blocked;
 pub(crate) use update::{CLOSED, Updated};
 
@@ -41,6 +43,13 @@ const SERVER_STOP_TIMEOUT: Duration = Duration::from_secs(30);
 const PRESS_PLAY_TIMEOUT: Duration = Duration::from_secs(600);
 
 const HANDOFF_LOG: &str = "ea_handoff.log";
+
+/// Whether the session holding the lock is waiting for F1 25 to start through
+/// the EA app, going by the stage it shows.
+pub(crate) fn waiting_for_game(store: &Store) -> bool {
+    std::fs::read_to_string(store.root.join(steam_client::STAGE_FILE))
+        .is_ok_and(|stage| WAITING_STAGES.contains(&stage.trim()))
+}
 
 /// A game started since `before` that is not another copy's than `game`'s.
 fn new_copy(game: &Path, before: &[u32]) -> Option<u32> {
@@ -127,7 +136,7 @@ pub fn start(store: &Store, game: &Path, args: &[String], session: &Path, before
     let h = handoff(store).ok_or_else(|| anyhow!("{}", ea_app::no_handoff()))?;
     check_stub(store, game)?;
     let stage = StageFile(store.root.join(steam_client::STAGE_FILE));
-    stage.set("Starting F1 25 through the EA app…");
+    stage.set(STARTING);
     say("ea app", &format!("asking the EA app to launch F1 25: {url}"));
     say_elevation();
     let mut tracker = Tracker::new(Instant::now(), &ea_diag::running_watched());
@@ -145,9 +154,13 @@ pub fn start(store: &Store, game: &Path, args: &[String], session: &Path, before
     std::os::unix::process::CommandExt::process_group(&mut c, 0);
     let mut removed = removed_after_link(store, game);
     let mut elevation = refused_after_link(store, game);
+    let mut vanished = vanished_after_link(store, game, VANISH_GRACE);
+    let mut unstarted = start_refused_after_link(store, game);
     let mut stop = || -> Result<()> {
         removed()?;
-        elevation()
+        vanished()?;
+        elevation()?;
+        unstarted()
     };
     let installed = update::Installed::read(game);
     let mut handoff = match c.spawn() {
@@ -231,16 +244,22 @@ pub fn launch_installed(store: &Store, g: &Game, vr: bool, opted_out: bool) -> R
     if let Some(running) = game_processes().first() {
         bail!("F1 25 is already running (pid {}); close it first", running.pid);
     }
+    let out = |l: &str| say("info", l);
     {
-        let out = |l: &str| say("info", l);
         let lock = crate::session_lock::lock(store, &out)?;
         crate::session_lock::stale(store, &lock, g, Scope::All, &out)?;
+        check_as_installed(store, &g.dir)?;
     }
     check_elevation(store, &g.dir, false)?;
     crate::stores::client::ensure_client(store, Source::EaApp, &g.dir, opted_out)?;
     let args: Vec<String> = if vr { vec!["-vr".into()] } else { Vec::new() };
     let url = ea_app::install_url(&g.dir, &args).map_err(|e| anyhow!(e))?;
     let h = handoff(store).ok_or_else(|| anyhow!("{}", ea_app::no_handoff()))?;
+    {
+        let _lock = crate::session_lock::lock(store, &out)?;
+        let how = check_as_installed(store, &g.dir)?;
+        out(&format!("the EA app starts F1 25 {how}"));
+    }
     say("ea app", &format!("asking the EA app to launch F1 25: {url}"));
     say_elevation();
     let mut tracker = Tracker::new(Instant::now(), &ea_diag::running_watched());
@@ -368,4 +387,4 @@ pub fn wait(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

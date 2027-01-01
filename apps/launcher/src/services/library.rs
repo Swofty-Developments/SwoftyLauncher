@@ -111,7 +111,7 @@ impl Source {
             Self::Builtin
         } else if package || tool == Some(swofty_core::dbedit::package::ORIGIN_TOOL) {
             Self::DbEditor
-        } else if tool == Some(swofty_core::updates::managed::ID) {
+        } else if !swofty_core::catalog::source::takes_updates(store, m) {
             Self::Importer
         } else {
             Self::Installed
@@ -201,17 +201,7 @@ fn addon_icon(store: &Store, registry: &Registry, m: &AddonManifest) -> Option<A
     let (bytes, format) = match registry.get(&m.id).and_then(|e| e.addon.icon()) {
         Some(bytes) if bytes.starts_with(b"\x89PNG") => (bytes.to_vec(), ImageFormat::Png),
         Some(bytes) => (bytes.to_vec(), ImageFormat::Svg),
-        None => {
-            let path = store.addons_dir().join(&m.id).join(m.icon.as_ref()?);
-            let format = match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
-                "svg" => ImageFormat::Svg,
-                "png" => ImageFormat::Png,
-                "jpg" | "jpeg" => ImageFormat::Jpeg,
-                "webp" => ImageFormat::Webp,
-                _ => return None,
-            };
-            (std::fs::read(path).ok()?, format)
-        }
+        None => return icon_file(&store.addons_dir().join(&m.id).join(m.icon.as_ref()?)),
     };
     Some(match format {
         ImageFormat::Svg => AddonIcon::Glyph(bytes.into()),
@@ -252,17 +242,82 @@ fn tracks_page(sections: &[SectionItem]) -> Option<usize> {
         .position(|s| s.spec.id == TRACKS_SECTION && !s.is_importer_tracks())
 }
 
+/// The Swofty Core of a game that keeps its addons in its own store, listed as F1 25 lists its own: built in and
+/// always on, off only in vanilla.
+fn built_in(manifest: AddonManifest, vanilla: bool) -> AddonItem {
+    AddonItem {
+        manifest,
+        enabled: !vanilla,
+        locked: true,
+        icon: None,
+        track: false,
+        package: false,
+        source: Source::Builtin,
+        left_out: Vec::new(),
+    }
+}
+
 fn place(folders: &Folders, a: &AddonItem) -> Option<Key> {
     folders.place(&a.manifest.id, a.source == Source::Builtin, a.category())
+}
+
+/// The built-in addons the profile doesn't list, the profile's addons in load order, then the installed ones it
+/// doesn't list, grouped into `folders`, with folders of the player's own that hold none last; and whether the
+/// profile's order changed to keep a modpack together.
+fn arrange(profile: &mut Profile, addons: &[AddonItem], folders: &Folders) -> (Vec<Entry>, bool) {
+    let places: HashMap<&str, Option<Key>> = addons
+        .iter()
+        .map(|a| (a.manifest.id.as_str(), place(folders, a)))
+        .collect();
+    let place_of = |id: &str| {
+        places
+            .get(id)
+            .cloned()
+            .unwrap_or_else(|| folders.place(id, false, None))
+    };
+    let unsaved_order = swofty_core::profile::folders::arrange_packs(profile, place_of, &folders.packs);
+    let listed: std::collections::HashSet<&str> = profile.addons.iter().map(|a| a.id.as_str()).collect();
+    let (builtin, unlisted): (Vec<&AddonItem>, Vec<&AddonItem>) = addons
+        .iter()
+        .filter(|a| !listed.contains(a.manifest.id.as_str()))
+        .partition(|a| a.source == Source::Builtin);
+    let order = builtin
+        .into_iter()
+        .map(|a| a.manifest.id.clone())
+        .chain(profile.addons.iter().map(|a| a.id.clone()))
+        .chain(unlisted.into_iter().map(|a| a.manifest.id.clone()));
+    let mut entries = swofty_core::profile::folders::group_packs(order, place_of, &folders.packs);
+    for f in &folders.folders {
+        let key = Key::Own(f.id.clone());
+        if !entries.iter().any(|e| e.folder() == Some(&key)) {
+            entries.push(Entry::Folder(key, Vec::new()));
+        }
+    }
+    (entries, unsaved_order)
+}
+
+/// The icon in the file at `path`: an SVG, PNG, JPEG or WebP.
+fn icon_file(path: &std::path::Path) -> Option<AddonIcon> {
+    let format = match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "svg" => ImageFormat::Svg,
+        "png" => ImageFormat::Png,
+        "jpg" | "jpeg" => ImageFormat::Jpeg,
+        "webp" => ImageFormat::Webp,
+        _ => return None,
+    };
+    let bytes: Vec<u8> = std::fs::read(path).ok()?;
+    Some(match format {
+        ImageFormat::Svg => AddonIcon::Glyph(bytes.into()),
+        _ => AddonIcon::Image(Arc::new(Image::from_bytes(format, bytes))),
+    })
 }
 
 fn listed(addons: &[AddonItem], tracks_page: Option<usize>) -> impl Iterator<Item = &AddonItem> {
     addons.iter().filter(move |m| !(m.track && tracks_page.is_some()))
 }
 
-fn section_icon(store: &Store, addon: &str, section: &str) -> Option<AddonIcon> {
-    let path = store
-        .addons_dir()
+fn section_icon(addons_dir: &std::path::Path, addon: &str, section: &str) -> Option<AddonIcon> {
+    let path = addons_dir
         .join(addon)
         .join("sections")
         .join(format!("{section}.svg"));
@@ -271,7 +326,6 @@ fn section_icon(store: &Store, addon: &str, section: &str) -> Option<AddonIcon> 
 
 pub struct ProfileItem {
     pub name: String,
-    pub addons: Vec<String>,
 }
 
 impl ProfileItem {
@@ -283,6 +337,8 @@ impl ProfileItem {
 pub struct Library {
     pub profile: Profile,
     pub rebuild: Vec<String>,
+    /// Whether the last build was of other addons than the profile has on now, or of older files of them.
+    pub addons_changed: bool,
     pub addons: Vec<AddonItem>,
     pub profiles: Vec<ProfileItem>,
     pub sections: Vec<SectionItem>,
@@ -302,11 +358,26 @@ pub struct Library {
     unsaved_order: bool,
 }
 
-pub(crate) fn left_out_limit_line() -> String {
-    swofty_i18n::trf!(
-        "Left out: the game holds {room} tracks",
-        room = swofty_core::tracks::TRACK_LIST_ROOM
-    )
+pub(crate) fn left_out_limit_line(room: usize) -> String {
+    swofty_i18n::trf!("Left out: the game holds {room} tracks", room = room)
+}
+
+fn addons_changed(store: &Store, profile: &Profile, left_out: impl Fn(&str) -> bool) -> bool {
+    if profile.is_vanilla() {
+        return false;
+    }
+    let Some(last) = swofty_core::profile::conflicts::last(store, &profile.name) else {
+        return true;
+    };
+    let newer = |id: &str| {
+        std::fs::metadata(store.addon_dir(id))
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .is_some_and(|t| t.as_secs_f64() > last.built_at)
+    };
+    let built: Vec<&str> = profile.enabled().filter(|id| !left_out(id)).collect();
+    built != last.order || built.iter().copied().any(newer)
 }
 
 impl Library {
@@ -329,7 +400,7 @@ impl Library {
         });
         let manifests = registry.manifests();
         let enabled: std::collections::HashSet<String> = profile.enabled().map(str::to_owned).collect();
-        let over_limit = swofty_core::tracks::recorded_track_limit(&store.root, &profile.name);
+        let (over_limit, room) = swofty_core::tracks::recorded_track_limit(&store.root, &profile.name);
         let mut addons: Vec<AddonItem> = manifests
             .values()
             .map(|m| {
@@ -351,7 +422,7 @@ impl Library {
                                 .map(|u| format!("{}.", crate::ui::format::capitalised(&u.text())))
                                 .collect();
                             if enabled.contains(&m.id) && over_limit.contains(&m.id) {
-                                lines.push(left_out_limit_line());
+                                lines.push(left_out_limit_line(room));
                             }
                             lines
                         }
@@ -366,48 +437,13 @@ impl Library {
         });
         let folders = store.folders();
         let mut profile = profile;
-        let places: HashMap<&str, Option<Key>> = addons
-            .iter()
-            .map(|a| (a.manifest.id.as_str(), place(&folders, a)))
-            .collect();
-        let place_of = |id: &str| {
-            places
-                .get(id)
-                .cloned()
-                .unwrap_or_else(|| folders.place(id, false, None))
-        };
-        let unsaved_order =
-            swofty_core::profile::folders::arrange_packs(&mut profile, place_of, &folders.packs);
-        let listed: std::collections::HashSet<&str> = profile.addons.iter().map(|a| a.id.as_str()).collect();
-        let order = profile.addons.iter().map(|a| a.id.clone()).chain(
-            addons
-                .iter()
-                .filter(|a| !listed.contains(a.manifest.id.as_str()))
-                .map(|a| a.manifest.id.clone()),
-        );
-        let mut entries = swofty_core::profile::folders::group_packs(order, place_of, &folders.packs);
-        for f in &folders.folders {
-            let key = Key::Own(f.id.clone());
-            if !entries.iter().any(|e| e.folder() == Some(&key)) {
-                entries.push(Entry::Folder(key, Vec::new()));
-            }
-        }
+        let (entries, unsaved_order) = arrange(&mut profile, &addons, &folders);
         let profiles = store
             .profile_names()
             .unwrap_or_default()
             .into_iter()
             .filter(|name| !swofty_core::online::multiplayer::matching::is_room_profile(name))
-            .map(|name| {
-                let p = store.profile(&name).unwrap_or_else(|_| Profile::new(&name));
-                ProfileItem {
-                    addons: p
-                        .enabled()
-                        .filter_map(|id| manifests.get(id))
-                        .map(|m| m.name.clone())
-                        .collect(),
-                    name,
-                }
-            })
+            .map(|name| ProfileItem { name })
             .collect();
         let sections: Vec<SectionItem> = registry
             .iter()
@@ -415,26 +451,119 @@ impl Library {
             .flat_map(|e| {
                 e.addon.sections().into_iter().map(|spec| SectionItem {
                     addon: e.id().to_owned(),
-                    icon: section_icon(store, e.id(), &spec.id),
+                    icon: section_icon(&store.addons_dir(), e.id(), &spec.id),
                     spec,
                 })
             })
             .collect();
         let tracks_page = tracks_page(&sections);
+        let broken = store.unreadable_addons();
         Self {
             tracks_page,
             rebuild: profile.rebuild_pending(&manifests),
+            addons_changed: addons_changed(store, &profile, |id| {
+                !manifests.contains_key(id) && broken.iter().any(|u| u.id == id)
+            }),
             profile,
             addons,
             profiles,
             sections,
             registry,
             error,
-            broken: store.unreadable_addons(),
+            broken,
             folders,
             entries,
             loaded: Instant::now(),
             unsaved_order,
+        }
+    }
+
+    /// The addons of a game that keeps them in its own store, with its Swofty Core (`core`) first as a built-in
+    /// addon, its active profile, its profiles and its folders, and for a game with launcher addons its registry and
+    /// their sections.
+    pub fn of_side(
+        shelf: &dyn swofty_core::games::Addons,
+        root: &std::path::Path,
+        listing: &swofty_core::games::Listing,
+        core: Option<AddonManifest>,
+    ) -> Self {
+        let mut error = None;
+        let active = shelf.active_profile(root);
+        let mut profile = shelf.profile(root, &active).unwrap_or_else(|e| {
+            error = Some(e.to_string());
+            Profile::vanilla()
+        });
+        let enabled: std::collections::HashSet<&str> = profile.enabled().collect();
+        let vanilla = profile.is_vanilla();
+        let addons: Vec<AddonItem> = core
+            .map(|manifest| built_in(manifest, vanilla))
+            .into_iter()
+            .chain(listing.addons.iter().map(|a| AddonItem {
+                manifest: a.manifest.clone(),
+                enabled: enabled.contains(a.manifest.id.as_str()),
+                locked: false,
+                icon: a.icon.as_deref().and_then(icon_file),
+                track: false,
+                package: false,
+                source: Source::Installed,
+                left_out: Vec::new(),
+            }))
+            .collect();
+        let profiles = shelf
+            .profile_names(root)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|name| ProfileItem { name })
+            .collect();
+        let registry = match shelf.home(root).map(|home| home.registry()) {
+            Some(Ok(registry)) => registry,
+            Some(Err(e)) => {
+                error = Some(e.to_string());
+                Registry::default()
+            }
+            None => Registry::default(),
+        };
+        let addons_dir = shelf.addons_dir(root);
+        let sections: Vec<SectionItem> = registry
+            .iter()
+            .filter(|e| !e.declared && enabled.contains(e.id()))
+            .flat_map(|e| {
+                e.addon.sections().into_iter().map(|spec| SectionItem {
+                    addon: e.id().to_owned(),
+                    icon: section_icon(&addons_dir, e.id(), &spec.id),
+                    spec,
+                })
+            })
+            .collect();
+        let folders = shelf.folders(root);
+        let (entries, _) = arrange(&mut profile, &addons, &folders);
+        let broken = listing
+            .unreadable
+            .iter()
+            .map(|u| Unreadable {
+                id: u.id.clone(),
+                name: u.id.clone(),
+                version: None,
+                dir: shelf.addons_dir(root).join(&u.id),
+                reason: u.reason.clone(),
+                newer: false,
+            })
+            .collect();
+        Self {
+            tracks_page: tracks_page(&sections),
+            rebuild: Vec::new(),
+            addons_changed: false,
+            profile,
+            addons,
+            profiles,
+            sections,
+            registry,
+            error,
+            broken,
+            folders,
+            entries,
+            loaded: Instant::now(),
+            unsaved_order: false,
         }
     }
 
@@ -444,6 +573,7 @@ impl Library {
         Self {
             tracks_page: None,
             rebuild: Vec::new(),
+            addons_changed: false,
             profile: Profile::new(game),
             addons,
             profiles: Vec::new(),
@@ -499,7 +629,11 @@ mod tests {
     use swofty_core::store::Store;
     use swofty_core::view::{Icon, SectionSpec};
 
-    use super::{AddonIcon, AddonItem, Changes, SectionItem, Source, listed, section_icon, tracks_page};
+    use super::{
+        AddonIcon, AddonItem, Changes, SectionItem, Source, arrange, built_in, listed, section_icon,
+        tracks_page,
+    };
+    use swofty_core::profile::folders::{Entry, Folders, Key};
 
     fn addon(id: &str, track: bool) -> AddonItem {
         let manifest = AddonManifest::parse(&format!(
@@ -518,6 +652,34 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_side_games_core_is_built_in_first_and_always_on_but_in_vanilla() {
+        let core = addon(swofty_core::addons::builtin::CORE_ID, false).manifest;
+        let item = built_in(core.clone(), false);
+        assert_eq!(item.source, Source::Builtin);
+        assert!(item.enabled && item.locked);
+        assert!(!built_in(core.clone(), true).enabled);
+        let mut profile = Profile::new("f1_manager_24");
+        profile.set_enabled("a.one", true).unwrap();
+        let addons = [
+            addon("a.one", false),
+            addon("a.two", false),
+            built_in(core, false),
+        ];
+        let (entries, _) = arrange(&mut profile, &addons, &Folders::default());
+        assert_eq!(
+            entries,
+            [
+                Entry::Folder(
+                    Key::BuiltIn,
+                    vec![swofty_core::addons::builtin::CORE_ID.to_owned()]
+                ),
+                Entry::Addon("a.one".into()),
+                Entry::Addon("a.two".into()),
+            ]
+        );
+    }
+
     fn section(addon: &str, id: &str) -> SectionItem {
         SectionItem {
             addon: addon.into(),
@@ -528,6 +690,35 @@ mod tests {
             },
             icon: None,
         }
+    }
+
+    #[test]
+    fn an_f1_manager_library_lists_the_sections_of_the_addons_on() {
+        swofty_core::games::f1_manager_24::native::switch_api_on_for_test();
+        let root = std::env::temp_dir().join(format!("swofty-launcher-f1m-sections-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let shelf = swofty_core::games::def(swofty_core::game::GameId::F1Manager24)
+            .addons
+            .unwrap();
+        let dir = shelf.addons_dir(&root).join("t.tool");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(swofty_core::manifest::MANIFEST_FILE),
+            r#"{"id":"t.tool","name":"Tool","version":"1.0.0","compat":{"game":"f1_manager_24"},
+              "launcher":{"program":{"linux":"tool","windows":"tool.exe"},
+                "sections":[{"id":"items","title":"Items","icon":"map"}]}}"#,
+        )
+        .unwrap();
+        let read = || super::Library::of_side(shelf, &root, &shelf.list(&root), None);
+        assert!(read().sections.is_empty());
+        shelf.set_enabled(&root, "t.tool", true).unwrap();
+        let ids: Vec<String> = read()
+            .sections
+            .iter()
+            .map(|s| format!("{}/{}", s.addon, s.spec.id))
+            .collect();
+        assert_eq!(ids, ["t.tool/items"]);
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]
@@ -568,10 +759,10 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("mods.svg"), "<svg/>").unwrap();
         assert!(matches!(
-            section_icon(&store, "t.mods", "mods"),
+            section_icon(&store.addons_dir(), "t.mods", "mods"),
             Some(AddonIcon::Glyph(d)) if &*d == b"<svg/>"
         ));
-        assert!(section_icon(&store, "t.mods", "tracks").is_none());
+        assert!(section_icon(&store.addons_dir(), "t.mods", "tracks").is_none());
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -624,6 +815,43 @@ mod tests {
             .database,
             2
         );
+        std::fs::remove_dir_all(&root).ok();
+    }
+    #[test]
+    fn an_enabled_addon_that_is_not_installed_does_not_keep_asking_for_a_rebuild() {
+        let root = std::env::temp_dir().join(format!("swofty-library-rebuild-{}", std::process::id()));
+        let store = Store::new(&root);
+        let mut profile = Profile::new("t");
+        profile.set_enabled("t.gone", true).unwrap();
+        assert!(super::addons_changed(&store, &profile, |_| false));
+        let path = swofty_core::profile::conflicts::path(&store, "t");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let order: Vec<&str> = profile.enabled().collect();
+        let report = serde_json::json!({"profile": "t", "built_at": 1e12, "pairs": [], "order": order});
+        std::fs::write(&path, report.to_string()).unwrap();
+        assert!(!super::addons_changed(&store, &profile, |_| false));
+        profile.set_enabled("t.gone", false).unwrap();
+        assert!(super::addons_changed(&store, &profile, |_| false));
+        std::fs::remove_dir_all(&root).ok();
+    }
+    #[test]
+    fn an_addon_the_build_could_not_read_does_not_keep_asking_for_a_rebuild() {
+        let root = std::env::temp_dir().join(format!("swofty-library-unreadable-{}", std::process::id()));
+        let store = Store::new(&root);
+        let dir = store.addon_dir("t.bad");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("swofty.json"), "{").unwrap();
+        assert!(store.unreadable_addons().iter().any(|u| u.id == "t.bad"));
+        let mut profile = store.profile(&store.active_profile()).unwrap();
+        let order: Vec<String> = profile.enabled().map(str::to_owned).collect();
+        profile.set_enabled("t.bad", true).unwrap();
+        store.save_profile(&profile).unwrap();
+        let path = swofty_core::profile::conflicts::path(&store, &profile.name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let report =
+            serde_json::json!({"profile": profile.name, "built_at": 1e12, "pairs": [], "order": order});
+        std::fs::write(&path, report.to_string()).unwrap();
+        assert!(!super::Library::read(&store).addons_changed);
         std::fs::remove_dir_all(&root).ok();
     }
 }

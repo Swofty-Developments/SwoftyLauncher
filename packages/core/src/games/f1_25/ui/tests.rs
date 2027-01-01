@@ -625,6 +625,17 @@ fn swoftymod_declares_the_season_picker_toggle_on() {
     assert_eq!(o.default, serde_json::Value::Bool(true));
 }
 
+#[test]
+fn swoftymod_leaves_career_gp_year_off_by_default() {
+    let core = crate::addons::builtin::core_manifest();
+    let option = core
+        .options
+        .iter()
+        .find(|o| o.id == "career_gp_year")
+        .expect("declared");
+    assert_eq!(option.default, serde_json::Value::Bool(false));
+}
+
 fn setup_settings() -> SessionSettings {
     let addon = "t.progressive";
     let years: Vec<String> = (2016..=2026).map(|y| y.to_string()).collect();
@@ -1096,6 +1107,8 @@ fn resume_rows() -> Vec<crate::stdlib::careers::ResumeRow> {
         race: Some(4),
         played: Some(1_795_093_120),
         addons: Vec::new(),
+        sponsors: Vec::new(),
+        sponsors_only: false,
     };
     vec![
         row(0, "driver", "Nigel Mansell", "ready", "Ready"),
@@ -1108,6 +1121,239 @@ fn resume_rows() -> Vec<crate::stdlib::careers::ResumeRow> {
             "Mismatched version of F1 1990",
         ),
     ]
+}
+
+#[test]
+fn addon_sections_use_stock_headers_and_keep_focus_on_the_settings() -> crate::Result<()> {
+    let Some(game) = std::env::var_os("F1_25_DIR").map(PathBuf::from) else {
+        return Ok(());
+    };
+    let options = game.join(ui_file("flow_options.erp"));
+    let frontend = game.join(ui_file("flow_frontend.erp"));
+    let src = Sources::parse(
+        &read_frag(&options, CONTAINER, 1)?,
+        &read_frag(&frontend, FE_CAREER, 0)?,
+        &read_frag(&frontend, FE_HOME, 0)?,
+        &read_frag(&options, CONTAINER, 0)?,
+    )?;
+    let stock = check::ArchiveUi::read("flow_options.erp", &options)?;
+    let mut edited = stock.clone();
+    let mut settings = setup_settings();
+    let opts = &mut settings.addons[0].options;
+    opts[0].section = Some("Display".into());
+    opts[0].in_session = true;
+    opts[1].section = Some("Hidden".into());
+    opts[2].section = Some("Career".into());
+    opts[3].section = Some("Career".into());
+    let flow = pages::entries(&settings.addons, &[], &[]);
+    let session = pages::session_entries(&flow);
+    for (entries, homes, career) in [
+        (&flow, pages::home_plan(1), true),
+        (&session, pages::session_home_plan(1), false),
+    ] {
+        let screens = pages::build_with_homes(&src, &TILES, entries, &homes)?;
+        let name = &entries[0].screen;
+        let (_, bytes) = screens.order.into_iter().find(|(id, _)| id == name).unwrap();
+        let scr = node::first_screen_of(&bytes)?;
+        let header = scr.child("section_row_0")?;
+        assert_eq!(header.type_code(), "UIGP");
+        assert!(header.slot(node::EVENTS)?.is_empty());
+        let label = header.child("label")?.props()?.at("text")?.o()?;
+        assert_eq!(label.str_at("value")?, "Display");
+        assert!(!kids_named(&scr, "section_row_1"));
+        assert_eq!(kids_named(&scr, "section_row_2"), career);
+        let opened = scr
+            .child("Action")?
+            .slot(node::EVENTS)?
+            .iter()
+            .filter_map(Node::as_obj)
+            .find(|e| e.str_at("eventName").ok() == Some("opened_screen"))
+            .unwrap();
+        let focus = opened.at("signals")?.a()?.last().unwrap().o()?;
+        assert_eq!(focus.str_at("to_pin_name")?, "focus");
+        assert_eq!(focus.str_at("to_object_name")?, format!("{name}.row_0"));
+        edited.resources.insert(
+            format!("eaid://ui_package/screens/{name}.ui"),
+            ("UIDF".to_owned(), vec![bytes]),
+        );
+    }
+    let report = check::archives(&[edited], &[stock], catalog::stock(), catalog::engine())?;
+    assert!(report.hard.is_empty(), "{:?}", report.hard);
+    Ok(())
+}
+
+#[test]
+fn visible_when_uses_stock_rows_and_the_same_option_ids_on_both_pages() -> crate::Result<()> {
+    let Some(game) = std::env::var_os("F1_25_DIR").map(PathBuf::from) else {
+        return Ok(());
+    };
+    let options = game.join(ui_file("flow_options.erp"));
+    let frontend = game.join(ui_file("flow_frontend.erp"));
+    let src = Sources::parse(
+        &read_frag(&options, CONTAINER, 1)?,
+        &read_frag(&frontend, FE_CAREER, 0)?,
+        &read_frag(&frontend, FE_HOME, 0)?,
+        &read_frag(&options, CONTAINER, 0)?,
+    )?;
+    let stock = check::ArchiveUi::read("flow_options.erp", &options)?;
+    let mut edited = stock.clone();
+    let mut settings = setup_settings();
+    let opts = &mut settings.addons[0].options;
+    opts[2].in_session = true;
+    opts[2].section = Some("Advanced".into());
+    opts[2].visible_when = vec![swofty_addon::option::VisibilityTest {
+        source: 0,
+        state: 0,
+        negate: false,
+    }];
+    opts[3].section = Some("Advanced".into());
+    pages::link_option_pages(&mut settings.addons, &[]);
+    let plan = serde_json::to_value(&settings.addons[0].option_pages).unwrap();
+    assert_eq!(plan["home"][1]["option"], 2);
+    assert_eq!(plan["pause"], serde_json::json!([{"option":2,"heading":true}]));
+    let flow = pages::entries(&settings.addons, &[], &[]);
+    let (_, setup) = pages::build_setup_page(&src, &flow[0], flow[0].setup.unwrap())?;
+    assert!(!kids_named(&node::first_screen_of(&setup)?, "row_focus"));
+    let session = pages::session_entries(&flow);
+    for (entries, homes, index) in [
+        (&flow, pages::home_plan(1), 1),
+        (&session, pages::session_home_plan(1), 0),
+    ] {
+        let screens = pages::build_with_homes(&src, &TILES, entries, &homes)?;
+        let problems = check::screens(&screens.order, &screens.view_models)?;
+        assert!(problems.is_empty(), "{problems:?}");
+        let name = &entries[0].screen;
+        let (_, bytes) = screens.order.into_iter().find(|(id, _)| id == name).unwrap();
+        let scr = node::first_screen_of(&bytes)?;
+        let header = scr.child("section_row_2")?;
+        assert!(header.slot(node::EVENTS)?.is_empty());
+        assert_eq!(
+            header.props()?.at("visible")?.o()?.str_at("dbentry")?,
+            format!("heading{index}")
+        );
+        let row = scr.child("row_2")?;
+        for key in ["visible", "enabled"] {
+            assert_eq!(
+                row.props()?.at(key)?.o()?.str_at("dbentry")?,
+                format!("row{index}")
+            );
+        }
+        assert_eq!(scr.child("row_focus")?.type_code(), "MVCD");
+        assert_eq!(scr.child("settings_refresh")?.type_code(), "TIME");
+        assert!(scr.props()?.get("allowVMBinding").is_some());
+        assert!(scr.child("row_focus")?.props()?.get("allowVMBinding").is_none());
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.contains("swofty_settings_poll"));
+        assert!(text.contains(&format!("swofty_row_down:{index}")));
+        assert!(text.contains("swofty_next:t.progressive:rnd_mode"));
+        assert!(text.contains("o2.text"));
+        edited.resources.insert(
+            format!("eaid://ui_package/screens/{name}.ui"),
+            ("UIDF".to_owned(), vec![bytes]),
+        );
+    }
+    let report = check::archives(&[edited], &[stock], catalog::stock(), catalog::engine())?;
+    assert!(report.hard.is_empty(), "{:?}", report.hard);
+    Ok(())
+}
+
+#[test]
+fn graph_rows_keep_native_adjustment_and_report_focus_on_both_pages() -> crate::Result<()> {
+    let mut settings = setup_settings();
+    let o = &mut settings.addons[0].options[2];
+    o.graph =
+        Some(serde_json::from_value(serde_json::json!({"id":"pedal","label":"Throttle","x":"ms"})).unwrap());
+    o.in_session = true;
+    check_addon_pages(&mut settings, |_, scr, bytes| {
+        let text = String::from_utf8_lossy(bytes);
+        assert!(text.contains("swofty_row_focus:"));
+        assert!(text.contains("swofty_next:t.progressive:rnd_mode"));
+        assert!(kids_named(scr, "description"));
+        assert!(!kids_named(scr.child("tooltips")?, "select"));
+        Ok(())
+    })
+}
+
+#[test]
+fn action_buttons_use_select_in_both_menus_without_a_value_command() -> crate::Result<()> {
+    let mut settings = setup_settings();
+    // Keep a pause page to inspect when this action is restricted to the main menu.
+    settings.addons[0].options[0].in_session = true;
+    let o = &mut settings.addons[0].options[2];
+    o.kind = crate::manifest::OptionType::Action;
+    o.states.clear();
+    for in_session in [true, false] {
+        settings.addons[0].options[2].in_session = in_session;
+        check_addon_pages(&mut settings, |pause, scr, bytes| {
+            let text = String::from_utf8_lossy(bytes);
+            assert_eq!(text.contains("swofty_action:2"), !pause || in_session);
+            assert!(!text.contains("swofty_next:t.progressive:rnd_mode"));
+            if !pause || in_session {
+                assert!(text.contains("o2.text"));
+                assert!(kids_named(scr.child("tooltips")?, "select"));
+            }
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+#[test]
+fn keybind_buttons_select_the_manifest_index_in_both_menus() -> crate::Result<()> {
+    let mut settings = setup_settings();
+    let o = &mut settings.addons[0].options[2];
+    o.kind = crate::manifest::OptionType::Keybind;
+    o.in_session = true;
+    check_addon_pages(&mut settings, |_, scr, bytes| {
+        let text = String::from_utf8_lossy(bytes);
+        assert!(text.contains("swofty_bind:2"));
+        assert!(text.contains("swofty_bind_next:2"));
+        assert!(text.contains("o2.text"));
+        assert!(!text.contains("swofty_next:t.progressive:rnd_mode"));
+        assert!(kids_named(scr.child("tooltips")?, "select"));
+        Ok(())
+    })
+}
+
+fn check_addon_pages(
+    settings: &mut SessionSettings,
+    check: impl Fn(bool, &Node, &[u8]) -> crate::Result<()>,
+) -> crate::Result<()> {
+    let Some(game) = std::env::var_os("F1_25_DIR").map(PathBuf::from) else {
+        return Ok(());
+    };
+    let options = game.join(ui_file("flow_options.erp"));
+    let frontend = game.join(ui_file("flow_frontend.erp"));
+    let src = Sources::parse(
+        &read_frag(&options, CONTAINER, 1)?,
+        &read_frag(&frontend, FE_CAREER, 0)?,
+        &read_frag(&frontend, FE_HOME, 0)?,
+        &read_frag(&options, CONTAINER, 0)?,
+    )?;
+    let stock = check::ArchiveUi::read("flow_options.erp", &options)?;
+    let mut edited = stock.clone();
+    pages::link_option_pages(&mut settings.addons, &[]);
+    let flow = pages::entries(&settings.addons, &[], &[]);
+    let session = pages::session_entries(&flow);
+    for (entries, homes, pause) in [
+        (&flow, pages::home_plan(1), false),
+        (&session, pages::session_home_plan(1), true),
+    ] {
+        let screens = pages::build_with_homes(&src, &TILES, entries, &homes)?;
+        let problems = check::screens(&screens.order, &screens.view_models)?;
+        assert!(problems.is_empty(), "{problems:?}");
+        let name = &entries[0].screen;
+        let (_, bytes) = screens.order.into_iter().find(|(id, _)| id == name).unwrap();
+        let scr = node::first_screen_of(&bytes)?;
+        check(pause, &scr, &bytes)?;
+        edited.resources.insert(
+            format!("eaid://ui_package/screens/{name}.ui"),
+            ("UIDF".to_owned(), vec![bytes]),
+        );
+    }
+    let report = check::archives(&[edited], &[stock], catalog::stock(), catalog::engine())?;
+    assert!(report.hard.is_empty(), "{:?}", report.hard);
+    Ok(())
 }
 
 #[test]
@@ -1270,7 +1516,7 @@ fn kids_named(scr: &Node, name: &str) -> bool {
         .any(|c| c.is_node() && c.name() == name)
 }
 
-fn assert_resolved_references(data: &[u8], input: &dyn Fn(&str) -> PathBuf, built: &[PathBuf]) {
+fn assert_resolved_references(data: &[u8], input: Input, built: &[PathBuf]) {
     let mut have = BTreeSet::new();
     for path in built {
         let f = ErpFile::open(path).unwrap();
@@ -1659,7 +1905,6 @@ use swofty_formats::pkg::{Node, Pkg};
 use super::archives::*;
 use super::menu_rows::*;
 use super::picker_rows::*;
-use super::toggles::*;
 use super::*;
 use crate::addons::builtin::CORE_ID;
 const CACHED_SCREEN: &str = "eaid://ui_package/screens/a.ui";
@@ -2066,7 +2311,7 @@ fn id_of(n: &Node) -> Option<&str> {
     n.as_obj()?.get("Id")?.as_val()?.as_str()
 }
 
-fn stock_uir_groups(input: &dyn Fn(&str) -> PathBuf) -> Vec<(String, String, Node)> {
+fn stock_uir_groups(input: Input) -> Vec<(String, String, Node)> {
     let data = PathBuf::from(std::env::var_os("SWOFTY_STOCK_DATA").expect("set"));
     let baseline = std::fs::read_dir(data.join("baseline"))
         .unwrap()
@@ -2749,6 +2994,67 @@ fn the_grand_prix_track_select_takes_tabs_within_the_loader_rules() {
         let ui = read_frag(&dst, track_select_gp::UI, track_select_gp::FRAGMENT).unwrap();
         assert!(track_select_gp::has_tabs(&ui).unwrap(), "{rel}");
         let mut doc = Pkg::parse(&ui).unwrap();
+        assert!(
+            share_setup::has_row(&ui).unwrap(),
+            "{rel}: the Share Car Setup row"
+        );
+        let teams = era::template_mut(doc.root.o_mut().unwrap(), share_setup::SCREEN).unwrap();
+        let kids: Vec<&str> = teams
+            .slot(node::CHILDREN)
+            .unwrap()
+            .iter()
+            .filter(|k| k.is_node())
+            .map(|k| k.name())
+            .collect();
+        let at = kids.iter().position(|k| *k == "banner").unwrap();
+        assert_eq!(
+            kids[at + 1..at + 3],
+            [share_setup::ROW, share_setup::KEY],
+            "{rel}: right after Equal Performance"
+        );
+        let row = node::canonical(teams.child(share_setup::ROW).unwrap());
+        for want in [
+            share_setup::SHOWN,
+            share_setup::TITLE,
+            share_setup::TEXT,
+            share_setup::TITLE_NO,
+            share_setup::TOOLTIP,
+            share_setup::SLOT,
+        ] {
+            assert!(row.contains(want), "{rel}: the row has {want}");
+        }
+        let key = node::canonical(teams.child(share_setup::KEY).unwrap());
+        for want in [share_setup::TOGGLE, share_setup::ACTION, share_setup::SHOWN] {
+            assert!(key.contains(want), "{rel}: the button has {want}");
+        }
+        assert!(
+            !key.contains("equal_performance_toggle"),
+            "{rel}: the button leaves Equal Performance alone"
+        );
+        let teams = node::canonical(teams);
+        for want in [
+            share_setup::REFRESH,
+            "equal_performance_toggle",
+            share_setup::SCENE.trim_end_matches(".idf"),
+        ] {
+            assert!(teams.contains(want), "{rel}: the team select has {want}");
+        }
+        let teams = Pkg::parse(&read_frag(&dst, share_setup::SCENE, 0).unwrap()).unwrap();
+        let stack = idf::expect(era::first_root(&teams).unwrap(), "panel_stacker").unwrap();
+        let panels: Vec<String> = idf::elements(stack).into_iter().map(|(p, _)| p).collect();
+        let slot = |name: &str| {
+            panels
+                .iter()
+                .position(|p| p == name || p.ends_with(&format!(".{name}")))
+        };
+        assert!(
+            slot("ecp_info").unwrap() < slot(share_setup::SLOT).unwrap(),
+            "{panels:?}"
+        );
+        assert!(
+            slot(share_setup::SLOT).unwrap() < slot("senna_info").unwrap(),
+            "{panels:?}"
+        );
         let tpl = era::template_mut(doc.root.o_mut().unwrap(), track_select_gp::TEMPLATE).unwrap();
         let text = node::canonical(tpl);
         for want in [
@@ -2911,4 +3217,201 @@ fn the_grand_prix_track_select_takes_tabs_within_the_loader_rules() {
         assert!(edit.is_none(), "{rel}: the tabs are added once");
     }
     std::fs::remove_dir_all(&out).ok();
+}
+
+fn rows(n: usize, distinct: bool) -> Pkg {
+    use swofty_formats::pkg::{Arr, Obj, Val};
+    let row = |i: usize| {
+        let v = if distinct { i as u32 } else { 7 };
+        Node::Obj(Obj::new(vec![(Val::str("type"), Node::Val(Val::u32(v)))]))
+    };
+    Pkg {
+        name: *b"rows",
+        root: Node::Obj(Obj::new(vec![(
+            Val::str("Rows"),
+            Node::Arr(Arr::new((0..n).map(row).collect())),
+        )])),
+        vca: Vec::new(),
+        layout: None,
+    }
+}
+
+#[test]
+fn a_menu_edit_that_unshares_a_ui_file_over_the_limit_writes_it_shared_again() {
+    let root = std::env::temp_dir().join(format!("swofty-ui-limit-shared-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let big = rows(400_000, false);
+    let shared = big.to_bytes_shared().unwrap();
+    assert!(big.to_bytes().unwrap().len() > crate::hud::walk::PKG_LIMIT);
+    let src = write(&root, "a.erp", vec![resource(mfd::TEMPLATES, "UIDF", &[&shared])]);
+    let dst = root.join("out/a.erp");
+    let patch: Patch = Box::new(|d: &[u8]| node::edit(d, |_| Ok(())));
+    write_archive(
+        &src,
+        &dst,
+        vec![(mfd::TEMPLATES, 0, patch)],
+        Vec::new(),
+        &ArchiveWriter::new(&Packer::default()),
+    )
+    .unwrap();
+    let out = read_frag(&dst, mfd::TEMPLATES, 0).unwrap();
+    assert!(out.len() <= crate::hud::walk::PKG_LIMIT, "{}", out.len());
+    assert_eq!(out, shared);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_menu_edit_that_leaves_a_ui_file_over_the_limit_even_shared_is_refused() {
+    let root = std::env::temp_dir().join(format!("swofty-ui-limit-refused-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let big = rows(400_000, true);
+    assert!(big.to_bytes_shared().unwrap().len() > crate::hud::walk::PKG_LIMIT);
+    let src = write(&root, "a.erp", vec![resource(mfd::TEMPLATES, "UIDF", &[&ui()])]);
+    let dst = root.join("out/a.erp");
+    let bytes = big.to_bytes().unwrap();
+    let patch: Patch = Box::new(move |_: &[u8]| Ok(bytes));
+    let e = write_archive(
+        &src,
+        &dst,
+        vec![(mfd::TEMPLATES, 0, patch)],
+        Vec::new(),
+        &ArchiveWriter::new(&Packer::default()),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(e.contains("health warning screen"), "{e}");
+    assert!(e.contains(mfd::TEMPLATES), "{e}");
+    assert!(!dst.exists());
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_menu_edit_under_the_limit_is_written_as_it_is() {
+    let root = std::env::temp_dir().join(format!("swofty-ui-limit-under-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let small = rows(1_000, false);
+    let src = write(&root, "a.erp", vec![resource(mfd::TEMPLATES, "UIDF", &[&ui()])]);
+    let dst = root.join("out/a.erp");
+    let bytes = small.to_bytes().unwrap();
+    let want = bytes.clone();
+    let patch: Patch = Box::new(move |_: &[u8]| Ok(bytes));
+    write_archive(
+        &src,
+        &dst,
+        vec![(mfd::TEMPLATES, 0, patch)],
+        Vec::new(),
+        &ArchiveWriter::new(&Packer::default()),
+    )
+    .unwrap();
+    assert_eq!(read_frag(&dst, mfd::TEMPLATES, 0).unwrap(), want);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// Every file under `dir`, by its path there.
+fn files_in(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+    let mut found = BTreeMap::new();
+    let mut left = vec![dir.to_path_buf()];
+    while let Some(at) = left.pop() {
+        for e in std::fs::read_dir(&at).unwrap().flatten() {
+            match e.file_type().unwrap().is_dir() {
+                true => left.push(e.path()),
+                false => {
+                    let rel = e.path().strip_prefix(dir).unwrap().to_string_lossy().into_owned();
+                    found.insert(rel, std::fs::read(e.path()).unwrap());
+                }
+            }
+        }
+    }
+    found
+}
+
+/// An archive another addon changed is read from the build's own folder and written there again, so a part that
+/// read it while another writes it, or read it before instead of after, would show here.
+#[test]
+#[ignore = "needs SWOFTY_STOCK_DATA, the launcher data folder that holds the game's baseline"]
+fn menus_built_over_their_own_files_come_out_the_same_on_one_thread_and_on_several() {
+    let stock = stock_input();
+    let mut settings = setup_settings();
+    let addon = &mut settings.addons[0];
+    for o in &mut addon.options {
+        o.hidden = false;
+        o.in_session = true;
+        o.binds = crate::manifest::Binds::Native;
+    }
+    addon.hub_tab = Some(crate::manifest::HubTab {
+        name: "progressive".into(),
+        title: "Progressive Settings".into(),
+        options: vec!["rnd_mode".into(), "team_moves".into()],
+        data_group: "f1_career_progressive".into(),
+    });
+    addon.mfd = Some(
+        serde_json::from_value(serde_json::json!({"title": "Progressive", "rows": ["show_hud"]})).unwrap(),
+    );
+    addon.pit_info = true;
+    settings.tile_images = vec!["home".into()];
+    let root = std::env::temp_dir().join(format!("swofty-menus-in-place-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let rels: BTreeSet<&str> = inputs().collect();
+    let unlisted = std::sync::Mutex::new(BTreeSet::new());
+    let made = |name: &str, threads: usize| {
+        let out = root.join(name);
+        for rel in &rels {
+            let at = out.join(ui_file(rel));
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::copy(stock(&ui_file(rel)), at).unwrap();
+        }
+        AT_ONCE.set(Some(threads));
+        let built = build(
+            &settings,
+            &|rel| match rels.iter().any(|own| ui_file(own) == rel) {
+                true => out.join(rel),
+                false => {
+                    unlisted.lock().unwrap().insert(rel.to_owned());
+                    stock(rel)
+                }
+            },
+            &|_, _| None,
+            &out,
+            true,
+            &ArchiveWriter::new(&Packer::default()),
+        );
+        AT_ONCE.set(None);
+        let built = built.unwrap();
+        let listed: Vec<String> = built.erps.into_keys().chain(built.screens.into_keys()).collect();
+        let files = files_in(&out);
+        std::fs::remove_dir_all(&out).ok();
+        (files, listed, built.strings, built.lines, built.warnings)
+    };
+    let one = made("one", 1);
+    for part in [
+        "pause menu",
+        "hub tab",
+        "ADDONS MFD page",
+        "pit graphics",
+        "tile images",
+        "era picker",
+    ] {
+        assert!(
+            one.3.iter().any(|l| l.contains(part)),
+            "no {part} in {:#?} {:#?}",
+            one.3,
+            one.4
+        );
+    }
+    for n in 0..4 {
+        let several = made(&format!("several{n}"), 4);
+        let changed: Vec<&String> = one
+            .0
+            .iter()
+            .filter(|(rel, data)| several.0.get(*rel) != Some(data))
+            .map(|(rel, _)| rel)
+            .collect();
+        assert!(changed.is_empty(), "{changed:?}");
+        assert_eq!(several.0.len(), one.0.len());
+        assert_eq!((several.1, several.2), (one.1.clone(), one.2.clone()));
+        assert_eq!((several.3, several.4), (one.3.clone(), one.4.clone()));
+    }
+    let unlisted = unlisted.into_inner().unwrap();
+    assert!(unlisted.is_empty(), "`inputs` lacks {unlisted:?}");
+    std::fs::remove_dir_all(&root).ok();
 }

@@ -1,6 +1,7 @@
 #include "core/guards/guard.hpp"
 #include "core/guards/lines.hpp"
 #include "core/guards/mid_hook.hpp"
+#include "core/guards/within.hpp"
 #include "core/runtime/loader/hook_install.hpp"
 
 #include <windows.h>
@@ -28,6 +29,13 @@ bool env_off(const char *name, char (&value)[16], bool (*off_value)(const char *
     if (!n || n >= sizeof value)
         return false;
     return off_value ? off_value(value) : switch_off(value);
+}
+
+bool env_on(const char *name)
+{
+    char value[16] = {};
+    DWORD n = GetEnvironmentVariableA(name, value, sizeof value);
+    return n && n < sizeof value && switch_on(value);
 }
 
 std::vector<runtime::CoreMixins> Guard::offer()
@@ -77,12 +85,38 @@ bool resolve(const std::vector<Keep> &keeps, const std::vector<const char *> &ne
     return found;
 }
 
+namespace {
+
+Extent extent_of(uintptr_t function)
+{
+    DWORD64 base = 0;
+    PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(DWORD64(function), &base, nullptr);
+    return f ? Extent{uintptr_t(base + f->BeginAddress), uintptr_t(base + f->EndAddress)} : Extent{};
+}
+
+const Within *misplaced(const std::vector<Within> &sites)
+{
+    for (const Within &w : sites) {
+        uintptr_t function = swofty::api->resolve(w.function);
+        if (!function || !within(swofty::api->resolve(w.site), function, extent_of(function)))
+            return &w;
+    }
+    return nullptr;
+}
+
+}
+
 SiteGuard::SiteGuard(CoreSetId id, SiteGuardSpec spec) : Guard(id), spec_(std::move(spec)) {}
 
 void SiteGuard::build(std::vector<runtime::CoreMixins> &out)
 {
     char value[16];
-    if (env_off(spec_.env, value)) {
+    if (spec_.off_by_default) {
+        if (!env_on(spec_.env)) {
+            swofty::log("%s", lines::off_by_default(spec_.name, spec_.env).c_str());
+            return;
+        }
+    } else if (env_off(spec_.env, value)) {
         swofty::log("%s", lines::off(spec_.name, spec_.env, value).c_str());
         return;
     }
@@ -94,8 +128,16 @@ void SiteGuard::build(std::vector<runtime::CoreMixins> &out)
         out.push_back(std::move(set));
     }
     for (const SitePart &part : spec_.parts) {
+        if (!part_on(part.on_env, part.on_env && env_on(part.on_env))) {
+            swofty::log("%s", lines::off_by_default(part.name, part.on_env).c_str());
+            continue;
+        }
         if (!resolve(part.keeps, part.needs)) {
             swofty::log("%s", lines::unresolved(part.name, part.needs).c_str());
+            continue;
+        }
+        if (const Within *w = misplaced(part.within)) {
+            swofty::log("%s", lines::outside(part.name, w->site, w->function).c_str());
             continue;
         }
         out.push_back({part.set, part.mixins});
@@ -142,7 +184,7 @@ void arm_next_hook_guard()
         }
 }
 
-void install_mid_hook(const MidHookSpec &spec)
+static void install_one_mid_hook(const MidHookSpec &spec)
 {
     char v[16] = {};
     if (env_off(spec.env, v, spec.off_value)) {
@@ -158,6 +200,13 @@ void install_mid_hook(const MidHookSpec &spec)
         return;
     }
     swofty::log("%s", lines::armed(spec.name, spec.armed).c_str());
+}
+
+void install_mid_hook(const MidHookSpec &spec)
+{
+    install_one_mid_hook(spec);
+    if (spec.also)
+        install_mid_hook(*spec.also);
 }
 
 }

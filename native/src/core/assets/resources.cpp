@@ -1,7 +1,9 @@
 #include "core/runtime/runtime.hpp"
 
+#include "core/apply/content/erp_file.hpp"
 #include "core/apply/content/overlay_copies.hpp"
 #include "core/assets/erp_zstd.hpp"
+#include "core/diagnostics/boot_route_logic.hpp"
 
 #include <safetyhook.hpp>
 #include <swofty/mixin.hpp>
@@ -83,6 +85,8 @@ bool overlay_ok, trace_on;
 HANDLE built_event;
 std::once_flag build_once, copies_once;
 std::atomic<bool> dropped{false};
+std::atomic<bool> registered{false}, boot_listed{false};
+std::atomic<size_t> boot_replaced{0};
 std::unordered_map<uint64_t, std::unique_ptr<Watch>> watches;
 std::vector<uint64_t> overlay_hashes;
 std::atomic<bool> watches_ready{false};
@@ -171,7 +175,9 @@ bool read_index(const std::wstring &path, std::string &idx, uint16_t &ver)
     return ok;
 }
 
-template <class F> bool each_entry(const std::string &idx, uint16_t ver, F fn)
+// Calls `fn` with each entry of an archive's index. With `data`, the size of the archive's data, an entry may state one byte
+// too many when its fragments lie inside that data; without it every length must be exact.
+template <class F> bool each_entry(const std::string &idx, uint16_t ver, F fn, uint64_t data = 0)
 {
     if (ver != 3 || idx.size() < 8)
         return false;
@@ -183,7 +189,7 @@ template <class F> bool each_entry(const std::string &idx, uint16_t ver, F fn)
         uint32_t esz = u32(idx, p);
         uint16_t nlen = uint16_t(uint8_t(idx[p + 4]) | uint8_t(idx[p + 5]) << 8);
         size_t q = p + 6;
-        if (p + 4 + esz > idx.size() || q + nlen + 21 > idx.size() || !nlen)
+        if (q + nlen + 21 > idx.size() || !nlen)
             return false;
         std::string_view uri(idx.data() + q, nlen - 1);
         q += nlen;
@@ -195,18 +201,22 @@ template <class F> bool each_entry(const std::string &idx, uint16_t ver, F fn)
         uint8_t nf = uint8_t(idx[q++]);
         if (q + size_t(nf) * 0x21 + 16 > idx.size())
             return false;
+        size_t stated = p + 4 + esz, end = q + size_t(nf) * 0x21 + 16;
+        bool exact = stated == end;
+        if (!exact && !(data && swofty_core::apply::content::erpfile::entry_end_fits(stated, end, idx.size() + data)))
+            return false;
         for (uint8_t j = 0; j < nf; j++, q += 0x21) {
+            uint64_t off = u64(idx, q + 4), packed = u64(idx, q + 25);
+            if (!exact && (packed > data || off > data - packed))
+                return false;
             StockFrag fr;
             memcpy(fr.fourcc, idx.data() + q, 4);
             fr.size = u64(idx, q + 12);
             fr.flags = u32(idx, q + 20);
             r.frags.push_back(fr);
         }
-        q += 16;
-        if (q != p + 4 + esz)
-            return false;
         fn(uri, r);
-        p = q;
+        p = end;
     }
     return true;
 }
@@ -675,11 +685,12 @@ void load_prebuilt()
         uint16_t ver = 0;
         uint64_t size = 0;
         std::vector<std::string> uris;
+        auto add = [&](std::string_view uri, const StockRes &) { uris.emplace_back(uri); };
         if (p.file.empty() || p.erps.empty())
             why = "it needs \"file\" and \"erps\"";
         else if (!runtime::file_size(file, &size) || !read_index(file, idx, ver))
             why = "the file is missing or not an ERP";
-        else if (!each_entry(idx, ver, [&](std::string_view uri, const StockRes &) { uris.emplace_back(uri); }))
+        else if (!each_entry(idx, ver, add, size - std::min<uint64_t>(size, 0x30 + idx.size())))
             why = "its index (version " + std::to_string(ver) + ") does not parse";
         else if (uris.empty())
             why = "it holds no resource";
@@ -707,6 +718,13 @@ void load_prebuilt()
         }
         overlay.replaced += replaced;
         overlay.added += uris.size() - replaced;
+        for (auto &t : p.erps)
+            if (runtime::lower(t) == runtime::boot_route::kGroupArchive) {
+                boot_listed = true;
+                for (auto &u : uris)
+                    boot_replaced += stock[t].count(u);
+                break;
+            }
         runtime::OverlayErp e;
         e.path = sw.substr(root.size()) + p.file;
         e.size = size;
@@ -802,6 +820,11 @@ void build_declared()
         }
         e.targets = targets;
         reused ? reused_count++ : written++;
+        if (std::find(targets.begin(), targets.end(), runtime::boot_route::kGroupArchive) != targets.end()) {
+            boot_listed = true;
+            for (auto *r : list)
+                boot_replaced += !r->added;
+        }
         keep.insert(e.path.substr(rel_dir.size()));
         std::string uris, tl;
         for (auto *r : list)
@@ -947,9 +970,23 @@ void overlay_dropped(const std::string &why)
                 why.c_str());
 }
 
+BootOverlay boot_overlay()
+{
+    if (!registered.load(std::memory_order_acquire) || dropped.load() || !boot_listed.load())
+        return {};
+    return {true, boot_replaced.load()};
+}
+
+bool overlay_archive(uint64_t hash)
+{
+    return registered.load(std::memory_order_acquire) &&
+           std::find(overlay_hashes.begin(), overlay_hashes.end(), hash) != overlay_hashes.end();
+}
+
 void overlay_registered(const std::vector<uint64_t> &erp_hashes, size_t groups)
 {
     overlay_hashes = erp_hashes;
+    registered.store(true, std::memory_order_release);
     if (trace_on)
         watches_ready.store(true, std::memory_order_release);
     swofty::log("[assets] resources: %zu overlay ERP(s) registered, prepended in %zu manifest group(s); first-reader trace %s",

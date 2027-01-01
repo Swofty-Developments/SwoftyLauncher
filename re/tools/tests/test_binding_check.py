@@ -5,6 +5,7 @@ TOOLS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, TOOLS)
 import binding_check as bc
 import binding_record as br
+import kb
 
 SAMPLE = 'session/site_Sess_StintTyreCheckPredictCall.json'
 
@@ -474,10 +475,24 @@ class Renames(Base):
         self.assertEqual(hints[self.NEW], {'match': '0x2'})
 
     def test_rename_refuses_an_unknown_or_taken_name(self):
+        # Read from the table, so renaming a function never breaks this test.
+        taken = kb.read_tsv('functions')[0][0]['name']
         for old, new in (('site_Sess_NoSuchThing', self.NEW), (self.OLD, self.OLD), (self.OLD, 'not a name'),
-                         (self.OLD, 'Vm_MyTeamSetupCard_BindSponsorNodes')):
+                         (self.OLD, taken)):
             with self.assertRaises(SystemExit, msg=(old, new)):
                 self.rename(old, new)
+        self.assertTrue(os.path.exists(os.path.join(self.root, SAMPLE)))
+
+    def test_rename_changes_nothing_when_the_verify_table_has_an_unreadable_row(self):
+        table = os.path.join(self.db, 'verify.tsv')
+        with open(table, 'w') as f:
+            f.write('\t'.join(kb.TABLES['verify'][0]) + '\nbroken\n')
+        with open(table, 'rb') as f:
+            original = f.read()
+        with mock.patch.object(kb, 'DB', self.db), self.assertRaisesRegex(SystemExit, 'columns'):
+            self.rename(self.OLD, self.NEW)
+        with open(table, 'rb') as f:
+            self.assertEqual(f.read(), original)
         self.assertTrue(os.path.exists(os.path.join(self.root, SAMPLE)))
 
     def overlay_errors(self, rows, current, drops=None):
@@ -755,6 +770,8 @@ class CiSummary(Base):
 
 
 class HeadersFollowTheExport(Base):
+    split_tests = True
+
     def judge(self, new, other=()):
         import binding
         path = 're/bindings/' + SAMPLE
@@ -796,6 +813,7 @@ class HeadersFollowTheExport(Base):
 
 
 class Doctor(Base):
+    split_tests = True
     BASE = 'f' * 40
 
     def doctor(self, changes, other=(), *args, lost=()):
@@ -905,7 +923,9 @@ class CheckAndStatus(Base):
         self.assertIn('binding.py status lists them', str(e.exception))
 
 
-class ExportsDoNotShrink(Base):
+class ExportedRecord(Base):
+    """One exported record, `exported`, and what a change of it is judged as."""
+
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -926,6 +946,10 @@ class ExportsDoNotShrink(Base):
         import binding
         path = 're/bindings/' + self.exported.relpath
         return binding.judge([(path, raw(self.exported.doc), new and raw(new))], [], 'contributor-b', self.knowledge)
+
+
+class ExportsDoNotShrink(ExportedRecord):
+    split_tests = True
 
     def test_a_newer_partial_row_on_an_exported_binding_fails(self):
         result = self.judge(self.change('partial'))
@@ -955,7 +979,8 @@ class ExportsDoNotShrink(Base):
         self.assertEqual(binding.lost_exports('HEAD'), [])
 
 
-class ExportDropsNeedTheOwner(ExportsDoNotShrink):
+class ExportDropsNeedTheOwner(ExportedRecord):
+    split_tests = True
     PATH = 're/db/export_drops.json'
 
     def setUp(self):
@@ -1112,6 +1137,8 @@ class ExportDropsNeedTheOwner(ExportsDoNotShrink):
 
 
 class LevelBaselineOnlyShrinks(Base):
+    split_tests = True
+
     PATH = 're/db/level_baseline.json'
 
     def bdoc(self, entries):

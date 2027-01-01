@@ -1,5 +1,6 @@
 //! Numbers, sizes and times as the launcher shows them, so every page words them the same.
 
+use swofty_core::games::f1_manager_24::career::names;
 use swofty_i18n::{tr, trf, trn};
 
 const KB: f64 = 1024.;
@@ -42,6 +43,34 @@ pub fn compact(n: u64) -> String {
     }
 }
 
+/// `path` in at most `max` characters: the drive or first folder and as many of the last folders as fit, with `…`
+/// for what is left out. A path has no spaces to wrap at, so a long one would be cut off instead.
+pub fn short_path(path: &str, max: usize) -> String {
+    let chars: Vec<char> = path.chars().collect();
+    if chars.len() <= max {
+        return path.to_owned();
+    }
+    let sep = if path.contains('\\') { '\\' } else { '/' };
+    let lead = path.len() - path.trim_start_matches(sep).len();
+    let head = path[lead..].find(sep).map_or("", |i| &path[..=lead + i]);
+    let mut short = None;
+    for (i, _) in path.trim_end_matches(sep).rmatch_indices(sep) {
+        let longer = format!("{head}…{}", &path[i..]);
+        if i < head.len() || longer.chars().count() > max {
+            break;
+        }
+        short = Some(longer);
+    }
+    short.unwrap_or_else(|| {
+        // The last folder alone is too long: its end still tells it from others.
+        let front = max.saturating_sub(1) / 2;
+        let back = max.saturating_sub(1) - front;
+        let start: String = chars[..front].iter().collect();
+        let end: String = chars[chars.len() - back..].iter().collect();
+        format!("{start}…{end}")
+    })
+}
+
 /// A length of time: `12 s`, `5 min`, `2 h 5 min`.
 pub fn duration(secs: u64) -> String {
     match secs {
@@ -64,13 +93,7 @@ pub fn ago(elapsed_secs: f64) -> String {
 
 /// [`ago`] for a Unix timestamp in seconds.
 pub fn ago_since(epoch_secs: f64) -> String {
-    ago(now_secs() - epoch_secs)
-}
-
-fn now_secs() -> f64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0., |d| d.as_secs_f64())
+    ago(swofty_core::time::now_secs() as f64 - epoch_secs)
 }
 
 /// The text with its first letter in upper case.
@@ -79,6 +102,36 @@ pub fn capitalised(text: &str) -> String {
     match chars.next() {
         Some(c) => c.to_uppercase().chain(chars).collect(),
         None => String::new(),
+    }
+}
+
+/// A heading written in capitals as a sentence: `OPEN ROOMS` becomes `Open rooms`. One whose first word is not all
+/// capitals is shown as it is, for a language whose nouns keep theirs.
+pub fn heading(text: &str) -> String {
+    let first = text.split(' ').next().unwrap_or_default();
+    match first.contains(char::is_lowercase) {
+        true => text.to_owned(),
+        false => capitalised(&text.to_lowercase()),
+    }
+}
+
+/// A game day of F1 Manager 24 as the game's top bar writes it, `18 Feb, 2024`, in the launcher's language.
+pub fn game_day(day: i64) -> String {
+    let iso = names::date(day);
+    let (year, day) = (&iso[..4], iso[8..].trim_start_matches('0'));
+    match &iso[5..7] {
+        "01" => trf!("{day} Jan, {year}", day = day, year = year),
+        "02" => trf!("{day} Feb, {year}", day = day, year = year),
+        "03" => trf!("{day} Mar, {year}", day = day, year = year),
+        "04" => trf!("{day} Apr, {year}", day = day, year = year),
+        "05" => trf!("{day} May, {year}", day = day, year = year),
+        "06" => trf!("{day} Jun, {year}", day = day, year = year),
+        "07" => trf!("{day} Jul, {year}", day = day, year = year),
+        "08" => trf!("{day} Aug, {year}", day = day, year = year),
+        "09" => trf!("{day} Sep, {year}", day = day, year = year),
+        "10" => trf!("{day} Oct, {year}", day = day, year = year),
+        "11" => trf!("{day} Nov, {year}", day = day, year = year),
+        _ => trf!("{day} Dec, {year}", day = day, year = year),
     }
 }
 
@@ -93,6 +146,35 @@ pub fn title_case(word: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_long_path_keeps_its_drive_and_last_folders() {
+        use super::short_path;
+        assert_eq!(short_path(r"D:\Games\Swofty", 40), r"D:\Games\Swofty");
+        assert_eq!(
+            short_path(r"D:\SteamLibrary\steamapps\common\Launcher\AddonsAndSaves", 30),
+            r"D:\…\Launcher\AddonsAndSaves"
+        );
+        assert_eq!(
+            short_path(r"C:\Users\SomebodyWithALongName\AppData\Local\Swofty", 28),
+            r"C:\…\AppData\Local\Swofty"
+        );
+        assert_eq!(
+            short_path("/home/player/.local/share/swofty/data", 22),
+            "/home/…/swofty/data"
+        );
+        assert_eq!(
+            short_path(r"\\server\backups\players\2025\Swofty", 24),
+            r"\\server\…\2025\Swofty"
+        );
+        let one = format!(r"E:\{}end", "x".repeat(80));
+        let short = short_path(&one, 21);
+        assert_eq!(short.chars().count(), 21);
+        assert!(
+            short.starts_with(r"E:\") && short.ends_with("end") && short.contains('…'),
+            "{short}"
+        );
+    }
+
     use super::*;
 
     #[test]
@@ -128,6 +210,23 @@ mod tests {
         assert_eq!(ago(60.), "1 minute ago");
         assert_eq!(ago(5. * 3600.), "5 hours ago");
         assert_eq!(ago(3. * 86_400.), "3 days ago");
+    }
+
+    #[test]
+    fn a_game_day_reads_as_the_game_writes_it() {
+        for day in (45_292..45_658).step_by(5) {
+            assert_eq!(game_day(day), names::shown(day));
+        }
+    }
+
+    #[test]
+    fn a_heading_keeps_the_capitals_of_a_translation() {
+        assert_eq!(heading("OPEN ROOMS \u{00b7} 3"), "Open rooms \u{00b7} 3");
+        assert_eq!(heading("TEAMS \u{00b7} 2 of 10"), "Teams \u{00b7} 2 of 10");
+        assert_eq!(heading("ОТКРЫТЫЕ КОМНАТЫ"), "Открытые комнаты");
+        assert_eq!(heading("Offene Räume \u{00b7} 3"), "Offene Räume \u{00b7} 3");
+        assert_eq!(heading("Zwei-Spieler-Karriere"), "Zwei-Spieler-Karriere");
+        assert_eq!(heading("열린 방"), "열린 방");
     }
 
     #[test]

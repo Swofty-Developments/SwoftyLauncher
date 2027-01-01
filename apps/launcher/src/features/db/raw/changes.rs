@@ -1,7 +1,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use crate::ui::scale::{Hit, px};
+use crate::ui::scale::{Hit, font_px, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
@@ -140,16 +140,25 @@ impl Shell {
             .child(SectionHead::new(
                 IconName::ListChecks,
                 tr("Changes"),
-                match self.db.book.draft.unsaved() {
-                    0 => trf!(
+                match (self.db.book.draft.unsaved(), self.db.book.draft.addon.is_some()) {
+                    (0, true) => trf!(
                         "{changes} in {name}",
                         changes = trn(n, "{count} change", "{count} changes"),
                         name = self.db.book.draft_name()
                     ),
-                    k => trf!(
+                    (0, false) => trf!(
+                        "{changes} in the new addon",
+                        changes = trn(n, "{count} change", "{count} changes")
+                    ),
+                    (k, true) => trf!(
                         "{changes} in {name} · {k} not saved yet",
                         changes = trn(n, "{count} change", "{count} changes"),
                         name = self.db.book.draft_name(),
+                        k = k
+                    ),
+                    (k, false) => trf!(
+                        "{changes} in the new addon · {k} not saved yet",
+                        changes = trn(n, "{count} change", "{count} changes"),
                         k = k
                     ),
                 },
@@ -263,14 +272,14 @@ impl Shell {
                     .min_w(px(160.))
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(font_px(13.))
                             .font_weight(FontWeight::MEDIUM)
                             .truncate()
                             .child(it.name.clone()),
                     )
                     .children(it.path.clone().map(|path| {
                         div()
-                            .text_size(px(11.))
+                            .text_size(font_px(11.))
                             .text_color(p.text_placeholder)
                             .truncate()
                             .child(path)
@@ -281,7 +290,7 @@ impl Shell {
                     .w(px(220.))
                     .flex_shrink_0()
                     .gap(px(8.))
-                    .text_size(px(13.))
+                    .text_size(font_px(13.))
                     .child(
                         div()
                             .max_w(px(100.))
@@ -310,7 +319,7 @@ impl Shell {
                         div()
                             .w(px(170.))
                             .flex_shrink_0()
-                            .text_size(px(12.))
+                            .text_size(font_px(12.))
                             .text_color(p.text_muted)
                             .truncate()
                             .child(origin),
@@ -386,14 +395,14 @@ impl Shell {
                     .min_w(px(160.))
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(font_px(13.))
                             .font_weight(FontWeight::MEDIUM)
                             .truncate()
                             .child(it.name.clone()),
                     )
                     .children(it.path.clone().map(|path| {
                         div()
-                            .text_size(px(11.))
+                            .text_size(font_px(11.))
                             .text_color(p.text_placeholder)
                             .truncate()
                             .child(path)
@@ -404,7 +413,7 @@ impl Shell {
                     .w(px(220.))
                     .flex_shrink_0()
                     .gap(px(8.))
-                    .text_size(px(13.))
+                    .text_size(font_px(13.))
                     .child(div().text_color(p.text_muted).child(tr("none")))
                     .child(
                         Icon::new(IconName::ArrowRight)

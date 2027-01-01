@@ -7,7 +7,9 @@
 //! the session: rolling back a session that placed an addon's files first
 //! moves every other file in that addon's folder to `addon-storage/<id>/` in
 //! the data folder, and the next install with that addon moves them back. A
-//! restore moves them out of every addon folder before it clears `swofty/`.
+//! restore does the same for the addons this data folder records placing.
+//! What it has no record of, it sets aside in [`unrecorded_dir`], and the
+//! install that places the addon takes it from there.
 //! Where both places hold a copy of a file, the newer one wins and the older
 //! one goes. Otherwise a file is never deleted, so a file an addon removed
 //! stays removed.
@@ -18,6 +20,7 @@ use std::path::{Path, PathBuf};
 use crate::build::ADDONS_DIR;
 use crate::game_folder::placed;
 use crate::install::LOADER_DIR;
+use crate::install::folders::{Folders, holds_no_files};
 use crate::{Result, io_err, with_retry};
 
 pub const DIR: &str = "addon-storage";
@@ -48,7 +51,7 @@ pub fn addon_dir(data: &Path, id: &str) -> PathBuf {
     dir(data).join(id)
 }
 
-fn game_dir(game: &Path, id: &str) -> PathBuf {
+pub(crate) fn game_dir(game: &Path, id: &str) -> PathBuf {
     game.join(LOADER_DIR).join(ADDONS_DIR).join(id)
 }
 
@@ -119,6 +122,117 @@ pub fn present(game: &Path) -> Result<BTreeSet<String>> {
     Ok(out)
 }
 
+/// Where a restore puts the files in `swofty/` that this data folder has no
+/// record of placing, at their game paths.
+pub fn unrecorded_dir(data: &Path) -> PathBuf {
+    crate::game_folder::recovery::set_aside_dir(data).join("unrecorded")
+}
+
+/// The folders of `swofty/` the core builds again when they are gone: the team
+/// logo, garage art and overlay archive caches.
+const REBUILT: [&str; 3] = ["addons/swofty.logos/", "addons/swofty.garage/", "cache/"];
+
+/// Move every file left in the loader folder, but for what is in [`REBUILT`],
+/// to the folder `root` at its game path, and return where those `root` did
+/// not already hold went. A different file set aside earlier at the same path
+/// goes to a folder of its own, unless one there already holds the same bytes.
+pub(crate) fn set_aside_loader(data: &Path, game: &Path, root: &Path) -> Result<Vec<PathBuf>> {
+    let loader = game.join(LOADER_DIR);
+    let all = crate::game_folder::recovery::set_aside_dir(data);
+    let mut moved = Vec::new();
+    for rel in files(&loader)? {
+        if REBUILT.iter().any(|dir| rel.starts_with(dir)) {
+            continue;
+        }
+        let at = format!("{LOADER_DIR}/{rel}");
+        let (from, to) = (loader.join(&rel), root.join(&at));
+        if to.is_file() {
+            if same_content(&from, &to)? {
+                remove_file(&from)?;
+                continue;
+            }
+            // `from` is stored next, so an older copy of its bytes in a timed folder goes.
+            for copy in copies(&all, root, &at, &from)? {
+                if timed(&all, &copy) {
+                    remove_file(&copy)?;
+                }
+            }
+            if !copies(&all, root, &at, &to)?.is_empty() {
+                remove_file(&to)?;
+            } else {
+                let mut stamp = crate::updates::release::now_secs();
+                while all.join(stamp.to_string()).join(&at).exists() {
+                    stamp += 1;
+                }
+                move_over(&to, &all.join(stamp.to_string()).join(&at))?;
+            }
+        }
+        move_over(&from, &to)?;
+        moved.push(to);
+    }
+    Ok(moved)
+}
+
+/// Move the game file at the game path `at` to a folder of its own under the set-aside folder, or drop it
+/// when a file set aside there earlier holds the same bytes. Returns where it went.
+pub(crate) fn set_aside_file(data: &Path, game: &Path, at: &str) -> Result<Option<PathBuf>> {
+    let all = crate::game_folder::recovery::set_aside_dir(data);
+    let from = game.join(at);
+    if all.is_dir() && !copies(&all, Path::new(""), at, &from)?.is_empty() {
+        remove_file(&from)?;
+        return Ok(None);
+    }
+    let mut stamp = crate::updates::release::now_secs();
+    while all.join(stamp.to_string()).join(at).exists() {
+        stamp += 1;
+    }
+    let to = all.join(stamp.to_string()).join(at);
+    move_over(&from, &to)?;
+    Ok(Some(to))
+}
+
+fn same_content(a: &Path, b: &Path) -> Result<bool> {
+    let len = |p: &Path| std::fs::metadata(p).map(|m| m.len()).map_err(io_err(p));
+    Ok(len(a)? == len(b)? && std::fs::read(a).map_err(io_err(a))? == std::fs::read(b).map_err(io_err(b))?)
+}
+
+/// Whether `file` is in a folder of `all` named for the time it was set aside.
+fn timed(all: &Path, file: &Path) -> bool {
+    file.strip_prefix(all)
+        .ok()
+        .and_then(|rel| rel.iter().next())
+        .is_some_and(|name| name.to_string_lossy().parse::<u64>().is_ok())
+}
+
+/// The files at `at`, in a folder of `all` other than `root`, that hold the bytes of `file`.
+fn copies(all: &Path, root: &Path, at: &str, file: &Path) -> Result<Vec<PathBuf>> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(all).map_err(io_err(all))? {
+        let dir = e.map_err(io_err(all))?.path();
+        if dir != root && dir.join(at).is_file() && same_content(&dir.join(at), file)? {
+            out.push(dir.join(at));
+        }
+    }
+    Ok(out)
+}
+
+/// Give the addon's storage what a restore set aside for it, where the
+/// storage has no file at that path: this data folder places the addon now.
+pub fn take_back(data: &Path, id: &str) -> Result<()> {
+    let from = game_dir(&unrecorded_dir(data), id);
+    if !from.is_dir() {
+        return Ok(());
+    }
+    let to = addon_dir(data, id);
+    for rel in files(&from)? {
+        if rel != MARK && !to.join(&rel).exists() {
+            move_over(&from.join(&rel), &to.join(&rel))?;
+        }
+    }
+    prune(&from)?;
+    Ok(())
+}
+
 /// Move every file in the addon's game folder whose game path is not one of
 /// `managed` (keys as [`placed::key`] makes them) to the addon's storage,
 /// over any older copy stored there, and remove the folders that leaves
@@ -126,6 +240,16 @@ pub fn present(game: &Path) -> Result<BTreeSet<String>> {
 /// there because it couldn't write in its folder, stays, and the game
 /// folder's copy goes. Returns the game paths it moved or dropped.
 pub fn keep(data: &Path, game: &Path, id: &str, managed: &BTreeSet<String>) -> Result<Vec<String>> {
+    keep_in(data, game, id, managed, &mut Folders::new())
+}
+
+pub(crate) fn keep_in(
+    data: &Path,
+    game: &Path,
+    id: &str,
+    managed: &BTreeSet<String>,
+    folders: &mut Folders,
+) -> Result<Vec<String>> {
     let from = game_dir(game, id);
     if !from.is_dir() {
         return Ok(Vec::new());
@@ -145,7 +269,7 @@ pub fn keep(data: &Path, game: &Path, id: &str, managed: &BTreeSet<String>) -> R
         }
         moved.push(at);
     }
-    prune(&from)?;
+    prune_with(&from, folders)?;
     Ok(moved)
 }
 
@@ -497,6 +621,39 @@ fn holder(data: &Path, id: &str, profile: &str, now: Option<&str>) -> Holder {
     }
 }
 
+/// For an addon whose folder in the game folder was removed or renamed with its storage moved there:
+/// what the storage lacks went with it, so copy those files back from the profile's saved copy before
+/// that copy is written over. A file the storage has, written in the data folder, wins. A folder that
+/// is there, even empty, is the addon's own doing. True when a file was copied.
+pub(crate) fn reload_lost(data: &Path, id: &str) -> Result<bool> {
+    if !recovered(data, id) {
+        return Ok(false);
+    }
+    let Some(now) = current(data, id).filter(|p| p != NOBODY) else {
+        return Ok(false);
+    };
+    let mut copy = profile_dir(data, id, &now);
+    if !copy.is_dir() && !created(data).contains(&now) {
+        copy = copies_dir(data, id).join(LEGACY);
+    }
+    let storage = addon_dir(data, id);
+    let mut copied = false;
+    for rel in shared_files(&copy)? {
+        let to = storage.join(&rel);
+        if to.exists() {
+            continue;
+        }
+        // Whole or absent: a stop half way is finished by the next restore.
+        let part = copies_dir(data, id).join(INCOMING);
+        remove_tree(&part)?;
+        copy_with_time(&copy.join(&rel), &part.join("file"))?;
+        move_over(&part.join("file"), &to)?;
+        remove_tree(&part)?;
+        copied = true;
+    }
+    Ok(copied)
+}
+
 /// After a session: what the storage holds now becomes the copy of the profile it belongs to, and
 /// of any profile duplicated or renamed from it while the session ran.
 pub fn save_current(data: &Path, id: &str) -> Result<()> {
@@ -572,7 +729,7 @@ fn stored(data: &Path) -> BTreeSet<String> {
 
 fn session_of(data: &Path, profile: &str) -> bool {
     crate::game_folder::journal::Journal::open(data)
-        .is_ok_and(|open| open.iter().any(|j| j.profile == profile))
+        .is_ok_and(|open| open.iter().any(|j| j.profile == profile && !j.out_of_reach()))
 }
 
 /// A new profile: a copy of `from`'s storage, or empty storage of its own. While `from`'s session
@@ -663,37 +820,20 @@ fn files(dir: &Path) -> Result<Vec<String>> {
 
 /// Remove the empty folders under `dir`, and `dir` when that empties it. An
 /// empty folder that stays locked, as a helper program or a scanner holds it,
-/// is left behind and logged: a folder with nothing in it costs the player
-/// nothing, and the next restore removes it.
+/// is left behind: a folder with nothing in it costs the player nothing.
 fn prune(dir: &Path) -> Result<bool> {
-    prune_with(dir, &|d| std::fs::remove_dir(d))
+    prune_with(dir, &mut Folders::new())
 }
 
-fn prune_with(dir: &Path, remove: &dyn Fn(&Path) -> std::io::Result<()>) -> Result<bool> {
+fn prune_with(dir: &Path, folders: &mut Folders) -> Result<bool> {
     let mut empty = true;
     for e in std::fs::read_dir(dir).map_err(io_err(dir))? {
         let e = e.map_err(io_err(dir))?;
-        if !e.file_type().is_ok_and(|t| t.is_dir()) || !prune_with(&e.path(), remove)? {
+        if !e.file_type().is_ok_and(|t| t.is_dir()) || !prune_with(&e.path(), folders)? {
             empty = false;
         }
     }
-    if !empty {
-        return Ok(false);
-    }
-    let locked = std::cell::Cell::new(false);
-    let removed = with_retry(dir, || {
-        remove(dir).inspect_err(|e| locked.set(crate::is_locked_file_error(e)))
-    });
-    match removed {
-        Err(_) if locked.get() && holds_no_files(dir) => {
-            eprintln!(
-                "left the empty folder {} in place: it is locked by another process",
-                dir.display()
-            );
-            Ok(false)
-        }
-        r => r.map(|()| true),
-    }
+    Ok(empty && folders.remove(dir)?)
 }
 
 /// Remove `dir` and everything in it. A tree that stays locked and holds no
@@ -717,13 +857,6 @@ fn clear_tree_with(dir: &Path, remove: &dyn Fn(&Path) -> std::io::Result<()>) ->
         }
         r => r,
     }
-}
-
-fn holds_no_files(dir: &Path) -> bool {
-    std::fs::read_dir(dir).is_ok_and(|rd| {
-        rd.flatten()
-            .all(|e| e.file_type().is_ok_and(|t| t.is_dir()) && holds_no_files(&e.path()))
-    })
 }
 
 /// Move `from` to `to`, replacing it. Across volumes the copy keeps the
@@ -800,7 +933,7 @@ mod tests {
                 std::fs::remove_dir(d)
             }
         };
-        assert!(!prune_with(&dir, &remove).unwrap());
+        assert!(!prune_with(&dir, &mut Folders::with(&remove)).unwrap());
         assert!(dir.is_dir());
         assert!(!dir.join("sub").exists());
         assert!(tries.get() > 1);
@@ -817,7 +950,7 @@ mod tests {
             std::fs::write(&file, b"x").unwrap();
             Err(locked())
         };
-        assert!(prune_with(&dir, &remove).is_err());
+        assert!(prune_with(&dir, &mut Folders::with(&remove)).is_err());
         assert!(file.is_file());
         std::fs::remove_dir_all(&root).ok();
     }
@@ -828,7 +961,7 @@ mod tests {
         let dir = root.join("a.b");
         std::fs::create_dir_all(&dir).unwrap();
         let remove = |_: &Path| Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
-        assert!(prune_with(&dir, &remove).is_err());
+        assert!(prune_with(&dir, &mut Folders::with(&remove)).is_err());
         std::fs::remove_dir_all(&root).ok();
     }
 

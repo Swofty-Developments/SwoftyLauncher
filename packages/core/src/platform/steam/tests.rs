@@ -195,12 +195,12 @@ fn finds_the_steam_root_of_a_game_on_another_drive_with_spaces() {
     let base = std::env::temp_dir().join(format!("swofty-root-{}", std::process::id()));
     let root = base.join("Bagas").join("New Folder").join("Apps").join("Steam");
     std::fs::create_dir_all(root.join("steamapps/common/F1 25")).unwrap();
-    std::fs::create_dir_all(root.join("userdata/1163457660/3059520/remote")).unwrap();
+    std::fs::create_dir_all(root.join("userdata/1234567890/3059520/remote")).unwrap();
     let game = root.join("steamapps").join("common").join("F1 25");
     assert_eq!(root_of_game_in(&game, &[]), Some(root.clone()));
     assert_eq!(
         save_dir(&root),
-        Some(root.join("userdata/1163457660/3059520/remote"))
+        Some(root.join("userdata/1234567890/3059520/remote"))
     );
     std::fs::remove_dir_all(&base).ok();
 }
@@ -483,4 +483,39 @@ fn detects_wrapper() {
         "~/.local/share/swofty/bin/swofty run -- %command%"
     ));
     assert!(!wrapper_installed("echo %command%"));
+}
+
+#[test]
+fn pick_proton_is_the_named_tool_else_the_newest_valve_proton() {
+    let root = proton_tree("pick");
+    put_proton(&root.join("steamapps/common/Proton 98.0"));
+    put_proton(&root.join("steamapps/common/Proton 99.0"));
+    put_proton(&root.join("compatibilitytools.d/GE-Proton9-20"));
+    let app = STEAM_APP_ID;
+
+    let none = pick_proton(&root, None, app);
+    assert_eq!(none.tool, None);
+    assert_eq!(none.found, Some(root.join("steamapps/common/Proton 99.0")));
+    assert!(!none.as_named());
+
+    mapping(&root, "\"3059520\" { \"name\" \"GE-Proton9-20\" }");
+    let named = pick_proton(&root, None, app);
+    assert_eq!(named.found, Some(root.join("compatibilitytools.d/GE-Proton9-20")));
+    assert!(named.as_named());
+
+    mapping(&root, "\"3059520\" { \"name\" \"proton-stable\" }");
+    let missing = pick_proton(&root, None, app);
+    assert_eq!(missing.tool.as_deref(), Some("proton-stable"));
+    assert_eq!(missing.found, Some(root.join("steamapps/common/Proton 99.0")));
+    assert!(!missing.as_named());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn pick_proton_finds_nothing_without_any_proton() {
+    let root = proton_tree("pick-none");
+    let pick = pick_proton(&root, None, STEAM_APP_ID);
+    assert_eq!(pick.found, None);
+    assert!(!pick.search.searched.is_empty());
+    let _ = std::fs::remove_dir_all(&root);
 }

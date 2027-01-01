@@ -22,12 +22,14 @@ void boot_without_database(room::Report report);
 void write_room(const room::Report &report);
 void status(const std::string &addon, const std::string &line);
 void left_out(const std::string &addon, int teams, int vehicles, int lists);
+// The teams of `addon` whose car package got no id, reported as conflicts.json "stock_cars".
+void stock_cars(const std::string &addon, const std::vector<std::string> &teams);
 
 // online: the career is an online career (facts mode online_career).
 void career_loaded(const char *key, unsigned mode, bool online = false);
 void career_unloaded();
-void career_season(int year);
-void career_dated(int year);
+void career_season(int year, int index);
+void career_dated(int year, int index);
 void career_renamed(const char *from, const char *to);
 void box_picked(const char *entrant_list);
 void box_picked(const char *entrant_list, const void *mode_context);
@@ -36,6 +38,8 @@ void session_load(const char *source);
 // the weekend on to the session that starts only after that session's start.
 void session_running();
 std::pair<std::string, std::string> session_mode_track();
+// The track of the last session load, or empty. Reads no game memory, so any thread may ask.
+std::string loaded_session_track();
 // The current championship weekend of the loaded game mode, read live: round and rounds 1-based, the weekend's
 // progress state (0 not started, 1 in progress, 2 complete), the current session's index, the session count and how
 // many sessions are complete, the current session's name and the track (the tracks table only once it was read in
@@ -44,8 +48,11 @@ struct CareerWeekend {
     uint32_t round = 0, rounds = 0, progress = 0, current = 0, sessions = 0, complete = 0;
     std::string session, track;
     bool current_complete = false;
+    uint32_t to_come = 0; // the season's last rounds, after the current one, that read as not started
 };
 bool career_weekend(CareerWeekend &out);
+// The track stat id of every round of the current championship season; empty when the season does not read.
+std::vector<int> career_round_tracks();
 // The current championship session's own copy of the entrant records, read live: the session (weekend +0x220 +
 // current index (+0x238) * 0xa0) and its record vector (Session +0x20 .. +0x28, 0x88 per record), at most 64 records.
 // False when the chain does not read (team.vehicle_override, vehicle_override.cpp).
@@ -56,6 +63,9 @@ struct SessionEntrants {
 bool session_entrants(SessionEntrants &out);
 // Whether this game start is a shared session's (a direct start that targets a room).
 bool room_boot();
+bool race_room_boot();
+// The text of `name` in the registry folder of the data folder; empty when there is none.
+std::string registry_file(const char *name);
 // The kind of game mode the game is in: kept by a watch on its own thread (started by mode_watch) and by every session load.
 facts::ModeKind mode_kind();
 void mode_watch();

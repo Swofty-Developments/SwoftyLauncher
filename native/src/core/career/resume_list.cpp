@@ -23,7 +23,8 @@
 // to the customisation car group of the row's data group, as the game's 2025 and 2026 content tiles do before they route
 // (the frontend starts it at 0x3fff0000, no group, and the car customisation screens list only the cars of the selected
 // group), maps the row to its save slot and keeps it as the target. Only a matched slot opens the stock continue
-// screen of the row's mode. When that screen finishes its transition in,
+// screen of the row's mode. Before that screen lists its saves, the resume gate writes the row's data group to
+// the screen's career wizard state. When it finishes its transition in,
 // the resume gate (resume_gate_guard.cpp) rewrites card 0 to the target and loads it, after a Load Anyway / Back question
 // for a row that is not ready. A row that cannot load (its own team, car or driver row is missing) has no route in the
 // launcher's page: its press shows why on the list screen and selects nothing.
@@ -38,6 +39,7 @@ bool table_read = false, target_on = false;
 std::vector<Entry> table;
 Target target_;
 uint64_t target_at = 0, new_career_at = 0, press_at = 0;
+Started started;
 std::string press_state;
 
 const std::vector<Entry> &entries_locked()
@@ -153,7 +155,8 @@ const char *pressed(size_t index)
     set_wizard_group_early(index, group, suffix);
     target_on = true;
     target_at = GetTickCount64();
-    target_ = {sel, e->my_team, press(*e) == Action::Ask, index, dialog_text(*e), group, suffix, e->game_mode};
+    target_ = {sel,    e->my_team,  press(*e) == Action::Ask, index, dialog_text(*e, runtime::game_language()), group,
+               suffix, e->game_mode};
     swofty::log("[career] resume screen: row %zu (%s, key %s) is slot id %llu guid %016llx, %s%s%s; the %s continue screen "
                 "loads it next",
                 index, e->my_team ? "My Team" : "Driver Career", e->key.c_str(), (unsigned long long)sel.id,
@@ -181,6 +184,18 @@ bool new_career_requested()
     return true;
 }
 
+void career_loaded(bool my_team, bool from_slot)
+{
+    std::lock_guard<std::mutex> g(mu);
+    started.loaded(my_team, from_slot);
+}
+
+bool started_unlisted(bool my_team)
+{
+    std::lock_guard<std::mutex> g(mu);
+    return started.unlisted(my_team);
+}
+
 void press_noted(const std::string &state)
 {
     std::lock_guard<std::mutex> g(mu);
@@ -201,6 +216,15 @@ bool target_set()
 {
     std::lock_guard<std::mutex> g(mu);
     return target_on && !expired(target_at, GetTickCount64());
+}
+
+bool peek_target(bool my_team, Target &t)
+{
+    std::lock_guard<std::mutex> g(mu);
+    if (!write_before_lookup(target_on && !expired(target_at, GetTickCount64()), target_.my_team, my_team))
+        return false;
+    t = target_;
+    return true;
 }
 
 bool take_target(bool my_team, Target &t)

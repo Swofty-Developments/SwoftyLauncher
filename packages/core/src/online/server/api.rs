@@ -6,8 +6,11 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use ureq::RequestBuilder;
+use ureq::typestate::WithoutBody;
 
 use crate::online::server::http::{self, Field};
+use crate::online::server::pool;
 
 const CALL_TIMEOUT: Duration = Duration::from_secs(4);
 /// A timing mark is only worth its stamp while it is fresh, so it does not wait long for an answer.
@@ -23,6 +26,9 @@ pub struct ApiError {
     pub status: u16,
     pub message: String,
     pub retry_after: Option<u64>,
+    /// This machine has no way to the server: its name did not resolve, or the connection was refused or had no
+    /// route. A server that is slow or hangs up is not offline.
+    pub offline: bool,
 }
 
 impl fmt::Display for ApiError {
@@ -33,12 +39,33 @@ impl fmt::Display for ApiError {
 
 impl std::error::Error for ApiError {}
 
+/// Whether `e` says there is no way to the server, for [`ApiError::offline`]. A failed name lookup has no error kind
+/// of its own, so every failure counts but the ones of a connection that was made or that timed out.
+pub(crate) fn no_way(e: &ureq::Error) -> bool {
+    use std::io::ErrorKind;
+    match e {
+        ureq::Error::HostNotFound => true,
+        ureq::Error::Io(e) => !matches!(
+            e.kind(),
+            ErrorKind::ConnectionReset
+                | ErrorKind::ConnectionAborted
+                | ErrorKind::BrokenPipe
+                | ErrorKind::UnexpectedEof
+                | ErrorKind::TimedOut
+                | ErrorKind::WouldBlock
+                | ErrorKind::Interrupted
+        ),
+        _ => false,
+    }
+}
+
 impl ApiError {
     pub fn network(message: impl Into<String>) -> Self {
         Self {
             status: 0,
             message: message.into(),
             retry_after: None,
+            offline: false,
         }
     }
 
@@ -68,6 +95,7 @@ impl ApiError {
             status,
             message,
             retry_after: doc.get("retry_after").and_then(Value::as_u64),
+            offline: false,
         }
     }
 
@@ -153,6 +181,10 @@ pub trait Boards {
     fn upload(&self, lap: &[u8], meta: &Meta) -> Result<Uploaded, ApiError>;
 }
 
+/// The later notification kinds this launcher can show; the server leaves them out for one that doesn't say.
+const NOTES_HEADER: &str = "X-Swofty-Notes";
+const NOTES: &str = "copublish, groups";
+
 #[derive(Clone)]
 pub struct Api {
     server: String,
@@ -228,10 +260,12 @@ impl Api {
         Ok(answer.receipt)
     }
 
-    /// One in-game request of the bridge: `{status, body}` as the server built it for the game.
+    /// One in-game request of the bridge: `{status, body}` as the server built it for the game. The game asks four
+    /// times in a row while it loads a track, so the ones known to only read share a connection.
     pub fn game_f1os(&self, request: &Value) -> Result<Value, ApiError> {
-        let body = ("application/json".to_owned(), request.to_string().into_bytes());
-        self.send("POST", "/v1/tt/game/f1os", Some(body), GAME_TIMEOUT)
+        let (path, body) = ("/v1/tt/game/f1os", request.to_string().into_bytes());
+        let body = ("application/json", &body[..]);
+        self.request("POST", path, &[], body, GAME_TIMEOUT, may_repeat(request))
     }
 
     /// What the server offers as the integrity module: its version, size, hash and signature. `timeout` is
@@ -242,20 +276,17 @@ impl Api {
             status: 200,
             message: format!("the server's answer to GET /v1/tt/integrity is not valid: {e}"),
             retry_after: None,
+            offline: false,
         })
     }
 
-    /// The integrity module's bytes for `version`, at most `limit` of them.
-    pub fn integrity_file(&self, version: &str, limit: u64, timeout: Duration) -> Result<Vec<u8>, ApiError> {
-        self.get(
-            &format!("/v1/tt/integrity/file?version={version}"),
-            timeout,
-            limit,
-        )
+    /// Where the integrity module's bytes for `version` are, for [`Api::file`].
+    pub fn integrity_file(version: &str) -> String {
+        format!("/v1/tt/integrity/file?version={version}")
     }
 
     /// What the server offers of the modules `asked` for (`name`, `abi`) on `platform`: the ones this sign-in
-    /// may download and, for the others, why not. `timeout` is capped at the usual call timeout.
+    /// may download and, for the others, why not.
     pub fn modules(
         &self,
         platform: &str,
@@ -266,28 +297,25 @@ impl Api {
         for (name, abi) in asked {
             path.push_str(&format!("&abi.{name}={abi}"));
         }
-        let bytes = self.get(&path, timeout.min(CALL_TIMEOUT), 256 * 1024)?;
+        let bytes = self.get(&path, timeout, 256 * 1024)?;
         serde_json::from_slice(&bytes).map_err(|e| ApiError {
             status: 200,
             message: format!("the server's answer to GET /v1/modules is not valid: {e}"),
             retry_after: None,
+            offline: false,
         })
     }
 
-    /// The bytes of one module version, at most `limit` of them.
-    pub fn module_file(
-        &self,
-        name: &str,
-        platform: &str,
-        version: &str,
-        limit: u64,
-        timeout: Duration,
-    ) -> Result<Vec<u8>, ApiError> {
-        self.get(
-            &format!("/v1/modules/file?name={name}&platform={platform}&version={version}"),
-            timeout,
-            limit,
-        )
+    /// Where the bytes of one module version are, for [`Api::file`].
+    pub fn module_file(name: &str, platform: &str, version: &str) -> String {
+        format!("/v1/modules/file?name={name}&platform={platform}&version={version}")
+    }
+
+    /// The signed-in request for the file at `path`, for [`crate::online::modules::transfer`].
+    pub(crate) fn file(&self, path: &str) -> Result<RequestBuilder<WithoutBody>, ApiError> {
+        self.may_send()?;
+        Ok(ureq::get(format!("{}{path}", self.server))
+            .header("Authorization", &format!("Bearer {}", self.token)))
     }
 
     /// A lap's `.swlap` file.
@@ -314,9 +342,9 @@ impl Api {
             "PUT",
             &format!("/v1/tt/laps/{id}/game-replay"),
             &[("X-Swofty-Replay-Setup", setup)],
-            "application/octet-stream",
-            file,
+            ("application/octet-stream", file),
             REPLAY_TIMEOUT,
+            false,
         )
         .map(|_| ())
     }
@@ -328,6 +356,7 @@ impl Api {
             status: 200,
             message: format!("the server's answer to GET {path} is not valid: {e}"),
             retry_after: None,
+            offline: false,
         })
     }
 
@@ -337,6 +366,33 @@ impl Api {
         self.send("POST", path, Some(body), BOARD_TIMEOUT)
     }
 
+    /// A call with any method and an optional JSON body whose answer is read as JSON (`{}` and an empty answer
+    /// read as `null`), for the social API's PUT, PATCH and DELETE routes.
+    pub fn call_json<T: serde::de::DeserializeOwned>(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<T, ApiError> {
+        let body = body.map(|b| ("application/json".to_owned(), b.to_string().into_bytes()));
+        self.send(method, path, body, BOARD_TIMEOUT)
+    }
+
+    /// A GET read as JSON that may take up to `timeout`, for the social events long poll.
+    pub fn get_json_within<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        timeout: Duration,
+    ) -> Result<T, ApiError> {
+        let bytes = self.get_over(pool::get_held, path, timeout, 8 * 1024 * 1024)?;
+        serde_json::from_slice(&bytes).map_err(|e| ApiError {
+            status: 200,
+            message: format!("the server's answer to GET {path} is not valid: {e}"),
+            retry_after: None,
+            offline: false,
+        })
+    }
+
     /// A moderation call: a POST with a JSON body whose answer is ignored.
     pub fn post_json(&self, path: &str, body: &Value) -> Result<(), ApiError> {
         let body = ("application/json".to_owned(), body.to_string().into_bytes());
@@ -344,18 +400,35 @@ impl Api {
             .map(|_| ())
     }
 
-    fn get(&self, path: &str, timeout: Duration, limit: u64) -> Result<Vec<u8>, ApiError> {
-        if !http::bearer_allowed(&self.server) {
-            return Err(ApiError::network(format!(
-                "refusing to send the session token to {} over plain http; use https",
-                self.server
-            )));
+    /// Refuses to send the session token over plain http to another machine.
+    fn may_send(&self) -> Result<(), ApiError> {
+        if http::bearer_allowed(&self.server) {
+            return Ok(());
         }
+        Err(ApiError::network(format!(
+            "refusing to send the session token to {} over plain http; use https",
+            self.server
+        )))
+    }
+
+    fn get(&self, path: &str, timeout: Duration, limit: u64) -> Result<Vec<u8>, ApiError> {
+        self.get_over(pool::get, path, timeout, limit)
+    }
+
+    /// [`Api::get`] over a connection from `open`.
+    fn get_over(
+        &self,
+        open: fn(&str) -> RequestBuilder<WithoutBody>,
+        path: &str,
+        timeout: Duration,
+        limit: u64,
+    ) -> Result<Vec<u8>, ApiError> {
+        self.may_send()?;
         let url = format!("{}{path}", self.server);
-        let sent = ureq::get(&url)
+        let sent = open(&url)
             .header("Authorization", &format!("Bearer {}", self.token))
             .header("User-Agent", "swofty-launcher")
-            .header("Accept-Encoding", "identity")
+            .header(NOTES_HEADER, NOTES)
             .config()
             .timeout_global(Some(timeout))
             .timeout_connect(Some(Duration::from_secs(10)))
@@ -363,8 +436,10 @@ impl Api {
             .http_status_as_error(false)
             .build()
             .call();
-        let mut response =
-            sent.map_err(|e| ApiError::network(format!("couldn't reach {}: {e}", self.server)))?;
+        let mut response = sent.map_err(|e| ApiError {
+            offline: no_way(&e),
+            ..ApiError::network(format!("couldn't reach {}: {e}", self.server))
+        })?;
         let status = response.status().as_u16();
         let retry_after = response
             .headers()
@@ -398,7 +473,26 @@ impl Api {
         timeout: Duration,
     ) -> Result<T, ApiError> {
         let (content_type, bytes) = body.unwrap_or_else(|| ("application/json".into(), Vec::new()));
-        self.request(method, path, &[], &content_type, &bytes, timeout)
+        self.request(method, path, &[], (&content_type, &bytes), timeout, false)
+    }
+
+    /// A call with any method and an optional JSON body whose answer comes back as sent, whatever its status, for
+    /// the social routes whose refusals carry fields of their own: the status, the `Retry-After` seconds and the body.
+    pub fn call_raw(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<(u16, Option<u64>, String), ApiError> {
+        let bytes = body.map(|b| b.to_string().into_bytes()).unwrap_or_default();
+        self.exchange(
+            method,
+            path,
+            &[],
+            ("application/json", &bytes),
+            BOARD_TIMEOUT,
+            false,
+        )
     }
 
     fn request<T: serde::de::DeserializeOwned>(
@@ -406,48 +500,11 @@ impl Api {
         method: &str,
         path: &str,
         headers: &[(&str, &str)],
-        content_type: &str,
-        bytes: &[u8],
+        body: (&str, &[u8]),
         timeout: Duration,
+        again: bool,
     ) -> Result<T, ApiError> {
-        if !http::bearer_allowed(&self.server) {
-            return Err(ApiError::network(format!(
-                "refusing to send the session token to {} over plain http; use https",
-                self.server
-            )));
-        }
-        let url = format!("{}{path}", self.server);
-        let auth = format!("Bearer {}", self.token);
-        let mut request = match method {
-            "PUT" => ureq::put(&url),
-            _ => ureq::post(&url),
-        }
-        .header("Authorization", &auth)
-        .header("User-Agent", "swofty-launcher")
-        .header("Content-Type", content_type);
-        for (name, value) in headers {
-            request = request.header(*name, *value);
-        }
-        let sent = request
-            .config()
-            .timeout_global(Some(timeout))
-            .timeout_connect(Some(Duration::from_secs(10)))
-            .max_redirects(0)
-            .http_status_as_error(false)
-            .build()
-            .send(bytes);
-        let mut response =
-            sent.map_err(|e| ApiError::network(format!("couldn't reach {}: {e}", self.server)))?;
-        let status = response.status().as_u16();
-        let retry_after = response
-            .headers()
-            .get("retry-after")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.trim().parse::<u64>().ok());
-        let text = response
-            .body_mut()
-            .read_to_string()
-            .map_err(|e| ApiError::network(format!("reading the answer to {method} {path}: {e}")))?;
+        let (status, retry_after, text) = self.exchange(method, path, headers, body, timeout, again)?;
         if !(200..300).contains(&status) {
             let mut e = ApiError::from_body(status, &text);
             e.retry_after = e.retry_after.or(retry_after);
@@ -462,7 +519,77 @@ impl Api {
             status,
             message: format!("the server's answer to {method} {path} is not valid: {e}"),
             retry_after: None,
+            offline: false,
         })
+    }
+
+    /// One call and its status, `Retry-After` seconds and answer. `body` is its content type and bytes. `again` says
+    /// that the server may get the call twice, so a `POST` can go over a kept connection, see
+    /// [`pool::post_that_reads`].
+    fn exchange(
+        &self,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: (&str, &[u8]),
+        timeout: Duration,
+        again: bool,
+    ) -> Result<(u16, Option<u64>, String), ApiError> {
+        if !http::bearer_allowed(&self.server) {
+            return Err(ApiError::network(format!(
+                "refusing to send the session token to {} over plain http; use https",
+                self.server
+            )));
+        }
+        let (content_type, bytes) = body;
+        let url = format!("{}{path}", self.server);
+        let auth = format!("Bearer {}", self.token);
+        fn dress<B>(
+            mut request: ureq::RequestBuilder<B>,
+            headers: &[(&str, &str)],
+            timeout: Duration,
+        ) -> ureq::RequestBuilder<B> {
+            for (name, value) in headers {
+                request = request.header(*name, *value);
+            }
+            request
+                .config()
+                .timeout_global(Some(timeout))
+                .timeout_connect(Some(Duration::from_secs(10)))
+                .max_redirects(0)
+                .http_status_as_error(false)
+                .build()
+        }
+        let mut all = vec![
+            ("Authorization", auth.as_str()),
+            ("User-Agent", "swofty-launcher"),
+            (NOTES_HEADER, NOTES),
+        ];
+        all.extend_from_slice(headers);
+        if method != "GET" {
+            all.push(("Content-Type", content_type));
+        }
+        let sent = match method {
+            "GET" => dress(pool::get(&url), &all, timeout).call(),
+            "PUT" => dress(ureq::put(&url), &all, timeout).send(bytes),
+            "PATCH" => dress(ureq::patch(&url), &all, timeout).send(bytes),
+            "DELETE" => dress(ureq::delete(&url).force_send_body(), &all, timeout).send(bytes),
+            "POST" if again => pool::post_that_reads(&url, bytes, |post| dress(post, &all, timeout)),
+            _ => dress(ureq::post(&url), &all, timeout).send(bytes),
+        };
+        let mut response =
+            sent.map_err(|e| ApiError::network(format!("couldn't reach {}: {e}", self.server)))?;
+        let status = response.status().as_u16();
+        let retry_after = response
+            .headers()
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().parse::<u64>().ok());
+        let text = response
+            .body_mut()
+            .read_to_string()
+            .map_err(|e| ApiError::network(format!("reading the answer to {method} {path}: {e}")))?;
+        Ok((status, retry_after, text))
     }
 }
 
@@ -490,6 +617,15 @@ impl Boards for Api {
     }
 }
 
+/// Whether an in-game request is one the server may get twice: a lookup that only reads, or at most extends the
+/// sign-in like any other call. One it doesn't know may not.
+fn may_repeat(request: &Value) -> bool {
+    matches!(
+        request["method"].as_str(),
+        Some("GetBinaryDataForUser" | "GetTTLeaderboard")
+    )
+}
+
 fn gzip(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
     let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     enc.write_all(bytes)?;
@@ -499,6 +635,27 @@ fn gzip(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
 #[cfg(test)]
 pub(in crate::online) mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_in_game_lookups_may_be_sent_twice() {
+        let reads = |method: &str| may_repeat(&serde_json::json!({ "method": method }));
+        assert!(reads("GetTTLeaderboard") && reads("GetBinaryDataForUser"));
+        assert!(!reads("AddLeaderboardEntry") && !reads("GetSomethingNew"));
+        assert!(!may_repeat(&serde_json::json!({})));
+    }
+
+    #[test]
+    fn no_way_to_the_server_is_told_from_a_slow_one() {
+        use std::io::{Error, ErrorKind};
+        let io = |e: Error| no_way(&ureq::Error::Io(e));
+        assert!(no_way(&ureq::Error::HostNotFound));
+        assert!(io(Error::other("failed to lookup address information")));
+        assert!(io(ErrorKind::ConnectionRefused.into()));
+        assert!(io(ErrorKind::NetworkUnreachable.into()));
+        assert!(!io(ErrorKind::ConnectionReset.into()));
+        assert!(!io(ErrorKind::UnexpectedEof.into()));
+        assert!(!no_way(&ureq::Error::Timeout(ureq::Timeout::Global)));
+    }
 
     #[test]
     fn reads_the_servers_error() {
@@ -527,6 +684,16 @@ pub(in crate::online) mod tests {
     }
 
     #[test]
+    fn a_bad_answer_to_an_in_game_lookup_names_the_method_as_it_was_sent() {
+        let (url, t) = serve("200 OK", "not json");
+        let e = Api::with_server(&url, "tok")
+            .game_f1os(&serde_json::json!({ "method": "GetTTLeaderboard" }))
+            .unwrap_err();
+        t.join().unwrap();
+        assert!(e.message.contains("answer to POST /v1/tt/game/f1os is not valid"));
+    }
+
+    #[test]
     fn refuses_a_token_over_plain_http() {
         let e = Api::with_server("http://10.0.0.5:1", "t")
             .sessions(None)
@@ -536,6 +703,45 @@ pub(in crate::online) mod tests {
             .sessions(None)
             .unwrap_err();
         assert!(e.message.contains("couldn't reach"));
+    }
+
+    #[test]
+    fn reads_writes_and_the_events_poll_say_which_notes_they_can_show() {
+        let says = |call: fn(&Api)| {
+            let (url, t) = serve("200 OK", "{}");
+            call(&Api::with_server(&url, "tok"));
+            let request = String::from_utf8_lossy(&t.join().unwrap()).to_ascii_lowercase();
+            request.contains("\r\nx-swofty-notes: copublish, groups\r\n")
+        };
+        assert!(says(|api| {
+            api.get_json::<Value>("/v1/social/me").unwrap();
+        }));
+        assert!(says(|api| {
+            api.post_value("/v1/social/notifications/read", &Value::Null)
+                .unwrap();
+        }));
+        assert!(says(|api| {
+            api.get_json_within::<Value>("/v1/social/events?cursor=0", Duration::from_secs(5))
+                .unwrap();
+        }));
+    }
+
+    #[test]
+    fn a_redirect_takes_the_note_kinds_to_no_other_host() {
+        let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        other.set_nonblocking(true).unwrap();
+        let moved = format!(
+            "302 Found\r\nLocation: http://{}/v1/social/me",
+            other.local_addr().unwrap()
+        );
+        type Call = fn(&Api, &str) -> Result<Value, ApiError>;
+        let calls: [Call; 2] = [Api::get_json, |api, path| api.call_json("POST", path, None)];
+        for call in calls {
+            let (url, t) = serve(&moved, "");
+            assert!(call(&Api::with_server(&url, "tok"), "/v1/social/me").is_err());
+            t.join().unwrap();
+        }
+        assert!(other.accept().is_err(), "nothing followed");
     }
 
     #[test]

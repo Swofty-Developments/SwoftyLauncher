@@ -601,6 +601,16 @@ static void test_image_registry()
           "set_image keeps the slot and bumps the generation");
     reg.set_image("logo", 2, 1, std::vector<uint8_t>(8, 0));
     CHECK(reg.image(0)->generation == 2, "reloading an id bumps it again so the renderer uploads it");
+
+    constexpr auto capacity = hud::drawlist::TEXTURE_SLOTS - 1;
+    for (uint32_t i = 2; i < capacity; ++i)
+        CHECK(reg.set_image("badge" + std::to_string(i), 1, 1, std::vector<uint8_t>(4, 255)) == int(i),
+              "the renderer and registry accept the same image slots");
+    CHECK(reg.set_image("overflow", 1, 1, std::vector<uint8_t>(4, 255)) < 0 && reg.image_count() == capacity,
+          "an image past the cap leaves no registry entry");
+    CHECK(reg.add_page("font overflow", 1, 1) < 0 && reg.image_count() == capacity, "font pages also respect the shared cap");
+    CHECK(reg.set_image("logo", 1, 1, std::vector<uint8_t>(4, 255)) == first && reg.image(0)->generation == 3,
+          "reloading an existing image still works at capacity");
 }
 
 static void test_image_decode()
@@ -886,6 +896,8 @@ static void test_guard()
           "with no NVIDIA module in the process the device hooks stay off");
 
     CHECK(unread_queue_step(false, false, false) == UnreadQueue::Arm, "the first unreadable queue asks to arm");
+    CHECK(unread_queue_step(false, false, true) == UnreadQueue::Arm,
+          "a queue seen while only ExecuteCommandLists is hooked still asks to arm the device set");
     CHECK(unread_queue_step(false, true, false) == UnreadQueue::Refuse &&
               unread_queue_step(false, true, true) == UnreadQueue::Refuse,
           "a swapchain is refused once the arming was asked and ExecuteCommandLists is still not hooked");
@@ -948,6 +960,16 @@ static void test_guard()
               gate_for_swapchain("", true, true, [] { return false; }) == Gate::Direct &&
               gate_for_swapchain("", true, false, [] { return false; }) == Gate::FrameGenStreamline,
           "a swapchain learned after the device hooks armed on demand is drawn on at Present; others keep their gate");
+    {
+        int a = 0, b = 0, c = 0;
+        std::vector<ExecSeen> ran = {{&a, LIST_TYPE_DIRECT, 1, 1}, {&b, 2, 1, 2}};
+        CHECK(seen_direct(ran, &a), "a held queue that executed as a direct queue is used");
+        CHECK(!seen_direct(ran, &b) && !seen_direct(ran, &c) && !seen_direct(ran, nullptr),
+              "a held pointer that is no direct queue the core saw is not used");
+    }
+    CHECK(!queue_safe_at_present(true, true), "a guessed queue on a Streamline swapchain is never drawn on at Present");
+    CHECK(queue_safe_at_present(false, true) && queue_safe_at_present(true, false) && queue_safe_at_present(false, false),
+          "a queue read from the swapchain or its creation, or guessed without Streamline, is drawn on");
     CHECK(std::string(fg_setting(hw).word()) == "off" && std::string(fg_setting("<frame_gen mode=\"2\" />").word()) == "on" &&
               std::string(fg_setting("").word()) == "unknown",
           "the start log words the game's frame generation setting");
@@ -1246,6 +1268,9 @@ static void test_fg_barriers()
           "output mode follows the typed format and the recorded colour space");
     CHECK(pending_fresh(1000, 1000) && pending_fresh(1250, 1000) && !pending_fresh(1251, 1000) && !pending_fresh(900, 1000),
           "a pending frame is used for a quarter of a second");
+    CHECK(pending_covers(true, 1000, 1000) && pending_covers(true, 1039, 1000) && !pending_covers(true, 1040, 1000) &&
+              !pending_covers(false, 1000, 1000) && !pending_covers(true, 900, 1000),
+          "a frame still waiting for the game's present barrier stands in for the next present's, for a game frame at most");
     CHECK(target_fits(1920, 1080, 1920, 1080) && !target_fits(1920, 1080, 1280, 720) && !target_fits(0, 0, 0, 0),
           "the frame is drawn only into a buffer of its own size");
 }

@@ -59,6 +59,11 @@ public:
     bool reserve_json(const std::string &text, std::string *why = nullptr);
     bool reserved(const std::string &registry, int64_t id) const;
 
+    // Reserved row ids whose add-ons this build leaves out and no career of the profile needs, in the order to give
+    // them away: a vehicle package takes one only when the pool has no other id for it.
+    void spare(std::map<std::string, std::vector<int64_t>> ids);
+    bool spare_json(const std::string &text, std::string *why = nullptr);
+
     void hold(const std::string &registry, std::map<int64_t, std::string> rows);
     bool database_holds(const std::string &registry, int64_t id, const std::string &label, std::string *row = nullptr) const;
 
@@ -67,6 +72,8 @@ public:
     Result allocate(const std::string &registry, const std::string &record, const std::string &today);
     Result pin(const std::string &registry, const std::string &record, int64_t id, const std::string &today,
                const std::string &label = {});
+    // A vehicle package whose id a database row holds, with no other id free, gets none: two packages on one id give a
+    // car the wrong one, which crashes the load. pin and recheck then answer -1 and the package is left out.
     Result recheck(const std::string &registry, const std::string &record, const std::string &label, const std::string &today);
 
     // Every kept id of `registry` (only the records whose name starts with `prefix`, when given) that a database row
@@ -102,6 +109,9 @@ private:
     bool db_locked(const std::string &registry, int64_t id, const std::string &label, std::string *row) const;
     bool taken_locked(const std::string &registry, int64_t id, const std::string &record) const;
     int64_t next_free_locked(const std::string &registry, const std::string &record) const;
+    int64_t reclaim_locked(const std::string &registry, const std::string &record);
+    int64_t spare_locked(const std::string &registry, const std::string &record);
+    int64_t last_resort_locked(const std::string &registry, const std::string &record, bool *spared = nullptr);
     std::string moved_line(const std::string &registry, const std::string &record, const char *how, int64_t id,
                            const std::string &row, int64_t to) const;
     bool reserved_locked(const std::string &registry, int64_t id) const;
@@ -117,6 +127,8 @@ private:
     std::map<std::string, std::set<std::string>> live_;
     std::map<std::string, std::map<int64_t, std::string>> db_;
     std::map<std::string, std::set<int64_t>> reserved_;
+    std::map<std::string, std::vector<int64_t>> spare_;
+    std::set<std::pair<std::string, std::string>> refused_;
     std::size_t deduped_ = 0;
     bool dirty_ = false;
     bool lent_ = false;

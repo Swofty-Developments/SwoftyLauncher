@@ -2,18 +2,28 @@
 //! sort, filter, star, read about, and install or update in one click.
 
 mod authors;
+mod bar;
+mod beta;
 mod card;
 mod detail;
 mod detail_cards;
 mod downloads;
+mod featured;
+mod filter_row;
 mod filters;
+mod finder;
 mod gallery;
 mod grid;
 mod jobs;
 mod model;
+mod nav;
 mod offer;
 mod page;
 mod panels;
+#[cfg(test)]
+mod picture_tests;
+mod pictures;
+mod showcase;
 mod sidebar;
 mod state;
 mod sync;
@@ -23,8 +33,12 @@ mod tiles;
 mod tracks;
 mod updates;
 
+pub(crate) use authors::{Ring, View, publishers_line};
+pub(crate) use model::DetailTab;
+pub(crate) use sidebar::shelf_glyph;
 pub(crate) use state::Browser;
-pub(crate) use sync::avatar_dir;
+pub(crate) use sync::{avatar_dir, images};
+pub(crate) use updates::{ELSEWHERE_STALE, updates_game, updates_line};
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -39,22 +53,24 @@ use grid::*;
 use jobs::*;
 use model::*;
 use sidebar::*;
-use sync::*;
 
-const STALE: Duration = Duration::from_secs(30 * 60);
-const TICK: Duration = Duration::from_secs(5 * 60);
+/// How old the catalog and the stars get before they are fetched and synced again, by themselves.
+const STALE: Duration = Duration::from_secs(5 * 60);
+/// How often the browser checks whether they have got that old.
+const TICK: Duration = Duration::from_secs(30);
 const STAR_DELAY: Duration = Duration::from_secs(1);
 const ACTIVITY_KEPT: usize = 50;
 const ICONS_DIR: &str = "icons";
 const AVATARS_DIR: &str = "avatars";
-const CARD_W: f32 = 300.;
+const CARD_W: f32 = 340.;
+/// The usual height of a row of cards with the gap under it.
+const ROW_H: f32 = 298.;
 const GAP: f32 = 14.;
-const SIDE_W: f32 = 340.;
-const AUTHORS_SHOWN: usize = 8;
 const HELMET: &[u8] = include_bytes!("../../../assets/helmet.svg");
 const VERIFYING: u8 = 1;
 const INSTALLING: u8 = 2;
 const CHECKING: u8 = 3;
+const WAITING: u8 = 4;
 
 fn day(iso: &str) -> String {
     format_date(iso.get(..10).unwrap_or(iso))

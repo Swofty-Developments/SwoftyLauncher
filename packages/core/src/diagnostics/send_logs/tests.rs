@@ -9,7 +9,6 @@ use serde_json::json;
 
 use super::files::*;
 use super::overcooked_2::{BOX_SENT, PLAYER_LOG_CAP};
-use super::redact::*;
 use super::summary::*;
 use super::system::*;
 use super::upload::{SendError, Sent, Stage, multipart, payload};
@@ -17,7 +16,9 @@ use super::*;
 use crate::session::{LOADER_FALLBACK, LOADER_LOG, PERF_LOG};
 
 fn tmp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("swofty-sendlogs-{name}-{}", std::process::id()));
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let d = std::env::temp_dir().join(format!("swofty-sendlogs-{name}-{}-{n}", std::process::id()));
     std::fs::remove_dir_all(&d).ok();
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -103,6 +104,7 @@ fn report(game: &Path) -> Report {
         room: None,
         automatic: None,
         overcooked_2: None,
+        f1_manager_24: None,
     }
 }
 
@@ -290,7 +292,7 @@ fn redacts_secrets_from_config_and_environment() {
     let env = entry(&zip, "sessions/20261020-090000/env.txt");
     assert_eq!(
         env,
-        "HOME=/home/player\nDISCORD_TOKEN=[redacted]\nOPENAI_API_KEY=[redacted]\nPATH=/usr/bin\n"
+        "HOME=/home/<user>\nDISCORD_TOKEN=[redacted]\nOPENAI_API_KEY=[redacted]\nPATH=/usr/bin\n"
     );
     let notes: Vec<_> = bundle
         .entries
@@ -413,6 +415,48 @@ fn secret_names_and_webhook_values() {
 }
 
 #[test]
+fn a_secret_spanning_lines_is_hidden_whole_and_the_next_variable_survives() {
+    let pem =
+        "-----BEGIN PRIVATE KEY-----\nMIIEaaaa\nNAME=looks/like+one\nQUJD=\n-----END PRIVATE KEY-----\n";
+    for (old, want) in [
+        (
+            format!("HOME=/home/player\nDEPLOY_KEY={pem}PATH=/usr/bin\n"),
+            "HOME=/home/player\nDEPLOY_KEY=[redacted]\nPATH=/usr/bin\n",
+        ),
+        (
+            format!("PATH=/usr/bin\nSSH_KEY={pem}"),
+            "PATH=/usr/bin\nSSH_KEY=[redacted]\n",
+        ),
+        (
+            format!("DEPLOY={pem}PATH=/usr/bin\n"),
+            "DEPLOY=[redacted]\nPATH=/usr/bin\n",
+        ),
+        (
+            format!("DEPLOY=first\n{pem}PATH=/usr/bin\n"),
+            "DEPLOY=first\n[redacted]\nPATH=/usr/bin\n",
+        ),
+        (
+            "A_KEY=QUJD\nREVG\nR0g=\nSUo==\nProgramFiles(x86)=C:\\x\n".to_owned(),
+            "A_KEY=[redacted]\nProgramFiles(x86)=C:\\x\n",
+        ),
+        (
+            "A_KEY=QUJD\nREVG\nB_TOKEN=x\ny\n".to_owned(),
+            "A_KEY=[redacted]\nB_TOKEN=[redacted]\n",
+        ),
+    ] {
+        assert_eq!(redact_env(&old), want);
+        assert_eq!(redact_env(&old.replace('\n', "\r\n")), want.replace('\n', "\r\n"));
+        assert_eq!(redact_env(want), want);
+    }
+}
+
+#[test]
+fn variables_without_a_secret_and_already_redacted_ones_stay_as_they_are() {
+    let text = "A=1\nEMPTY=\nLINES=one\ntwo\n  three=\nX_TOKEN=[redacted]\nY=\nZ=2";
+    assert_eq!(redact_env(text), text);
+}
+
+#[test]
 fn caps_big_files_and_the_whole_bundle() {
     let root = tmp("caps");
     let (store, game) = fake_data(&root);
@@ -423,6 +467,7 @@ fn caps_big_files_and_the_whole_bundle() {
     let limits = Limits {
         file: 1024,
         total: 1 << 20,
+        ..Limits::default()
     };
     let bundle = Bundle::collect_with(&store, &report(&game), limits, "x");
     let log = bundle
@@ -440,6 +485,7 @@ fn caps_big_files_and_the_whole_bundle() {
     let limits = Limits {
         file: 1024,
         total: 2048,
+        ..Limits::default()
     };
     let bundle = Bundle::collect_with(&store, &report(&game), limits, "x");
     let used: usize = bundle.entries.iter().skip(1).map(|e| e.data.len()).sum();
@@ -781,6 +827,7 @@ fn an_automatic_bundle_says_so_and_names_the_room() {
     let automatic = Automatic {
         session: "20261020-090000".into(),
         room: Some(room.clone()),
+        not_responding: false,
     };
     let sent = Report::automatic("swofty".into(), report(&game).game, None, automatic.clone());
     assert_eq!(sent.message, automatic.message());
@@ -1086,6 +1133,17 @@ ms, 0 over 250 ms; 0 spike(s) over 2x the running average
 ";
 
 #[test]
+fn a_minute_without_presents_is_not_a_smooth_one() {
+    let mut verdicts = perf::Verdicts::default();
+    verdicts.add("no presents: nothing reached the screen (42 frame(s) ticked)");
+    assert_eq!(
+        (verdicts.judged, verdicts.smooth, verdicts.no_presents),
+        (1, 0, 1)
+    );
+    assert!(verdicts.text().ends_with("0 background load; 1 with no presents"));
+}
+
+#[test]
 fn smoothness_counts_verdicts_and_keeps_the_newest_and_roughest_minutes() {
     let out = perf::smoothness(LOADER_MINUTES);
     assert_eq!(
@@ -1131,6 +1189,103 @@ fn verdicts_count_each_part_once() {
         (2, 1, 1, 1, 1, 0)
     );
     assert!(!v.text().contains("too few frames"));
+}
+
+#[test]
+fn summary_lists_the_addon_writes_that_stalled() {
+    let root = tmp("stalled-writes");
+    let (store, game) = fake_data(&root);
+    put(
+        &game.join("swofty/loader.log"),
+        "[ 1] [write] pit: a write of 5 byte(s) is still not done after 1.0 s; the game goes on\n\
+         [ 1] [write] pit: a write of 5 byte(s) that was waited for ended well after 3.0 s\n",
+    );
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "20261021-130000");
+    let summary = summary_of(&bundle);
+    assert!(
+        summary.contains(
+            "\nStalled add-on writes\ngame/loader.log: 1 stalled write(s)\n  [ 1] [write] pit: a write of 5"
+        ),
+        "{summary}"
+    );
+    assert!(!summary.contains("ended well"), "{summary}");
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn summary_says_how_the_game_started_in_one_line() {
+    let root = tmp("game-start");
+    let (store, game) = fake_data(&root);
+    put(
+        &game.join("swofty/loader.log"),
+        "[ 1] [apply] team.logo: 40 team logo record(s) from data files, 3 from code\n\
+         [ 1] [perf] step 5373.8 ms: logo total\n\
+         [ 2] [start] the game window watch has a window from 31.6 s after the process started\n\
+         [ 2] [start] the game window does not respond (Windows' own check; silent for about 5.1 s), in front\n\
+         [ 2] [start] the game window answers again after 21.4 s, in front\n\
+         [ 1] [start] the first graphics device came 16.2 s after the database edits, the core's own wait for it 0.0 s\n",
+    );
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "20261021-130000");
+    let summary = summary_of(&bundle);
+    assert!(
+        summary.contains(
+            "\nGame start, game/loader.log: team logos 5.4 s (records: 40 from data files, 3 from code), \
+             first graphics device 16.2 s after the database edits (the core's own wait 0.0 s), \
+             longest without an answer 21.4 s (no window for the first 31.6 s)\n"
+        ),
+        "{summary}"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn summary_does_not_read_a_start_with_no_window_as_one_that_answered() {
+    let root = tmp("game-start-no-window");
+    let (store, game) = fake_data(&root);
+    put(
+        &game.join("swofty/loader.log"),
+        "[ 1] [perf] step 5373.8 ms: logo total\n",
+    );
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "20261021-130000");
+    let summary = summary_of(&bundle);
+    assert!(
+        summary.contains("longest without an answer not known (no window logged)\n"),
+        "{summary}"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// A path as a bundle shows it: the temp folder is in the user's folder on Windows.
+fn shown(path: &Path) -> String {
+    let text = path.display().to_string();
+    super::user_folder::hide_user_folders(text.as_bytes(), &super::user_folder::this_user())
+        .map_or(text, |v| String::from_utf8_lossy(&v).into_owned())
+}
+
+#[test]
+fn an_older_start_line_keeps_its_silence_and_takes_only_numbers() {
+    let root = tmp("game-start-old");
+    let (store, game) = fake_data(&root);
+    let mut log = String::from(
+        "[ 1] [perf] step 5373.8 ms: logo total\n\
+         [ 1] [apply] team.logo: many team logo record(s) from data files, all from code\n\
+         [ 2] [start] the game window answers again after 21.4 s, in front\n\
+         [ 2] [start] the first graphics device came soon s after the database edits, the core's own wait for it x s\n\
+         [ 2] [start] the game window watch has a window from noon s after the process started\n",
+    );
+    // The start's lines stay in reach of a log far longer than its end.
+    log.push_str(&"[ 3] [perf] filler\n".repeat(1_200_000));
+    put(&game.join("swofty/loader.log"), &log);
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "20261021-130000");
+    let summary = summary_of(&bundle);
+    assert!(
+        summary.contains(
+            "\nGame start, game/loader.log: team logos 5.4 s, first graphics device not logged, \
+             longest without an answer 21.4 s (window not logged)\n"
+        ),
+        "{summary}"
+    );
+    std::fs::remove_dir_all(&root).ok();
 }
 
 #[test]
@@ -1260,7 +1415,7 @@ fn bundles_the_running_games_logs_first_with_its_performance_summary() {
     let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "20261021-091501");
     let summary = summary_of(&bundle);
     assert!(
-        summary.contains("        Helper 1.2.3 (t.helper), installed, withdrawn from the Addon Browser\n"),
+        summary.contains("        Helper 1.2.3 (t.helper), installed, withdrawn from Discover\n"),
         "{summary}"
     );
     std::fs::remove_dir_all(&root).ok();
@@ -1550,6 +1705,7 @@ fn crash_files_survive_a_bundle_filled_by_other_logs() {
     let limits = Limits {
         file: FILE_CAP,
         total: 1 << 20,
+        ..Limits::default()
     };
     let bundle = Bundle::collect_with(&store, &report(&game), limits, "x");
     let names: Vec<_> = bundle.entries.iter().map(|e| e.path.clone()).collect();
@@ -1580,6 +1736,7 @@ fn crash_reports_ignore_an_exhausted_budget_and_dumps_say_why_a_dump_is_missing(
     let limits = Limits {
         file: FILE_CAP,
         total: 100_000,
+        ..Limits::default()
     };
     let bundle = Bundle::collect_with(&store, &report(&game), limits, "x");
     let names: Vec<_> = bundle.entries.iter().map(|e| e.path.clone()).collect();
@@ -1606,6 +1763,27 @@ fn crash_reports_ignore_an_exhausted_budget_and_dumps_say_why_a_dump_is_missing(
 }
 
 #[test]
+fn oversized_minidump_cannot_block_a_room_report() {
+    let root = tmp("room-dump-relay");
+    let (store, game) = fake_data(&root);
+    let loader = game.join("swofty");
+    let dump = loader.join("crash-20261021-122616.dmp");
+    put(&loader.join("crash-20261021-122616.txt"), CRASH);
+    put(&game.join(NET_TRACE), "room disconnected");
+    let file = std::fs::File::create(&dump).unwrap();
+    file.set_len((12 << 20) + 1).unwrap();
+    drop(file);
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "x");
+    let zip = bundle.zip().unwrap();
+    assert!(!names(&zip).iter().any(|n| n.ends_with(".dmp")));
+    assert!(entry(&zip, "crash/dumps.txt").contains("minidump left out"));
+    assert!(entry(&zip, "crash/crash-20261021-122616.txt").contains("Swofty crash report"));
+    assert!(entry(&zip, "game/net-trace.log").contains("room disconnected"));
+    assert_eq!(std::fs::metadata(&dump).unwrap().len(), (12 << 20) + 1);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn skips_a_minidump_too_big_for_the_bundle() {
     let root = tmp("crashbig");
     let (store, game) = fake_data(&root);
@@ -1615,6 +1793,7 @@ fn skips_a_minidump_too_big_for_the_bundle() {
     let limits = Limits {
         file: FILE_CAP,
         total: 1 << 20,
+        ..Limits::default()
     };
     let bundle = Bundle::collect_with(&store, &report(&game), limits, "x");
     assert!(
@@ -1669,6 +1848,24 @@ fn finds_a_crash_report_kept_in_a_session_folder() {
             .any(|n| n.starts_with("sessions/") && n.contains("crash-")),
         "the crash files are not also added as redacted session text: {names:?}"
     );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn sends_the_newest_early_report_but_not_as_a_crash() {
+    let root = tmp("early-report");
+    let (store, game) = fake_data(&root);
+    put(&game.join("swofty/jump-20261227-123300.txt"), "newest\n");
+    put(&game.join("swofty/jump-20261227-123000.txt"), "older\n");
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "x");
+    let sent: Vec<_> = bundle
+        .entries
+        .iter()
+        .map(|e| e.path.as_str())
+        .filter(|n| n.contains("jump-") || n.starts_with("crash/"))
+        .collect();
+    assert_eq!(sent, ["game/jump-20261227-123300.txt"]);
+    assert_eq!(newest_crash(&store, Some(&game), &[]), None);
     std::fs::remove_dir_all(&root).ok();
 }
 
@@ -2267,6 +2464,23 @@ fn sends_the_room_logs_trace_and_state_without_secrets() {
 }
 
 #[test]
+fn large_room_trace_fits_the_relay_and_keeps_the_last_event() {
+    let root = tmp("long-room-trace");
+    let (store, game) = fake_data(&root);
+    let trace = game.join(NET_TRACE);
+    put(&trace, "first event\n");
+    let mut file = std::fs::File::create(&trace).unwrap();
+    file.write_all(&vec![b'x'; 16 << 20]).unwrap();
+    file.write_all(b"\nlast event\n").unwrap();
+    drop(file);
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "20261026-101010");
+    let trace = entry(&bundle.zip().unwrap(), "game/net-trace.log");
+    assert!(trace.len() <= 12 << 20);
+    assert!(trace.ends_with("last event\n"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn leaves_out_room_files_that_are_not_there() {
     let root = tmp("no-room");
     let (store, game) = fake_data(&root);
@@ -2326,6 +2540,21 @@ fn bundles_the_cores_registry_reports_and_the_career_index() {
             .entries
             .iter()
             .any(|e| e.path == "game/registry/catalog.json")
+    );
+}
+
+#[test]
+fn bundles_the_entitlements_from_the_game_folder_and_the_data_folder() {
+    let root = tmp("entitlements");
+    let (store, game) = fake_data(&root);
+    put(&game.join("swofty/entitlements.json"), "{\"f1_2026\": false}\n");
+    put(&store.root.join("entitlements.json"), "{\"f1_2026\": true}\n");
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "20261028-120000");
+    let zip = bundle.zip().unwrap();
+    assert_eq!(entry(&zip, "game/entitlements.json"), "{\"f1_2026\": false}\n");
+    assert_eq!(
+        entry(&zip, "game/state/entitlements.json"),
+        "{\"f1_2026\": true}\n"
     );
 }
 
@@ -2401,7 +2630,8 @@ fn a_logged_crash_report_that_is_missing_is_not_reported_as_never_written() {
     assert!(!summary.contains("No crash report was found"), "{summary}");
     assert!(
         summary.contains(&format!(
-            "A crash report was started ({path}) but could not be saved"
+            "A crash report was started ({}) but could not be saved",
+            path.replace("\\id\\", "\\<user>\\")
         )),
         "{summary}"
     );
@@ -2461,6 +2691,21 @@ fn saves_excerpt_keeps_the_save_source_and_slot_lines() {
     assert!(lines[0].contains("reads Steam's saves natively"));
     assert!(lines[1].contains("career=dc-000b0000"));
     assert_eq!(super::summary::saves_excerpt(text, 1).len(), 1);
+}
+
+#[test]
+fn lobby_excerpt_keeps_the_newest_lobby_lines() {
+    let text = "1 [core] up\n\
+        2 [lobby] scenario flips: 5 <-> 14\n\
+        3 [saves] profile load 1\n\
+        4 [lobby] ACTOR_MISC_POOL 50%: 32 of 64 MiB allocated\n";
+    let lines = super::summary::lobby_excerpt(text, 10);
+    assert_eq!(lines.len(), 2);
+    let newest = super::summary::lobby_excerpt(text, 1);
+    assert!(newest.len() == 1 && newest[0].contains("ACTOR_MISC_POOL"));
+    let long = format!("1 [lobby] {}\n", "é".repeat(5000));
+    let cut = super::summary::lobby_excerpt(&long, 1);
+    assert_eq!(cut[0].chars().count(), super::summary::LOBBY_LINE_CHARS + 2);
 }
 
 #[test]
@@ -2627,7 +2872,7 @@ fn kept_for_known_problems(text: &str) -> Vec<&str> {
     let got: Vec<&str> = text.split_inclusive('\n').collect();
     let mut kept = Vec::new();
     for (i, l) in got.iter().enumerate() {
-        if l.starts_with("[swofty: ") && l.contains("kept for known problems]") {
+        if l.starts_with("[swofty: ") && l.contains("from the part left out, kept for known problems") {
             let n: usize = l["[swofty: ".len()..].split(' ').next().unwrap().parse().unwrap();
             assert_eq!(got[i + 1..].iter().take(n).copied().collect::<Vec<_>>().len(), n);
             kept.extend(&got[i + 1..i + 1 + n]);
@@ -2662,6 +2907,29 @@ fn a_cut_loader_log_keeps_the_known_problem_lines_of_the_part_it_leaves_out() {
         .unwrap();
     assert!(gap < block && block < text.find(&lines[900]).unwrap());
     assert!(text.ends_with(lines.last().unwrap()));
+}
+
+#[test]
+fn physics_lines_have_a_limit_of_their_own_and_keep_their_first_and_last() {
+    let dir = tmp("loader-physics");
+    let path = dir.join("loader.log");
+    let mut lines: Vec<String> = (0..2000)
+        .map(|i| format!("line {i:04} of the loader log\n"))
+        .collect();
+    for (i, line) in lines.iter_mut().enumerate().skip(400).take(300) {
+        *line =
+            format!("2026-12-30 13:19:00.000 [22268] [phys] step {i:04}: linear velocity was not finite\n");
+    }
+    lines[900] = TYRE_LINE.to_owned();
+    put(&path, lines.concat());
+    let cap = 8000;
+    let (data, _) = read_cut(&path, cap, kept_head(&path, cap)).unwrap();
+    assert!(data.len() as u64 <= cap, "{} over {cap}", data.len());
+    let text = String::from_utf8(data).unwrap();
+    assert_eq!(kept_for_known_problems(&text), [lines[900].as_str()]);
+    assert!(text.contains(&lines[400]) && text.contains(&lines[699]));
+    assert!(!text.contains(&lines[550]));
+    assert!(text.contains("physics line(s) between these left out]\n"));
 }
 
 #[test]
@@ -2730,6 +2998,111 @@ fn the_known_problem_lines_a_cut_loader_log_keeps_stay_within_their_limit() {
         let room = EVIDENCE_KEEP.min((cap - cap / 2 - GAP_NOTE) / 4) as usize;
         assert!(!kept.is_empty() && bytes <= room, "{cap}: {bytes} over {room}");
         assert!(text.contains("more such lines were left out"), "{cap}");
+        assert!(text.ends_with(lines.last().unwrap()));
+    }
+}
+
+/// One line of each kind around a session load, as the loader writes them.
+const SESSION_LINES: [&str; 13] = [
+    "2026-11-22 23:00:00.000 [ 1892] [career] flow \"StateLoadSession\" Entering -> Updating\n",
+    "2026-11-22 23:00:00.001 [ 1892] [game] NETWORK: [makeTyreAllocationExitDecision] is playing false, \
+     areAnyLocalSpectators true, should show screen false, showing screen false\n",
+    "2026-11-22 23:00:00.002 [ 1892] [game] NETWORK: setMyRaceStatus: LoadingSession\n",
+    "2026-11-22 23:00:00.003 [ 1892] [game] NETWORK-READY: sendPlayerReady: playerIx: 0, player ready: 1, \
+     monitor policy: 12, apocalypse time  60.0\n",
+    "2026-11-22 23:00:00.004 [ 1892] [game] NETWORK-READY: handlePlayerMessage: MESSAGE Player IX 25 monitor 12 \
+     ready 1 at time +274.184, apocalypse time 60.0\n",
+    "2026-11-22 23:00:00.005 [ 1892] [game] NETWORK-READY: Policy triggers super-ready for time +285.883: \
+     network time: +255.883\n",
+    "2026-11-22 23:00:00.006 [ 1892] [game] NETWORK: Ready System reports an Apocalypse: kicking timed-out \
+     players.\n",
+    "2026-11-22 23:00:00.007 [ 1892] [game] NETWORK: [presence(1), hash(1)] is not in monitor. Kicking ...\n",
+    "2026-11-22 23:00:00.008 [ 1892] [game] NETWORK: GameSessionManager::onConnectionLeft(1)\n",
+    "2026-11-22 23:00:00.009 [ 1892] [game] NETWORK: Handling eSystemMessageID_KickRequest\n",
+    "2026-11-22 23:00:00.010 [ 1892] [game] NETWORK: onLeavingSession: reason: 12, custom kick reason 11.\n",
+    "2026-11-22 23:00:00.011 [ 1892] [stall] load-stall report 1 of at most 3: a load sits still\n",
+    "2026-11-22 23:00:00.012 [ 1892] [career] flow \"StateSession\" None -> Entering\n",
+];
+
+#[test]
+fn a_cut_loader_log_keeps_the_session_load_lines_of_the_part_it_leaves_out() {
+    for needle in SESSION_LOAD {
+        assert_eq!(
+            SESSION_LINES.iter().filter(|l| l.contains(needle)).count(),
+            1,
+            "{needle}"
+        );
+    }
+    let dir = tmp("loader-session-load");
+    let path = dir.join("loader.log");
+    let mut lines: Vec<String> = (0..4000)
+        .map(|i| format!("line {i:04} of the loader log\n"))
+        .collect();
+    for (i, line) in SESSION_LINES.iter().enumerate() {
+        lines[1800 + 10 * i] = (*line).to_owned();
+    }
+    lines[1855] = TYRE_LINE.to_owned();
+    lines[1856] = "2026-11-22 23:00:00.006 [ 1892] [stall] thread 7, priority 8, waiting\n".to_owned();
+    put(&path, lines.concat());
+    let cap = 40_000;
+    let (data, cut) = read_cut(&path, cap, kept_head(&path, cap)).unwrap();
+    assert!(data.len() as u64 <= cap, "{} over {cap}", data.len());
+    assert!(matches!(cut, Cut::Middle { .. }));
+    let text = String::from_utf8(data).unwrap();
+    let mut wanted = SESSION_LINES.to_vec();
+    wanted.insert(6, TYRE_LINE);
+    assert_eq!(kept_for_known_problems(&text), wanted);
+    assert!(text.contains(
+        "[swofty: 14 line(s) from the part left out, kept for known problems and session loads]\n"
+    ));
+    assert!(text.ends_with(lines.last().unwrap()));
+}
+
+#[test]
+fn a_cut_loader_log_keeps_the_session_load_lines_of_both_parts_around_its_window_stage() {
+    let dir = tmp("loader-session-load-window");
+    let path = dir.join("loader.log");
+    let mut lines = staged_log(400, 12, 400);
+    let stage = lines.iter().position(|l| l == STAGE_LINE).unwrap();
+    lines[150] = SESSION_LINES[0].to_owned();
+    lines[stage + 200] = SESSION_LINES[12].to_owned();
+    put(&path, lines.concat());
+    let cap = 9000;
+    let (data, cut) = read_cut(&path, cap, kept_head(&path, cap)).unwrap();
+    assert!(data.len() as u64 <= cap, "{} over {cap}", data.len());
+    assert!(matches!(cut, Cut::Window { .. }));
+    let text = String::from_utf8(data).unwrap();
+    assert_eq!(
+        kept_for_known_problems(&text),
+        [SESSION_LINES[0], SESSION_LINES[12]]
+    );
+}
+
+#[test]
+fn many_session_loads_leave_the_known_problem_lines_their_room() {
+    let dir = tmp("loader-session-load-cap");
+    let path = dir.join("loader.log");
+    let mut lines: Vec<String> = (0..9000)
+        .map(|i| format!("line {i:04} of the loader log\n"))
+        .collect();
+    for line in lines.iter_mut().take(8000).skip(1000) {
+        *line = SESSION_LINES[3].to_owned();
+    }
+    lines[7000] = TYRE_LINE.to_owned();
+    put(&path, lines.concat());
+    for cap in [40_000, 400_000] {
+        let (data, _) = read_cut(&path, cap, kept_head(&path, cap)).unwrap();
+        assert!(data.len() as u64 <= cap, "{} over {cap}", data.len());
+        let text = String::from_utf8(data).unwrap();
+        let kept = kept_for_known_problems(&text);
+        let bytes: usize = kept
+            .iter()
+            .filter(|l| **l == SESSION_LINES[3])
+            .map(|l| l.len())
+            .sum();
+        assert!(bytes > 0 && bytes as u64 <= SESSION_KEEP, "{cap}: {bytes}");
+        assert_eq!(kept.iter().filter(|l| **l == TYRE_LINE).count(), 1, "{cap}");
+        assert!(text.contains("limit for session loads was reached"), "{cap}");
         assert!(text.ends_with(lines.last().unwrap()));
     }
 }
@@ -2803,6 +3176,7 @@ fn bundles_the_window_stage_of_a_long_session_loader_log() {
     let limits = Limits {
         file: 4096,
         total: 1 << 20,
+        ..Limits::default()
     };
     let bundle = Bundle::collect_with(&store, &report(&game), limits, "x");
     let entry = bundle
@@ -2852,6 +3226,7 @@ fn bundles_the_start_of_a_long_session_loader_log() {
     let limits = Limits {
         file: 1024,
         total: 1 << 20,
+        ..Limits::default()
     };
     let bundle = Bundle::collect_with(&store, &report(&game), limits, "x");
     let entry = bundle
@@ -3162,7 +3537,7 @@ const OC2_CORE_LOG: &str = "\
 22:24:25 [core] error: t.bad failed: Bad.Load threw InvalidOperationException: boom
 22:24:25 [core] addons: 1 loaded, 1 failed
 22:24:39 [core] main menu shown
-22:24:53 [core] in Steam lobby 109775241663747047 as host
+22:24:53 [core] in Steam lobby 109775240000000001 as host
 22:25:10 [core] holding the load of s_dlc_01 until every Swofty player has the level
 22:25:20 [core] warning: Sam didn't confirm the level was dropped; loading s_dlc_01 anyway
 22:25:21 [core] sent the held load of s_dlc_01
@@ -3361,7 +3736,7 @@ fn bundles_the_newest_overcooked_2_sessions_and_says_what_they_show() {
         "\n  core.log online lines (5)\n\
          \x20   22:24:23 [core] session /data/games/overcooked_2/sessions/20261129-112423/session.json from launcher \
          1.10.75, 1 addon(s)\n\
-         \x20   22:24:53 [core] in Steam lobby 109775241663747047 as host\n\
+         \x20   22:24:53 [core] in Steam lobby 109775240000000001 as host\n\
          \x20   22:25:10 [core] holding the load of s_dlc_01 until every Swofty player has the level\n\
          \x20   22:25:20 [core] warning: Sam didn't confirm the level was dropped; loading s_dlc_01 anyway\n\
          \x20   22:25:21 [core] sent the held load of s_dlc_01\n",
@@ -3502,11 +3877,871 @@ fn an_overcooked_2_session_counts_as_a_game_session() {
 
 #[test]
 fn the_overcooked_2_copy_is_the_one_picked_else_the_first_found() {
+    let info = &swofty_addon::game::OVERCOOKED_2;
     let copies = vec![steam_copy(Path::new("/a")), steam_copy(Path::new("/b"))];
-    let pick =
-        |p: Option<&str>| crate::games::detect::play_copy(&copies, p.map(Path::new)).map(|f| f.dir.clone());
+    let pick = |p: Option<&str>| {
+        crate::games::detect::play_copy(info, &copies, p.map(Path::new)).map(|f| f.dir.clone())
+    };
     assert_eq!(pick(Some("/b")), Some(PathBuf::from("/b")));
     assert_eq!(pick(Some("/gone")), Some(PathBuf::from("/a")));
     assert_eq!(pick(None), Some(PathBuf::from("/a")));
-    assert_eq!(crate::games::detect::play_copy(&[], None), None);
+    assert_eq!(crate::games::detect::play_copy(info, &[], None), None);
+}
+
+#[test]
+fn bundles_f1_manager_24_addons_kept_files_sessions_and_the_unreal_log() {
+    let root = tmp("f1m");
+    let (store, game) = fake_data(&root);
+    let f1m = store.root.join("games/f1_manager_24");
+    put(
+        &f1m.join("addons/t.livery/swofty.json"),
+        r#"{"id":"t.livery","name":"Livery","version":"1.2.0","compat":{"game":"f1_manager_24"},"kind":"pak"}"#,
+    );
+    put(&f1m.join("addons/t.livery/paks/livery_P.pak"), "pak");
+    put(&f1m.join("enabled.json"), r#"{"enabled":["t.livery"]}"#);
+    let copy_dir = root.join("lib/steamapps/common/F1 Manager 2024");
+    put(
+        &f1m.join("applied.json"),
+        serde_json::to_string(&json!({
+            "game_dir": copy_dir,
+            "files": [{"name": "zzzz_swofty_1_t.livery_livery_P.pak", "sha256": "ab"}],
+            "inputs": "x",
+        }))
+        .unwrap(),
+    );
+    put(
+        &f1m.join("sessions/20261212-201500/session.json"),
+        serde_json::to_string(&json!({
+            "launcher": "1.11.5",
+            "game_dir": copy_dir,
+            "started": 1,
+            "addons": ["t.livery 1.2.0"],
+            "applied": [],
+        }))
+        .unwrap(),
+    );
+    put(&copy_dir.join("F1Manager24.exe"), "MZ");
+    put(
+        &copy_dir.join("F1Manager24/Content/Paks/pakchunk0-Windows.pak"),
+        "stock",
+    );
+    put(
+        &copy_dir.join("F1Manager24/Content/Paks/~mods/zzzz_swofty_1_t.livery_livery_P.pak"),
+        "pak",
+    );
+    let mut community = swofty_formats::unreal::pak::PakWriter::new("../../../");
+    community.add(
+        "F1Manager24/Content/UIGameface/js/config/RequireConfig.js",
+        b"var require = { baseUrl: 'js/', paths: { mod: '../mod' } };".to_vec(),
+    );
+    std::fs::write(
+        copy_dir.join("F1Manager24/Content/Paks/~mods/community_P.pak"),
+        community.to_bytes().unwrap(),
+    )
+    .unwrap();
+    let saved = root
+        .join("lib/steamapps/compatdata/2591280/pfx/drive_c/users/steamuser/AppData/Local/F1Manager24/Saved");
+    put(
+        &saved.join("Logs/F1Manager24.log"),
+        "LogInit: Display: Engine 5.1\n[2026.12.12-20.43.11:000][  0]LogRHI: Error: Out of video memory\n",
+    );
+    put(
+        &saved.join("Crashes/UECC-Windows-0/CrashContext.runtime-xml"),
+        "<FGenericCrashContext><ErrorMessage>an older crash</ErrorMessage></FGenericCrashContext>",
+    );
+    let older = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    std::fs::File::open(saved.join("Crashes/UECC-Windows-0"))
+        .and_then(|f| f.set_modified(older))
+        .ok();
+    let context: Vec<u8> = [0xFF, 0xFE]
+        .into_iter()
+        .chain(
+            "<FGenericCrashContext><RuntimeProperties><ErrorMessage>Unhandled Exception: EXCEPTION_ACCESS_VIOLATION reading address 0x0000000000000010\n\n</ErrorMessage></RuntimeProperties></FGenericCrashContext>"
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes),
+        )
+        .collect();
+    put(
+        &saved.join("Crashes/UECC-Windows-1/CrashContext.runtime-xml"),
+        context,
+    );
+    put(&saved.join("Crashes/UECC-Windows-1/UEMinidump.dmp"), "MDMP");
+    put(&saved.join("Crashes/UECC-Windows-1/CrashReportClient.ini"), "[x]");
+    put(
+        &saved.join("Swofty/loader.log"),
+        "00:00:00.000 armed: race.read\n",
+    );
+    put(
+        &saved.join("Swofty/native.log"),
+        "00:00:01.000 race.read: unavailable: ue.objects\n",
+    );
+    put(&saved.join("Swofty/notes.txt"), "not a log");
+    put(&saved.join("Swofty/crash-context.1.log"), "record 1\n");
+    put(
+        &saved.join("Swofty/looks-guard.json"),
+        "{\"state\":\"applied\",\"strikes\":0,\"cool\":0,\"at_ms\":1}",
+    );
+    put(&saved.join("Swofty/looks-fault.flag"), "");
+    let mut found = report(&game);
+    found.f1_manager_24 = Some(crate::games::Found {
+        game: crate::game::GameId::F1Manager24,
+        dir: copy_dir.clone(),
+        store: Some(crate::game::StoreId::Steam { app_id: 2_591_280 }),
+        build_id: Some(777),
+    });
+    let bundle = Bundle::collect_with(&store, &found, Limits::default(), "x");
+    let listing: BTreeSet<String> = bundle
+        .entries
+        .iter()
+        .map(|e| e.path.clone())
+        .filter(|p| p.starts_with("f1_manager_24/"))
+        .collect();
+    let mut want: BTreeSet<String> = [
+        "f1_manager_24/addons.json",
+        "f1_manager_24/applied.json",
+        "f1_manager_24/native/win64-listing.txt",
+        "f1_manager_24/sessions/20261212-201500/session.json",
+    ]
+    .map(String::from)
+    .into();
+    if cfg!(not(windows)) {
+        want.insert("f1_manager_24/logs/F1Manager24.log".into());
+        want.insert("f1_manager_24/crash/UECC-Windows-1/CrashContext.runtime-xml".into());
+        want.insert("f1_manager_24/crash/UECC-Windows-1/UEMinidump.dmp".into());
+        want.insert("f1_manager_24/native/crash-context.1.log".into());
+        want.insert("f1_manager_24/native/loader.log".into());
+        want.insert("f1_manager_24/native/looks-guard.json".into());
+        want.insert("f1_manager_24/native/native.log".into());
+    }
+    assert_eq!(listing, want);
+    // A session file that alone fills the bundle leaves the crash files whole.
+    put(
+        &store
+            .root
+            .join("games/f1_manager_24/sessions/20261212-201500/big.log"),
+        "x\n".repeat(200_000),
+    );
+    let limits = Limits {
+        total: 100_000,
+        ..Limits::default()
+    };
+    let full = Bundle::collect_with(&store, &found, limits, "x");
+    if cfg!(not(windows)) {
+        for path in [
+            "f1_manager_24/crash/UECC-Windows-1/CrashContext.runtime-xml",
+            "f1_manager_24/native/crash-context.1.log",
+        ] {
+            let of = |b: &Bundle| b.entries.iter().find(|e| e.path == path).map(|e| e.data.clone());
+            assert!(of(&bundle).is_some(), "{path}");
+            assert_eq!(of(&full), of(&bundle), "{path}");
+        }
+    }
+    let addons: Value = serde_json::from_slice(
+        &bundle
+            .entries
+            .iter()
+            .find(|e| e.path == "f1_manager_24/addons.json")
+            .unwrap()
+            .data,
+    )
+    .unwrap();
+    assert_eq!(addons["installed"][0]["kinds"], json!(["pak"]));
+    assert_eq!(addons["enabled"], json!(["t.livery"]));
+    let summary = summary_of(&bundle);
+    let mut wants = vec![
+        format!(
+            "\nF1 Manager 2024  found at {} (Steam build 777), newest session 2026-12-12 20:15:00 UTC\n",
+            shown(&copy_dir)
+        ),
+        "\n  Addons on        1: t.livery 1.2.0\n".to_owned(),
+        "\n  Files kept       1 in F1Manager24/Content/Paks/~mods (applied.json): zzzz_swofty_1_t.livery_livery_P.pak\n"
+            .to_owned(),
+        "\n  Player's paks    1: ~mods/community_P.pak\n".to_owned(),
+        "\n  Over Std's files ~mods/community_P.pak (mount order 103) has js/config/RequireConfig.js; Swofty Std's loader \
+         zzzz_swofty_loader_9999_P.pak is mount order 1000001 in Saved/Paks, older launchers put it in zzzz_swofty_P.pak at 101\n"
+            .to_owned(),
+        "\n  Installed        1 addon(s), 1 on (enabled.json): Livery 1.2.0 (t.livery)\n".to_owned(),
+    ];
+    if cfg!(not(windows)) {
+        wants.push("\n    [2026.12.12-20.43.11:000][  0]LogRHI: Error: Out of video memory\n".to_owned());
+        wants.push("\n  Newest crash     UECC-Windows-1 at ".to_owned());
+        wants.push(", 2 report(s) in Saved/Crashes (f1_manager_24/crash/)\n".to_owned());
+        wants.push(
+            "\n  Crash message    Unhandled Exception: EXCEPTION_ACCESS_VIOLATION reading address 0x0000000000000010\n"
+                .to_owned(),
+        );
+    }
+    for want in &wants {
+        assert!(summary.contains(want.as_str()), "{want} missing from:\n{summary}");
+    }
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn an_f1_manager_24_crash_played_last_keeps_its_minidump_when_f1_25_logs_fill_the_budget() {
+    let root = tmp("f1m-dump-first");
+    let (store, game) = fake_data(&root);
+    put(
+        &store.root.join("sessions/20261020-090000/loader.log"),
+        String::from_utf8(vec![b'a'; 3 << 20]).unwrap(),
+    );
+    let f1m = store.root.join("games/f1_manager_24");
+    let copy_dir = root.join("lib/steamapps/common/F1 Manager 2024");
+    put(&copy_dir.join("F1Manager24.exe"), "MZ");
+    put(
+        &f1m.join("sessions/20261214-111817/session.json"),
+        serde_json::to_string(
+            &json!({"launcher": "1.12.0", "game_dir": copy_dir, "started": 1, "addons": [], "applied": []}),
+        )
+        .unwrap(),
+    );
+    let saved = root
+        .join("lib/steamapps/compatdata/2591280/pfx/drive_c/users/steamuser/AppData/Local/F1Manager24/Saved");
+    put(
+        &saved.join("Crashes/UECC-Windows-1/CrashContext.runtime-xml"),
+        "<FGenericCrashContext><ErrorMessage>Unhandled Exception</ErrorMessage></FGenericCrashContext>",
+    );
+    put(
+        &saved.join("Crashes/UECC-Windows-1/UEMinidump.dmp"),
+        noise(300_000, 9),
+    );
+    let mut found = report(&game);
+    found.f1_manager_24 = Some(crate::games::Found {
+        game: crate::game::GameId::F1Manager24,
+        dir: copy_dir,
+        store: Some(crate::game::StoreId::Steam { app_id: 2_591_280 }),
+        build_id: Some(777),
+    });
+    let limits = Limits {
+        file: FILE_CAP,
+        total: 1 << 20,
+        ..Limits::default()
+    };
+    let bundle = Bundle::collect_with(&store, &found, limits, "x");
+    let names: Vec<_> = bundle.entries.iter().map(|e| e.path.clone()).collect();
+    if cfg!(not(windows)) {
+        assert!(
+            names.contains(&"f1_manager_24/crash/UECC-Windows-1/UEMinidump.dmp".to_string()),
+            "{names:?}"
+        );
+    }
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn bundles_the_notes_of_refused_multiplayer_uploads_and_never_their_saves() {
+    let root = tmp("f1m-rejected");
+    let (store, game) = fake_data(&root);
+    let rejected = store.root.join("games/f1_manager_24/mp/rejected");
+    for i in 0..7 {
+        put(
+            &rejected.join(format!("100{i}-000001-user-stale.json")),
+            format!(r#"{{"user":"u{i}","at":{i},"code":"stale","why":"old"}}"#),
+        );
+        put(&rejected.join(format!("100{i}-000001-user-stale.sav")), "SAVE");
+    }
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "x");
+    let listing: Vec<String> = bundle
+        .entries
+        .iter()
+        .map(|e| e.path.clone())
+        .filter(|p| p.starts_with("f1_manager_24/rejected/"))
+        .collect();
+    assert_eq!(listing.len(), 5, "{listing:?}");
+    assert!(listing.iter().all(|p| p.ends_with(".json")), "{listing:?}");
+    assert!(listing.iter().any(|p| p.contains("1006-")));
+    assert!(!listing.iter().any(|p| p.contains("1001-")));
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn bundles_the_two_newest_live_session_logs_and_the_launch_trace() {
+    let root = tmp("f1m-live-logs");
+    let (store, game) = fake_data(&root);
+    let mp = store.root.join("games/f1_manager_24/mp");
+    let base = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 24 * 60 * 60);
+    for (i, name) in ["old", "mid", "new"].iter().enumerate() {
+        let path = mp.join(format!("live/{name}.jsonl"));
+        put(&path, format!(r#"{{"at":{i},"kind":"event"}}"#));
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(base + std::time::Duration::from_secs(60 * i as u64))
+            .unwrap();
+    }
+    put(&mp.join("launch-trace.log"), "1 hub: launcher asks create\n");
+    put(&mp.join("launch-trace.1.log"), "1 loadGame save0\n");
+    put(&mp.join("launch-trace.3.log"), "1 loadGame save0\n");
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "x");
+    let names: Vec<&str> = bundle.entries.iter().map(|e| e.path.as_str()).collect();
+    assert!(names.contains(&"f1_manager_24/live/new.jsonl"), "{names:?}");
+    assert!(names.contains(&"f1_manager_24/live/mid.jsonl"), "{names:?}");
+    assert!(!names.contains(&"f1_manager_24/live/old.jsonl"), "{names:?}");
+    for trace in ["launch-trace.log", "launch-trace.1.log", "launch-trace.3.log"] {
+        let name = format!("f1_manager_24/{trace}");
+        assert!(names.contains(&name.as_str()), "{name}: {names:?}");
+    }
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// One line of each kind [`ROOM_LINES`] names, as the module writes them.
+const ROOM_SAID: [&str; 36] = [
+    r#"{"at_ms":1,"dir":"received","from":"a","msg":{"car":4,"command":"release","id":7,"kind":"command","second":2.5}}"#,
+    r#"{"at_ms":2,"dir":"sent","msg":{"id":7,"kind":"command_result","reason":null,"status":"ok"},"to":"a"}"#,
+    r#"{"at_ms":3,"data":{"car":5,"command":"pit"},"dir":"event","event":"race.local_command"}"#,
+    r#"{"at_ms":4,"dir":"notice","notice":{"kind":"stuck","text":"x"}}"#,
+    r#"{"at_ms":5,"dir":"sent","msg":{"kind":"notice","notice":{"text":"x"}},"to":"all"}"#,
+    r#"{"at_ms":6,"dir":"sent","msg":{"kind":"starting","stage":4},"to":"all"}"#,
+    r#"{"at_ms":7,"dir":"sent","msg":{"kind":"session","session":{}},"to":"all"}"#,
+    r#"{"at_ms":8,"dir":"sent","msg":{"kind":"session_end","session":{}},"to":"all"}"#,
+    r#"{"at_ms":9,"dir":"sent","msg":{"kind":"stage","past":false,"stage":5},"to":"all"}"#,
+    r#"{"at_ms":10,"dir":"sent","msg":{"day":45340,"kind":"career","round":3},"to":"all"}"#,
+    r#"{"at_ms":11,"dir":"received","from":"a","msg":{"kind":"bye"}}"#,
+    r#"{"at_ms":12,"data":{},"dir":"event","event":"state_changed"}"#,
+    r#"{"at_ms":13,"data":{},"dir":"event","event":"weekend_stage_changed"}"#,
+    r#"{"at_ms":14,"data":{},"dir":"event","event":"session_ended"}"#,
+    r#"{"at_ms":15,"data":{},"dir":"event","event":"day_advanced"}"#,
+    r#"{"at_ms":16,"counts":true,"dir":"press","loaded":true,"stage":5,"why":null}"#,
+    r#"{"at_ms":17,"dir":"received","from":"a","msg":{"kind":"ready","stage":5}}"#,
+    r#"{"at_ms":18,"dir":"received","from":"a","msg":{"kind":"unready"}}"#,
+    r#"{"at_ms":19,"dir":"sent","msg":{"kind":"blocked","why":"x"},"to":"a"}"#,
+    r#"{"at_ms":20,"dir":"sent","msg":{"kind":"stale","round":3},"to":"a"}"#,
+    r#"{"at_ms":21,"data":{},"dir":"event","event":"session_started"}"#,
+    r#"{"at_ms":22,"dir":"event","event":"continue_pressed"}"#,
+    r#"{"at_ms":23,"data":{"why":"x"},"dir":"emit","event":"gate.drop"}"#,
+    r#"{"at_ms":24,"dir":"serve","status":"ok"}"#,
+    r#"{"at_ms":25,"dir":"link","lost":"a","permitted":false}"#,
+    r#"{"also_failed":0,"at_ms":26,"dir":"send_error","error":"x","to":"a"}"#,
+    r#"{"at_ms":27,"dir":"read_timeout"}"#,
+    r#"{"after_s":30,"at_ms":28,"dir":"late","id":1}"#,
+    r#"{"at_ms":29,"career":"waits","dir":"hold","held_ms":0,"screen":"career","settled_ms":0}"#,
+    r#"{"at_ms":30,"day":45341,"dir":"day","how":"load","ms":900}"#,
+    r#"{"at_ms":31,"dir":"unsent","next":45342,"since":45341,"tables":["Finance_TeamBalance"]}"#,
+    r#"{"at_ms":32,"dir":"ai","spent":1,"undone":0}"#,
+    r#"{"args":{},"at_ms":33,"capability":"career.live","dir":"call","id":4,"method":"import"}"#,
+    r#"{"args":{"teams":[1]},"at_ms":34,"capability":"career.humans","dir":"call","id":2,"method":"set_human_teams"}"#,
+    r#"{"at_ms":35,"dir":"answer","id":4,"status":{"reason":"the game is loading","status":"busy"}}"#,
+    r#"{"at_ms":36,"car":0,"damage":0,"dir":"car","fuel":85.6,"lap":4.74,"lap_fuel":null,"pit":0,"why":"minute"}"#,
+];
+
+#[test]
+fn a_flood_of_orders_or_refusals_leaves_the_course_of_the_room_its_place() {
+    let dir = tmp("f1m-room-course");
+    let path = dir.join("room.jsonl");
+    let (order, refusal) = (ROOM_SAID[0], ROOM_SAID[34]);
+    let course = &ROOM_SAID[3..34];
+    let lines = room_log(40_000, |i| match i {
+        20_000.. if i < 20_000 + course.len() => Some(course[i - 20_000].to_owned()),
+        _ if i % 3 == 0 => Some(order.to_owned()),
+        _ if i % 3 == 1 => Some(refusal.to_owned()),
+        _ => None,
+    });
+    put(&path, lines.concat());
+    for cap in [40_000, 1 << 20, 5 << 20] {
+        let (data, ..) = read_cut_within(&path, cap, 4096, SCAN, &ROOM_LINES).unwrap();
+        assert!(data.len() as u64 <= cap, "{} over {cap}", data.len());
+        let text = String::from_utf8(data).unwrap();
+        for line in course {
+            assert!(text.contains(line), "{cap}: {line}");
+        }
+        assert!(text.contains("limit for the room's orders was reached"), "{cap}");
+        assert!(
+            text.contains("limit for the game's refusals was reached"),
+            "{cap}"
+        );
+        assert!(!text.contains("limit for the room's lines was reached"), "{cap}");
+        assert!(text.ends_with(lines.last().unwrap()));
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn the_newest_room_logs_get_only_the_room_the_other_files_leave() {
+    let root = tmp("f1m-room-room");
+    let (store, game) = fake_data(&root);
+    let f1m = store.root.join("games/f1_manager_24");
+    put(&f1m.join("sessions/20261225-090000/exit_code"), "0\n");
+    put(&f1m.join("mp/live/room.jsonl"), room_log(4000, |_| None).concat());
+    let whole = std::fs::metadata(f1m.join("mp/live/room.jsonl")).unwrap().len();
+    let collect = |total: u64| {
+        let limits = Limits {
+            total,
+            ..Limits::default()
+        };
+        Bundle::collect_with(&store, &report(&game), limits, "x")
+    };
+    let sizes = |bundle: &Bundle| -> Vec<(String, u64)> {
+        bundle
+            .entries
+            .iter()
+            .filter(|e| e.path != "summary.txt")
+            .map(|e| (e.path.clone(), e.data.len() as u64))
+            .collect()
+    };
+    let room = "f1_manager_24/live/room.jsonl";
+    let ample = sizes(&collect(super::TOTAL_CAP));
+    let others: u64 = ample.iter().filter(|(p, _)| p != room).map(|(_, n)| n).sum();
+    assert_eq!(ample.iter().find(|(p, _)| p == room).unwrap().1, whole);
+    for spare in [1 << 20, 2 << 20] {
+        let bundle = collect(others + spare);
+        let tight = sizes(&bundle);
+        let names = |s: &[(String, u64)]| s.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&tight), names(&ample), "{spare}");
+        for ((path, n), (_, full)) in tight.iter().zip(&ample) {
+            match path == room {
+                true => assert!(*n <= spare && *n > spare - (8 << 10), "{spare}: {n}"),
+                false => assert_eq!(n, full, "{spare}: {path}"),
+            }
+        }
+    }
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// A long room's log of `boards` boards, with `said` at the places it names.
+fn room_log(boards: usize, said: impl Fn(usize) -> Option<String>) -> Vec<String> {
+    let filler = "x".repeat(900);
+    (0..boards)
+        .map(|i| {
+            said(i).unwrap_or_else(|| {
+                format!(
+                    r#"{{"at_ms":{i},"dir":"sent","msg":{{"board":{{"command":null,"x":"{filler}"}},"kind":"board"}}}}"#
+                )
+            }) + "\n"
+        })
+        .collect()
+}
+
+#[test]
+fn a_cut_room_log_keeps_the_orders_and_the_course_of_the_part_it_leaves_out() {
+    for needle in ROOM_LINES.iter().flat_map(|g| g.lines) {
+        assert_eq!(
+            ROOM_SAID.iter().filter(|l| l.contains(needle)).count(),
+            1,
+            "{needle}"
+        );
+    }
+    let root = tmp("f1m-room-lines");
+    let (store, game) = fake_data(&root);
+    let lines = room_log(9000, |i| {
+        (i >= 500 && i % 50 == 0)
+            .then(|| ROOM_SAID.get(i / 50 - 10))
+            .flatten()
+            .map(|l| (*l).to_owned())
+    });
+    put(
+        &store.root.join("games/f1_manager_24/mp/live/room.jsonl"),
+        lines.concat(),
+    );
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "x");
+    let sent = bundle
+        .entries
+        .iter()
+        .find(|e| e.path == "f1_manager_24/live/room.jsonl")
+        .unwrap();
+    assert!(sent.data.len() <= 5 << 20, "{}", sent.data.len());
+    assert!(
+        sent.data.len() > (5 << 20) - (8 << 10),
+        "the few kept lines cost the log's end no more than their own room: {}",
+        sent.data.len()
+    );
+    let text = std::str::from_utf8(&sent.data).unwrap();
+    assert!(text.starts_with(lines[0].as_str()));
+    assert!(text.ends_with(lines.last().unwrap()));
+    assert!(text.contains(
+        "[swofty: 36 line(s) from the part left out, kept for known problems and the room's orders, notices \
+         and stages]\n"
+    ));
+    let kept: Vec<&str> = kept_for_known_problems(text)
+        .iter()
+        .map(|l| l.trim_end())
+        .collect();
+    assert_eq!(kept, ROOM_SAID);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_room_log_full_of_orders_stays_within_its_limit_and_keeps_its_known_problems() {
+    let dir = tmp("f1m-room-lines-cap");
+    let path = dir.join("room.jsonl");
+    let order = ROOM_SAID[0].to_owned();
+    let mut lines = room_log(12_000, |i| (i % 2 == 0).then(|| order.clone()));
+    lines[5001] = TYRE_LINE.to_owned();
+    put(&path, lines.concat());
+    for cap in [40_000, 1 << 20] {
+        let (data, ..) = read_cut_within(&path, cap, 4096, SCAN, &ROOM_LINES).unwrap();
+        assert!(data.len() as u64 <= cap, "{} over {cap}", data.len());
+        let text = String::from_utf8(data).unwrap();
+        let kept = kept_for_known_problems(&text);
+        let orders: usize = kept.iter().filter(|l| **l != TYRE_LINE).map(|l| l.len()).sum();
+        assert!(orders > 0 && orders as u64 <= ROOM_KEEP, "{cap}: {orders}");
+        assert_eq!(kept.iter().filter(|l| **l == TYRE_LINE).count(), 1, "{cap}");
+        assert!(text.contains("limit for the room's orders was reached"), "{cap}");
+        assert!(text.ends_with(lines.last().unwrap()));
+    }
+    let (data, ..) = read_cut_within(&path, 40_000, 4096, SCAN, &[]).unwrap();
+    let text = String::from_utf8(data).unwrap();
+    assert_eq!(
+        kept_for_known_problems(&text),
+        [TYRE_LINE],
+        "another log keeps no such lines"
+    );
+}
+
+#[test]
+fn a_set_up_said_again_and_again_leaves_the_race_of_a_cut_room_log_its_place() {
+    let dir = tmp("f1m-room-resent");
+    let path = dir.join("room.jsonl");
+    let practice = |i: usize| match i % 3 {
+        0 => format!(
+            r#"{{"at_ms":{i},"dir":"received","from":"a","msg":{{"args":{{"fuel":5.5}},"car":8,"command":"car_setup","id":{i},"kind":"command","stage":5}}}}"#
+        ),
+        1 => format!(
+            r#"{{"at_ms":{i},"dir":"sent","msg":{{"id":{i},"kind":"command_result","reason":"a later order took its place","result":null,"status":"replaced"}},"to":"a"}}"#
+        ),
+        _ => format!(
+            r#"{{"args":{{"fuel":5.5}},"at_ms":{i},"car":8,"command":"car_setup","dir":"event","event":"race.local_command"}}"#
+        ),
+    };
+    let race = r#"{"at_ms":9000,"dir":"received","from":"a","msg":{"args":{"fuel":101.5},"car":8,"command":"car_setup","id":9000,"kind":"command","stage":9}}"#;
+    let car = r#"{"at_ms":9001,"car":8,"dir":"car","fuel":98.5,"lap":0.5,"why":"minute"}"#;
+    let lines = room_log(12_000, |i| match i {
+        1000..7000 => Some(practice(i)),
+        7000 => Some(race.to_owned()),
+        7001 => Some(car.to_owned()),
+        _ => None,
+    });
+    put(&path, lines.concat());
+    let (data, ..) = read_cut_within(&path, 1 << 20, 4096, SCAN, &ROOM_LINES).unwrap();
+    let text = String::from_utf8(data).unwrap();
+    let kept: Vec<&str> = kept_for_known_problems(&text)
+        .iter()
+        .map(|l| l.trim_end())
+        .collect();
+    assert_eq!(kept.len(), 5, "each repeated line once: {}", kept.len());
+    assert_eq!(&kept[3..], [race, car]);
+    assert!(!text.contains("more such lines were left out"));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_set_up_changed_back_is_kept_in_a_cut_room_log() {
+    let dir = tmp("f1m-room-changed-back");
+    let path = dir.join("room.jsonl");
+    let order = |i: usize, fuel: &str| {
+        format!(
+            r#"{{"at_ms":{i},"dir":"received","from":"a","msg":{{"args":{{"fuel":{fuel}}},"car":8,"command":"car_setup","id":{i},"kind":"command","stage":9}}}}"#
+        )
+    };
+    let said = [order(1000, "101.5"), order(1001, "98.5"), order(1003, "101.5")];
+    let lines = room_log(12_000, |i| match i {
+        1000 | 1001 => Some(said[i - 1000].clone()),
+        1002 => Some(order(i, "98.5")),
+        1003 => Some(said[2].clone()),
+        _ => None,
+    });
+    put(&path, lines.concat());
+    let (data, ..) = read_cut_within(&path, 1 << 20, 4096, SCAN, &ROOM_LINES).unwrap();
+    let text = String::from_utf8(data).unwrap();
+    let kept: Vec<&str> = kept_for_known_problems(&text)
+        .iter()
+        .map(|l| l.trim_end())
+        .collect();
+    assert_eq!(kept, said);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn bundles_every_room_log_of_the_last_day_up_to_the_limit() {
+    let root = tmp("f1m-day-of-rooms");
+    let (store, game) = fake_data(&root);
+    let f1m = store.root.join("games/f1_manager_24");
+    put(&f1m.join("sessions/20261225-090000/exit_code"), "0\n");
+    let live = f1m.join("mp/live");
+    let room = |name: &str, hours: u64, text: &str| {
+        let path = live.join(format!("{name}.jsonl"));
+        put(&path, text);
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(hours * 60 * 60))
+            .unwrap();
+    };
+    let sent = || {
+        let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "x");
+        let rooms: Vec<String> = bundle
+            .entries
+            .iter()
+            .filter_map(|e| e.path.strip_prefix("f1_manager_24/live/"))
+            .map(str::to_owned)
+            .collect();
+        (rooms, bundle)
+    };
+    room("d", 0, "{}");
+    room("a", 1, "{}");
+    room("b", 2, "{}");
+    room("c", 3, r#"{"url":"http://127.0.0.1:4000/?t=0123456789abcdef"}"#);
+    room("day-before", 25, "{}");
+    let (rooms, bundle) = sent();
+    assert_eq!(rooms, ["d.jsonl", "a.jsonl", "b.jsonl", "c.jsonl"]);
+    assert_eq!(
+        entry(&bundle.zip().unwrap(), "f1_manager_24/live/c.jsonl"),
+        r#"{"url":"http://127.0.0.1:4000/?t=[redacted]"}"#
+    );
+    let at = |start: &str| {
+        bundle
+            .entries
+            .iter()
+            .rposition(|e| e.path.starts_with(start))
+            .unwrap()
+    };
+    assert!(at("f1_manager_24/live/a.jsonl") < at("sessions/"));
+    assert!(at("f1_manager_24/live/b.jsonl") > at("sessions/"));
+    let summary = summary_of(&bundle);
+    assert!(!summary.contains("more room log(s)"), "{summary}");
+
+    for i in 0..10 {
+        room(&format!("big{i}"), 4 + i, &"x".repeat(3 << 20));
+    }
+    let (rooms, bundle) = sent();
+    let summary = summary_of(&bundle);
+    let big: Vec<&str> = rooms
+        .iter()
+        .map(String::as_str)
+        .filter(|r| r.starts_with("big"))
+        .collect();
+    assert_eq!(
+        big,
+        [
+            "big0.jsonl",
+            "big1.jsonl",
+            "big2.jsonl",
+            "big3.jsonl",
+            "big4.jsonl",
+            "big5.jsonl",
+            "big6.jsonl"
+        ]
+    );
+    assert!(
+        summary.contains("3 more room log(s) of the last 24 hours, left out"),
+        "{summary}"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_player_who_never_ran_f1_manager_24_gets_one_line_and_no_folder() {
+    let root = tmp("f1m-none");
+    let (store, game) = fake_data(&root);
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "x");
+    assert!(
+        !bundle
+            .entries
+            .iter()
+            .any(|e| e.path.starts_with("f1_manager_24/"))
+    );
+    let summary = summary_of(&bundle);
+    let lines: Vec<&str> = summary
+        .lines()
+        .filter(|l| l.contains("F1 Manager 2024"))
+        .collect();
+    assert_eq!(
+        lines,
+        ["F1 Manager 2024  not found, never started from the launcher"],
+        "{summary}"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn bundles_f1_manager_24_ue4ss_mods_and_log_and_names_them_in_the_summary() {
+    let root = tmp("f1m-ue4ss");
+    let (store, game) = fake_data(&root);
+    let f1m = store.root.join("games/f1_manager_24");
+    let copy_dir = root.join("lib/steamapps/common/F1 Manager 2024");
+    put(&copy_dir.join("F1Manager24.exe"), "MZ");
+    put(
+        &f1m.join("sessions/20261221-110000/session.json"),
+        serde_json::to_string(
+            &json!({"launcher": "1.12.62", "game_dir": copy_dir, "started": 1, "addons": [], "applied": []}),
+        )
+        .unwrap(),
+    );
+    let win64 = copy_dir.join("F1Manager24/Binaries/Win64");
+    put(&win64.join("F1Manager24.exe"), "MZ");
+    put(&win64.join("dwmapi.dll"), "MZ");
+    put(&win64.join("ue4ss/UE4SS.dll"), "MZ");
+    put(&win64.join("ue4ss/UE4SS.log"), "[UE4SS] Starting mods\n");
+    put(
+        &win64.join("ue4ss/Mods/mods.txt"),
+        "; comment\nCarTweaks : 1\nBPModLoaderMod : 0\n",
+    );
+    let mut found = report(&game);
+    found.f1_manager_24 = Some(crate::games::Found {
+        game: crate::game::GameId::F1Manager24,
+        dir: copy_dir.clone(),
+        store: Some(crate::game::StoreId::Steam { app_id: 2_591_280 }),
+        build_id: Some(777),
+    });
+    let bundle = Bundle::collect_with(&store, &found, Limits::default(), "x");
+    let listing: BTreeSet<String> = bundle.entries.iter().map(|e| e.path.clone()).collect();
+    assert!(listing.contains("f1_manager_24/ue4ss/mods.txt"), "{listing:?}");
+    assert!(listing.contains("f1_manager_24/ue4ss/UE4SS.log"), "{listing:?}");
+    let summary = summary_of(&bundle);
+    let want = format!(
+        "\n  UE4SS            in {} (dwmapi.dll loads it); mods on 1: CarTweaks; off 1: BPModLoaderMod\n",
+        shown(&win64.join("ue4ss"))
+    );
+    assert!(summary.contains(&want), "{want} missing from:\n{summary}");
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn compares_two_logs_a_block_at_a_time() {
+    let dir = tmp("same-blocks");
+    let (a, b) = (dir.join("a.log"), dir.join("b.log"));
+    let mut data = noise(1000, 7);
+    put(&a, &data);
+    put(&b, &data);
+    assert!(same_contents_by(&a, &b, 16));
+    *data.last_mut().unwrap() ^= 1;
+    put(&b, &data);
+    assert!(!same_contents_by(&a, &b, 16));
+    data.pop();
+    put(&b, &data);
+    assert!(!same_contents_by(&a, &b, 16));
+    assert!(!same_contents_by(&a, &dir.join("none.log"), 16));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_log_that_grew_past_the_length_compared_is_different() {
+    let (kept, grown) = (b"one line\n".as_slice(), b"one line\nanother\n".as_slice());
+    let len = kept.len() as u64;
+    assert!(same_to_end(kept, kept, len, 4).unwrap());
+    assert!(!same_to_end(grown, kept, len, 4).unwrap());
+    assert!(!same_to_end(kept, grown, len, 4).unwrap());
+    assert!(!same_to_end(grown, grown, len, 4).unwrap());
+}
+
+#[test]
+fn a_log_without_line_breaks_is_searched_within_the_limits() {
+    let dir = tmp("no-breaks");
+    let path = dir.join("loader.log");
+    put(&path, "x".repeat(8000));
+    let within = |line, bytes| {
+        let scan = Scan { line, bytes };
+        read_cut_within(&path, 1024, 128, scan, &[]).unwrap()
+    };
+    let (data, _, missed) = within(64, 1 << 20);
+    assert!(data.len() <= 1024);
+    assert_eq!(
+        missed,
+        Missed {
+            long_lines: 1,
+            bytes: 0
+        }
+    );
+    let (_, _, missed) = within(64, 1000);
+    assert!(missed.bytes > 6000, "{missed:?}");
+    assert!(missed.note().unwrap().contains("not searched for known problems"));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn files_not_reached_in_time_are_left_out_and_named() {
+    let root = tmp("late");
+    let (store, game) = fake_data(&root);
+    put(&store.root.join("state/launcher-run.log"), "a line\n");
+    let limits = Limits {
+        time: std::time::Duration::ZERO,
+        ..Limits::default()
+    };
+    let bundle = Bundle::collect_with(&store, &report(&game), limits, "x");
+    assert!(!bundle.entries.iter().any(|e| e.path == "state/launcher-run.log"));
+    let summary = String::from_utf8(bundle.entries[0].data.clone()).unwrap();
+    assert!(summary.contains("collecting took longer than 0 s"), "{summary}");
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_report_without_the_hud_layout_file_says_so() {
+    let root = tmp("no-hud-layout");
+    let (store, game) = fake_data(&root);
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "x");
+    let summary = summary_of(&bundle);
+    assert!(
+        summary.contains("HUD layout file  not found in the game's Documents folder\n"),
+        "{summary}"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[cfg(not(windows))]
+#[test]
+fn a_report_carries_the_hud_layout_file_from_the_games_prefix() {
+    let root = tmp("hud-layout");
+    let (store, game) = fake_data(&root);
+    let prefix = root.join("prefix");
+    put(&prefix.join("user.reg"), "");
+    let xml = r#"<HudConfigSets version="1"><HudConfigSet><HudElements>
+        <HudElement key="647083312" enabled="true" opacity="1.000000" />
+        <HudElement key="647083313" enabled="false" opacity="1.000000" />
+    </HudElements></HudConfigSet></HudConfigSets>"#;
+    put(
+        &prefix
+            .join("drive_c/users/steamuser/Documents/My Games/F1 25/hud_customisation/hud_customisation.xml"),
+        xml,
+    );
+    put(
+        &store.root.join("config.json"),
+        serde_json::json!({ "launch": { "ea_prefix": prefix } }).to_string(),
+    );
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "x");
+    let sent = bundle
+        .entries
+        .iter()
+        .find(|e| e.path == "hud_customisation/hud_customisation.xml")
+        .unwrap();
+    assert_eq!(sent.data, xml.as_bytes());
+    let summary = summary_of(&bundle);
+    assert!(
+        summary.contains(
+            "HUD layout file  linked speed dials differ: race: dial_f1 on at 1.00, but dial_f2 off at 1.00\n"
+        ),
+        "{summary}"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[cfg(not(windows))]
+#[test]
+fn a_hud_layout_file_too_big_or_linked_is_not_called_missing() {
+    let root = tmp("hud-layout-left-out");
+    let (store, game) = fake_data(&root);
+    let prefix = root.join("prefix");
+    put(&prefix.join("user.reg"), "");
+    put(
+        &store.root.join("config.json"),
+        serde_json::json!({ "launch": { "ea_prefix": prefix } }).to_string(),
+    );
+    let file = prefix
+        .join("drive_c/users/steamuser/Documents/My Games/F1 25/hud_customisation/hud_customisation.xml");
+    let left_out = |why: &str| {
+        let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "x");
+        assert!(bundle.entries.iter().all(|e| e.path != super::hud::ENTRY));
+        let summary = summary_of(&bundle);
+        assert!(
+            summary.contains(&format!("HUD layout file  there, but not sent: {why}")),
+            "{summary}"
+        );
+    };
+    put(&file, " ".repeat((super::hud::CAP + 1) as usize));
+    left_out("too big to send");
+    std::fs::remove_file(&file).unwrap();
+    put(&root.join("elsewhere.xml"), "<HudConfigSets />");
+    std::os::unix::fs::symlink(root.join("elsewhere.xml"), &file).unwrap();
+    left_out("a link or not a file");
+    std::fs::remove_dir_all(&root).ok();
 }

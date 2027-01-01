@@ -1,7 +1,6 @@
-use crate::ui::scale::px;
+use crate::ui::scale::{font_px, px};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
 use serde_json::Value;
 use swofty_core::view::{Cell, Field, Pill, Table, Tone};
 
@@ -34,7 +33,7 @@ pub(crate) fn pill(p: &Pill, pal: Palette) -> Div {
         .rounded(px(11.))
         .bg(bg)
         .text_color(fg)
-        .text_size(px(11.))
+        .text_size(font_px(11.))
         .font_weight(FontWeight::SEMIBOLD)
         .whitespace_nowrap()
         .when(p.dot, |d| d.child(div().size(px(6.)).rounded_full().bg(fg)))

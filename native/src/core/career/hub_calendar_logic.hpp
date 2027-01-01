@@ -1,4 +1,6 @@
 #pragma once
+#include <algorithm>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -22,6 +24,9 @@
 // 0x1412682d0 gives a SeasonBreak inside a dynamic break, so the weekend decides. A started break's own start hook
 // (ScheduleEntry vt+0x78) does nothing, so there is nothing to undo.
 //
+// The game's own DynamicBreak does the same to a round added into the gap it fills (Career Mode Editor's Add Round
+// into a shortened calendar): it starts first and the weekend days later opens inside it. Both kinds are breaks here.
+//
 // The ignored break then keeps Team HQ's Advance off once the weekend is over: Career_TeamHqAdvance_PopulateButtons
 // 0x1422c5900 sets canAdvance (vm+0x758) false when any activity running today (the same collector) has a definition
 // of type EndSeason, RaceWeekend, DynamicBreak or SeasonBreak, whatever its state, and
@@ -42,6 +47,14 @@
 // millisecond, healthy or not. The tell of the stuck-weekend crash is StateSession itself ending within FAST_END_MS of
 // its start after the hub opened; SessionWatch reports that. A weekend whose progress state is past not started with
 // no session complete is one the game saved as started without a session run (never_ran).
+//
+// Race dates: a career can have rounds left with no date to race them on; the game then runs on to the next season's
+// first day and starts the round there. race_dates counts the dates the game would still stop at: race weekends of the
+// season's own calendar that have not started (state 0), begin today or later and inside the season, one per day. A
+// season's calendar holds StartSeason on its first day and EndSeason on its last. The rest is counted apart, so a log
+// shows why a date does not count. The season the championship is in and the season the calendar is in are two
+// counters; race_dates_line says when they differ. running and waiting are the race weekends whose days include today,
+// started and not started: race_dates_warning_logic.hpp gives the player the benefit of the doubt with them.
 
 namespace runtime::hub_calendar {
 
@@ -71,6 +84,7 @@ constexpr uint64_t SLOT_ITEM = 8;
 constexpr uint8_t END_SEASON = 0x05;
 constexpr uint8_t RACE_WEEKEND = 0x0a;
 constexpr uint8_t DYNAMIC_BREAK = 0x0b;
+constexpr uint8_t START_SEASON = 0x0e;
 constexpr uint8_t SEASON_BREAK = 0x0c;
 constexpr uint8_t CONTRACT_EVENT = 0x0f;
 constexpr uint8_t SECRET_MEETING = 0x10;
@@ -184,8 +198,10 @@ inline Decision decide(const std::vector<Item> &today, bool season_over)
     return {Verdict::team_hq, -1};
 }
 
-// The started season breaks listed ahead of the first started race weekend running today (breaks, in list order) and
-// that weekend (weekend), when every item the check weighs before the weekend is a season break. Nothing to do (no
+inline bool is_break(uint8_t type) { return type == SEASON_BREAK || type == DYNAMIC_BREAK; }
+
+// The started breaks listed ahead of the first started race weekend running today (breaks, in list order) and
+// that weekend (weekend), when every item the check weighs before the weekend is a break. Nothing to do (no
 // breaks, weekend -1) otherwise, and when the season is over.
 struct BreakFix {
     std::vector<size_t> breaks;
@@ -206,7 +222,7 @@ inline BreakFix breaks_before_weekend(const std::vector<Item> &today, bool seaso
                 f.weekend = int(i);
             return f;
         }
-        if (it.type != SEASON_BREAK)
+        if (!is_break(it.type))
             return {};
         f.breaks.push_back(i);
     }
@@ -237,16 +253,16 @@ inline std::string describe_advance(const std::vector<Item> &today)
     return s;
 }
 
-// An ignored season break that alone keeps Advance off (item) and the first day that makes it end the day before
+// An ignored break that alone keeps Advance off (item) and the first day that makes it end the day before
 // today (first).
 struct BreakMove {
     size_t item = 0;
     uint16_t first = 0;
 };
 
-// Every item keeping Advance off on day is a season break in state 4 that fits in the days before today: each one, with
-// its new first day. Empty otherwise: a race weekend, a dynamic break, the end of the season or a break in another
-// state still running today is left to the game.
+// Every item keeping Advance off on day is a break in state 4 that fits in the days before today: each one, with its
+// new first day. Empty otherwise: a race weekend, the end of the season or a break in another state still running
+// today is left to the game.
 inline std::vector<BreakMove> ended_breaks(const std::vector<Item> &today, uint16_t day)
 {
     std::vector<BreakMove> out;
@@ -255,7 +271,7 @@ inline std::vector<BreakMove> ended_breaks(const std::vector<Item> &today, uint1
         if (!it.def || it.id == NO_ID || !blocks_advance(it.type))
             continue;
         uint16_t length = uint16_t(it.last - it.first + 1);
-        if (it.type != SEASON_BREAK || it.state != IGNORED || it.last < it.first || length > day)
+        if (!is_break(it.type) || it.state != IGNORED || it.last < it.first || length > day)
             return {};
         out.push_back({i, uint16_t(day - length)});
     }
@@ -364,6 +380,7 @@ struct Weekend {
     uint32_t round = 0, rounds = 0, progress = 0, current = 0, sessions = 0, complete = 0;
     std::string session, track;
     bool current_complete = false;
+    uint32_t to_come = 0;
 };
 
 inline bool never_ran(const Weekend &w) { return w.sessions && w.progress != WEEKEND_NOT_STARTED && w.complete == 0; }
@@ -448,5 +465,231 @@ private:
     uint8_t type_ = 0;
     uint32_t day_ = UINT32_MAX;
 };
+
+struct RaceDay {
+    uint16_t first = 0, last = 0;
+    uint8_t state = 0;
+
+    auto operator<=>(const RaceDay &) const = default;
+};
+
+// dates holds every race weekend in day order.
+struct RaceDates {
+    size_t weekends = 0, left = 0, begun = 0, past = 0, outside = 0, same_day = 0, unknown = 0;
+    size_t later = 0, begun_today = 0, waiting_today = 0;
+    int first = -1, last = -1;
+    std::vector<RaceDay> dates;
+
+    bool operator==(const RaceDates &) const = default;
+};
+
+inline bool race_dates(uint64_t calendar, uint16_t day, const Layout &L, Read rd, void *user, RaceDates &out)
+{
+    out = RaceDates{};
+    uint64_t b = 0, e = 0;
+    if (!get(rd, user, calendar + L.list_begin, b) || !get(rd, user, calendar + L.list_end, e) || !b || e < b ||
+        (e - b) % SLOT_SIZE || (e - b) / SLOT_SIZE > MAX_ITEMS)
+        return false;
+    std::vector<Item> weekends;
+    for (uint64_t slot = b; slot < e; slot += SLOT_SIZE) {
+        uint64_t at = 0;
+        Item it;
+        if (!get(rd, user, slot + SLOT_ITEM, at) || !at || !read_item(at, L, rd, user, it) || !it.def || it.id == NO_ID ||
+            it.type >= TYPE_COUNT)
+            out.unknown++;
+        else if (it.type == RACE_WEEKEND)
+            weekends.push_back(it);
+        else if (it.type == START_SEASON)
+            out.first = out.first < 0 ? int(it.first) : std::min(out.first, int(it.first));
+        else if (it.type == END_SEASON)
+            out.last = std::max(out.last, int(it.last));
+    }
+    out.weekends = weekends.size();
+    std::vector<uint16_t> days;
+    for (const Item &it : weekends) {
+        out.dates.push_back({it.first, it.last, it.state});
+        bool today = it.first <= day && it.last >= day;
+        out.begun_today += today && it.state != 0;
+        out.waiting_today += today && it.state == 0;
+        out.later += it.state == 0 && it.first > day && (out.last < 0 || it.first <= out.last);
+        if (it.state != 0)
+            out.begun++;
+        else if (it.first < day)
+            out.past++;
+        else if ((out.first >= 0 && it.first < out.first) || (out.last >= 0 && it.first > out.last))
+            out.outside++;
+        else if (std::find(days.begin(), days.end(), it.first) != days.end())
+            out.same_day++;
+        else
+            days.push_back(it.first);
+    }
+    out.left = days.size();
+    std::sort(out.dates.begin(), out.dates.end());
+    return true;
+}
+
+// Which calendars of a season to look through: the vector's two ends, the size of one, and where its owner's key is.
+struct CalendarList {
+    uint64_t begin = 0, end = 0, size = 0, key_at = 0;
+};
+
+// A season's calendars belong to its drivers in Driver Career and to its teams in My Team: ScheduleComponent builds the
+// drivers' (ScheduleSeason +0x40, 0xc8 each) or the teams' (+0x60, 0xd8 each) by two flags. Both hold the same activity
+// list at the same place, and the owner's key at +0xc0, a team's in the form of EntrantRecord.team_stat_id. Read from
+// the code only (KB: ScheduleSeason, 0x14126c120, 0x140c9cab0), not yet seen in a running game.
+constexpr uint64_t TEAM_CALENDARS_BEGIN = 0x60, TEAM_CALENDARS_END = 0x68, TEAM_CALENDAR_SIZE = 0xd8, CALENDAR_OWNER = 0xc0;
+constexpr size_t MAX_OWNER_CALENDARS = 256;
+
+inline bool list_reads(const CalendarList &l)
+{
+    return l.begin && l.end > l.begin && l.size && (l.end - l.begin) % l.size == 0 &&
+           (l.end - l.begin) / l.size <= MAX_OWNER_CALENDARS;
+}
+
+inline CalendarList team_calendars(uint64_t season, Read rd, void *user)
+{
+    CalendarList l{0, 0, TEAM_CALENDAR_SIZE, CALENDAR_OWNER};
+    if (!season || !get(rd, user, season + TEAM_CALENDARS_BEGIN, l.begin) || !get(rd, user, season + TEAM_CALENDARS_END, l.end))
+        l.begin = l.end = 0;
+    return l;
+}
+
+// The calendar of one owner, or with no owner the first one with the most race weekends. least and most are the race
+// weekends of every calendar that reads, so a line can say whether it mattered which one was taken. matches is how many
+// have the owner's key; more than one leaves open whose the first is, so nothing may be written to it.
+struct CalendarPick {
+    uint64_t at = 0;
+    size_t calendars = 0, read = 0, matches = 0, least = 0, most = 0;
+};
+
+inline bool same_owner(uint32_t a, uint32_t b) { return ((a ^ b) & 0xffff00ffu) == 0; }
+
+inline CalendarPick pick_calendar(const CalendarList &l, const uint32_t *owner, uint16_t day, const Layout &L, Read rd,
+                                  void *user)
+{
+    CalendarPick p;
+    if (!list_reads(l))
+        return p;
+    p.calendars = size_t((l.end - l.begin) / l.size);
+    for (uint64_t at = l.begin; at < l.end; at += l.size) {
+        RaceDates d;
+        if (!race_dates(at, day, L, rd, user, d))
+            continue;
+        bool first = !p.read++;
+        uint32_t key = 0;
+        bool match = owner && get(rd, user, at + l.key_at, key) && same_owner(key, *owner);
+        p.matches += match;
+        if (owner ? match && p.matches == 1 : first || d.weekends > p.most)
+            p.at = at;
+        p.least = first ? d.weekends : std::min(p.least, d.weekends);
+        p.most = std::max(p.most, d.weekends);
+    }
+    return p;
+}
+
+// Only a My Team career whose driver calendars don't read is looked up among the teams.
+inline bool looks_at_teams(bool my_team, bool no_driver_calendars) { return my_team && no_driver_calendars; }
+
+// The calendars of a career's two human drivers, found by their driver keys. matches is how many calendars that read have
+// each key. dates holds both counts when each key has exactly one. agree means every figure is the same on both, the days
+// and states of all race weekends included, so it doesn't matter which one is counted; only then may a warning rest on it.
+struct HumanCalendars {
+    size_t humans = 0;
+    size_t matches[2] = {};
+    RaceDates dates[2];
+    bool found = false, same_days = false, agree = false;
+};
+
+inline HumanCalendars human_calendars(const CalendarList &l, const std::vector<uint32_t> &keys, uint16_t day, const Layout &L,
+                                      Read rd, void *user)
+{
+    HumanCalendars h;
+    h.humans = keys.size();
+    if (keys.size() != 2 || same_owner(keys[0], keys[1]))
+        return h;
+    h.found = true;
+    for (size_t i = 0; i < 2; ++i) {
+        CalendarPick p = pick_calendar(l, &keys[i], day, L, rd, user);
+        h.matches[i] = p.matches;
+        h.found = h.found && p.matches == 1 && race_dates(p.at, day, L, rd, user, h.dates[i]);
+    }
+    if (!h.found)
+        return h;
+    h.same_days = std::ranges::equal(h.dates[0].dates, h.dates[1].dates,
+                                     [](const RaceDay &a, const RaceDay &b) { return a.first == b.first && a.last == b.last; });
+    h.agree = h.dates[0] == h.dates[1];
+    return h;
+}
+
+inline std::string humans_text(const HumanCalendars &h)
+{
+    auto n = [](size_t v) { return std::to_string(v); };
+    std::string out = "; human drivers: " + n(h.humans);
+    if (h.humans != 2)
+        return out + ", their calendars are not compared, no warning";
+    if (!h.found)
+        return out + ", " + n(h.matches[0]) + " and " + n(h.matches[1]) +
+               " calendar(s) with their keys, not compared, no warning";
+    out += ", " + n(h.dates[0].weekends) + " and " + n(h.dates[1].weekends) + " race weekends, " + n(h.dates[0].left) + " and " +
+           n(h.dates[1].left) + " date(s) left, ";
+    if (!h.same_days)
+        return out + "the days differ, no warning";
+    return out + (h.agree ? "same days" : "same days but not the same otherwise, no warning");
+}
+
+enum class Source { player, humans, fullest };
+
+// Ends the race dates line when it was not counted from the calendar of a career's one human driver.
+inline std::string source_text(const char *owners, const CalendarPick &p, Source source)
+{
+    auto n = [](size_t v) { return std::to_string(v); };
+    const char *whose = source == Source::player   ? "the player's"
+                        : source == Source::humans ? "the human drivers'"
+                                                   : "the one with the most race weekends";
+    return std::string("; source: ") + owners + " calendars, " + whose + " (" +
+           (source == Source::player ? n(p.matches) + " with the player's key, " : std::string()) + n(p.read) + " of " +
+           n(p.calendars) + " read, " + n(p.least) + " to " + n(p.most) + " race weekends each)";
+}
+
+// The rounds still to start: a weekend in progress is not one of them, nor is its date one of the dates left.
+inline uint32_t rounds_left(const Weekend &w)
+{
+    if (!w.round || w.round > w.rounds)
+        return 0;
+    return w.rounds - w.round + (w.progress == WEEKEND_NOT_STARTED ? 1 : 0);
+}
+
+// championship is the season index the championship is in, or -1 when it does not read.
+inline std::string race_dates_line(const RaceDates &d, const Weekend &w, uint16_t day, uint32_t season, int championship)
+{
+    auto n = [](auto v) { return std::to_string(v); };
+    std::string s = "[career] race dates: ";
+    s += w.rounds ? n(rounds_left(w)) + " round(s) left (round " + n(w.round) + "/" + n(w.rounds) + ", weekend " +
+                        progress_name(w.progress) + ")"
+                  : "rounds left unknown (the current weekend is not readable)";
+    s += ", " + n(d.left) + " race date(s) left from day " + n(day) + "; season days " + (d.first < 0 ? "unknown" : n(d.first)) +
+         " to " + (d.last < 0 ? "unknown" : n(d.last)) + "; " + n(d.weekends) +
+         " race weekend(s) on the calendar: " + n(d.begun) + " started or done, " + n(d.past) + " missed, " + n(d.outside) +
+         " outside the season, " + n(d.same_day) + " on a day already counted; " + n(d.unknown) +
+         " unknown item(s); calendar season " + n(season) + ", championship season " +
+         (championship < 0 ? "unknown" : n(championship));
+    if (championship >= 0 && uint32_t(championship) != season)
+        s += " (they differ)";
+    return s;
+}
+
+inline std::string more_weekends_line(size_t weekends, const Weekend &w, uint32_t season, size_t length, size_t events,
+                                      const std::string &data_group, const std::string &owner)
+{
+    if (!w.rounds || weekends <= w.rounds)
+        return {};
+    char buf[400];
+    snprintf(buf, sizeof buf,
+             "[career] calendar mismatch: %zu race weekends on the career calendar, %u championship rounds (season index "
+             "%u, round %u, season length %zu, %zu calendar events, data group %s, owner %s)",
+             weekends, w.rounds, season, w.round, length, events, data_group.empty() ? "unknown" : data_group.c_str(),
+             owner.empty() ? "none" : owner.c_str());
+    return buf;
+}
 
 }

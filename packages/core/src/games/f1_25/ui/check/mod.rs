@@ -11,7 +11,7 @@ mod loader;
 mod props;
 mod stock;
 
-pub use archives::{ArchiveUi, archive_files, archives, scene_bindings};
+pub use archives::{ArchiveUi, archive_files, archives, archives_in_short, scene_bindings};
 pub use findings::{Finding, Level, Report};
 pub use flows::{flow_loading, route_files, routes, screens, stock_kept};
 use integrity::integrity_findings;
@@ -44,6 +44,11 @@ pub(super) fn parsed(data: &[u8]) -> swofty_formats::Result<std::rc::Rc<Pkg>> {
         kept.push((data.to_vec(), pkg.clone()));
         Ok(pkg)
     })
+}
+
+/// Drops the packages [`parsed`] keeps for the calling thread.
+pub(crate) fn forget() {
+    PARSED.with(|kept| *kept.borrow_mut() = Vec::new());
 }
 
 #[derive(Clone, Copy)]

@@ -1,3 +1,4 @@
+#include "core/render/d3d12/scene_lighting_views.hpp"
 #include "core/render/postfx/pass_recorder.hpp"
 
 #include "core/frontend/view_state.hpp"
@@ -8,6 +9,9 @@
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
+
+ID3D12Resource *find_spray_exposure(uint32_t view, std::shared_ptr<void> &held, UINT &offset);
 
 namespace render::postfx {
 
@@ -62,24 +66,44 @@ void PassRecorder::read_frequency(ID3D12CommandQueue *q)
 
 // Packs the data of the live passes into slot s's upload buffer (offsets[i] and sizes[i] for live[i]), growing
 // the buffer when they don't fit. Sizes are 0 where a pass has none. Under lock, for a slot the GPU is done with.
-void PassRecorder::pack_data(Slot &s, const std::vector<int> &live, std::vector<UINT> &offsets, std::vector<UINT> &sizes)
+void PassRecorder::pack_data(Slot &s, const std::vector<int> &live, std::vector<UINT> &offsets, std::vector<UINT> &sizes,
+                             std::vector<UINT> &depth_offsets, std::vector<UINT> &scene_offsets, bool load_depth_projection,
+                             bool load_scene_lighting)
 {
     offsets.assign(live.size(), 0);
     sizes.assign(live.size(), 0);
-    if (!any_data.load(std::memory_order_relaxed))
+    for (auto &pending : s.depth_uploads)
+        d3d12::depth_writer_abandon(pending);
+    s.depth_uploads.clear();
+    for (auto &pending : s.scene_uploads)
+        d3d12::scene_lighting::abandon(pending);
+    s.scene_uploads.clear();
+    if (load_depth_projection)
+        depth_offsets.assign(live.size(), 0);
+    if (load_scene_lighting)
+        scene_offsets.assign(live.size(), 0);
+    if (!any_data.load(std::memory_order_relaxed) && !load_depth_projection && !load_scene_lighting)
         return;
-    std::lock_guard<std::mutex> g(data_lock);
     std::vector<const std::string *> found(live.size(), nullptr);
     UINT total = 0;
     for (size_t i = 0; i < live.size(); i++) {
         const RenderPass &p = pipeline.config.passes[size_t(live[i])];
         const std::string *b = pass_data.find(postfx::DataStore::key(p.addon_id, p.name));
-        if (!b || b->empty())
-            continue;
-        found[i] = b;
+        found[i] = b && !b->empty() ? b : nullptr;
+        sizes[i] = found[i] ? UINT(b->size()) : 0;
         offsets[i] = total;
-        sizes[i] = UINT(b->size());
-        total += (sizes[i] + DATA_ALIGN - 1) / DATA_ALIGN * DATA_ALIGN;
+        UINT bytes = sizes[i];
+        if (load_depth_projection && p.depth_projection) {
+            const UINT at = std::max(4u, (bytes + 3u) & ~3u);
+            depth_offsets[i] = at;
+            bytes = at + UINT(sizeof(d3d12::DepthProjectionUpload));
+        }
+        if (load_scene_lighting && p.scene_lighting) {
+            const UINT at = std::max(4u, (bytes + 3u) & ~3u);
+            scene_offsets[i] = at;
+            bytes = at + UINT(sizeof(d3d12::scene_lighting::Upload));
+        }
+        total += (bytes + DATA_ALIGN - 1) / DATA_ALIGN * DATA_ALIGN;
     }
     if (!total)
         return;
@@ -100,6 +124,8 @@ void PassRecorder::pack_data(Slot &s, const std::vector<int> &live, std::vector<
             FAILED(b->Map(0, nullptr, &at))) {
             release(b);
             sizes.assign(live.size(), 0);
+            depth_offsets.clear();
+            scene_offsets.clear();
             return;
         }
         pipeline.retire({s.data});
@@ -116,6 +142,12 @@ void PassRecorder::pack_data(Slot &s, const std::vector<int> &live, std::vector<
             bytes += sizes[i];
             with++;
         }
+    for (size_t i = 0; i < depth_offsets.size(); ++i)
+        if (depth_offsets[i])
+            memset(s.data_at + offsets[i] + depth_offsets[i], 0, sizeof(d3d12::DepthProjectionUpload));
+    for (size_t i = 0; i < scene_offsets.size(); ++i)
+        if (scene_offsets[i])
+            memset(s.data_at + offsets[i] + scene_offsets[i], 0, sizeof(d3d12::scene_lighting::Upload));
     if (!data_logged) {
         data_logged = true;
         swofty::log("[postfx] passes read data from their addons' code (t10): %u pass(es), %u byte(s)", with, bytes);
@@ -146,9 +178,9 @@ void PassRecorder::read_times(Slot &s)
         double avg = p.ms_sum / p.ms_frames;
         if (avg > p.budget_ms) {
             if (++p.over >= 3 && !p.off) {
-                p.off = true;
-                swofty::log("[postfx] %s is off: it took %.3f ms of GPU time a frame, over its %.2f ms budget",
-                            pipeline.config.describe(p).c_str(), avg, p.budget_ms);
+                trip_budget(pipeline.config.passes, p, pipeline.on_menu_screen());
+                swofty::log("[postfx] %s exceeded its %.2f ms budget at %.3f ms per frame, disabling %s",
+                            pipeline.config.describe(p).c_str(), p.budget_ms, avg, p.inst >= 0 ? "the effect" : "the pass");
             }
         } else
             p.over = 0;
@@ -205,6 +237,10 @@ bool PassRecorder::record(const Where &w, int k)
     pipeline.capture.land(slots, pipeline.frame.desc, pipeline.frame.view);
     pipeline.retired.free(pipeline.frame_count);
     Slot &s = slots[k];
+    // This slot is reusable only after its previous fence completes.
+    static std::shared_ptr<void> wake_samples[FRAMES];
+    auto &wake_sample = wake_samples[k];
+    wake_sample.reset();
     postfx::hold(s.depth, w.depth);
     read_times(s);
     s.passes = 0;
@@ -227,8 +263,39 @@ bool PassRecorder::record(const Where &w, int k)
     SlotTextures &wk = pipeline.frame.work[k];
     frontend::view::State v = frontend::view::current();
     pipeline.report.trace.view = v;
+    if (pipeline.menu_hold.holds(postfx::menu_screen(frontend::view::flow_seen(), v.flags), GetTickCount64())) {
+        pipeline.report.trace.tried = postfx::IDLE_MENU_HOLD;
+        pipeline.report.trace.why = postfx::idle_text(pipeline.report.trace.tried);
+        return false;
+    }
     unsigned idle = 0;
-    std::vector<int> live = pipeline.config.live_passes(v, &idle);
+    std::vector<int> live;
+    std::vector<UINT> data_offsets, data_sizes, depth_offsets, scene_offsets;
+    {
+        // Select passes and copy their data from the same snapshot.
+        std::lock_guard<std::mutex> g(data_lock);
+        live = pipeline.config.live_passes(v, &idle);
+        const bool load_depth_projection = d3d12::depth_writer_active() && std::any_of(live.begin(), live.end(), [&](int i) {
+                                               return pipeline.config.passes[size_t(i)].depth_projection;
+                                           });
+        const bool load_scene_lighting = d3d12::scene_lighting::enabled() && std::any_of(live.begin(), live.end(), [&](int i) {
+                                             return pipeline.config.passes[size_t(i)].scene_lighting;
+                                         });
+        pack_data(s, live, data_offsets, data_sizes, depth_offsets, scene_offsets, load_depth_projection, load_scene_lighting);
+    }
+    // An upload allocation failure leaves no usable data for this frame.
+    for (size_t i = live.size(); i-- > 0;) {
+        if (pipeline.config.passes[size_t(live[i])].requires_data && !data_sizes[i]) {
+            idle |= 1u << postfx::IDLE_DATA;
+            live.erase(live.begin() + i);
+            data_offsets.erase(data_offsets.begin() + i);
+            data_sizes.erase(data_sizes.begin() + i);
+            if (!depth_offsets.empty())
+                depth_offsets.erase(depth_offsets.begin() + i);
+            if (!scene_offsets.empty())
+                scene_offsets.erase(scene_offsets.begin() + i);
+        }
+    }
     pipeline.report.trace.live = unsigned(live.size());
     if (live.empty()) {
         pipeline.report.trace.tried = postfx::idle_of_passes(idle);
@@ -244,8 +311,9 @@ bool PassRecorder::record(const Where &w, int k)
     }
     ID3D12GraphicsCommandList *l = w.list;
     ULONGLONG now = GetTickCount64();
-    pipeline.capture.arm(now, pipeline.ran_total);
-    if (pipeline.frame.prev_serial != v.serial) {
+    pipeline.capture.arm(now, pipeline.ran_total, pipeline.files);
+    if (pipeline.frame.persistent_view_serial != v.serial) {
+        pipeline.frame.persistent_view_serial = v.serial;
         pipeline.frame.prev_valid = false;
         for (auto &t : pipeline.config.textures)
             t.clear |= t.persistent;
@@ -340,6 +408,9 @@ bool PassRecorder::record(const Where &w, int k)
             depth_copied = true;
         }
     }
+    if (pipeline.report.tracing() && depth)
+        swofty::log("[postfx] depth binding f=%u path=%s texture=%p", pipeline.frame_count, depth_copied ? "copy" : "direct",
+                    static_cast<void *>(depth));
     D3D12_RESOURCE_STATES depth_read = D3D12_RESOURCE_STATE_DEPTH_READ | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
     bool depth_moved = depth && !depth_copied && !(w.depth_state & D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     if (depth_moved)
@@ -348,12 +419,22 @@ bool PassRecorder::record(const Where &w, int k)
     UINT qbase = UINT(k) * MAX_PASSES * 2;
     ID3D12Resource *cur = wk.orig;
     int next = 0;
-    std::vector<UINT> data_offsets, data_sizes;
-    pack_data(s, live, data_offsets, data_sizes);
     size_t live_i = 0;
+    bool found_spray = false;
+    ID3D12Resource *spray = nullptr;
+    UINT spray_offset = 0;
     for (int index : live) {
         RenderPass &p = pipeline.config.passes[size_t(index)];
         UINT data_size = data_sizes[live_i], data_offset = data_offsets[live_i];
+        const UINT depth_offset = depth_offsets.empty() ? 0 : depth_offsets[live_i];
+        const UINT scene_offset = scene_offsets.empty() ? 0 : scene_offsets[live_i];
+        const UINT srv_size = scene_offset   ? scene_offset + UINT(sizeof(d3d12::scene_lighting::Upload))
+                              : depth_offset ? depth_offset + UINT(sizeof(d3d12::DepthProjectionUpload))
+                                             : data_size;
+        if (depth && depth_offset) {
+            auto *upload = reinterpret_cast<d3d12::DepthProjectionUpload *>(s.data_at + data_offset + depth_offset);
+            s.depth_uploads.push_back(d3d12::depth_writer_read(l, depth, depth_copied, upload));
+        }
         live_i++;
         ID3D12Resource *out = p.output < 0 ? wk.pic[next] : pipeline.frame.tex_of(size_t(p.output), k);
         DXGI_FORMAT of = p.output < 0 ? pipeline.frame.view : pipeline.config.textures[size_t(p.output)].format;
@@ -372,13 +453,62 @@ bool PassRecorder::record(const Where &w, int k)
             ID3D12Resource *r = pipeline.frame.input_res(p.inputs[i], k, f);
             put_srv(2 + i, r, f);
         }
-        if (data_size) { // written every frame: the bytes move within the buffer
-            pipeline.gpu.data_srv(s.data, data_offset, data_size, pipeline.frame.cpu_at(pipeline.frame.heap, at + DATA_AT));
+        if (p.spray_exposure && v.valid && !found_spray) {
+            spray = find_spray_exposure(v.serial, wake_sample, spray_offset);
+            found_spray = true;
+        }
+        if (p.spray_exposure) {
+            static unsigned eligible = 0, covered = 0;
+            static uint32_t serial = 0;
+            if (serial != v.serial) {
+                eligible = covered = 0;
+                serial = v.serial;
+            }
+            covered += spray != nullptr;
+            if (++eligible == 120) {
+                swofty::log("[live-spray] release washout covered %u/%u frames (view %u serial %u)", covered, eligible, v.kind,
+                            v.serial);
+                eligible = covered = 0;
+            }
+        }
+        if (srv_size) { // written every frame: the bytes move within the buffer
+            pipeline.gpu.data_srv(s.data, data_offset, srv_size, pipeline.frame.cpu_at(pipeline.frame.heap, at + DATA_AT));
             view[DATA_AT] = {};
         } else if (postfx::rewrite(view[DATA_AT], static_cast<ID3D12Resource *>(nullptr), DXGI_FORMAT_UNKNOWN)) {
             pipeline.gpu.data_srv(nullptr, 0, 0, pipeline.frame.cpu_at(pipeline.frame.heap, at + DATA_AT));
         }
         c[postfx::DATA_SIZE_AT] = data_size;
+        auto *exposure = p.spray_exposure ? spray : nullptr;
+        c[HAS_SPRAY_EXPOSURE_AT] = exposure != nullptr;
+        if (exposure) {
+            pipeline.gpu.data_srv(exposure, spray_offset, 2 * sizeof(float),
+                                  pipeline.frame.cpu_at(pipeline.frame.heap, at + SPRAY_EXPOSURE_AT));
+            view[SPRAY_EXPOSURE_AT] = {};
+            static bool logged = false;
+            if (!logged) {
+                logged = true;
+                swofty::log("[live-spray] bound declared spray exposure");
+            }
+        } else if (postfx::rewrite(view[SPRAY_EXPOSURE_AT], static_cast<ID3D12Resource *>(nullptr), DXGI_FORMAT_UNKNOWN)) {
+            pipeline.gpu.data_srv(nullptr, 0, 0, pipeline.frame.cpu_at(pipeline.frame.heap, at + SPRAY_EXPOSURE_AT));
+        }
+        c[SCENE_LIGHTING_OFFSET_AT] = scene_offset;
+        // Use the first lighting entry's cache bit for the whole typed-null block.
+        // Heap recreation invalidates it together with the other cached views.
+        if (reset_lighting_slots(view[SCENE_LIGHTING_AT].set, scene_offset != 0)) {
+            for (unsigned j = 0; j < d3d12::scene_lighting::resource_count; ++j) {
+                const auto desc = d3d12::scene_lighting::null_lighting_view(j);
+                pipeline.gpu.device->CreateShaderResourceView(
+                    nullptr, &desc, pipeline.frame.cpu_at(pipeline.frame.heap, at + SCENE_LIGHTING_AT + j));
+            }
+        }
+        if (scene_offset) {
+            auto *upload = reinterpret_cast<d3d12::scene_lighting::Upload *>(s.data_at + data_offset + scene_offset);
+            const auto first = pipeline.frame.cpu_at(pipeline.frame.heap, at + SCENE_LIGHTING_AT);
+            const UINT stride = pipeline.gpu.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+            s.scene_uploads.push_back(d3d12::scene_lighting::read(l, pipeline.gpu.device, upload, first, stride,
+                                                                  (uint64_t(pipeline.ran_total) << 32) | v.serial));
+        }
         if (postfx::rewrite(view[TABLE - 1], out, of))
             pipeline.gpu.uav(out, of, pipeline.frame.cpu_at(pipeline.frame.heap, at + TABLE - 1));
         transition(l, out, HOME, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
@@ -402,8 +532,6 @@ bool PassRecorder::record(const Where &w, int k)
             pipeline.frame.build_mips(l, out, of, ow, oh, pipeline.config.textures[size_t(p.output)].levels(), k);
         s.pass_of[s.passes++] = index;
         if (p.output < 0) {
-            if (data_size)
-                pipeline.stock_lens.recorded(p.addon_id, p.name, pipeline.frame_count, v.serial);
             cur = out;
             next = 1 - next;
         }
@@ -422,9 +550,13 @@ bool PassRecorder::record(const Where &w, int k)
     if (pipeline.capture.armed())
         pipeline.capture.copy(l, w.back, 1);
     transition(l, w.back, D3D12_RESOURCE_STATE_COPY_SOURCE, w.back_state);
-    if (w.hudless && cur != wk.orig && pipeline.fg_on.load()) {
-        D3D12_RESOURCE_DESC hd = w.hudless->GetDesc();
-        if (hd.Width == d.Width && hd.Height == d.Height && view_format(hd.Format) == pipeline.frame.view) {
+    if (w.hudless && w.hudless != w.back && cur != wk.orig && pipeline.fg_on.load()) {
+        const D3D12_RESOURCE_DESC hd = w.hudless->GetDesc();
+        // The post-process output is a single-mip, single-sample 2D colour
+        // texture. CopyResource requires matching shape and compatible formats.
+        if (hd.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && hd.DepthOrArraySize == 1 && hd.MipLevels == 1 &&
+            hd.SampleDesc.Count == 1 && hd.SampleDesc.Quality == 0 && hd.Width == d.Width && hd.Height == d.Height &&
+            view_format(hd.Format) == pipeline.frame.view) {
             transition(l, w.hudless, w.hudless_state, D3D12_RESOURCE_STATE_COPY_DEST);
             l->CopyResource(w.hudless, cur);
             transition(l, w.hudless, D3D12_RESOURCE_STATE_COPY_DEST, w.hudless_state);

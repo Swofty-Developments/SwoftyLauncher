@@ -341,7 +341,7 @@ inline bool ansi_path(std::string_view p)
     return !p.empty() && std::all_of(p.begin(), p.end(), [](char c) { return c >= 0x20 && c < 0x7f; });
 }
 
-// A store path from settings.json is UTF-8 (a Windows user folder can be "C:\\Users\\Hüseyin"); the sandbox opens it
+// A store path from settings.json is UTF-8 (a Windows user folder can be "C:\\Users\\Pläyer"); the sandbox opens it
 // through wide paths, so any well-formed UTF-8 without control characters is accepted.
 inline bool utf8_path(std::string_view p)
 {
@@ -364,6 +364,15 @@ inline bool utf8_path(std::string_view p)
         i += n;
     }
     return true;
+}
+
+// What Steam leaves of an unfinished download of a profile save file, <save file>.stmp. The game shows its load
+// error when the file list has one.
+inline bool leftover(std::string_view n)
+{
+    constexpr std::string_view prefix = "savegame@profile#", suffix = ".stmp";
+    return n.size() > prefix.size() + suffix.size() && n.substr(0, prefix.size()) == prefix && n[prefix.size()] != '.' &&
+           n.substr(n.size() - suffix.size()) == suffix;
 }
 
 // A Steam remote storage file name: one flat name, as the save device builds them
@@ -822,6 +831,18 @@ public:
         return listing_[size_t(i)].first.c_str();
     }
 
+    // The leftovers that hold bytes and were not returned before, for the log. They are never listed or deleted.
+    std::vector<std::pair<std::string, int32_t>> new_leftovers()
+    {
+        std::vector<std::pair<std::string, int32_t>> out;
+        for (auto &[name, size] : files())
+            if (leftover(name) && size && std::find(reported_.begin(), reported_.end(), name) == reported_.end()) {
+                reported_.push_back(name);
+                out.emplace_back(name, size);
+            }
+        return out;
+    }
+
 private:
     struct Pending {
         std::vector<std::pair<std::string, bool>> files;
@@ -880,6 +901,13 @@ private:
 
     std::vector<std::pair<std::string, int32_t>> scan() const
     {
+        auto out = files();
+        out.erase(std::remove_if(out.begin(), out.end(), [](const auto &f) { return leftover(f.first); }), out.end());
+        return out;
+    }
+
+    std::vector<std::pair<std::string, int32_t>> files() const
+    {
         std::vector<std::pair<std::string, int32_t>> out;
         std::error_code ec;
         for (auto it = std::filesystem::directory_iterator(root_, ec); !ec && it != std::filesystem::directory_iterator();
@@ -899,6 +927,7 @@ private:
 
     std::filesystem::path root_;
     std::vector<std::pair<std::string, int32_t>> listing_;
+    std::vector<std::string> reported_;
     Pending pending_;
     bool pending_open_ = false;
     std::chrono::steady_clock::time_point touched_{};

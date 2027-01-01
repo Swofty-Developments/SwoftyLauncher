@@ -1,7 +1,10 @@
 #include "core/runtime/runtime.hpp"
 
 #include "core/hud/overlay/overlay.hpp"
+#include "core/hud/overlay/render_jobs.hpp"
 #include "core/frontend/main_menu.hpp"
+#include "core/frontend/keybind_capture.hpp"
+#include "core/frontend/setting_graph_paint.hpp"
 #include "core/hud/arm_policy.hpp"
 #include "core/hud/osd_editor.hpp"
 #include "core/diagnostics/perf.hpp"
@@ -47,6 +50,7 @@ void Overlay::device_lost(HRESULT present_hr)
     if (lost_once.exchange(true))
         return;
     off.store(true);
+    renderer.sequences.lost();
     ID3D12Device *dev = live_dev.load();
     HRESULT reason = dev ? dev->GetDeviceRemovedReason() : S_OK;
     ULONGLONG now = GetTickCount64(), last = last_draw_ms.load();
@@ -88,8 +92,10 @@ void Overlay::draw_target(IDXGISwapChain3 *sc, ID3D12CommandQueue *q, const Rend
     UINT mode = settings().killed("hdr") ? 0 : output.pick(sc, t.fmt, color_space);
     switch (renderer.render(t, q, verts, batches, mode, settings().paper_white)) {
     case Renderer::drawn:
-        if (!stats.drawn && !last_draw_ms.load())
+        if (!stats.drawn && !last_draw_ms.load()) {
             swofty::log("[overlay] first overlay frame submitted: %zu vertices", verts.size());
+            log_font_times();
+        }
         last_draw_ms.store(now);
         stats.drawn++;
         break;
@@ -114,6 +120,7 @@ hud::drawlist::Frame &Overlay::build_frame(const std::vector<hud::drawlist::Pain
         perf::Scope painting(paint_probe);
         input.frame(subs, float(width), float(height), now);
         hud::drawlist::build(subs, frame, float(width), float(height), settings().off);
+        frontend::graphs::paint(frame, now);
         hud::osd::paint(frame, now);
         input.draw_cursor(frame);
         hud::room_cover::paint(frame, now);
@@ -154,6 +161,13 @@ void Overlay::draw_frame(IDXGISwapChain3 *sc, const render::d3d12::Swapchain *kn
         return;
     static const uint32_t probe = perf::probe("core", "overlay present");
     perf::Scope timed(probe);
+    hud::render_jobs::present(sc);
+    if (renderer.sequences.any()) {
+        // Before the frame may turn out empty: an addon that closed its sequence or stopped painting draws nothing.
+        std::lock_guard<std::mutex> g(render_lock);
+        if (renderer.sequences.tidy(renderer) && renderer.fence)
+            renderer.bury();
+    }
     std::vector<hud::drawlist::Paintsub> subs;
     if (implemented) {
         std::lock_guard<std::mutex> g(reg_lock);
@@ -162,7 +176,8 @@ void Overlay::draw_frame(IDXGISwapChain3 *sc, const render::d3d12::Swapchain *kn
     bool cover = hud::room_cover::active();
     bool menu = frontend::main_menu::drawing();
     bool barred = runtime::lap_host::notice_drawing();
-    bool osd = hud::osd::drawing();
+    bool osd =
+        hud::osd::drawing() || frontend::keybind::capture().listening(GetTickCount64()) || frontend::graphs::preview().showing();
     if (menu) {
         if (!std::exchange(menu_frame_told, true))
             swofty::log(
@@ -198,7 +213,7 @@ void Overlay::draw_frame(IDXGISwapChain3 *sc, const render::d3d12::Swapchain *kn
     const bool ffx = hud::arm_policy::ffx_loader(c.fg);
     const bool fg_named = !c.fg.empty() && !ffx;
     const hud::arm_policy::Gate gate =
-        hud::arm_policy::gate_for_swapchain(c.fg, c.streamline, c.armed_late, [&] { return fg_watch.frame_gen_off(now); });
+        hud::arm_policy::gate_for_swapchain(c.fg, c.streamline, c.armed_late, [&] { return fg_watch.frame_gen_off(); });
     const UINT color_space = c.color_space_set ? c.color_space : hud::arm_policy::COLOR_SPACE_UNSET;
     if (!hud::arm_policy::draws_at_present(gate)) {
         if (!hud::arm_policy::draws_before_present(gate, device_hooked)) {
@@ -233,6 +248,8 @@ void Overlay::draw_frame(IDXGISwapChain3 *sc, const render::d3d12::Swapchain *kn
                 input.hook_window(desc.OutputWindow);
         }
         before_fg.set_active(true);
+        if (before_fg.covers(now))
+            return;
         bool addons = !subs.empty() && !settings().killed("paint");
         if (addons || cover || menu || barred || osd) {
             hud::drawlist::Frame &frame = build_frame(addons ? subs : std::vector<hud::drawlist::Paintsub>(),
@@ -245,6 +262,14 @@ void Overlay::draw_frame(IDXGISwapChain3 *sc, const render::d3d12::Swapchain *kn
     }
     before_fg.set_active(false);
     before_fg.drop();
+    if (!hud::arm_policy::queue_safe_at_present(c.guessed, c.streamline)) {
+        if (fresh)
+            swofty::log("[overlay] swapchain %p goes through Streamline, queue guessed and refused: %p is only a guess "
+                        "from ExecuteCommandLists and drawing on a wrong queue removes the GPU, so the overlay does not "
+                        "draw on it",
+                        static_cast<void *>(sc), static_cast<void *>(c.queue));
+        return;
+    }
     if (!renderer.ready) {
         if (!renderer.init(c.queue)) {
             renderer.failed = true;
@@ -280,9 +305,12 @@ void Overlay::draw_frame(IDXGISwapChain3 *sc, const render::d3d12::Swapchain *kn
     if (fresh) {
         drawn_by = c.by;
         swofty::log("[overlay] drawing on swapchain %p with the direct queue %p from %s (%ux%u, format %d, %u "
-                    "buffer(s), created by %s)",
+                    "buffer(s), created by %s; queue %s)",
                     static_cast<void *>(sc), static_cast<void *>(c.queue), c.how.c_str(), desc.BufferDesc.Width,
-                    desc.BufferDesc.Height, int(desc.BufferDesc.Format), desc.BufferCount, c.by.c_str());
+                    desc.BufferDesc.Height, int(desc.BufferDesc.Format), desc.BufferCount, c.by.c_str(),
+                    c.guessed ? "guessed"
+                    : c.asked ? "asked"
+                              : "recorded");
     }
     bool addons = !subs.empty() && !settings().killed("paint");
     if (addons || cover || menu || barred || osd)
@@ -415,11 +443,14 @@ void Overlay::setup()
     bool menu = frontend::main_menu::wants_overlay();
     bool barred = runtime::lap_host::notice_wanted();
     bool osd = hud::osd::wants_overlay();
-    hud::arm_policy::ArmReasons reasons{on, capture.on, cover, menu || barred || osd};
+    bool keybinds = frontend::keybind::wanted.load();
+    bool graphs = frontend::graphs::wanted.load();
+    hud::arm_policy::ArmReasons reasons{on, capture.on, cover, menu || barred || osd || keybinds || graphs};
     if (!reasons.any()) {
         swofty::log("[overlay] the overlay feature is experimental and off; the HUD present hook is not armed");
         return;
     }
+    hud::hardware_settings::read_at_load();
     std::string rival = device_hook_rival();
     if (hud::arm_policy::present_hook_yields(reasons, rival, settings().rival_forced)) {
         if (reasons.menu_only())
@@ -444,7 +475,7 @@ void Overlay::setup()
     if (menu)
         swofty::log("[main-menu] the present hook arms for the main menu panel and video card");
     if (barred)
-        swofty::log("[tt-barred] the present hook arms for the Time Trial barred addons warning");
+        swofty::log("[tt-barred] the present hook arms for the Time Trial addon warning");
     if (cover)
         swofty::log("[cover] a direct start is requested; the present hook arms for its cover screen");
     if (osd)
@@ -452,7 +483,7 @@ void Overlay::setup()
     if (!on && capture.on)
         swofty::log("[overlay] the overlay is off; the present hook arms for SWOFTY_FRAME_CAPTURE only");
     implemented = on;
-    core_input = osd;
+    core_input = osd || keybinds;
     arming.store(true);
 }
 

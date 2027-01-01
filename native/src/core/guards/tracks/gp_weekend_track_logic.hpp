@@ -10,6 +10,7 @@ namespace runtime::gp_weekend_track {
 constexpr const char *STOCK = "melbourne";
 constexpr std::size_t MAX_ITEMS = 0x100;
 constexpr int LOG_CAP = 16;
+constexpr std::size_t ABORT_EXIT_BEFORE = 29;
 
 struct Item {
     bool present = false;
@@ -47,13 +48,30 @@ inline int stock_id(const std::vector<Item> &items, std::string_view stock = STO
     return first;
 }
 
-inline Decision decide(int track, const std::vector<Item> &items)
+// The record of the track a weekend is named for: rw_<code> or rw_<code>_26. A save keeps the stat id its track had
+// when the round was made, and the add-on that provides that track now may hold another.
+inline int named_id(const std::vector<Item> &items, std::string_view weekend)
+{
+    if (!weekend.starts_with("rw_"))
+        return -1;
+    for (std::string_view code = weekend.substr(3);; code.remove_suffix(3)) {
+        for (std::size_t i = 0; i < items.size(); ++i)
+            if (items[i].present && items[i].name == code)
+                return int(i);
+        if (!code.ends_with("_26"))
+            return -1;
+    }
+}
+
+inline Decision decide(int track, const std::vector<Item> &items, std::string_view weekend = {})
 {
     Decision d;
     if (present(track, items))
         return d;
     d.missing = true;
-    d.to = stock_id(items);
+    d.to = named_id(items, weekend);
+    if (d.to < 0)
+        d.to = stock_id(items);
     d.repair = d.to >= 0;
     return d;
 }
@@ -71,6 +89,13 @@ inline std::string line(const Decision &d, int track, std::size_t items, const s
                " a track the game has";
     return head + "; no track data record to put in its place, so the game " +
            (site == Site::tyre_allocation ? "aborts in its tyre allocation" : "faults in its session settings");
+}
+
+inline std::string abort_line(unsigned long long stop)
+{
+    return "the tyre allocation found no resource for this session in the track data of the weekend's track, which ends the "
+           "game; it keeps the weekend's tyre preset instead (stop " +
+           std::to_string(stop) + ")";
 }
 
 inline bool switch_off(std::string_view value) { return value == "0" || value == "off" || value == "false" || value == "no"; }

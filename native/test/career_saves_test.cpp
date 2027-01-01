@@ -1,12 +1,25 @@
 // Host unit test for career saves: the index model (career_saves_logic.hpp) and the SDK's career::saves calls
 // over the in-memory fake table (fake_saves.hpp). native/test/run_tests.sh career_saves builds and runs it.
+#include "core/career/calendar_hash_logic.hpp"
+#include "core/career/calendar_needs_logic.hpp"
+#include "core/career/career_look_logic.hpp"
 #include "core/career/career_saves_logic.hpp"
+#include "core/career/grid_needs_logic.hpp"
+#include "core/career/save_splice_logic.hpp"
+#include "core/career/sponsor_codes_logic.hpp"
 
 #include <swofty/fake_saves.hpp>
 
 #include <cstdio>
+#include <cstring>
+#include <iterator>
+#include <fstream>
+#include <map>
+#include <set>
+#include <type_traits>
 #include <vector>
 
+namespace cn = career::calendar_needs;
 namespace cs = career::saves;
 using swofty::json::Value;
 
@@ -16,6 +29,61 @@ static void expect(bool ok, const std::string &what)
 {
     printf("%s: %s\n", ok ? "ok  " : "FAIL", what.c_str());
     fails += !ok;
+}
+
+static void grid_drivers()
+{
+    namespace gn = career::grid_needs;
+    constexpr uintptr_t ENTITY = 0x100000, ROWS = 0x200000;
+    const gn::Entrants layout{0x10, 0x18, 0x10, 0x0, 0x8};
+    std::map<uintptr_t, uint32_t> words;
+    uint64_t end = ROWS;
+    auto row = [&](uint32_t driver, uint32_t vehicle) {
+        words[uintptr_t(end)] = driver;
+        words[uintptr_t(end) + 8] = vehicle;
+        end += 0x10;
+    };
+    auto read = [&](uintptr_t at, auto &v) {
+        if (at == ENTITY + 0x10 || at == ENTITY + 0x18) {
+            v = static_cast<std::remove_reference_t<decltype(v)>>(at == ENTITY + 0x10 ? ROWS : end);
+            return true;
+        }
+        if (!words.count(at))
+            return false;
+        v = static_cast<std::remove_reference_t<decltype(v)>>(words[at]);
+        return true;
+    };
+    row(321u << 16, 5u << 16);
+    row(410u << 16, 6u << 16);
+    row(14u << 16, 7u << 16);
+    row(327u << 16, gn::NO_KEY << 16);
+    row((353u << 16) | 1, 8u << 16);
+    auto grid = gn::drivers(ENTITY, layout, read);
+    expect(grid && *grid == std::set<int64_t>{14, 321, 410}, "the grid is the database drivers with a car");
+
+    const std::string ids = R"({"ids":{"driver.identity":{"a.s2013/webber":{"id":321},"a.s2014/sutil":{"id":327},)"
+                            R"("a.prog/webber":{"id":900}}},"careers":{"c:1":{"driver.identity":{"a.pinned/x":410}}}})";
+    const auto registry = gn::registry_owners(ids, "c:1");
+    const auto rows = cn::row_owners(R"({"rows":{"a.rows/entrants.drivers.driver/y":{"id":14}}})", "p", gn::ROWS);
+    expect(rows.has_value(), "row-ids.json reads");
+    const std::set<std::string> all{"a.s2013", "a.pinned", "a.rows"};
+    expect(gn::addons(*grid, registry, *rows, all) == all, "with every addon on, each grid driver names its own");
+    expect(gn::addons(*grid, registry, *rows, {}) == all, "with them off the ids still name them");
+    expect(gn::addons({900, 2}, registry, *rows, all) == std::set<std::string>{"a.prog"},
+           "a career on its mode's own drivers names no season, and a stock driver nothing");
+    words.erase(ROWS + 8);
+    expect(!gn::drivers(ENTITY, layout, read), "a grid that does not read says nothing");
+
+    cs::Index ix;
+    ix.load("");
+    ix.grid("m:1", {"a.s2013", "a.s2014"});
+    ix.grid("m:1", {"a.s2014"});
+    const std::string once = ix.to_json();
+    expect(once.find("a.s2013") == std::string::npos && once.find("a.s2014") != std::string::npos,
+           "an addon whose drivers left the grid is dropped");
+    expect(once.find("addons") == std::string::npos, "grid drivers are not needs");
+    ix.grid("m:1", {});
+    expect(ix.to_json().find("grid") == std::string::npos, "a grid with no addon drivers keeps no list");
 }
 
 static void index_model()
@@ -75,6 +143,33 @@ static void missing_and_back()
            "found_in matches a career by its slot key and keeps a provisional one");
     Value only = swofty::json::parse(ix.only_json(ix.missing_ids()));
     expect(only["careers"].size() == 2, "only_json holds the missing records");
+}
+
+static void saves_keep_their_title()
+{
+    struct Player {
+        std::string driver, team;
+    } player{"game/lewis_hamilton", ""};
+    cs::Index ix;
+    const char *id = "driver_career:00000000000000a1";
+    auto save = [&](const std::string &driver, const std::string &team) {
+        cs::Who who = cs::who_of(driver, team, &player);
+        ix.set_text(id, "driver", who.driver);
+        ix.set_text(id, "team", who.team);
+        ix.set_text(id, "label", cs::label_of("g", who.driver, who.team, 2026));
+    };
+    save("", "");
+    const Value *row = ix.find(id);
+    expect(row && !row->contains("driver") && !row->contains("team") && (*row)["label"].as_string() == "g, 2026",
+           "the player's driver id is no career's driver and is not in its label");
+    save("Max", "RB");
+    save("", "");
+    row = ix.find(id);
+    expect(row && (*row)["driver"].as_string() == "Max" && (*row)["team"].as_string() == "RB",
+           "a save with nothing described keeps the described names");
+    player.team = "someone.season/team";
+    expect(cs::who_of("", "", &player).team == "someone.season/team" && cs::who_of("", "RB", &player).team == "RB",
+           "the player's team fills only an undescribed one");
 }
 
 static void data_files()
@@ -489,14 +584,451 @@ static void online_careers()
     expect(ids.size() == 2 && ids[0] == named && ids[1] == prov, "the provisional id resolves to the shared id");
 }
 
+static void looks()
+{
+    cs::Index ix;
+    auto look = [&] { return swofty::json::parse(ix.to_json())["careers"].if_array()->front()["look_raw"]; };
+    ix.set_look("driver_career:1", 1783u << 16);
+    expect(look().is_int() && look().as_int() == 1783, "the driver's look is recorded by its stat id");
+    ix.set_look("driver_career:1", 1783u << 16 | 1);
+    expect(!look().is_int(), "a look made in the game names no row");
+    ix.set_look("driver_career:1", 5u << 16);
+    expect(look().as_int() == 5, "a stock look is recorded too");
+    ix.set_look("driver_career:1", 0x3fff0000u);
+    expect(!look().is_int(), "a driver with no look records none");
+}
+
+static std::string why_of(cs::Index &ix, const std::string &career, const std::string &addon)
+{
+    if (const Value *c = ix.find(career))
+        if (const swofty::json::Array *list = (*c)["addons"].if_array())
+            for (const Value &a : *list)
+                if (a["id"].as_string() == addon)
+                    return std::string(a["why"].as_string());
+    return "not listed";
+}
+
+static void calendar_hash()
+{
+    namespace ch = career::calendar_hash;
+    expect(ch::name_hash("a") == 0xe40c292cu && ch::name_hash("austria") == 0xa342d090u, "the name hash is FNV-1a-32");
+    ch::Rows rows{{0, {"austria"}}, {1, {"baku"}}, {2, {"w2"}}, {3, {"w3"}}, {4, {"w4"}}, {5, {"w5"}}};
+    const uint32_t austria = ch::name_hash("austria"), gone = ch::name_hash("gone");
+    ch::Saved saved{{0, austria}, {1, 11}, {2, 12}, {3, 13}, {4, 14}, {900, gone}, {555, 77}};
+    ch::Result r = ch::compare(saved, {austria, 11, 12, 13, 14, gone, 99}, rows);
+    expect(r.weekends == 6 && r.equal == 1 && r.differ == 4 && r.no_row == 1 && r.not_saved == 1,
+           "the saved numbers of the race weekends are compared with the live rows");
+    expect(r.differing.find("stat id 1: saved 0000000b") != std::string::npos && r.differing.find("(w3)") != std::string::npos &&
+               r.differing.find("(w4)") == std::string::npos,
+           "at most three that differ are shown");
+}
+
+static void calendar_needs()
+{
+    const char *ids = R"({"version":2,"rows":{
+        "x.cal/schedule.activities.activity_race_weekend/r1":{"id":200},
+        "x.other/schedule.activities.activity_race_weekend/r2":{"id":201},
+        "x.track/tracks.Track/delhi":{"id":150},
+        "x.cal/schedule.all_track_events.fixed_event/r1":{"id":202}},
+        "profiles":{"p":{"rows":{"x.cal/schedule.activities.activity_race_weekend/r1":{"id":210}}}}})";
+    cn::Owners rows = *cn::row_owners(ids, "p", cn::ACTIVITY_ROWS);
+    expect(rows.size() == 2 && rows.count(210) && rows.count(201) && !rows.count(200),
+           "activity owners come from the race weekend rows, with the profile's ids");
+    expect(cn::row_owners(ids, "q", cn::ACTIVITY_ROWS)->count(200) == 1, "another profile reads the install's ids");
+    expect((*cn::row_owners(ids, "p", cn::TRACK_ROWS))[150] == cn::Owners::mapped_type{{"x.track", {"delhi"}}},
+           "a track row names its addon and label");
+    expect(!cn::row_owners("not json", "p", cn::ACTIVITY_ROWS) && !cn::row_owners("{}", "p", cn::ACTIVITY_ROWS) &&
+               !cn::row_owners("", "p", cn::ACTIVITY_ROWS),
+           "a row-ids.json that does not read is not read, so it removes nothing");
+
+    std::set<std::string> out;
+    cn::Owners two{{7, {{"a.on", {}}, {"b.off", {}}}}, {8, {{"swofty.core", {}}}}, {9, {{"c.unlisted", {}}}}};
+    cn::add_owners(out, two, 7, {"a.on"});
+    cn::add_owners(out, two, 8, {"a.on"});
+    cn::add_owners(out, two, 9, {"a.on"});
+    cn::add_owners(out, two, 10, {"a.on"});
+    expect(out == std::set<std::string>{"a.on", "c.unlisted"},
+           "of two owners the one that is on counts; the core and unknown ids add nothing");
+
+    cn::Session session = cn::session_of(R"({"profile":"p","addons":[{"id":"a.on"},{"id":"b.off","enabled":false}]})");
+    expect(session.profile == "p" && session.active == std::set<std::string>{"a.on"}, "settings.json gives the addons on");
+
+    // Two weekends hold ids that row-ids.json gives an addon the session has off; another addon wrote those ids itself.
+    cn::Owners taken{{814, {{"x.off", {"off_melbourne"}}}},
+                     {815, {{"x.off", {"off_losail"}}}},
+                     {816, {{"x.on", {"on_delhi"}}}},
+                     {900, {{"x.on", {"on_monza"}}}}};
+    std::map<std::string, int64_t> live{{"their_istanbul", 814}, {"their_portimao", 815}, {"on_delhi", 700}, {"on_monza", 900}};
+    auto live_id = [&](const std::string &label) -> std::optional<int64_t> {
+        auto it = live.find(label);
+        if (it == live.end())
+            return std::nullopt;
+        return it->second;
+    };
+    auto named = [&](int64_t id) {
+        std::set<std::string> found;
+        cn::add_row_owners(found, taken, id, {"x.on", "x.writer"}, live_id);
+        return found;
+    };
+    expect(named(814).empty() && named(815).empty(), "an id another addon took does not name the listed addon that is off");
+    live["off_melbourne"] = 814;
+    expect(named(814).empty(), "an addon that is off is never named");
+    expect(named(816).empty(), "an addon that is on is not named for an id its listed row does not have");
+    expect(named(900) == std::set<std::string>{"x.on"}, "the addon that is on and holds the id with its own row is named");
+
+    {
+        std::string why(cs::CALENDAR_WHY), track(cs::CALENDAR_TRACK_WHY);
+        cs::Index saved;
+        saved.load("");
+        std::vector<cs::SlotRead> slot(1);
+        slot[0].id = 7;
+        slot[0].details = true;
+        slot[0].date = 100;
+        cs::ListContext ctx;
+        saved.apply_list(slot, ctx);
+        const std::string id = "driver_career:7";
+        saved.calendar_needs(id, why, true, {"x.off", "x.on", "x.both"}, {});
+        saved.calendar_needs(id, track, true, {"x.both", "x.track"}, {});
+        const int64_t at_load = saved.last_played(id);
+        expect(at_load == 100, "the slot list gives the career's save date");
+        expect(saved.calendar_saved_without(id, at_load, {"x.on"}).empty(), "a save that did not write the slot keeps needs");
+        slot[0].date = 200;
+        saved.apply_list(slot, ctx);
+        expect(saved.calendar_saved_without(id, 0, {"x.on"}).empty(), "with no date at load the needs stay");
+        expect(saved.calendar_saved_without(id, at_load, {"x.on"}) == std::vector<std::string>{"x.off"},
+               "a career saved without the addon no longer needs it for its race calendar");
+        expect(why_of(saved, id, "x.off") == "not listed" && why_of(saved, id, "x.on") == why &&
+                   why_of(saved, id, "x.both") == track && why_of(saved, id, "x.track") == track,
+               "an addon that was on and a track need stay");
+    }
+
+    cs::Index ix;
+    ix.load("");
+    ix.need("m:1", {"own.car", "", "the career's team, car or driver"});
+    ix.need("m:1", {"old.guess", "", "a track its sessions loaded"});
+    std::set<std::string> active{"x.cal", "own.car", "old.guess"};
+    std::string why(cs::CALENDAR_WHY);
+    cs::NeedChange change = ix.calendar_needs("m:1", why, true, {"x.cal", "own.car", "old.guess"}, active);
+    expect(change.added == std::vector<std::string>{"old.guess", "x.cal"} && change.removed.empty(),
+           "new owners and a guessed need are listed");
+    expect(why_of(ix, "m:1", "x.cal") == why && why_of(ix, "m:1", "old.guess") == why &&
+               why_of(ix, "m:1", "own.car") == "the career's team, car or driver",
+           "a proven reason stays");
+    expect(ix.calendar_needs("m:1", why, true, {"x.cal", "old.guess"}, active).added.empty(), "the same calendar adds nothing");
+    ix.calendar_needs("m:1", why, true, {}, {"own.car"});
+    expect(why_of(ix, "m:1", "x.cal") == why, "with the addon off its entries are gone and the need stays");
+    ix.calendar_needs("m:1", why, false, {}, active);
+    expect(why_of(ix, "m:1", "x.cal") == why, "a calendar that was not read changes nothing");
+    change = ix.calendar_needs("m:1", why, true, {}, active);
+    expect(change.removed.size() == 2 && why_of(ix, "m:1", "x.cal") == "not listed" &&
+               why_of(ix, "m:1", "own.car") != "not listed",
+           "an addon that is on and owns no entry any more is no longer a calendar need");
+    ix.need("m:3", {"own.car", "", "the career's team, car or driver"});
+    ix.calendar_needs("m:3", why, true, {"own.car"}, active);
+    expect(ix.to_json().find("\"calendar\":") != std::string::npos, "a proven need notes that it is a calendar need too");
+    ix.calendar_needs("m:3", why, true, {}, active);
+    expect(ix.to_json().find("\"calendar\":") == std::string::npos, "the note goes with the calendar entry");
+    std::string track(cs::CALENDAR_TRACK_WHY);
+    ix.calendar_needs("m:4", track, true, {"x.cal"}, active);
+    ix.calendar_needs("m:4", why, true, {"x.cal"}, active);
+    change = ix.calendar_needs("m:4", track, true, {}, active);
+    expect(change.removed.empty() && why_of(ix, "m:4", "x.cal") == why,
+           "a track need that ends leaves the race dates need noted on it");
+    expect(ix.calendar_needs("m:4", why, true, {}, active).removed == std::vector<std::string>{"x.cal"},
+           "which goes when the dates do");
+    ix.calendar_needs("m:2", why, true, {}, active);
+    expect(ix.to_json().find("null") == std::string::npos, "a career with no calendar need gets no empty addons field");
+}
+
+static void calendar_walk()
+{
+    std::map<uintptr_t, uint64_t> mem;
+    auto read = [&](uintptr_t at, auto &v) {
+        auto it = mem.find(at);
+        if (it == mem.end())
+            return false;
+        std::memcpy(&v, &it->second, sizeof v);
+        return true;
+    };
+    // The walk takes nothing below the first 64 KB for a pointer.
+    constexpr uintptr_t B = 0x100000;
+    constexpr uintptr_t COMPONENT = B + 0x1000, SEASON = B + 0x2000;
+    mem[COMPONENT + 0x410] = SEASON, mem[COMPONENT + 0x418] = SEASON + 0x80, mem[COMPONENT + 0x428] = 0;
+    mem[SEASON + 0x40] = B + 0x3000, mem[SEASON + 0x48] = B + 0x30c8;
+    mem[SEASON + 0x60] = B + 0x4000, mem[SEASON + 0x68] = B + 0x40d8;
+    auto calendar = [&](uintptr_t at, uintptr_t slots, uint16_t id, uint8_t type, uintptr_t node) {
+        mem[at + 0x50] = slots, mem[at + 0x58] = slots + 0x10;
+        mem[slots + 0x8] = node, mem[node + 0x10] = node + 0x100;
+        mem[node + 0x100 + 0x10] = type, mem[node + 0x100 + 0x8] = id;
+    };
+    calendar(B + 0x3000, B + 0x5000, 201, 0x0a, B + 0x6000);
+    calendar(B + 0x4000, B + 0x7000, 210, 0x0a, B + 0x8000);
+    auto ids = [&] { return cn::weekend_ids(COMPONENT, read); };
+    auto whole = [&] { expect(ids() == std::set<uint16_t>{201, 210}, "driver and team calendars give their weekends"); };
+    whole();
+    mem[B + 0x8000 + 0x10] = B + 0x9000;
+    expect(!ids(), "a Def that does not read gives no calendar at all, not the rest of it");
+    mem[B + 0x8000 + 0x10] = B + 0x8100;
+    whole();
+    mem[B + 0x8000 + 0x10] = 0x643b08b6, mem[0x643b08b6 + 0x10] = 0x0a, mem[0x643b08b6 + 0x8] = 7;
+    expect(!ids(), "nor does a misaligned one that reads");
+    mem[B + 0x8000 + 0x10] = B + 0x8100;
+    whole();
+    mem[SEASON + 0x68] = B + 0x40d9;
+    expect(!ids(), "nor does a list that is not whole records");
+    mem[SEASON + 0x68] = B + 0x40d8;
+    whole();
+    mem[B + 0x8100 + 0x10] = 0x0c;
+    expect(ids() == std::set<uint16_t>{201}, "a season break is not a race date");
+    expect(cn::weekend_ids(0, read) == std::set<uint16_t>{}, "no schedule component, nothing");
+    expect(cn::may_remove(10, 10) && cn::may_remove(11, 10), "a calendar with a weekend for every round may end a need");
+    expect(!cn::may_remove(9, 10) && !cn::may_remove(1, 0), "a partly built one, or unknown rounds, may only add");
+}
+
+static void sponsor_list()
+{
+    cs::Index ix;
+    auto held = [&] { return swofty::json::dump((*ix.find("m:1"))["sponsors"]); };
+    ix.sponsors("m:1", {"stock", "acme"}, {"stock", "acme"});
+    expect(held() == R"(["acme","stock"])", "the team's sponsors are listed");
+    ix.sponsors("m:1", {"stock"}, {"stock"});
+    expect(held() == R"(["acme","stock"])", "one the game no longer defines stays: it drops the record while loading");
+    ix.sponsors("m:1", {"stock"}, {"stock", "acme"});
+    expect(held() == R"(["stock"])", "one it defines and the team lacks goes");
+}
+
+static void sponsor_walk()
+{
+    namespace sc = career::sponsor_codes;
+    std::map<uintptr_t, uint8_t> mem;
+    auto put = [&](uintptr_t at, const auto &v) {
+        const uint8_t *p = reinterpret_cast<const uint8_t *>(&v);
+        for (size_t i = 0; i < sizeof v; ++i)
+            mem[at + i] = p[i];
+    };
+    auto text = [&](uintptr_t at, const std::string &s) {
+        for (size_t i = 0; i <= s.size(); ++i)
+            mem[at + i] = uint8_t(s.c_str()[i]);
+    };
+    int reads = 0, fail_at = 0;
+    auto read = [&](uintptr_t at, auto &v) {
+        if (++reads == fail_at)
+            return false;
+        uint8_t *p = reinterpret_cast<uint8_t *>(&v);
+        for (size_t i = 0; i < sizeof v; ++i) {
+            auto it = mem.find(at + i);
+            if (it == mem.end())
+                return false;
+            p[i] = it->second;
+        }
+        return true;
+    };
+    constexpr uintptr_t B = 0x100000, ENTITY = B, COMPONENT = B + 0x1000, ENTRANT = B + 0x2000, DEFS = B + 0x3000,
+                        DEF = B + 0x4000, TEAM = B + 0x5000, RECORD = B + 0x6000, NAME = B + 0x7000, OTHER = B + 0x7100;
+    const sc::Entrants layout{0x10, 0x18, 0x20, 0x4, 0x8};
+    const uint32_t mine = 476u << 16 | 1, human = sc::HUMAN_FLAG, computer = 0;
+    put(ENTITY + 0x10, uint64_t(ENTRANT)), put(ENTITY + 0x18, uint64_t(ENTRANT + 0x40));
+    put(ENTRANT + 0x4, computer), put(ENTRANT + 0x24, human), put(ENTRANT + 0x28, mine);
+    put(COMPONENT + sc::DEFS, uint64_t(DEFS)), put(COMPONENT + sc::DEFS + 8, uint64_t(DEFS + 16));
+    put(DEFS, uint64_t(DEF)), put(DEFS + 8, uint64_t(DEF + 0x100));
+    put(DEF + sc::DEF_CODE, uint64_t(NAME)), put(DEF + 0x100 + sc::DEF_CODE, uint64_t(OTHER));
+    text(NAME, "acme"), text(OTHER, "stock");
+    put(COMPONENT + sc::TEAMS, uint64_t(TEAM)), put(COMPONENT + sc::TEAMS + 8, uint64_t(TEAM + sc::TEAM_SIZE));
+    put(TEAM + sc::TEAM_KEY, mine);
+    put(TEAM + sc::RECORDS, uint64_t(RECORD)), put(TEAM + sc::RECORDS + 8, uint64_t(RECORD + sc::RECORD_SIZE));
+    put(RECORD + sc::RECORD_CODE, uint64_t(NAME));
+
+    sc::Codes codes;
+    auto walk = [&] {
+        reads = 0;
+        return sc::walk(ENTITY, COMPONENT, layout, read, codes);
+    };
+    expect(!walk() && codes.recorded == std::vector<std::string>{"acme"} &&
+               codes.defined == std::vector<std::string>({"acme", "stock"}),
+           "the player's sponsor codes and every defined one");
+    const int total = reads;
+    bool all = true;
+    for (fail_at = 1; fail_at <= total; ++fail_at)
+        all = all && walk() && codes.recorded.empty() && codes.defined.empty();
+    fail_at = 0;
+    expect(all, "a read that fails anywhere gives up the whole walk");
+    mem.erase(NAME + 4);
+    expect(walk() && codes.defined.empty(), "a code whose terminator does not read is not taken cut off");
+    text(NAME, std::string(sc::MAX_CODE, 'a'));
+    expect(walk() && codes.defined.empty(), "nor is one with no terminator in reach");
+    text(NAME, "acme");
+    expect(!walk(), "and it reads again");
+    expect(sc::walk(ENTITY, 0, layout, read, codes) != nullptr, "a career without the component says nothing");
+}
+
+static void look_walk()
+{
+    std::map<uintptr_t, uint64_t> mem;
+    auto read = [&](uintptr_t at, auto &v) {
+        auto it = mem.find(at);
+        if (it == mem.end())
+            return false;
+        std::memcpy(&v, &it->second, sizeof v);
+        return true;
+    };
+    auto in_image = [](uintptr_t p) { return p >= 0x140000000 && p < 0x150000000; };
+    const career::look::Layout L{0x10, 0x20, 0x30, 0x40, 0x50, 0x58, 0x4, 0x8, 0x20, 4, 1};
+    constexpr uintptr_t SLOT = 0x200000, MANAGER = 0x210000, CONTEXT = 0x220000, HOLDER = 0x230000, ENTITY = 0x240000,
+                        RECORDS = 0x250000;
+    mem[SLOT] = MANAGER, mem[MANAGER + 0x10] = CONTEXT, mem[CONTEXT + 0x20] = HOLDER, mem[HOLDER + 0x30] = ENTITY;
+    mem[ENTITY] = 0x140001000, mem[ENTITY + 0x40] = 0x140002000;
+    mem[ENTITY + 0x50] = RECORDS, mem[ENTITY + 0x58] = RECORDS + 0x40;
+    mem[RECORDS + 0x4] = 0, mem[RECORDS + 0x24] = 1, mem[RECORDS + 0x28] = 0x00070000;
+    uint32_t look = 5;
+    auto walk = [&] { return career::look::human_look(SLOT, L, read, in_image, look); };
+    expect(walk() && look == 0x00070000, "the human driver's look is read");
+    look = 5;
+    mem.erase(RECORDS + 0x4);
+    expect(!walk() && look == 5, "an entrant that does not read gives no look, and the last one stays");
+    mem[RECORDS + 0x4] = 0;
+    mem[HOLDER + 0x30] = ENTITY + 6;
+    expect(!walk(), "nor does a misaligned championship");
+    mem[HOLDER + 0x30] = ENTITY;
+    mem[ENTITY] = 0x643b08b0;
+    expect(!walk(), "nor one that is not a game object");
+    mem[ENTITY] = 0x140001000;
+    mem[ENTITY + 0x58] = RECORDS + 0x48;
+    expect(!walk(), "nor a list that is not whole records");
+    mem[ENTITY + 0x58] = RECORDS + 0x40;
+    mem[RECORDS + 0x4] = 1, mem[RECORDS + 0x8] = 0x00080000;
+    expect(!walk(), "nor two human drivers");
+}
+
+// The crash of report 11440 was a calendar read on a save worker. The handler needs the game to run, so this reads its
+// source.
+static void saving_reads_no_calendar()
+{
+    std::ifstream file("../src/core/career/career_saves.cpp");
+    std::string source{std::istreambuf_iterator<char>(file), {}};
+    auto body = [&](const char *head) {
+        size_t from = source.find(head);
+        return from == std::string::npos ? std::string() : source.substr(from, source.find("\n}\n", from) - from);
+    };
+    expect(!source.empty(), "career_saves.cpp is there to read");
+    std::string saving = body("void career_saves_saving()"), loaded = body("int on_loaded(");
+    expect(loaded.find("calendar_owners()") != std::string::npos, "a career's calendar is read when it loads");
+    expect(!saving.empty() && saving.find("calendar_") == std::string::npos, "and not while it saves");
+    std::string sponsors = body("bool loaded_sponsors(");
+    expect(loaded.find("loaded_sponsors(codes)") != std::string::npos &&
+               loaded.find("index_.sponsors(current_id, codes.recorded, codes.defined)") != std::string::npos,
+           "a career's sponsors are read and listed when it loads");
+    expect(saving.find("sponsor") == std::string::npos, "and not while it saves");
+    expect(sponsors.find("runtime::guarded_copy") != std::string::npos && sponsors.find("mem::read") == std::string::npos,
+           "they are read with guarded copies");
+}
+
+static void file_key(std::vector<uint8_t> &out, const std::string &key)
+{
+    out.push_back(uint8_t(key.size()));
+    out.insert(out.end(), key.begin(), key.end());
+    for (char c : std::string("pbag"))
+        out.push_back(uint8_t(c));
+}
+
+static std::vector<uint8_t> file_bag(const std::vector<std::pair<std::string, std::vector<uint8_t>>> &children)
+{
+    std::vector<uint8_t> out(16, 0);
+    out[0] = 1;
+    out[8] = uint8_t(children.size());
+    for (const auto &[name, body] : children) {
+        file_key(out, name);
+        out.insert(out.end(), body.begin(), body.end());
+    }
+    return out;
+}
+
+static std::vector<uint8_t> save_file(const std::vector<std::string> &containers)
+{
+    std::vector<std::pair<std::string, std::vector<uint8_t>>> children;
+    for (const std::string &name : containers)
+        children.push_back({name, file_bag({})});
+    return file_bag({{"containers", file_bag(children)}});
+}
+
+struct Session {
+    cs::Index index;
+    career::save_splice::Store store;
+    career::save_splice::ProfileRoot root;
+
+    cs::ListResult load(const std::vector<uint8_t> &file, const std::vector<cs::SlotRead> &slots,
+                        const std::vector<uint8_t> &kept = {})
+    {
+        const auto read = [&](std::vector<uint8_t> &bytes) {
+            bytes = file;
+            return true;
+        };
+        if (root.at_load(0x7ff6a0001020, true, read) != career::save_splice::Load::profile)
+            return {};
+        store.begin_load();
+        if (!kept.empty())
+            store.add("gm_driver_career_c24", kept);
+        return index.apply_list(slots, ctx("s1", true));
+    }
+};
+
+static void mid_session_loads()
+{
+    const std::vector<uint8_t> profile = save_file({"gm_driver_career", "options_options", "gm_my_team"});
+    const std::vector<uint8_t> mid_session = save_file({"gm_driver_career", "gm_my_team"});
+    const std::vector<cs::SlotRead> both = {slot(1, 0xa1), slot(2, 0xb2)};
+    const std::vector<uint8_t> kept(100, 7);
+
+    Session s;
+    s.load(profile, both, kept);
+    const std::string before = s.index.to_json();
+    cs::ListResult r = s.load(mid_session, {});
+    expect(r.missing.empty() && r.deleted.empty() && !r.changed, "a mid-session load marks no career missing or deleted");
+    expect(s.index.to_json() == before, "and leaves the career list as the profile load left it");
+    expect(s.store.size() == 1 && s.store.total() == kept.size(), "and keeps the profile's kept containers");
+    expect(career::save_splice::pick(s.store.kept(), {"gm_driver_career", "options_options"}).size() == 1,
+           "a profile save after it writes them back");
+    r = s.index.apply_list(both, ctx("s1", false));
+    expect(r.missing.empty() && r.deleted.empty(), "and lists every career again");
+
+    r = s.load(profile, {slot(1, 0xa1)});
+    expect(r.deleted.size() == 1 && r.missing.empty(), "a profile load with one career gone still marks it");
+
+    Session later;
+    later.index.load(before);
+    r = later.index.apply_list({slot(1, 0xa1)}, ctx("s2", true));
+    expect(r.missing.size() == 1, "a later session's profile load with one career gone marks it missing");
+
+    Session none;
+    none.index.load(before);
+    r = none.load(profile, {});
+    expect(r.missing.size() + r.deleted.size() == 2, "a profile load with no careers marks every one");
+
+    const std::vector<uint8_t> no_containers = file_bag({});
+    expect(!career::save_splice::other_saves_file(no_containers.data(), no_containers.size()),
+           "a file without a containers bag counts as the profile");
+    expect(!career::save_splice::other_saves_file(mid_session.data(), mid_session.size() - 1),
+           "and so does one that does not read whole");
+}
+
 int main()
 {
     index_model();
+    grid_drivers();
     missing_and_back();
     slot_list();
     online_careers();
+    looks();
+    saves_keep_their_title();
     data_files();
     sdk_over_fake();
+    calendar_hash();
+    calendar_needs();
+    calendar_walk();
+    look_walk();
+    saving_reads_no_calendar();
+    sponsor_list();
+    sponsor_walk();
+    mid_session_loads();
     printf("career saves: %d failed\n", fails);
     return fails ? 1 : 0;
 }

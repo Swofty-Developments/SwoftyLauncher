@@ -23,6 +23,7 @@ use crate::content::shaders::BuildFiles;
 use crate::game_folder::baseline::sha256_file;
 use crate::manifest::{HudMfdRow, MfdRowIcon, MfdRowPage};
 use crate::online::multiplayer::fingerprint;
+use crate::online::multiplayer::matching::CAREER_PROFILE;
 use crate::row_ids::Overrides;
 use crate::stdlib::deps::Std;
 use crate::ui::{ERPS as MENU_ERPS, READS as MENU_READS, ui_file};
@@ -65,10 +66,14 @@ pub(super) struct Inputs {
     pub hud_slots: Vec<crate::hud::slots::SlotInput>,
     pub shader_files: BuildFiles,
     pub std_index: Option<crate::stdlib::index::Placed>,
+    /// The 1.6 files of the addons with a build hook, as read once the hooks had replied.
+    pub hook_files: BTreeMap<String, Std>,
     /// The record room a standard library addon asks the database for.
     pub room_asked: Option<usize>,
     /// A room launch's lent row ids, when they concern the addons on.
     pub lent_ids: Option<Overrides>,
+    /// Whether a track of the game's database gives its stat id up for the room host's track that has it.
+    pub move_tracks: bool,
     /// The game database the build edits: the original one.
     pub db_src: PathBuf,
     /// The in-game loader is there, so the launcher's menus are built.
@@ -163,6 +168,9 @@ impl Inputs {
             hash: &mut hash,
         }
         .gather()?;
+        // Every hook has replied: what the build places and reads from here on is what they left.
+        let hook_files = registry::hook_files(run, registry);
+        std16.extend(hook_files.clone());
         registry::early_stage(run, std16, gathered.left_to_core, &mut built, &mut runtime);
         let head_puts = std::mem::take(&mut gathered.head_puts);
         let gathered_rest = gathered;
@@ -187,6 +195,8 @@ impl Inputs {
             }
         }
         let mut fitted = Tracks::fit(run, &mut planner, &mut built, std16)?;
+        // A track.add addon can request a broadcast without registering any records.
+        runtime.assets.early_stage |= setup.loader.is_some() && super::broadcast::requested(&fitted.videos);
         let mods: Vec<SessionMod> = planner
             .take_items()
             .into_iter()
@@ -208,7 +218,10 @@ impl Inputs {
             })
             .collect();
         fitted.take_slots(&planner, setup.exe_dir.as_deref(), setup.loader.is_some())?;
-        fitted.hash(&mut hash)?;
+        fitted.hash(&mut hash, &game.dir)?;
+        if !fitted.kept.is_empty() && crate::activation::tile_mend::wanted(&store.config().launch.env) {
+            hash.update("track tiles|on;");
+        }
         let resolve = |rel: &str| run.original(rel);
         let addon_dir = |id: &str| run.addon_dir(id);
         let handling::Read {
@@ -229,6 +242,7 @@ impl Inputs {
             .extend(handling_notes.iter().map(|n| format!("handling: {n}")));
         if !handling_maps.is_empty() {
             let sources = handling::sources(&handling_maps, &resolve, &addon_dir);
+            hash.update("handling before archive composition v1");
             hash.update(handling::stamp(&handling_maps, &sources)?);
         }
         let ui_maps: Vec<MapUi> = fitted.ui_maps();
@@ -264,7 +278,12 @@ impl Inputs {
         let menus = loader_dir().is_some();
         let mut resume_save = None;
         if menus {
-            for rel in MENU_ERPS.iter().chain(MENU_READS) {
+            let pause = if session.has_in_session_settings() {
+                crate::ui::PAUSE_ERPS
+            } else {
+                &[]
+            };
+            for rel in MENU_ERPS.iter().chain(MENU_READS).chain(pause) {
                 let p = resolve(&ui_file(rel));
                 let meta = std::fs::metadata(&p).map_err(io_err(&p))?;
                 hash.update(format!("{rel}|{}|{:?}", meta.len(), meta.modified().ok()));
@@ -279,12 +298,29 @@ impl Inputs {
         }
         let db_src = run.original(GVDB);
         hash.update(sha256_file(&db_src)?);
+        if run.order.iter().any(|id| run.imported(id)) {
+            hash.update("imported entrant lists left out v1;");
+        }
         let order = run.manifests();
         hash.unread(store, game, &order, planner.erp_ops(), &resolve)?;
-        let std_index = loader_dir()
+        super::archives::stamp_shaders(&mut hash, run, &planner);
+        let mut std_index = loader_dir()
             .is_some()
             .then(|| crate::stdlib::index::Index::plan(profile, run.order, run.addons, std16, addon_dir))
             .flatten();
+        if loader_dir().is_some() {
+            use crate::activation::ers;
+            for (_, pkg, origin) in &fitted.kept {
+                let Some(m) = addons.get(&origin.addon) else {
+                    continue;
+                };
+                if let Some(text) = ers::deploy_profiles(&origin.addon, &pkg.track_code, &pkg.ers)? {
+                    std_index
+                        .get_or_insert_with(|| crate::stdlib::index::Placed::empty(profile, run.order))
+                        .add_generated(m, &ers::deploy_profiles_file(&pkg.track_code), text);
+                }
+            }
+        }
         if let Some(placed) = &std_index {
             hash.update(crate::stdlib::index::Index::stamp(placed)?);
             for id in run.order {
@@ -324,6 +360,16 @@ impl Inputs {
         if let Some(stamp) = lent_ids.as_ref().and_then(|o| o.stamp(run.order)) {
             hash.update(stamp);
         }
+        let race_room = run.profile != CAREER_PROFILE && lent_ids.as_ref().is_some_and(|o| !o.career);
+        let move_tracks = race_room && crate::row_ids::game_tracks_move();
+        if move_tracks {
+            hash.update("room tracks move aside v1;");
+        } else if race_room && lent_ids.as_ref().is_some_and(Overrides::lends_tracks) {
+            built.lines.push(
+                "database: moving the game's own tracks aside for the room host's is off; SWOFTY_TRACK_MOVES=1 turns it on"
+                    .to_owned(),
+            );
+        }
         hash.save_digests();
         built.buildhash = hash.finish();
         built.overlay = store.overlay_dir(profile, &built.buildhash);
@@ -347,8 +393,10 @@ impl Inputs {
             hud_slots,
             shader_files,
             std_index,
+            hook_files,
             room_asked,
             lent_ids,
+            move_tracks,
             db_src,
             menus,
             resume_save,
@@ -361,6 +409,7 @@ impl Inputs {
             built,
             session,
             caches,
+            split_later: Vec::new(),
         };
         Ok((pipeline, inputs))
     }
@@ -376,6 +425,16 @@ pub(super) fn hook_reply_path(store: &crate::store::Store, profile: &str, addon:
         .join(profile)
         .join("hooks")
         .join(format!("{addon}.json"))
+}
+
+/// Where the archive cache keys of the refits a profile's build placed are listed for its next build.
+pub(super) fn refits_path(store: &crate::store::Store, profile: &str) -> PathBuf {
+    store
+        .root
+        .join("state")
+        .join("profiles")
+        .join(profile)
+        .join("refits.json")
 }
 
 pub(super) fn source_digests_path(store: &crate::store::Store, profile: &str) -> PathBuf {

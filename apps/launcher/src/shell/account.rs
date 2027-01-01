@@ -2,12 +2,18 @@ use crate::shell::notices::Notification;
 use gpui_kit::*;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+use swofty_core::online::server::api::{Api, ApiError};
 use swofty_core::online::server::sign_in::{self, Ban, Refreshed, Session, SignInError};
+use swofty_core::online::server::support::{Moved, tier_name};
 use swofty_i18n::{tr, trf};
 
 use super::Shell;
+use super::account_checks::Checks;
 use super::host::{Host, Hosted};
+
+/// How often it is looked at whether a check of the account is due.
+const CHECK_TICK: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
 pub(crate) struct Account {
@@ -18,6 +24,18 @@ pub(crate) struct Account {
     pub(crate) avatar: Option<Arc<Image>>,
     pub(crate) avatar_link: Option<String>,
     pub(crate) picture_busy: bool,
+    pub(crate) checks: Checks,
+}
+
+impl crate::shell::Shell {
+    pub(crate) fn player_display_name(&self) -> Option<String> {
+        self.account
+            .session
+            .as_ref()
+            .and_then(|s| self.social.profile_name(&s.token))
+            .map(str::to_owned)
+            .or_else(|| self.account.display_name())
+    }
 }
 
 impl Account {
@@ -85,6 +103,21 @@ impl Account {
         }
     }
 
+    /// Takes what moving an email account's payments to its new Discord sign-in did.
+    pub(crate) fn take_move(&mut self, moved: Option<Result<Moved, ApiError>>) {
+        match moved {
+            Some(Ok(m)) if m.moved > 0 => self.toasts.push(Notification::success(trf!(
+                "Your {tier} moved to your Discord account",
+                tier = tier_name(m.tier.as_deref().unwrap_or_default())
+            ))),
+            Some(Err(e)) => self.toasts.push(Notification::error(trf!(
+                "Your payment did not move to Discord: {e}. Log in with your email account again and retry, or ask in #f1-help.",
+                e = e.message
+            ))),
+            _ => {}
+        }
+    }
+
     /// Takes a refreshed session, or none when it has gone. True when one is still signed in.
     pub(crate) fn take_refresh(
         &mut self,
@@ -113,14 +146,16 @@ impl Account {
             }
             None => {
                 self.session = None;
+                self.clear_avatar(data);
                 false
             }
         }
     }
 
-    pub(crate) fn take_ban(&mut self, ban: Ban) {
-        self.session = None;
-        self.ban = Some(ban);
+    fn clear_avatar(&mut self, data: &Path) {
+        self.avatar = None;
+        self.avatar_link = None;
+        crate::services::avatar::forget(data);
     }
 }
 
@@ -128,6 +163,10 @@ impl Account {
 pub(crate) struct AccountNeeds<'a> {
     pub(crate) data: &'a Path,
     pub(crate) game_busy: bool,
+    /// The player isn't looking at the launcher ([`Shell::away`]).
+    pub(crate) away: bool,
+    /// They look at the page that says they have no access ([`Shell::access_page_open`]).
+    pub(crate) waiting: bool,
 }
 
 /// What the shell follows when the account changes.
@@ -183,23 +222,80 @@ impl Account {
         cx.notify();
     }
 
+    /// Signs an email account in with Discord instead and moves what it paid to the Discord account, since Supporter
+    /// perks are Discord roles. The email account's session ends once its payments moved.
+    pub(crate) fn move_to_discord<H: Host<Self>>(host: &mut H, cx: &mut Context<H>) {
+        let (account, needs) = host.split();
+        let Some(old) = account.session.clone().filter(Session::is_email) else {
+            return;
+        };
+        if account.busy || account.locked_while(needs.game_busy) {
+            cx.notify();
+            return;
+        }
+        let (pending, url) = match sign_in::begin() {
+            Ok(v) => v,
+            Err(e) => {
+                account.sign_in_failed(e);
+                cx.notify();
+                return;
+            }
+        };
+        account.busy = true;
+        cx.open_url(&url);
+        let dir = needs.data.to_path_buf();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { pending.wait(&dir) })
+                .await;
+            let moved = match &result {
+                Ok(new) if !new.is_email() => {
+                    let api = Api::new(&new.token);
+                    Some(
+                        cx.background_executor()
+                            .spawn(async move {
+                                let moved = api.support_move(&old.token);
+                                if moved.is_ok() {
+                                    sign_in::end_on_server(&old);
+                                }
+                                moved
+                            })
+                            .await,
+                    )
+                }
+                _ => None,
+            };
+            this.update(cx, |host, cx| {
+                let (account, needs) = host.split();
+                if account.finish_sign_in(result, needs.data) {
+                    account.take_move(moved);
+                    Self::sync_avatar(host, cx);
+                    host.changed(AccountChange::Session, cx);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
     pub(crate) fn sign_out<H: Host<Self>>(host: &mut H, cx: &mut Context<H>) {
         let (account, needs) = host.split();
-        if account.session.is_some() && account.locked_while(needs.game_busy) {
+        if account.busy || (account.session.is_some() && account.locked_while(needs.game_busy)) {
             cx.notify();
             return;
         }
         let Some(session) = account.session.take() else {
             return;
         };
-        let dir = needs.data.to_path_buf();
-        account.avatar = None;
-        account.avatar_link = None;
-        crate::services::avatar::forget(needs.data);
+        sign_in::forget_local(needs.data, &session);
+        account.clear_avatar(needs.data);
         host.changed(AccountChange::Left, cx);
         let name = session.name.clone();
         cx.background_executor()
-            .spawn(async move { sign_in::sign_out(&dir, &session) })
+            .spawn(async move { sign_in::end_on_server(&session) })
             .detach();
         host.split()
             .0
@@ -218,9 +314,8 @@ impl Account {
             Refreshed::Session(session) => Self::apply_refresh(host, Some(session), was_allowed, cx),
             Refreshed::Gone => Self::apply_refresh(host, None, was_allowed, cx),
             Refreshed::Banned(ban) => {
-                host.split().0.take_ban(ban);
-                host.changed(AccountChange::Left, cx);
-                cx.notify();
+                host.split().0.ban = Some(ban);
+                Self::apply_refresh(host, None, was_allowed, cx);
             }
         }
     }
@@ -234,19 +329,23 @@ impl Account {
         let (account, needs) = host.split();
         if account.take_refresh(refreshed, was_allowed, needs.data) {
             Self::sync_avatar(host, cx);
+            host.changed(AccountChange::Session, cx);
+        } else {
+            host.changed(AccountChange::Left, cx);
         }
-        host.changed(AccountChange::Session, cx);
         cx.notify();
     }
 
-    /// Checks the session with the server every `every`, for as long as the host lives.
-    pub(crate) fn keep_checked<H: Host<Self>>(every: Duration, cx: &mut Context<H>) -> Task<()> {
+    /// Checks the session with the server as often as [`Checks`] says, for as long as the host lives.
+    pub(crate) fn keep_checked<H: Host<Self>>(cx: &mut Context<H>) -> Task<()> {
         cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor().timer(every).await;
+                cx.background_executor().timer(CHECK_TICK).await;
                 let current = match this.update(cx, |host, _| {
                     let (account, needs) = host.split();
-                    account.session.clone().map(|s| (needs.data.to_path_buf(), s))
+                    let due = account.checks.due(Instant::now(), needs.away, needs.waiting);
+                    let session = account.session.clone().filter(|_| due);
+                    session.map(|s| (needs.data.to_path_buf(), s))
                 }) {
                     Ok(c) => c,
                     Err(_) => break,
@@ -364,19 +463,30 @@ impl Account {
     }
 }
 
+impl Shell {
+    /// Whether another window has the focus or a game runs: what the launcher asks its server by itself can wait then.
+    pub(crate) fn away(&self) -> bool {
+        !self.social.focused || self.game_busy()
+    }
+}
+
 impl Host<Account> for Shell {
     fn split(&mut self) -> (&mut Account, AccountNeeds<'_>) {
-        let game_busy = self.game_busy();
+        let (game_busy, away) = (self.game_busy(), self.away());
+        let waiting = !away && self.access_page_open();
         (
             &mut self.account,
             AccountNeeds {
                 data: &self.store.root,
                 game_busy,
+                away,
+                waiting,
             },
         )
     }
 
     fn changed(&mut self, change: AccountChange, cx: &mut Context<Self>) {
+        self.overlays.login_sheet = false;
         crate::features::store::StorePage::sync(self, cx);
         if matches!(change, AccountChange::Left) {
             self.room_leave(cx);
@@ -396,7 +506,13 @@ impl Host<Account> for Shell {
             crate::features::browser::Browser::fetch_catalog(self, cx);
         }
         self.follow_online_access(cx);
+        self.social_follow_account(cx);
     }
+}
+
+/// Opens the Log in sheet, from anywhere that offers to log in.
+pub(crate) fn open_login_sheet(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) {
+    shell.open_login_sheet(cx);
 }
 
 pub(crate) fn account_guard(game_busy: bool) -> Result<(), &'static str> {
@@ -426,7 +542,7 @@ mod account_tests {
     }
 
     #[test]
-    fn the_co_op_page_shows_only_for_an_account_the_server_cleared_for_it() {
+    fn co_op_access_is_what_the_server_said_and_never_adds_a_multiplayer_page() {
         use crate::shell::Page;
         use crate::shell::tabs::online_pages;
         let signed_in = |said: serde_json::Value| {
@@ -440,32 +556,39 @@ mod account_tests {
                 ..Account::default()
             }
         };
-        let pages = |account: &Account| online_pages(account.allowed(), account.coop(), false);
+        let pages = |account: &Account| online_pages(account.allowed(), false);
 
         let out = Account::default();
         assert!(!out.coop(), "signed out");
-        assert!(pages(&out) == vec![Page::Online]);
+        assert!(pages(&out).is_empty());
 
         let unsaid = signed_in(serde_json::json!({"allowed": true}));
         assert!(
             !unsaid.coop(),
             "a sign-in the server said nothing about co-op for"
         );
-        assert!(pages(&unsaid) == vec![Page::Multiplayer, Page::Online]);
+        assert!(pages(&unsaid) == vec![Page::Multiplayer]);
         let refused = signed_in(serde_json::json!({"allowed": true, "coop": false}));
-        assert!(pages(&refused) == vec![Page::Multiplayer, Page::Online]);
+        assert!(!refused.coop());
 
         let cleared = signed_in(serde_json::json!({"allowed": true, "coop": true}));
         assert!(cleared.coop());
-        assert!(pages(&cleared) == vec![Page::Multiplayer, Page::Coop, Page::Online]);
+        assert!(pages(&cleared) == vec![Page::Multiplayer]);
         let alone = signed_in(serde_json::json!({"allowed": false, "coop": true}));
-        assert!(pages(&alone) == vec![Page::Coop, Page::Online]);
+        assert!(alone.coop());
+        assert!(pages(&alone).is_empty());
     }
 
     #[test]
     fn a_gone_session_signs_the_account_out() {
-        let mut account = Account::default();
-        assert!(!account.take_refresh(None, true, std::path::Path::new("unused")));
+        let data = std::env::temp_dir().join(format!("swofty-expired-{}", std::process::id()));
+        let mut account = Account {
+            session: Some(serde_json::from_str(r#"{"token":"t","name":"Ana","allowed":true}"#).unwrap()),
+            avatar_link: Some("old".into()),
+            ..Account::default()
+        };
+        assert!(!account.take_refresh(None, true, &data));
+        assert!(account.avatar_link.is_none());
         assert!(account.session.is_none());
         assert!(account.toasts.is_empty());
     }

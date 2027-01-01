@@ -10,8 +10,9 @@ mod addon_install;
 mod config;
 mod migrate;
 mod profiles;
+pub mod replaced;
 mod scan;
-mod swap;
+pub(crate) mod swap;
 
 pub use config::set_warning_sink;
 pub use profiles::ProfileDeletion;

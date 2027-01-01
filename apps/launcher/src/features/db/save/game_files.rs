@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use crate::shell::notices::{Notification, Notify};
-use crate::ui::scale::px;
+use crate::ui::Answers;
+use crate::ui::scale::{font_px, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
@@ -55,11 +56,16 @@ pub(super) fn choice_row(
                 .min_w_0()
                 .child(
                     div()
-                        .text_size(px(13.))
+                        .text_size(font_px(13.))
                         .font_weight(FontWeight::MEDIUM)
                         .child(title),
                 )
-                .child(div().text_size(px(12.)).text_color(p.text_muted).child(detail)),
+                .child(
+                    div()
+                        .text_size(font_px(12.))
+                        .text_color(p.text_muted)
+                        .child(detail),
+                ),
         )
 }
 
@@ -152,15 +158,14 @@ impl Shell {
                 .child(
                     v_flex()
                         .gap(px(10.))
-                        .child(div().text_size(px(13.)).text_color(p.text_muted).child(tr(
+                        .child(div().text_size(font_px(13.)).text_color(p.text_muted).child(tr(
                             "Saves a .zip with the game's database file, changed by the addons you pick.",
                         )))
                         .children(single)
                         .child(stacked)
                         .child(div().mt(px(4.)).child(Callout::warning(tr(GAME_FILES_NOTE)))),
                 )
-                .ok_text(tr("Export…"))
-                .show_cancel(true)
+                .footer(Answers::new(tr("Export…")))
                 .on_ok(move |_, window, cx| {
                     if !ready {
                         return false;

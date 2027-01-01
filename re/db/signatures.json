@@ -3288,12 +3288,19 @@
    "verified": [
     {
      "build": "d873a1c8d2044cef",
+     "date": "2026-12-28",
+     "by": "tt-share-setup",
+     "how": "static"
+    },
+    {
+     "build": "d873a1c8d2044cef",
      "date": "2026-12-10",
      "by": "select",
      "how": "static"
     }
    ],
    "used_by": [
+    "native/src/core/frontend/share_setup.cpp",
     "native/src/core/frontend/team_groups.cpp"
    ]
   },

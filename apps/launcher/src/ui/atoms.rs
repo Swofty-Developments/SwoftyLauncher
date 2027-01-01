@@ -1,13 +1,12 @@
 use super::Pill;
 use crate::services::library::AddonIcon;
-use crate::ui::scale::px;
+use crate::ui::scale::{font_px, line_px, px};
 use crate::ui::theme::Palette;
 use crate::ui::tokens::space::GUTTER;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::*;
 use std::sync::{Arc, LazyLock};
-use swofty_core::profile::VANILLA;
 use swofty_i18n::{tr, trf};
 
 pub(crate) fn tag(label: impl Into<SharedString>, _: Palette) -> Pill {
@@ -60,11 +59,25 @@ pub(crate) fn wordmark(width: f32) -> Div {
             include_bytes!("../../assets/wordmark.png").to_vec(),
         ))
     });
+    wordmark_image(width, MARK.clone())
+}
+
+pub(crate) fn wordmark_on_light(width: f32) -> Div {
+    static MARK: LazyLock<Arc<Image>> = LazyLock::new(|| {
+        Arc::new(Image::from_bytes(
+            ImageFormat::Png,
+            include_bytes!("../../assets/wordmark-dark-text.png").to_vec(),
+        ))
+    });
+    wordmark_image(width, MARK.clone())
+}
+
+fn wordmark_image(width: f32, image: Arc<Image>) -> Div {
     div()
         .w(px(width))
         .h(px(width * 238. / 440.))
         .flex_shrink_0()
-        .child(img(MARK.clone()).size_full())
+        .child(img(image).size_full())
 }
 
 pub(crate) fn game_art(w: f32, h: f32) -> Div {
@@ -94,25 +107,17 @@ pub(crate) fn addon_icon(icon: &AddonIcon, size: f32, p: Palette) -> Div {
             .flex_shrink_0()
             .rounded(px(size * 0.22))
             .overflow_hidden()
-            .child(img(image.clone()).size_full()),
+            .child(img(super::icon_image::icon(image.clone(), size)).size_full()),
     }
 }
 
 pub(crate) fn monogram(text: &str, size: f32, p: Palette) -> Div {
     let letter: String = text.chars().take(1).flat_map(char::to_uppercase).collect();
     tile(size, p)
-        .text_size(px(size * 0.42))
+        .text_size(font_px(size * 0.42))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(p.text_muted)
         .child(letter)
-}
-
-pub(crate) fn avatar(name: &str, size: f32, p: Palette) -> Div {
-    if name == VANILLA {
-        badge(IconName::ShieldCheck, size, p)
-    } else {
-        monogram(name, size, p)
-    }
 }
 
 /// A colour of the accent's family picked by `id`, the same one each time.
@@ -126,7 +131,8 @@ pub(crate) fn face_color(id: &str, p: Palette) -> Hsla {
     }
 }
 
-/// A person's round avatar: their picture, else the first letter of their name on their colour.
+/// A person's round avatar, the one every page draws: their picture, else the first letter of their name on the
+/// colour their id picks, so someone without a picture looks the same everywhere.
 pub(crate) fn face(image: Option<&Arc<Image>>, id: &str, name: &str, size: f32, p: Palette) -> Div {
     let face = div()
         .size(px(size))
@@ -136,16 +142,13 @@ pub(crate) fn face(image: Option<&Arc<Image>>, id: &str, name: &str, size: f32, 
     match image {
         Some(image) => face.child(img(image.clone()).size_full().rounded_full()),
         None => {
-            let c = face_color(id, p);
             let letter: String = name.trim().chars().take(1).flat_map(char::to_uppercase).collect();
             face.flex()
                 .items_center()
                 .justify_center()
-                .bg(c.opacity(0.16))
-                .border_1()
-                .border_color(c.opacity(0.45))
-                .text_color(c)
-                .text_size(px(size * 0.44))
+                .bg(face_color(id, p))
+                .text_color(p.on_accent)
+                .text_size(font_px(size * 0.44))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(letter)
         }
@@ -178,13 +181,13 @@ pub(crate) fn offline_banner(
                 .min_w_0()
                 .child(
                     div()
-                        .text_size(px(13.))
+                        .text_size(font_px(13.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(what.into()),
                 )
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(font_px(12.))
                         .text_color(p.text_muted)
                         .truncate()
                         .child(detail),
@@ -195,7 +198,7 @@ pub(crate) fn offline_banner(
 
 pub(crate) fn label(title: impl Into<SharedString>, p: Palette) -> Div {
     div()
-        .text_size(px(11.))
+        .text_size(font_px(11.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(p.text_placeholder)
         .child(title.into())
@@ -211,11 +214,11 @@ pub(crate) fn fact(label: impl Into<SharedString>, value: impl IntoElement, p: P
             div()
                 .w(px(104.))
                 .flex_shrink_0()
-                .text_size(px(13.))
+                .text_size(font_px(13.))
                 .text_color(p.text_muted)
                 .child(label.into()),
         )
-        .child(div().flex_1().min_w_0().text_size(px(13.)).child(value))
+        .child(div().flex_1().min_w_0().text_size(font_px(13.)).child(value))
 }
 
 pub(crate) fn stat(
@@ -224,10 +227,12 @@ pub(crate) fn stat(
     color: Hsla,
     p: Palette,
 ) -> Div {
-    v_flex()
-        .gap(px(3.))
-        .child(label(title, p))
-        .child(div().text_size(px(13.)).text_color(color).child(value.into()))
+    v_flex().gap(px(3.)).child(label(title, p)).child(
+        div()
+            .text_size(font_px(13.))
+            .text_color(color)
+            .child(value.into()),
+    )
 }
 
 pub(crate) fn chevron(open: bool, p: Palette) -> Icon {
@@ -253,8 +258,8 @@ pub(crate) fn names(title: impl Into<SharedString>, items: &[String], p: Palette
     };
     v_flex().gap(px(3.)).child(label(title, p)).child(
         div()
-            .text_size(px(13.))
-            .line_height(px(19.))
+            .text_size(font_px(13.))
+            .line_height(line_px(19.))
             .text_color(if items.is_empty() {
                 p.text_placeholder
             } else {

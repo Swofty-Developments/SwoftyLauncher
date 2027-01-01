@@ -82,9 +82,24 @@ void ListPlacement::on_render_targets(ID3D12GraphicsCommandList *list, UINT n, c
 {
     if (!n || !rtvs)
         return;
-    if (ID3D12Resource *res = back_views.bound(rtvs[0].ptr))
-        if (Side *s = side_marks.find(list, true))
-            s->bound.store(res, std::memory_order_relaxed);
+    ID3D12Resource *res = back_views.bound(rtvs[0].ptr);
+    if (!res)
+        return;
+    if (Side *s = side_marks.find(list, true)) {
+        s->bound.store(res, std::memory_order_relaxed);
+    } else {
+        // A command list still needs its backbuffer binding when the side table runs out of keys.
+        std::lock_guard<PipelineLock> g(pipeline.lock);
+        marks[list].bound_back = res;
+    }
+}
+
+ID3D12Resource *ListPlacement::bound_back(ID3D12GraphicsCommandList *list, const Mark *mark)
+{
+    if (Side *s = side_marks.find(list, false))
+        if (ID3D12Resource *res = s->bound.load(std::memory_order_relaxed))
+            return res;
+    return mark ? mark->bound_back : nullptr;
 }
 
 // Takes a list's side marks into its Mark m. A depth barrier makes the Mark when the list has none, as
@@ -138,6 +153,7 @@ bool ListPlacement::on_barrier(ID3D12GraphicsCommandList *list, UINT n, const D3
     static const uint32_t probe = perf::probe("core", "postfx ResourceBarrier");
     if (!barriers || !n || pipeline.broken)
         return false;
+    pipeline.lock.collect();
     perf::Scope p(probe);
     uint8_t seen = 0;
     for (UINT i = 0; i < n; i++)
@@ -152,7 +168,7 @@ bool ListPlacement::on_barrier(ID3D12GraphicsCommandList *list, UINT n, const D3
                                    pipeline.frame_count);
     if (!(seen & (W_TONEMAP | W_BACK | W_HUDLESS)) && mark_aside(list, n, barriers, seen & W_DEPTH))
         return false;
-    std::lock_guard<std::recursive_mutex> g(pipeline.lock);
+    std::lock_guard<PipelineLock> g(pipeline.lock);
     auto it = marks.find(list);
     Mark *m = absorb(list, it == marks.end() ? nullptr : &it->second);
     ID3D12Resource *hudless = nullptr, *leaving = nullptr;
@@ -165,7 +181,7 @@ bool ListPlacement::on_barrier(ID3D12GraphicsCommandList *list, UINT n, const D3
         uint8_t c = pipeline.watched.bits(b.Transition.pResource);
         moves_back |= (c & W_BACK) != 0;
         if ((c & W_HUDLESS) && (b.Transition.StateBefore & D3D12_RESOURCE_STATE_UNORDERED_ACCESS) &&
-            b.Flags == D3D12_RESOURCE_BARRIER_FLAG_NONE) {
+            !(b.Transition.StateAfter & D3D12_RESOURCE_STATE_UNORDERED_ACCESS) && b.Flags == D3D12_RESOURCE_BARRIER_FLAG_NONE) {
             hudless = b.Transition.pResource;
             hudless_now = b.Transition.StateBefore;
         }
@@ -175,6 +191,17 @@ bool ListPlacement::on_barrier(ID3D12GraphicsCommandList *list, UINT n, const D3
     }
     if (pipeline.burst.active() && pipeline.gpu.device)
         pipeline.burst.record(list, n, barriers, pipeline.gpu, pipeline.watched, pipeline.frame_count);
+    // If a list bound the back buffer for rendering before its first tracked back buffer transition,
+    // it can already have drawn the HUD. Leave that read to the scene-ready placement paths instead.
+    ID3D12Resource *bound = (hudless || leaving) ? bound_back(list, m) : nullptr;
+    const bool late_hud_read = leaving && (!m || !m->target) && bound == leaving;
+    // A list that closes the scene step with the backbuffer bound may still be drawing the scene.
+    // Remember this at recording time. Its last transition alone cannot identify a HUD-only list.
+    if (hudless && !moves_back && bound && (!m || !m->target || m->target == bound)) {
+        if (!m)
+            m = &mark_of(list);
+        m->scene_back = bound;
+    }
     // The game records a frame's lists in parallel, so the core cannot tell at one place whether another
     // place of the same frame runs the passes too. On track the game reads the finished picture once
     // per frame for its HUD, as the first back buffer barrier of the HUD's list (or the first one that
@@ -182,30 +209,18 @@ bool ListPlacement::on_barrier(ID3D12GraphicsCommandList *list, UINT n, const D3
     // menus there is no such read; the passes run at the HUD-less step of the list that made the back
     // buffer a render target, once per back buffer and frame. In the frame after a read the step is held
     // off, and the picture's submission leaves the passes waiting for this frame's read or the fallbacks.
-    if ((hudless || leaving) && state_armed && list->GetType() == D3D12_COMMAND_LIST_TYPE_DIRECT && !pipeline.killed_now() &&
+    if (hudless && state_armed && list->GetType() == D3D12_COMMAND_LIST_TYPE_DIRECT && !pipeline.killed_now() &&
         !pipeline.config.passes.empty()) {
         PassRecorder::Where w{list,     true,        nullptr, D3D12_RESOURCE_STATE_RENDER_TARGET,
                               hudless,  hudless_now, nullptr, D3D12_RESOURCE_STATE_COMMON,
                               "in-list"};
-        bool split_step = false, at_read = false;
-        if (leaving && (!m || !m->left_rt) && !postfx::placed_lately(pipeline.frame_count, back_use(leaving).place.placed_at)) {
-            BackUse &u = back_use(leaving);
-            hud_read.read(pipeline.frame_count);
-            w.back = leaving;
-            w.hudless = m ? m->hudless : nullptr;
-            w.hudless_state = m ? m->hudless_state : D3D12_RESOURCE_STATE_COMMON;
-            w.depth = m && m->depth ? m->depth : u.depth;
-            w.depth_state = m && m->depth ? m->depth_state : u.depth_state;
-            w.path = "in-list (HUD read)";
-            at_read = true;
-        } else if (hudless && !hud_reads() && !moves_back && m && m->target && m->state == D3D12_RESOURCE_STATE_RENDER_TARGET &&
-                   m->slot < 0 && back_use(m->target).place.fresh) {
+        bool split_step = false;
+        if (!moves_back && m && m->target && m->state == D3D12_RESOURCE_STATE_RENDER_TARGET && m->slot < 0 &&
+            back_use(m->target).place.fresh) {
             w.back = m->target;
             w.depth = m->depth;
             w.depth_state = m->depth_state;
-        } else if (hudless && !hud_reads() && !moves_back && (!m || !m->target)) {
-            Side *sm = side_marks.find(list, false);
-            ID3D12Resource *bound = sm ? sm->bound.load(std::memory_order_relaxed) : nullptr;
+        } else if (!moves_back && (!m || !m->target)) {
             if (bound && back_use(bound).place.split_step(pipeline.frame_count)) {
                 BackUse &u = back_use(bound);
                 w.back = bound;
@@ -216,20 +231,19 @@ bool ListPlacement::on_barrier(ID3D12GraphicsCommandList *list, UINT n, const D3
             }
         }
         if (w.back) {
-            back_use(w.back).place.place(pipeline.frame_count);
             if (!pipeline.gpu.device && !pipeline.recorder.init(w.back)) {
                 pipeline.broken = true;
                 return false;
             }
             int k = pipeline.recorder.pick_slot();
             if (k >= 0 && pipeline.recorder.record(w, k)) {
+                back_use(w.back).place.place(pipeline.frame_count);
                 if (!m)
                     m = &mark_of(list);
                 m->slot = k;
                 m->ran_back = w.back;
                 pipeline.report.stats.in_list++;
                 pipeline.report.stats.split_step += split_step;
-                pipeline.report.stats.hud_read += at_read;
                 if (order_left) {
                     char at[24];
                     snprintf(at, sizeof at, " [PASSES@%04x]", unsigned(uintptr_t(w.back) & 0xffff));
@@ -257,6 +271,16 @@ bool ListPlacement::on_barrier(ID3D12GraphicsCommandList *list, UINT n, const D3
         if (c & W_UI)
             m->ui = true;
         if (c & W_HUDLESS) {
+            if (!m->first_hudless) {
+                m->first_hudless = r;
+                m->hudless_closes_first = b.Transition.StateBefore == D3D12_RESOURCE_STATE_UNORDERED_ACCESS &&
+                                          (b.Transition.StateAfter & READ_STATES) &&
+                                          b.Transition.Subresource == D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES &&
+                                          b.Flags == D3D12_RESOURCE_BARRIER_FLAG_NONE;
+            }
+            m->multiple_hudless |= m->first_hudless != r;
+            m->hudless_state_whole = b.Transition.Subresource == D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES &&
+                                     b.Flags == D3D12_RESOURCE_BARRIER_FLAG_NONE;
             m->hudless = r;
             m->hudless_state = b.Transition.StateAfter;
             if ((b.Transition.StateBefore & D3D12_RESOURCE_STATE_UNORDERED_ACCESS) &&
@@ -272,6 +296,9 @@ bool ListPlacement::on_barrier(ID3D12GraphicsCommandList *list, UINT n, const D3
         if (!diag_done && m->seen.size() < 96)
             m->seen.push_back(b);
         if (order_left && m->order.size() < 3000) {
+            if (late_hud_read && r == leaving && b.Transition.StateBefore == D3D12_RESOURCE_STATE_RENDER_TARGET &&
+                (b.Transition.StateAfter & READ_STATES))
+                m->order += " [back buffer bound before read]";
             char step[64];
             snprintf(step, sizeof step, " %s%s%s%s%s:%x>%x%s", tonemap ? "T" : "", back ? "B" : "", depth ? "D" : "",
                      (c & W_HUDLESS) ? "H" : "", (c & W_UI) ? "U" : "", unsigned(b.Transition.StateBefore),
@@ -304,7 +331,7 @@ bool ListPlacement::on_barrier(ID3D12GraphicsCommandList *list, UINT n, const D3
 // slot is free again and the frame's back buffer still waits for them.
 void ListPlacement::on_reset(ID3D12GraphicsCommandList *list)
 {
-    std::lock_guard<std::recursive_mutex> g(pipeline.lock);
+    std::lock_guard<PipelineLock> g(pipeline.lock);
     auto it = marks.find(list);
     if (it != marks.end() && it->second.slot >= 0) {
         pipeline.recorder.slots[it->second.slot].pending = false;
@@ -328,6 +355,24 @@ ListPlacement::BackUse *ListPlacement::waiting_back()
     return at;
 }
 
+// Keeps what one list of the frame did, for the lines that explain a frame without the passes.
+void ListPlacement::note_list(const Mark &m, unsigned at, D3D12_COMMAND_LIST_TYPE type, bool split, bool before)
+{
+    auto bit = [](bool on, ShapeBit b) { return on ? uint16_t(b) : uint16_t(0); };
+    ListShape l;
+    l.at = uint16_t(at);
+    l.back = uint16_t(uintptr_t(m.target));
+    l.back_state = uint32_t(m.state);
+    l.hudless_state = uint32_t(m.hudless_state);
+    l.depth_state = uint32_t(m.depth_state);
+    l.bits = bit(m.tonemap, SHAPE_PICTURE) | bit(m.ui, SHAPE_UI) | bit(m.slot >= 0, SHAPE_PASSES) | bit(m.target, SHAPE_BACK) |
+             bit(m.hudless, SHAPE_HUDLESS) | bit(m.depth, SHAPE_DEPTH) | bit(m.drew, SHAPE_DREW) | bit(m.left_rt, SHAPE_LEFT) |
+             bit(m.closes, SHAPE_CLOSED) | bit(m.scene_back, SHAPE_BOUND) |
+             bit(type != D3D12_COMMAND_LIST_TYPE_DIRECT, SHAPE_COMPUTE) | bit(split && before, SHAPE_BETWEEN_BEFORE) |
+             bit(split && !before, SHAPE_BETWEEN_AFTER);
+    pipeline.report.shapes.now().keep(l);
+}
+
 // Submits the game's lists, the core's own list after a picture list that ended before the HUD or after the list
 // that closed a HUD-less step the picture's list left open, and a fence signal after any list the passes were
 // recorded into, so their slot is known done. A list that draws into the game's next back buffer closes the
@@ -344,14 +389,20 @@ void ListPlacement::on_exec(ID3D12CommandQueue *q, UINT n, ID3D12CommandList *co
     D3D12_RESOURCE_STATES state{}, hudless_state{}, later_depth_state{};
     int signal[FRAMES];
     UINT signals = 0;
+    // Keep the association within this submission. The game's own lists keep
+    // the resources live through our intervening copy on the same direct queue.
+    SubmittedPicture picture;
+    const bool generating = pipeline.fg_on.load();
     {
-        std::lock_guard<std::recursive_mutex> g(pipeline.lock);
+        std::lock_guard<PipelineLock> g(pipeline.lock);
         for (UINT i = 0; i < n; i++) {
             auto *gl = reinterpret_cast<ID3D12GraphicsCommandList *>(lists[i]);
             auto it = marks.find(gl);
             Mark *mark = absorb(gl, it == marks.end() ? nullptr : &it->second);
-            if (!mark)
+            if (!mark) {
+                pipeline.report.shapes.now().submitted++;
                 continue;
+            }
             Mark &m = *mark;
             if (m.drew) {
                 const void *was = pipeline.frame_clock.drawn;
@@ -359,6 +410,7 @@ void ListPlacement::on_exec(ID3D12CommandQueue *q, UINT n, ID3D12CommandList *co
                 if (pipeline.frame_clock.submit(m.drew, now, pipeline.started))
                     pipeline.game_frame(was, now);
             }
+            const unsigned at = pipeline.report.shapes.now().submitted++;
             if (m.slot >= 0 && signals < FRAMES)
                 signal[signals++] = m.slot;
             pipeline.report.trace.picture |= m.tonemap;
@@ -366,20 +418,31 @@ void ListPlacement::on_exec(ID3D12CommandQueue *q, UINT n, ID3D12CommandList *co
                 log_diag(reinterpret_cast<ID3D12GraphicsCommandList *>(lists[i]), m);
                 diag_done = true;
             }
-            // A list that ends with the back buffer out of render target while the passes still wait for the
-            // step's closing list draws the HUD and hands the frame to Present: they run right before it.
+            // A HUD-only list can use the pending picture before it leaves render-target state.
+            // A list that was still drawing that picture can overwrite passes inserted before it.
             if (m.target && m.state != D3D12_RESOURCE_STATE_RENDER_TARGET && split == n && !pipeline.killed_now() &&
                 !pipeline.config.passes.empty() &&
-                back_use(m.target).place.target_left(pipeline.frame_count, gl->GetType() == D3D12_COMMAND_LIST_TYPE_DIRECT)) {
+                back_use(m.target).place.target_left(pipeline.frame_count, gl->GetType() == D3D12_COMMAND_LIST_TYPE_DIRECT,
+                                                     m.scene_back == m.target)) {
                 split = i;
                 before = true;
                 res = m.target;
                 state = D3D12_RESOURCE_STATE_RENDER_TARGET;
+                if (m.hudless_closes_first && !m.multiple_hudless &&
+                    picture.matches(m.target, m.first_hudless, pipeline.frame_count)) {
+                    hudless = m.first_hudless;
+                    hudless_state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+                }
             }
+            picture.invalidate(m.target, m.first_hudless, m.hudless, m.multiple_hudless);
             if (m.target && !m.tonemap)
                 back_use(m.target).place.moved(m.state == D3D12_RESOURCE_STATE_RENDER_TARGET);
             if (m.tonemap && m.slot < 0 && split == n && !hud_read.read_in(pipeline.frame_count) && !pipeline.killed_now() &&
                 !pipeline.config.passes.empty()) {
+                if (m.target &&
+                    without_place(
+                        {.picture = true, .closes = m.closes, .back = true, .ui = m.ui, .fresh = back_use(m.target).place.fresh}))
+                    pipeline.list_without_place(GetTickCount64());
                 if (m.ui) {
                     pipeline.report.stats.ui_together++;
                     pipeline.report.trace.tried = postfx::IDLE_UI_TOGETHER;
@@ -397,6 +460,9 @@ void ListPlacement::on_exec(ID3D12CommandQueue *q, UINT n, ID3D12CommandList *co
                                              pipeline.frame_clock.game_frames(GetTickCount64(), pipeline.started));
                     postfx::PictureEnd end =
                         back_use(m.target).place.picture_submitted(pipeline.frame_count, wait.open, wait.may_defer);
+                    if (generating && end == postfx::END_DEFER && !m.multiple_hudless && m.hudless_state_whole &&
+                        m.hudless_state == D3D12_RESOURCE_STATE_UNORDERED_ACCESS)
+                        picture = {m.target, m.hudless, pipeline.frame_count};
                     pipeline.report.stats.deferred += end == postfx::END_DEFER;
                     if (end == postfx::END_BETWEEN) {
                         split = i;
@@ -437,12 +503,14 @@ void ListPlacement::on_exec(ID3D12CommandQueue *q, UINT n, ID3D12CommandList *co
                             : before   ? " [BETWEEN before this list]"
                                        : " [BETWEEN after this list]");
             }
+            if (m.tonemap || m.target || m.hudless || m.depth || m.slot >= 0)
+                note_list(m, at, gl->GetType(), split == i, before);
             unmark(gl);
         }
     }
     if (split == n && !signals) {
         if (later_depth) {
-            std::lock_guard<std::recursive_mutex> g(pipeline.lock);
+            std::lock_guard<PipelineLock> g(pipeline.lock);
             postfx::hold(depth_res, later_depth);
             depth_state = later_depth_state;
         }
@@ -451,13 +519,13 @@ void ListPlacement::on_exec(ID3D12CommandQueue *q, UINT n, ID3D12CommandList *co
     auto take_later_depth = [this, later_depth, later_depth_state](ID3D12CommandQueue *) {
         if (!later_depth)
             return;
-        std::lock_guard<std::recursive_mutex> g(pipeline.lock);
+        std::lock_guard<PipelineLock> g(pipeline.lock);
         postfx::hold(depth_res, later_depth);
         depth_state = later_depth_state;
     };
     if (split < n) {
         auto between = [this, res, state, hudless, hudless_state, after_close, before](ID3D12CommandQueue *queue) {
-            std::lock_guard<std::recursive_mutex> g(pipeline.lock);
+            std::lock_guard<PipelineLock> g(pipeline.lock);
             if (pipeline.recorder.run_between(queue, res, state, hudless, hudless_state,
                                               before        ? "between (before the list that takes the back buffer to the HUD)"
                                               : after_close ? "between (after the list that closed the step)"
@@ -481,7 +549,7 @@ void ListPlacement::on_exec(ID3D12CommandQueue *q, UINT n, ID3D12CommandList *co
         std::array<int, FRAMES> done{};
         std::copy(signal, signal + signals, done.begin());
         plan.at_end([this, done, signals](ID3D12CommandQueue *queue) {
-            std::lock_guard<std::recursive_mutex> g(pipeline.lock);
+            std::lock_guard<PipelineLock> g(pipeline.lock);
             pipeline.recorder.read_frequency(queue);
             for (UINT i = 0; i < signals; i++) {
                 Slot &s = pipeline.recorder.slots[done[i]];

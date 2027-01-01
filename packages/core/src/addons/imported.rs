@@ -180,7 +180,7 @@ pub(crate) fn refuse_listed(store: &Store, m: &AddonManifest) -> Result<()> {
     match AddonManifest::load(&dir) {
         Ok(have) if is_import(&have) && !store.registry_install_path(&m.id).is_file() => {
             Err(Error::Other(format!(
-                "{} is an import with the id of {}; remove it on the Addons page to install {} from the Addon Browser",
+                "{} is an import with the id of {}; remove it on the Addons page to install {} from Discover",
                 have.name, m.name, m.name
             )))
         }
@@ -349,7 +349,7 @@ mod tests {
         assert_eq!(info.dir, store.addons_dir().join("imported-mod.sepang"));
         let m = &store.addons().unwrap()["imported-mod.sepang"];
         assert!(is_import(m));
-        assert!(!source::takes_updates(m));
+        assert!(!source::takes_updates(&store, m));
         assert_eq!(asked_id(m).as_deref(), Some("mod.sepang"));
         assert!(
             store
@@ -483,6 +483,26 @@ mod tests {
     }
 
     #[test]
+    fn browser_track_with_importer_origin_takes_updates_only_with_a_matching_receipt() {
+        let root = tmp("browser-track");
+        let store = Store::new(root.join("data"));
+        let id = "mod.sochi";
+        let src = track(&root.join("out"), id, "sochi", None, "1.1.0");
+        let current = listed(id, "1.1.0");
+        let next = listed(id, "1.2.0");
+        store
+            .install_listed(&src, None, id, &current.versions[0].version)
+            .unwrap();
+        let catalog = std::slice::from_ref(&next);
+        assert!(update_ids(&store, catalog).is_empty());
+        crate::catalog::record_install(&store, id, &current.versions[0]).unwrap();
+        assert_eq!(update_ids(&store, catalog), [id]);
+        crate::catalog::record_install(&store, id, &next.versions[0]).unwrap();
+        assert!(update_ids(&store, catalog).is_empty());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
     fn a_file_install_takes_updates_and_an_import_never_does() {
         let root = tmp("sources");
         let store = Store::new(root.join("data"));
@@ -509,10 +529,10 @@ mod tests {
         store.install_addon(&src).unwrap();
         let addons = store.addons().unwrap();
         for id in ["t.file", "t.listed", "t.old"] {
-            assert!(source::takes_updates(&addons[id]), "{id}");
+            assert!(source::takes_updates(&store, &addons[id]), "{id}");
         }
         for id in ["imported-mod.sepang", "t.import"] {
-            assert!(!source::takes_updates(&addons[id]), "{id}");
+            assert!(!source::takes_updates(&store, &addons[id]), "{id}");
         }
         let catalog = [
             listed("t.file", "2.0.0"),
@@ -548,6 +568,7 @@ mod tests {
         let mut doc: serde_json::Value =
             serde_json::from_slice(&std::fs::read(listed.join(MANIFEST_FILE)).unwrap()).unwrap();
         doc.as_object_mut().unwrap().remove("origin");
+        doc["name"] = "Igora Drive".into();
         std::fs::write(listed.join(MANIFEST_FILE), doc.to_string()).unwrap();
         store
             .install_listed(&listed, None, "mod.sepang", &"4.4.3".parse().unwrap())
@@ -561,15 +582,46 @@ mod tests {
                 item: None,
             },
         };
-        let err = crate::build::track_packages(&store, vec![add("imported-mod.sepang"), add("mod.sepang")])
+        let both = || {
+            crate::build::track_packages(&store, vec![add("imported-mod.sepang"), add("mod.sepang")])
+                .unwrap_err()
+                .to_string()
+        };
+        assert_eq!(
+            both(),
+            "Track Test Ring is added by both Track sepang and Igora Drive; turn one of them off in the Library"
+        );
+        let installed = store.addon_dir("mod.sepang").join(MANIFEST_FILE);
+        doc["name"] = "Track sepang".into();
+        std::fs::write(installed, doc.to_string()).unwrap();
+        assert_eq!(
+            both(),
+            "Track Test Ring is added by both Track sepang (imported-mod.sepang) and Track sepang (mod.sepang); \
+             turn one of them off in the Library"
+        );
+        for id in ["imported-mod.sepang", "mod.sepang"] {
+            let at = store.addon_dir(id).join("track/manifest.json");
+            let mut pkg: serde_json::Value = serde_json::from_slice(&std::fs::read(&at).unwrap()).unwrap();
+            pkg.as_object_mut().unwrap().remove("track_name");
+            std::fs::write(at, pkg.to_string()).unwrap();
+        }
+        doc["name"] = format!("Igora\r\n\tDrive\u{7} {}", "x".repeat(200)).into();
+        std::fs::write(store.addon_dir("mod.sepang").join(MANIFEST_FILE), doc.to_string()).unwrap();
+        let long = both();
+        assert!(!long.chars().any(char::is_control), "{long}");
+        assert!(
+            long.starts_with("Track sepang is added by both Track sepang and Igora Drive x"),
+            "{long}"
+        );
+        assert!(long.len() < 200, "{long}");
+        let twice = crate::build::track_packages(&store, vec![add("mod.sepang"), add("mod.sepang")])
             .unwrap_err()
             .to_string();
         assert!(
-            err.ends_with(
-                "track sepang is added by both imported-mod.sepang and mod.sepang; turn one of them off on the Addons page"
-            ),
-            "{err}"
+            twice.starts_with("Track sepang is added twice by Igora Drive x"),
+            "{twice}"
         );
+        assert!(twice.ends_with("its author has to fix it"), "{twice}");
         let (one, _) = crate::build::track_packages(&store, vec![add("mod.sepang")]).unwrap();
         assert_eq!(one.len(), 1);
         std::fs::remove_dir_all(&root).ok();

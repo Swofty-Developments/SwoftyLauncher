@@ -3,7 +3,8 @@ use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::*;
 
 use super::tokens::{Tone, radius, space, text};
-use crate::ui::scale::px;
+use crate::ui::motion::{Enter, Motion};
+use crate::ui::scale::{line_px, px};
 use crate::ui::theme::palette;
 
 /// A tinted box with an icon and a message: info, warning or error.
@@ -59,6 +60,7 @@ impl RenderOnce for Callout {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = palette(cx);
         let color = self.tone.color(&p);
+        let key = self.body.clone();
         h_flex()
             .gap(px(10.))
             .items_start()
@@ -88,11 +90,12 @@ impl RenderOnce for Callout {
                     .child(
                         div()
                             .text_size(text::body())
-                            .line_height(px(19.))
+                            .line_height(line_px(19.))
                             .text_color(p.text)
                             .child(self.body),
                     )
                     .children(self.actions.map(|a| div().pt(space::xs()).child(a))),
             )
+            .enter(SharedString::from(format!("callout-enter-{key}")), Enter::RISE)
     }
 }

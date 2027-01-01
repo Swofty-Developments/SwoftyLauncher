@@ -20,7 +20,10 @@ pub(super) const PROGRESS_EVERY: std::time::Duration = std::time::Duration::from
 pub(super) struct LinkCache {
     pub(super) via: BTreeMap<String, PathBuf>,
     pub(super) synced: Option<(usize, usize)>,
+    /// The bytes the sync copied into the cache.
+    pub(super) bytes: u64,
     pub(super) failure: Option<String>,
+    pub(super) unlinkable: bool,
 }
 
 /// What carrying out a journal step did.
@@ -160,6 +163,8 @@ impl<'a> Installer<'a> {
             via,
             synced: cached,
             failure: cache_failure,
+            unlinkable,
+            bytes: cache_bytes,
         } = if self.copy_only {
             LinkCache::default()
         } else {
@@ -168,11 +173,11 @@ impl<'a> Installer<'a> {
         let mut linker = Linker {
             via,
             built,
-            on: !self.copy_only,
+            on: !self.copy_only && !unlinkable,
             from_cache: 0,
             failure: None,
         };
-        let (mut linked, mut placed) = (0, 0);
+        let (mut linked, mut placed, mut copied_bytes) = (0, 0, 0u64);
         for i in 0..j.entries.len() {
             self.step(&mut n)?;
             let e = &j.entries[i];
@@ -180,7 +185,10 @@ impl<'a> Installer<'a> {
             match put {
                 Put::Refused => continue,
                 Put::Linked => linked += 1,
-                Put::Copied | Put::Made => {}
+                Put::Copied => {
+                    copied_bytes += std::fs::metadata(self.path(&e.path)).map_or(0, |m| m.len());
+                }
+                Put::Made => {}
             }
             if matches!(put, Put::Linked | Put::Copied) {
                 let path = self.path(&e.path);
@@ -197,6 +205,11 @@ impl<'a> Installer<'a> {
                 told = std::time::Instant::now();
             }
         }
+        crate::diagnostics::phases::note(format!(
+            "install wrote {} MB into the link cache and {} MB of copies into the game folder",
+            cache_bytes >> 20,
+            copied_bytes >> 20
+        ));
         Ok(Copied {
             linked,
             from_cache: linker.from_cache,
@@ -247,6 +260,10 @@ impl<'a> Installer<'a> {
             // the antivirus report instead of a bare copy error here.
             Op::CreateFile => {
                 let src = sources[e.path.as_str()];
+                // Only an addon's own file in `swofty/` that the launcher wrote or is about to write gets past the checks.
+                if super::in_loader_dir(&e.path) && path.is_file() {
+                    crate::with_retry(path, || crate::remove_placed(path))?;
+                }
                 if linker.link(&e.path, src, path, false) {
                     hashes.wrote(src, e.after.as_deref().expect("a placed file has after"));
                     Put::Linked
@@ -305,6 +322,7 @@ impl<'a> Installer<'a> {
         let planned: BTreeSet<String> = sources.keys().map(|rel| placed::key(rel)).collect();
         for id in addon_storage::ids(sources.keys().copied()) {
             addon_storage::load_profile(self.data, &id, &plan.profile)?;
+            addon_storage::take_back(self.data, &id)?;
             let moved = addon_storage::put_back(self.data, &self.game.dir, &id, &planned)?;
             if !moved.is_empty() {
                 (self.out)(&format!(
@@ -344,9 +362,21 @@ impl<'a> Installer<'a> {
             .collect();
         if srcs.is_empty() {
             if crate::cache::link::dir(&self.game.dir).exists() {
-                crate::cache::link::remove(&self.game.dir);
+                crate::cache::link::discard(&self.game.dir);
             }
             return LinkCache::default();
+        }
+        if let Some(why) = (self.unlinkable)(&self.game.dir) {
+            crate::cache::link::discard(&self.game.dir);
+            let why = format!("the game drive cannot hard link: {why}");
+            (self.out)(&format!(
+                "installing: link cache unavailable ({why}); copying instead"
+            ));
+            return LinkCache {
+                failure: Some(why),
+                unlinkable: true,
+                ..LinkCache::default()
+            };
         }
         crate::now_doing("copying the mods to the game drive");
         let mut told = std::time::Instant::now();
@@ -358,17 +388,24 @@ impl<'a> Installer<'a> {
                 ));
                 told = std::time::Instant::now();
             }
+            !(self.session && crate::game_folder::busy::cancel_requested(self.data))
         });
         match synced {
             Ok(s) => LinkCache {
                 via: s.files,
                 synced: Some((s.copied, s.reused)),
+                bytes: s.bytes,
                 failure: None,
+                unlinkable: false,
             },
             Err(why) => {
-                (self.out)(&format!(
-                    "installing: link cache unavailable ({why}); copying instead"
-                ));
+                if why == crate::cache::link::STOPPED {
+                    (self.out)("installing: cancelled; the files copied so far stay for the next Play");
+                } else {
+                    (self.out)(&format!(
+                        "installing: link cache unavailable ({why}); copying instead"
+                    ));
+                }
                 LinkCache {
                     failure: Some(why),
                     ..LinkCache::default()

@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use super::Store;
 use super::scan::manifest_id;
 use crate::manifest::AddonManifest;
-use crate::{Error, Result};
+use crate::{Error, Result, waiting_out_locks};
 
 /// Where an addon's old copy waits to be deleted, next to the addons.
 pub(super) const OLD_PREFIX: &str = ".old-";
@@ -20,22 +20,6 @@ pub(super) const SCRATCH_PREFIX: &str = ".importing-";
 pub(super) type Rename<'a> = &'a mut dyn FnMut(&Path, &Path) -> std::io::Result<()>;
 
 pub(super) type Delete<'a> = &'a mut dyn FnMut(&Path) -> std::io::Result<()>;
-
-/// Runs a folder move or delete, waiting out a file that is still briefly in
-/// use once its helper has exited.
-pub(super) fn waiting_out_locks(mut op: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
-    const DELAYS_MS: [u64; 5] = [50, 150, 300, 600, 1000];
-    let mut attempt = 0;
-    loop {
-        match op() {
-            Err(e) if crate::is_locked_file_error(&e) && attempt < DELAYS_MS.len() => {
-                std::thread::sleep(std::time::Duration::from_millis(DELAYS_MS[attempt]));
-                attempt += 1;
-            }
-            r => return r,
-        }
-    }
-}
 
 pub(super) fn not_done(what: &str, e: &std::io::Error) -> Error {
     Error::Other(if crate::is_locked_file_error(e) {
@@ -55,12 +39,12 @@ pub(super) fn swap_lock_path(addons: &Path, id: &str) -> PathBuf {
 /// start-up cleanup leaves the half-finished swap alone. The operating system
 /// drops it when the process ends, which is how a later start tells a dead
 /// swap from a live one. Where the file system cannot lock, swaps go unguarded.
-pub(super) struct SwapLock {
+pub(crate) struct SwapLock {
     pub(super) _file: std::fs::File,
 }
 
 impl SwapLock {
-    pub(super) fn try_acquire(addons: &Path, id: &str) -> Option<Option<Self>> {
+    pub(crate) fn try_acquire(addons: &Path, id: &str) -> Option<Option<Self>> {
         let path = swap_lock_path(addons, id);
         let file = std::fs::OpenOptions::new()
             .create(true)
@@ -77,7 +61,7 @@ impl SwapLock {
 
 /// The addon's [`SwapLock`]. A lock still held a moment after this process let it go, as a
 /// process starting a helper holds it until the helper runs, is waited out.
-pub(super) fn swap_lock_for(dest: &Path, name: &str) -> Result<Option<SwapLock>> {
+pub(crate) fn swap_lock_for(dest: &Path, name: &str) -> Result<Option<SwapLock>> {
     const DELAYS_MS: [u64; 3] = [10, 50, 150];
     let (Some(addons), Some(id)) = (dest.parent(), dest.file_name()) else {
         return Ok(None);
@@ -134,6 +118,9 @@ pub(super) fn swap_in_held(
     rename: Rename,
     delete: Delete,
 ) -> Result<()> {
+    if let Some(addons) = dest.parent() {
+        crate::platform::background::interrupt(addons);
+    }
     let verb = if dest.exists() { "update" } else { "install" };
     let what = format!("Couldn't {verb} {name}");
     let aside = match dest.exists().then(|| set_aside(dest, &mut *rename)).transpose() {
@@ -158,11 +145,76 @@ pub(super) fn swap_in_held(
     Ok(())
 }
 
+/// [`swap_in_held`] that moves the old folder to `kept` for good, when there is one, or copies it there when that is on
+/// another disk.
+pub(super) fn swap_in_keeping_held(
+    staging: &Path,
+    dest: &Path,
+    name: &str,
+    kept: Option<&Path>,
+    rename: Rename,
+    delete: Delete,
+) -> Result<()> {
+    let Some(kept) = kept else {
+        return swap_in_held(staging, dest, name, rename, delete);
+    };
+    if let Some(addons) = dest.parent() {
+        crate::platform::background::interrupt(addons);
+    }
+    match waiting_out_locks(|| rename(dest, kept)) {
+        Ok(()) => swap_in_held(staging, dest, name, &mut *rename, delete).inspect_err(|_| {
+            waiting_out_locks(|| rename(kept, dest)).ok();
+        }),
+        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => super::replaced::copy_whole(dest, kept)
+            .and_then(|()| swap_in_held(staging, dest, name, rename, delete))
+            .inspect_err(|_| {
+                // While `dest` is missing this may be the only whole copy.
+                if dest.exists() {
+                    std::fs::remove_dir_all(kept).ok();
+                }
+            }),
+        Err(e) => Err(not_done(&format!("Couldn't update {name}"), &e)),
+    }
+}
+
 /// Deletes an addon's folder whole or not at all: it is moved aside first, so
 /// a file still in use stops the removal before anything is deleted. An old
 /// copy that can't be deleted yet is deleted on the next start.
 pub(super) fn delete_addon_dir(dir: &Path, name: &str, rename: Rename, delete: Delete) -> Result<()> {
     let _lock = swap_lock_for(dir, name)?;
+    delete_addon_dir_held(dir, name, rename, delete)
+}
+
+/// [`delete_addon_dir`] that moves the folder to `kept` for good instead, or copies it there first when that is on
+/// another disk.
+pub(super) fn move_addon_dir(
+    dir: &Path,
+    name: &str,
+    kept: &Path,
+    rename: Rename,
+    delete: Delete,
+) -> Result<()> {
+    let _lock = swap_lock_for(dir, name)?;
+    if let Some(addons) = dir.parent() {
+        crate::platform::background::interrupt(addons);
+    }
+    match waiting_out_locks(|| rename(dir, kept)) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => super::replaced::copy_whole(dir, kept)
+            .and_then(|()| delete_addon_dir_held(dir, name, rename, delete))
+            .inspect_err(|_| {
+                if dir.exists() {
+                    std::fs::remove_dir_all(kept).ok();
+                }
+            }),
+        Err(e) => Err(not_done(&format!("Couldn't remove {name}"), &e)),
+    }
+}
+
+fn delete_addon_dir_held(dir: &Path, name: &str, rename: Rename, delete: Delete) -> Result<()> {
+    if let Some(addons) = dir.parent() {
+        crate::platform::background::interrupt(addons);
+    }
     let aside = set_aside(dir, rename).map_err(|e| not_done(&format!("Couldn't remove {name}"), &e))?;
     waiting_out_locks(|| delete(&aside)).ok();
     Ok(())

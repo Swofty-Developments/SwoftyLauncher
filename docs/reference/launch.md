@@ -63,6 +63,8 @@ On Windows, the launcher opens a handle on the F1 25 the EA app started as soon 
 
 When F1 25 hasn't started 5 minutes after the link, the launcher opens the EA app and the status line reads **Press Play on F1 25 in the EA app**. Pressing **Play** there starts the modded session. After 10 more minutes without the game, the launch stops and the game folder rolls back. The `[ea app]` line after the link says whether offline play's file is still in place. When the EA app took it out to repair F1 25, the status line reads **The EA app is repairing F1 25** instead, and F1 25 starts without mods after the repair.
 
+When the EA app logs after the link that Windows didn't let it start offline play's `EAAntiCheat.GameServiceLauncher.exe`, the launcher gives F1 25 or EA AntiCheat 30 seconds to appear. If neither does and the file is still in place, the launch stops at once, the game folder rolls back, and the message says where to look for what blocked the file.
+
 ### Programs set to run as administrator
 
 The EA app runs without administrator rights, and Windows won't start a program set to **Run this program as an administrator** for it (error 740). Before the launcher starts the EA app or changes the game folder, it reads that setting for you and for all users, under `HKEY_CURRENT_USER` and `HKEY_LOCAL_MACHINE` in `Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers`. The launch stops there with **A program is set to run as administrator** when one of these is set:
@@ -73,6 +75,8 @@ The EA app runs without administrator rights, and Windows won't start a program 
 The message names each file, with what to untick: right-click the file, open **Properties > Compatibility**, untick **Run this program as an administrator**, and untick it under **Change settings for all users** too. Then select **Play** again.
 
 When Windows refuses a start the check didn't see, the launch stops at once with the same message: when the launch link's hand-off or the EA app itself fails with error 740, or when offline play's session launcher logs `CreateProcessW failed, error 740` after the link. The launcher doesn't wait the 5 and 10 minutes for F1 25 then. The game folder rolls back and the session's lock is freed before the message shows, so the next **Play** starts straight away.
+
+Until F1 25 starts, the launcher checks every second that offline play's file is there. A file gone for 60 seconds, with no other put in its place, ends the wait: the launcher puts EA's file back, says to repair F1 25 in the EA app if it can't, and logs `offline play's file vanished from the game folder at <time> UTC`. However a session ends, the launcher puts the file back. Closing the launcher doesn't end the session, which keeps waiting and rolls back by itself. A session that was killed is rolled back at the next launcher start or **Play**.
 
 When the EA app repairs F1 25 before it starts the game, the repair puts EA's `EAAntiCheat.GameServiceLauncher.exe` over offline play's file, and F1 25 starts without mods. Once F1 25 has started, the launcher puts offline play's file back, keeps EA's file as the backup the roll-back restores, and opens **The EA app repaired F1 25**. Close F1 25 and select **Play** in the launcher again. An EA app that asks to repair F1 25 on every **Play** checks that file on that PC, and modded play doesn't start through it; the vanilla profile still plays.
 
@@ -130,7 +134,7 @@ The launcher opens **Your game files have been edited**. It says how many files 
 1. Select **Verify game files in Steam**. It opens `steam://validate/3059520`, Steam's **Verify integrity of game files** for F1 25, which puts Steam's copies back. In Steam, it's under right-click F1 25 > **Properties** > **Installed Files**.
 2. When Steam has finished, select **Play** again.
 
-**What to do** on the play bar reopens the modal. An EA app copy is not checked against a list of the EA app's files; see [Repair the game files](/using/game-copies#repair-the-game-files).
+**What to do** in the strip across the top of the page reopens the modal. An EA app copy is not checked against a list of the EA app's files; see [Repair the game files](/using/game-copies#repair-the-game-files).
 
 `swofty run` and `swofty apply` stop with the same fix and the same link:
 
@@ -201,7 +205,7 @@ Each session's `end.json` says how the game ended, with its exit code (`null` wh
 | `end` | When |
 |---|---|
 | `quit` | The game exited with code 0. |
-| `crash` | The game exited with a crash code (`0xC0000000` and up, other than -1), or `loader.log` shows an unhandled exception before the exit. |
+| `crash` | The game exited with a crash code (`0xC0000000` and up, other than -1), or `loader.log` shows an unhandled exception before the exit. `0xCFFFFFFF` (`crash_code` 3489660927) means that the game was closed while it wasn't responding, and the reason says so. It doesn't say why the game didn't respond. |
 | `stopped` | **Stop** in the launcher, `swofty run --restart` or a stop signal to the wrapper closed the game. |
 | `unknown` | Anything else, such as -1 with no unhandled exception, or an EA app session whose exit code the session couldn't read. F1 25's crash handler exits with -1, and the game also leaves -1 when it fails while closing. |
 

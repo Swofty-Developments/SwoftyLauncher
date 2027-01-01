@@ -14,22 +14,25 @@ use swofty_i18n::{tr, trf, trn};
 use super::*;
 use crate::shell::Shell;
 use crate::ui::format;
-use crate::ui::label;
-use crate::ui::scale::{Hit, px};
+use crate::ui::kit::DisplayText;
+use crate::ui::scale::{Hit, font_px, px};
 use crate::ui::theme::Palette;
 
 mod byline;
 mod creators;
+mod members;
+mod names;
 mod profile;
 mod related;
 mod trail;
 
+pub(super) use names::CARD_GROUP;
+pub(crate) use names::{Ring, publishers_line};
 pub(super) use trail::Trail;
 
 const MORE_SHOWN: usize = 4;
 const MORE_INSTALLED: usize = 3;
 const CREATORS_FOUND: usize = 4;
-const CRUMBS_SHOWN: usize = 4;
 const CREATOR_W: f32 = 300.;
 const MONTHS: [&str; 12] = [
     "January",
@@ -55,6 +58,8 @@ pub(crate) enum View {
     Addon(String),
     Author(String),
     Installed(String),
+    /// The Mod Packs page an addon was opened from.
+    ModPacks,
 }
 
 fn joined(iso: &str) -> Option<String> {
@@ -94,48 +99,46 @@ fn author_totals(totals: publishers::Totals, p: Palette) -> Div {
     let figure = |title: &'static str, value: String| {
         v_flex()
             .flex_1()
-            .gap(px(2.))
+            .px(px(30.))
+            .py(px(18.))
+            .flex_col_reverse()
             .child(
                 div()
-                    .text_size(px(20.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(value),
+                    .text_size(font_px(14.))
+                    .text_color(p.text_muted)
+                    .child(title),
             )
-            .child(label(title, p))
+            .child(div().display(44.).child(value))
     };
     h_flex()
-        .px(px(24.))
-        .py(px(16.))
-        .gap(px(24.))
-        .border_t_1()
-        .border_color(p.border_variant)
-        .child(figure(tr("ADDONS"), totals.addons.to_string()))
-        .child(figure(tr("DOWNLOADS"), format::compact(totals.downloads)))
+        .bg(p.chrome.opacity(0.55))
+        .child(figure(tr("Addons"), totals.addons.to_string()))
+        .child(figure(tr("Downloads"), format::compact(totals.downloads)))
         .child(figure(
-            tr("DOWNLOADS THIS MONTH"),
+            tr("Downloads this month"),
             format::compact(totals.downloads_30d),
         ))
-        .child(figure(tr("STARS"), format::compact(totals.stars)))
+        .child(figure(tr("Stars"), format::compact(totals.stars)))
 }
 
-fn text_link(key: String, text: impl Into<SharedString>, p: Palette) -> Stateful<Div> {
+pub(super) fn text_link(key: String, text: impl Into<SharedString>, p: Palette) -> Stateful<Div> {
     h_flex()
         .id(SharedString::from(key))
         .gap(px(4.))
         .flex_shrink_0()
         .cursor_pointer()
-        .text_size(px(12.))
+        .text_size(font_px(14.))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(p.accent)
-        .hover(move |s| s.text_color(p.accent_hover).underline())
+        .text_color(p.tab_discover)
+        .hover(move |s| s.underline())
         .child(text.into())
 }
 
 fn stats_line(addons: u64, downloads: u64, stars: u64, p: Palette) -> Div {
     h_flex()
-        .gap(px(10.))
-        .text_size(px(12.))
-        .text_color(p.text_placeholder)
+        .gap(px(14.))
+        .text_size(font_px(13.5))
+        .text_color(p.text_muted)
         .whitespace_nowrap()
         .child(
             h_flex()
@@ -158,6 +161,11 @@ fn stats_line(addons: u64, downloads: u64, stars: u64, p: Palette) -> Div {
 }
 
 impl Browser {
+    /// Whether `account` publishes `a`, as themself or through one of its groups.
+    pub(crate) fn publishes(&self, account: &str, a: &Addon) -> bool {
+        a.published_by_account(account, &self.creators)
+    }
+
     pub(super) fn all_creators(&self) -> Vec<Creator> {
         if self.creators.is_empty() {
             publishers::from_catalog(&self.addons)
@@ -167,33 +175,50 @@ impl Browser {
     }
 
     fn creator(&self, id: &str) -> Option<Creator> {
-        self.creators.iter().find(|c| c.id == id).cloned().or_else(|| {
-            publishers::from_catalog(&self.addons)
-                .into_iter()
-                .find(|c| c.id == id)
-        })
+        self.creators_of(&[id]).pop().flatten()
+    }
+
+    /// Each of `ids` as the registry lists them, else summed from the catalog, which is read once at most.
+    fn creators_of(&self, ids: &[&str]) -> Vec<Option<Creator>> {
+        let mut summed = None;
+        ids.iter()
+            .map(|id| {
+                self.creators.iter().find(|c| c.id == *id).cloned().or_else(|| {
+                    summed
+                        .get_or_insert_with(|| publishers::from_catalog(&self.addons))
+                        .iter()
+                        .find(|c| c.id == *id)
+                        .cloned()
+                })
+            })
+            .collect()
     }
 
     fn publisher_name(&self, id: &str) -> String {
+        let named = |name: &String| !name.trim().is_empty();
         self.profiles
             .get(id)
             .map(|pr| pr.name.clone())
-            .or_else(|| self.creator(id).map(|c| c.name))
-            .filter(|n| !n.trim().is_empty())
+            .filter(named)
+            .or_else(|| self.creator(id).map(|c| c.name).filter(named))
+            .or_else(|| {
+                members::named_entry(&self.profiles, &self.creators, id)
+                    .map(|p| p.name.clone())
+                    .filter(named)
+            })
             .unwrap_or_else(|| tr("Creator").to_owned())
     }
 
-    fn view_label(&self, v: &View) -> String {
-        match v {
-            View::Grid => match self.tab {
-                None => tr("All addons").to_owned(),
-                tab => tab_label(tab).to_owned(),
-            },
-            View::Creators => tr("Creators").to_owned(),
-            View::Addon(id) => self.find(id).map_or_else(|| id.clone(), |a| a.name.clone()),
-            View::Author(id) => self.publisher_name(id),
-            View::Installed(_) => tr("Addons").to_owned(),
-        }
+    fn publisher_picture(&self, id: &str) -> Option<String> {
+        self.profiles
+            .get(id)
+            .and_then(|pr| pr.avatar.clone())
+            .or_else(|| self.creator(id).and_then(|c| c.avatar))
+            .or_else(|| {
+                members::named_entry(&self.profiles, &self.creators, id)?
+                    .avatar
+                    .clone()
+            })
     }
 
     fn author_addons(&self, id: &str) -> Vec<&Addon> {

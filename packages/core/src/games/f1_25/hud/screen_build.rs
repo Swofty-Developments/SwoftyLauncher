@@ -395,7 +395,8 @@ pub fn control_group(
     hud_root: &Node,
 ) -> Result<(Node, Known)> {
     let sw = template::resolve(show, Usage::Visible, "show")?;
-    let host = facts.host_name(pfx);
+    let host = facts.host_path(pfx);
+    let host: Vec<&str> = host.iter().map(String::as_str).collect();
     let base = format!("{}.{pfx}_ctl", facts.parent_ui);
     let plan = &template::with_clock_output(plan);
     let mut known = Vec::new();
@@ -450,12 +451,12 @@ pub fn control_group(
     kids.push(node::group_node(
         "host_n",
         vec![("visible", node::bool_prop(false, Some(&sw.db), sw.negate))],
-        &[&host],
+        &host,
         inner,
     ));
     if let Some(x) = &facts.extra_hide {
         known.push((x.db.clone(), *b"bool"));
-        let mut chain = vec![host.as_str()];
+        let mut chain = host.clone();
         chain.extend(x.layout.iter().map(String::as_str));
         kids.push(node::group_node(
             "extra_hide",
@@ -728,18 +729,30 @@ fn host_cap(stock: &dyn Stock) -> Result<Vec<u8>> {
     first(stock.game_copy(screens::FLOW_RACE, screens::CAP)?, screens::CAP)
 }
 
-/// The slots another addon's own tower adds to the board of `facts`: what its layered copy of the
-/// board's instance and mask scenes holds beyond the game's own copy.
-fn foreign_slots(stock: &dyn Stock, facts: &ScreenFacts) -> usize {
-    let slots = |read: &dyn Fn(&str, &str) -> Result<Fragments>, name: &str| -> usize {
+/// The eXRef instances of the cap in a scene.
+fn cap_instances(root: &Node) -> usize {
+    let id = idf::scene_id(screens::CAP);
+    idf::elements(root)
+        .iter()
+        .filter(|(_, e)| idf::xref(e) == Some(id) || idf::param_str(e, "fileRef") == Some(screens::CAP))
+        .count()
+}
+
+/// The slots other addons' copies of the board's instance and mask scenes add to the board of
+/// `facts`: the walk slots their copies hold beyond the game's own, and the `cap` slots again for
+/// each instance of the cap beyond the game's (Project Halo's `tt_host` instances its tower, the cap,
+/// a second time).
+fn tower_slots(stock: &dyn Stock, facts: &ScreenFacts, cap: usize) -> usize {
+    let measure = |read: &dyn Fn(&str, &str) -> Result<Fragments>, name: &str| -> (usize, usize) {
         [facts.stock_erp.as_str(), screens::FLOW_RACE]
             .iter()
             .find_map(|erp| {
                 let bytes = read(erp, name).ok()?.into_iter().next()?;
                 let pkg = Pkg::parse(&bytes).ok()?;
-                Some(walk::cost(stock_edit::scene_root(&pkg).ok()?).slots)
+                let root = stock_edit::scene_root(&pkg).ok()?;
+                Some((walk::cost(root).slots, cap_instances(root)))
             })
-            .unwrap_or(0)
+            .unwrap_or((0, 0))
     };
     let mut scenes = vec![facts.instance.scene.clone()];
     scenes.extend(facts.mask_wraps().into_iter().map(|(_, _, scene)| scene));
@@ -747,17 +760,22 @@ fn foreign_slots(stock: &dyn Stock, facts: &ScreenFacts) -> usize {
     scenes.dedup();
     scenes
         .iter()
-        .map(|s| slots(&|e, n| stock.read(e, n), s).saturating_sub(slots(&|e, n| stock.game_copy(e, n), s)))
+        .map(|s| {
+            let (slots, caps) = measure(&|e, n| stock.read(e, n), s);
+            let (game_slots, game_caps) = measure(&|e, n| stock.game_copy(e, n), s);
+            slots.saturating_sub(game_slots) + caps.saturating_sub(game_caps) * cap
+        })
         .sum()
 }
 
 /// The board of a screen whose records are `members`, beside a stock cap of `cap` slots and the
-/// `foreign` slots of another addon's tower on it.
-fn board_of(cap: usize, members: &[usize], own_slots: &[usize], foreign: usize) -> walk::Board {
+/// `tower` slots other addons' copies of its scenes add.
+fn board_of(cap: usize, members: &[usize], own_slots: &[usize], tower: usize) -> walk::Board {
     walk::Board {
         cap,
-        hosts: foreign + members.iter().map(|i| own_slots[*i]).sum::<usize>(),
+        hosts: members.iter().map(|i| own_slots[*i]).sum::<usize>(),
         records: members.len(),
+        tower,
     }
 }
 
@@ -909,11 +927,8 @@ pub fn compose_screens(
         }
     }
     for (key, (facts, members)) in &by_screen {
-        let foreign = match shared.contains_key(key) {
-            true => foreign_slots(stock, facts),
-            false => 0,
-        };
-        let board = board_of(cap_slots, members, &own_slots, foreign);
+        let tower = tower_slots(stock, facts, cap_slots);
+        let board = board_of(cap_slots, members, &own_slots, tower);
         out.lines.push(walk::board_line(key, board));
         if board.over() {
             return Err(too_big(key, facts, board, &recs, members, &own_slots));
@@ -1433,6 +1448,38 @@ mod tests {
     }
 
     #[test]
+    fn the_host_is_bound_in_the_scene_that_holds_its_instance() {
+        for facts in [screens::standings(), screens::replay(), screens::spectator()] {
+            let (grp, _) = control_group(
+                &facts,
+                &Bind::leaf("view_model_data.hud_tt_show"),
+                &[],
+                &plan("tt"),
+                "tt",
+                &fake_template(),
+            )
+            .unwrap();
+            let kids = grp.slot(node::CHILDREN).unwrap();
+            let host = kids.iter().find(|k| k.name() == "host_n").unwrap();
+            let path = layout_of(host).remove(0);
+            let wraps = facts.mask_wraps();
+            let board = wraps.iter().position(|w| w.2 == facts.instance.scene).unwrap();
+            let (at, chain) = (wraps[board].0, &facts.masks[board]);
+            assert_eq!(path.last().unwrap(), "tt_host");
+            assert_eq!(
+                path[..path.len() - 1],
+                chain[..at],
+                "{}: the board and the host are in one scene, so one path leads to both",
+                facts.key
+            );
+        }
+        assert_eq!(
+            screens::spectator().host_path("tt"),
+            ["spectator_mode_2", "driver_position_table", "tt_host"]
+        );
+    }
+
+    #[test]
     fn the_control_group_masks_the_board_and_switches_the_host() {
         let show = Bind::leaf("view_model_data.hud_tt_show");
         let (grp, known) = control_group(
@@ -1734,6 +1781,7 @@ mod tests {
             cap: cap.slots,
             hosts,
             records: all.len(),
+            tower: 0,
         };
         assert!(board.slots() <= (1 + all.len()) * cap.slots + grown_slots);
         assert!(board.slots() < (1 + all.len()) * grown_slots);
@@ -1946,13 +1994,13 @@ mod tests {
             game: BTreeMap::from([(screens::STACKED.to_owned(), tower(10))]),
         };
         let facts = screens::standings();
-        let foreign = foreign_slots(&stock, &facts);
+        let foreign = tower_slots(&stock, &facts, CAP_SLOTS);
         assert!(foreign > 13_000, "{foreign}");
         let plain = Layered {
             layered: stock.game.clone(),
             game: stock.game.clone(),
         };
-        assert_eq!(foreign_slots(&plain, &facts), 0);
+        assert_eq!(tower_slots(&plain, &facts, CAP_SLOTS), 0);
 
         let input = screen_input("ours.tower", "t");
         let recs = vec![rec(&input)];
@@ -1960,12 +2008,63 @@ mod tests {
         let alone = board_of(CAP_SLOTS, &[0], &own, 0);
         assert!(editor_over("standings", alone, &recs, &[0], &own).is_none());
         let both = board_of(CAP_SLOTS, &[0], &own, foreign);
-        assert_eq!(both.editor(), 3 * (CAP_SLOTS + own[0] + foreign) + 816);
+        assert_eq!(both.editor(), CAP_SLOTS + own[0] + foreign + walk::EDITOR_REST);
         assert!(!both.over());
         let over = editor_over("standings", both, &recs, &[0], &own).expect("the editor tree is over");
         assert_eq!(over.off, ["ours.tower"]);
         let text = super::super::integrate::editor_text(&|a| a.to_owned(), &over);
         assert!(text.contains("too big for HUD customisation"), "{text}");
+    }
+
+    /// Project Halo's copy of the standings table instances the cap a second time (`tt_host`), and
+    /// its copy of the cap is its 6,571-slot tower, so the board holds the tower twice. Beside TV
+    /// Timing Tower's own 9,518-slot host that takes HUD customisation's tree past the limit, which
+    /// counting the tower once missed, and turning either addon off brings it back inside.
+    #[test]
+    fn a_second_instance_of_the_cap_in_another_addons_table_counts_the_cap_again() {
+        const HALO: usize = 6571;
+        let table = |caps: usize| {
+            let mut kids = vec![
+                leaf(screens::STACKED_MASK),
+                xref_el(screens::STACKED_CAP_REF, screens::CAP),
+            ];
+            kids.extend((1..caps).map(|i| xref_el(&format!("tt_host{i}"), screens::CAP)));
+            scene_bytes(screens::STACKED, vec![el("wrap", "eNull", kids)])
+        };
+        let stock = Layered {
+            layered: BTreeMap::from([(screens::STACKED.to_owned(), table(2))]),
+            game: BTreeMap::from([(screens::STACKED.to_owned(), table(1))]),
+        };
+        let facts = screens::standings();
+        let tower = tower_slots(&stock, &facts, HALO);
+        assert_eq!(tower, HALO + 1);
+        let plain = Layered {
+            layered: stock.game.clone(),
+            game: stock.game.clone(),
+        };
+        assert_eq!(tower_slots(&plain, &facts, HALO), 0);
+
+        let input = screen_input("pablo.tv-timing-tower", "t");
+        let recs = vec![rec(&input)];
+        let own = [9518];
+        let once = board_of(HALO, &[0], &own, 1);
+        assert!(editor_over("standings", once, &recs, &[0], &own).is_none());
+        let board = board_of(HALO, &[0], &own, tower);
+        assert_eq!(board.editor(), 2 * HALO + 1 + own[0] + walk::EDITOR_REST);
+        assert!(!board.over());
+        let over = editor_over("standings", board, &recs, &[0], &own).expect("HUD customisation is over");
+        assert_eq!(over.off, ["pablo.tv-timing-tower"]);
+        let named = over.with_towers(&["nick.f1-2026-halo".to_owned()]);
+        assert_eq!(named.off, ["pablo.tv-timing-tower", "nick.f1-2026-halo"]);
+        let text = super::super::integrate::editor_text(&|a| a.to_owned(), &named);
+        assert!(
+            text.contains("pablo.tv-timing-tower and nick.f1-2026-halo together make"),
+            "{text}"
+        );
+        assert!(
+            text.contains("Turn pablo.tv-timing-tower or nick.f1-2026-halo off in this profile"),
+            "{text}"
+        );
     }
 
     #[test]
@@ -1976,6 +2075,7 @@ mod tests {
             cap: 0,
             hosts: 4 * (CAP_SLOTS + 2291 + 2292 + 9510),
             records: 3,
+            tower: 0,
         };
         assert!(shared.over());
         assert_eq!((board.slots(), board.tree()), (14125, 31625));

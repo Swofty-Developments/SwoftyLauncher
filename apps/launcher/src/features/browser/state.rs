@@ -5,7 +5,6 @@ use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
 use crate::shell::notices::Notification;
-use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use swofty_core::catalog::publishers::{self, Creator, Profile};
 use swofty_core::catalog::stars::Stars;
@@ -14,6 +13,7 @@ use swofty_core::online::multiplayer::client::RoomListing;
 use swofty_i18n::{tr, trf, trn};
 
 use super::authors::Trail;
+use super::pictures::Pictures;
 use super::*;
 use crate::services::library::Library;
 use crate::shell::Shell;
@@ -21,6 +21,14 @@ use crate::shell::host::{Host, Hosted};
 use crate::ui::scale::px;
 use swofty_core::game_folder::busy::Busy;
 use swofty_core::store::Store;
+
+/// Where `game`'s catalog is listed and saved: its own store's feed, or F1 25's.
+pub(crate) fn feed_of(root: &Path, game: swofty_core::game::GameId) -> catalog::Feed {
+    match swofty_core::games::def(game).addons {
+        Some(shelf) => shelf.feed(root),
+        None => catalog::Feed::f1_25(root),
+    }
+}
 
 pub(crate) struct Browser {
     /// The game whose catalog this is.
@@ -32,16 +40,22 @@ pub(crate) struct Browser {
     pub(crate) withdrawn: catalog::withdrawn::Checks,
     pub(crate) toasts: Vec<Notification>,
     pub(super) icons: HashMap<String, Arc<Image>>,
-    pub(super) search: Entity<InputState>,
-    pub(super) window: AnyWindowHandle,
+    pub(super) finder: crate::ui::token_search::TokenSearch,
+    /// The search over Mod Packs, which starts a new one in the addons.
+    pub(super) pack_finder: crate::ui::token_search::TokenSearch,
+    pub(crate) window: AnyWindowHandle,
     pub(super) trail: Trail,
-    pub(super) scroll: ScrollHandle,
+    pub(crate) scroll: ScrollHandle,
     pub(super) grid_scroll: ListState,
     pub(super) grid_cache: Option<GridCache>,
+    /// What the grid listed when it was last drawn.
+    pub(super) content: Option<Content>,
     pub(super) catalog_revision: u64,
+    pub(super) grid_epoch: u64,
+    pub(super) grid_changed: Option<Instant>,
     pub(super) facet_counts: RefCell<HashMap<Facet, usize>>,
     pub(super) needs_cache: RefCell<HashMap<String, AddonNeeds>>,
-    pub(super) grid_layout: (Arc<[usize]>, usize, bool, u32),
+    pub(super) grid_layout: (Arc<[usize]>, usize, Arc<[Head]>, u32),
     pub(crate) smooth: crate::ui::scroll::SmoothScroll,
     pub(super) details: HashMap<String, Addon>,
     pub(super) loading: BTreeSet<String>,
@@ -60,19 +74,33 @@ pub(crate) struct Browser {
     pub(super) sort: Sort,
     pub(super) search_sort: Option<Sort>,
     pub(super) landing: bool,
+    /// The landing row whose whole list shows, after its See all.
+    pub(super) section: Option<super::featured::Strip>,
     pub(super) tab: Tab,
+    /// The part of `tab` chosen: only ever set while `tab` is Cars.
+    pub(super) sub: Option<swofty_core::catalog::Subcategory>,
     pub(super) facets: BTreeSet<Facet>,
     pub(super) hide_code: bool,
     pub(super) activity_open: bool,
+    /// The tab an addon's page shows.
+    pub(crate) detail_tab: DetailTab,
+    /// Whether the addon page's long description is shown in full.
+    pub(super) about_open: bool,
+    /// Where each of the landing's sideways rows is scrolled to; the featured row is `None`.
+    pub(super) rails: HashMap<Option<super::featured::Strip>, crate::ui::carousel::Carousel>,
+    pub(super) beta_rail: crate::ui::carousel::Carousel,
+    pub(super) showcase: super::showcase::Showcase,
+    /// The Comments tab's thread.
+    pub(crate) comments: crate::features::comments::Comments,
     pub(super) creators: Vec<Creator>,
     pub(super) profiles: HashMap<String, Profile>,
     pub(super) profile_loading: BTreeSet<String>,
     pub(super) profile_failed: HashMap<String, String>,
     pub(super) author_sort: Sort,
-    pub(super) avatars: HashMap<String, Arc<Image>>,
+    pub(crate) avatars: HashMap<String, Arc<Image>>,
     pub(super) media: HashMap<String, Arc<Image>>,
     pub(super) media_pick: HashMap<String, usize>,
-    pub(super) _search: Subscription,
+    pub(super) _focus: Subscription,
     pub(super) feed: Feed,
     pub(super) rooms: Rooms,
 }
@@ -88,24 +116,26 @@ pub(crate) struct Rooms {
 }
 
 impl Browser {
+    pub(super) fn grid_fresh(&self) -> bool {
+        self.grid_changed
+            .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(600))
+    }
+
     pub(crate) fn new(
         root: &Path,
         game: swofty_core::game::GameId,
         window: &mut Window,
         cx: &mut Context<Shell>,
     ) -> Self {
-        let search = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(tr("Search names, authors, author: or category:"))
-        });
-        let changed = cx.subscribe(&search, |_, _, e: &InputEvent, cx| {
-            if matches!(e, InputEvent::Change) {
-                cx.notify();
+        let finder = super::finder::new_search(window, cx);
+        let pack_finder = super::finder::new_pack_search(window, cx);
+        let focus = cx.observe_window_activation(window, |shell: &mut Shell, window, cx| {
+            if window.is_window_active() {
+                Browser::refresh_if_stale(shell, STALE, cx);
             }
         });
-        let source = match swofty_core::games::def(game).addons {
-            Some(shelf) => shelf.feed(root),
-            None => catalog::Feed::f1_25(root),
-        };
+        let showcase = super::showcase::Showcase::new(root, game, window, cx);
+        let source = feed_of(root, game);
         let cached = source.cached();
         let feed = Feed {
             saved: cached.is_some(),
@@ -120,14 +150,18 @@ impl Browser {
             withdrawn: catalog::withdrawn::Checks::load(root),
             toasts: Vec::new(),
             icons: HashMap::new(),
-            search,
+            finder,
+            pack_finder,
             window: window.window_handle(),
             trail: Trail::default(),
             scroll: ScrollHandle::new(),
             grid_scroll: ListState::new(0, ListAlignment::Top, px(200.)),
+            content: None,
             grid_layout: Default::default(),
             grid_cache: None,
             catalog_revision: 0,
+            grid_epoch: 0,
+            grid_changed: None,
             facet_counts: RefCell::default(),
             needs_cache: RefCell::default(),
             smooth: Default::default(),
@@ -151,10 +185,17 @@ impl Browser {
             sort: Sort::Stars,
             search_sort: None,
             landing: true,
+            section: None,
             tab: None,
+            sub: None,
             facets: BTreeSet::new(),
             hide_code: false,
             activity_open: false,
+            detail_tab: DetailTab::Overview,
+            about_open: false,
+            rails: HashMap::new(),
+            showcase,
+            comments: crate::features::comments::Comments::new(window, cx),
             creators: publishers::cached(root).unwrap_or_default(),
             profiles: HashMap::new(),
             profile_loading: BTreeSet::new(),
@@ -163,34 +204,47 @@ impl Browser {
             avatars: HashMap::new(),
             media: HashMap::new(),
             media_pick: HashMap::new(),
-            _search: changed,
+            _focus: focus,
             feed,
             rooms: Rooms::default(),
+            beta_rail: Default::default(),
         }
     }
 
     pub(super) fn on_landing(&self, searching: bool) -> bool {
-        self.typed()
-            && self.landing
-            && self.tab.is_none()
-            && !searching
-            && self.facets.is_empty()
-            && !self.hide_code
+        self.typed() && self.landing && self.tab.is_none() && !searching && self.facets.is_empty()
     }
 
-    /// Whether the game's addons have kinds, categories and tested platforms, which the landing, the filters and
-    /// the cards show; a game whose every addon is code has none of them.
+    /// Whether the game's addons have categories and tested platforms, which the landing, the filters and the cards
+    /// show; a game whose every addon is code has none of them.
     pub(super) fn typed(&self) -> bool {
-        !swofty_core::games::def(self.game).addon_kinds.is_empty()
+        !swofty_core::games::def(self.game).discover.categories.is_empty()
     }
 
-    /// Whether a fetch, a star sync, a detail load or an install is running, whose answer comes back here.
+    pub(super) fn has_platforms(&self) -> bool {
+        !swofty_core::games::def(self.game).discover.platforms.is_empty()
+    }
+
+    pub(super) fn runs_code(&self) -> bool {
+        swofty_core::games::def(self.game).discover.code
+    }
+
+    pub(super) fn shelves(&self) -> Vec<Tab> {
+        super::filters::shelves(self.game, &self.addons)
+    }
+
+    /// Old responses must not land in another game or in a newer visit to this game.
+    pub(crate) fn leave_game(&mut self) {
+        self.feed.leave_game();
+        self.showcase.left_game();
+        self.loading.clear();
+        self.profile_loading.clear();
+        self.asked.clear();
+    }
+
+    /// An install must finish against the library that started it. Reads can be abandoned.
     pub(crate) fn busy(&self) -> bool {
-        self.feed.fetching
-            || self.feed.syncing
-            || !self.working.is_empty()
-            || !self.loading.is_empty()
-            || !self.profile_loading.is_empty()
+        !self.working.is_empty()
             || self.batch.is_some()
             || self.queue.jobs().iter().any(|j| {
                 matches!(
@@ -215,10 +269,16 @@ impl Browser {
     }
 
     pub(crate) fn stale(&self) -> bool {
-        !self.feed.fetching && self.feed.checked.is_none_or(|t| t.elapsed() >= STALE)
+        self.stale_after(STALE)
     }
 
-    pub(super) fn subtitle(&self) -> String {
+    pub(super) fn stale_after(&self, limit: std::time::Duration) -> bool {
+        !self.feed.fetching && self.feed.checked.is_none_or(|t| t.elapsed() >= limit)
+    }
+
+    /// The count line under Discover's title: how many addons the registry lists, or how many of them the filters
+    /// show. A refresh that fails says nothing while there is a catalog to show.
+    pub(super) fn subtitle(&self, shown: Option<usize>) -> String {
         let base = catalog::base_url();
         let host = host(&base);
         let count = self.addons.len();
@@ -226,27 +286,13 @@ impl Browser {
         if self.feed.fetching && self.feed.fetched_at.is_none() {
             return trf!("Checking {host}…", host = host);
         }
-        let mut text = match (&self.feed.trouble, self.feed.saved) {
-            (None, _) => trf!("{addons} from {host}", addons = addons, host = host),
-            (Some(_), true) if !self.feed.live => trn(
-                count,
-                "Offline · showing the {count} addon saved last time",
-                "Offline · showing the {count} addons saved last time",
-            ),
-            (Some(_), true) => trf!(
-                "Offline · showing {addons} from {host}",
-                addons = addons,
-                host = host
-            ),
-            (Some(_), false) => tr("Offline · no addons saved yet").to_owned(),
-        };
-        if let Some(age) = self.feed.fetched_at.map(since_time).filter(|_| self.feed.saved) {
-            text.push_str(&format!(" · {}", trf!("updated {when}", when = age)));
+        if count == 0 && self.feed.trouble.is_some() && !self.feed.saved {
+            return tr("Offline · no addons saved yet").to_owned();
         }
-        if self.feed.fetching {
-            text.push_str(&format!(" · {}", tr("checking…")));
+        match shown {
+            Some(n) => trf!("{shown} of {addons}", shown = n, addons = addons),
+            None => trf!("{addons} from {host}", addons = addons, host = host),
         }
-        text
     }
 
     pub(crate) fn has(&self, id: &str) -> bool {
@@ -344,7 +390,7 @@ impl Browser {
     }
 
     pub(super) fn clear_search(&self, cx: &mut App) {
-        let (input, window) = (self.search.clone(), self.window);
+        let (input, window) = (self.finder.input.clone(), self.window);
         cx.defer(move |cx| {
             window
                 .update(cx, |_, window, cx| {
@@ -370,7 +416,12 @@ pub(super) fn with_room_addons(addons: &mut Vec<Addon>, room: Vec<Addon>) {
 /// What fetching the catalog and syncing stars is doing, and what they did.
 #[derive(Default)]
 pub(crate) struct Feed {
+    pub(super) visit: Arc<()>,
     pub(super) fetching: bool,
+    /// Something changed while a fetch was under way, so another follows it.
+    pub(super) fetch_again: bool,
+    /// The catalog's pictures while they are being loaded.
+    pub(super) pictures: Option<Arc<Pictures<Arc<Image>>>>,
     pub(super) checked: Option<Instant>,
     pub(super) fetched_at: Option<SystemTime>,
     pub(super) live: bool,
@@ -383,8 +434,42 @@ pub(crate) struct Feed {
 }
 
 impl Feed {
+    pub(super) fn visit(&self) -> Arc<()> {
+        self.visit.clone()
+    }
+
+    pub(super) fn current(&self, visit: &Arc<()>) -> bool {
+        Arc::ptr_eq(&self.visit, visit)
+    }
+
+    pub(super) fn leave_game(&mut self) {
+        self.visit = Arc::default();
+        self.fetching = false;
+        self.fetch_again = false;
+        self.close_pictures();
+        self.syncing = false;
+        self.sync_again = false;
+        self.checked = None;
+    }
+
     pub(super) fn begin_fetch(&mut self) -> bool {
         !std::mem::replace(&mut self.fetching, true)
+    }
+
+    pub(super) fn close_pictures(&mut self) {
+        if let Some(pictures) = self.pictures.take() {
+            pictures.close();
+        }
+    }
+
+    /// Asks for a list newer than now: true to fetch it now, else it is fetched after the one under way.
+    pub(super) fn want_fetch(&mut self) -> bool {
+        self.fetch_again |= self.fetching;
+        !self.fetching
+    }
+
+    pub(super) fn take_again(&mut self) -> bool {
+        std::mem::take(&mut self.fetch_again)
     }
 
     pub(super) fn fetched(&mut self, trouble: Option<Trouble>, listed: bool) {
@@ -434,8 +519,13 @@ pub(crate) struct BrowserNeeds<'a> {
     pub(crate) locked: bool,
     /// The game folder build running now, which holds the addons it builds.
     pub(crate) building: Option<&'a Busy>,
+    /// The name of the game on screen while it plays its addons from the store ([`Shell::playing_in_place`]): no
+    /// installed addon is replaced until it closes.
+    pub(crate) playing_in_place: Option<&'static str>,
     /// The sign-in of an account that plays career rooms.
     pub(crate) room_token: Option<&'a str>,
+    /// The player isn't looking at the launcher ([`Shell::away`]).
+    pub(crate) away: bool,
 }
 
 pub(crate) enum BrowserChange {
@@ -455,6 +545,8 @@ impl Hosted for Browser {
 impl Host<Browser> for Shell {
     fn split(&mut self) -> (&mut Browser, BrowserNeeds<'_>) {
         let locked = self.data_move_locked();
+        let playing_in_place = self.playing_in_place();
+        let away = self.away();
         let library = match self.games.side() {
             Some(side) => &side.library,
             None => &self.library,
@@ -466,12 +558,14 @@ impl Host<Browser> for Shell {
                 library,
                 locked,
                 building: self.game.build.as_ref(),
+                playing_in_place,
                 room_token: self
                     .account
                     .session
                     .as_ref()
                     .filter(|s| s.coop)
                     .map(|s| s.token.as_str()),
+                away,
             },
         )
     }

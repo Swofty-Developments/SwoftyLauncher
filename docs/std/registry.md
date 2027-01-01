@@ -75,13 +75,20 @@ SWOFTY_ADDON()
 namespace swofty {
 
 enum class Applies { boot, content, session, read };   // when the game reads the registry's data
-enum class Scope { global, profile, career };          // how long a layer lasts and what it applies to
+enum class Scope { global, profile, career, automatic };   // how long a layer lasts and what it applies to
 enum class Status { ok, no_record, no_registry, invalid, late };   // why get returned nothing
+
+struct SharedIds {                                     // shared ids (venue/sochi) other records provide (x-shared)
+    const char *provider_registry = nullptr;           // the registry whose records provide them: "track"
+    const char *provides = "/provides";                // the provider's field that lists the ids it provides
+    const char *resolved = "/team";                    // the shared record's field that gets the provider
+};
 
 struct RegistryOptions {
     Applies applies = Applies::read;                   // x-applies
     bool snapshot = false;                             // frozen into careers, season by season (x-snapshot)
     std::size_t snapshot_budget = 65536;               // bytes after compression, per season of one career (x-snapshot-budget)
+    SharedIds shared{};                                // no provider_registry: the registry has no shared ids
 };
 
 struct Text {                                          // a lang key or a literal; a plain string converts to Text::key
@@ -89,7 +96,12 @@ struct Text {                                          // a lang key or a litera
     static Text literal(std::string_view text);
 };
 struct Colour { Colour(std::string_view hex); Colour(uint32_t argb); };   // "#22A45D" or 0xFF22A45D
-struct Curve { static Curve flat(float from, float to, float value); };  // a game curve: one value over a range
+struct Curve {                                         // a game curve
+    std::vector<std::array<float, 2>> points;          // { x, y }
+    static Curve flat(float from, float to, float value);   // one value over a range
+    Curve &scale_y(float f);                           // multiplies every y
+    Curve &add_y(float f);                             // adds to every y
+};
 struct VtfSection { static VtfSection read(Path vtf); };               // one VTF section, decoded
 
 template <class T> class Ref {                         // a typed reference to a record, by id
@@ -121,6 +133,7 @@ template <class T, class U> Select<T> tagged(Ref<U> T::*field, Tag<U> tag); // e
 template <class T> class LayerHandle {                 // what layer returns
 public:
     LayerHandle &in(events::Selector where);           // apply only there: a setup mode, a career, a box
+    Result result() const;                             // ok, or why the layer was refused
 };
 
 template <class V> V option(std::string_view id);      // one of your addon's options; an edit that reads it re-runs when it changes
@@ -135,20 +148,20 @@ public:
     // provide (your own keys)
     Ref<T> add(std::string_view key, T value);                       // base record "<your id>/<key>"
     Ref<T> variant(std::string_view key, Ref<T> base, Edit<T> edit); // extends base; base's layers flow in
-    void provide(std::function<std::optional<T>(std::string_view id)> fn,
-                 std::function<void(std::function<void(std::string_view)>)> list = {});   // dynamic
-    void invalidate(Ref<T> id = {});
-    void check(std::function<void(const T &, Errors &)> fn);         // the owner's own rules
-    void protect(Ref<T> own_record, std::vector<std::string_view> fields);   // fields other addons' selectors skip
+    Result provide(std::function<std::optional<T>(std::string_view id)> fn,
+                   std::function<void(std::function<void(std::string_view)>)> list = {});   // dynamic
+    Result invalidate(Ref<T> id = {});
+    Result check(std::function<void(const T &, Errors &)> fn);       // the owner's own rules
+    Result protect(Ref<T> own_record, std::vector<std::string_view> fields); // fields other addons' selectors skip
 
     // change (anyone's records)
     LayerHandle<T> layer(Ref<T> target, Edit<T> edit, Scope scope = Scope::automatic);
     LayerHandle<T> layer(Select<T> which, Edit<T> edit, Scope scope = Scope::automatic);   // every match, now and later
-    void clear_layer(Ref<T> target, Scope scope = Scope::automatic);    // drop this addon's layer
+    Result clear_layer(Ref<T> target, Scope scope = Scope::automatic);   // drop this addon's layer
 
     // tags
     Tag<T> tag(std::string_view id) const;                           // "c/f1_cars"
-    void tag_add(Tag<T> tag, Ref<T> member);                         // put a record in a tag
+    Result tag_add(Tag<T> tag, Ref<T> member);                       // put a record in a tag
 
     // read
     Ref<T> operator[](std::string_view id) const;                   // reference by id (checked at resolve)
@@ -157,11 +170,12 @@ public:
     std::vector<Ref<T>> all(std::string_view prefix = {}) const;
     std::string origin(Ref<T> id, std::string_view field) const;     // which addon set a field ("engine_sound")
     Token watch(std::function<void(Ref<T>)> fn);
+    std::optional<int64_t> stat_id(Ref<T> id) const;                 // the record's allocated stat id
 };
 
 // a second major of a registry: convert both ways, and upgrade old snapshots
-template <class A, class B> void adapter(Registry<A> &from, Registry<B> &to, std::function<B(A)> up, std::function<A(B)> down);
-template <class A, class B> void migrate(Registry<A> &from, Registry<B> &to, std::function<B(A)> fn);
+template <class A, class B> Result adapter(Registry<A> &from, Registry<B> &to, std::function<B(A)> up, std::function<A(B)> down);
+template <class A, class B> Result migrate(Registry<A> &from, Registry<B> &to, std::function<B(A)> fn);
 
 }
 ```
@@ -179,7 +193,7 @@ template <class A, class B> void migrate(Registry<A> &from, Registry<B> &to, std
 
 ## The core's registries
 
-The core owns the registries that describe the game. Their handles live in one header per system under `swofty/systems/`, next to the system's events (`swofty::<system>::events`), hook payloads and operations (`swofty::cars::set_attribute(...)`):
+The core owns the registries that describe the game. Their handles live in one header per system under `swofty/systems/`, next to the system's events (`swofty::<system>::events`), hook payloads and operations (`swofty::sessions::set_control(...)`):
 
 ```text
 swofty/registry.hpp            Registry<T>, Ref<T>, Edit<T>, Select<T>, Tag<T>, LayerHandle<T>, Scope, RegistryOptions,
@@ -216,13 +230,13 @@ A record is a plain struct. `SWOFTY_RECORD` lists its fields. That list is the r
 namespace swofty::career {
 
 struct SeasonTeam {
-    int slot = 0;                                   // 1-11, the career team that carries this season's team
+    int slot = 0;                                   // 1-12, the career team that carries this season's team
     Ref<teams::Identity> team;                      // empty: the slot is empty this season
     std::array<Ref<drivers::Identity>, 2> seats;    // seat 0, seat 1
 };
 SWOFTY_RECORD(SeasonTeam, slot, team, seats)
 
-enum class ChangeKind { swap, stand_in };
+enum class ChangeKind { swap, stand_in, move, replace };
 
 struct SeasonChange {
     int round = 0, slot = 0, seat = 0;
@@ -233,14 +247,16 @@ struct SeasonChange {
 SWOFTY_RECORD(SeasonChange, round, slot, seat, out, in, kind, until_round)
 
 struct Season {
-    static constexpr Version version{1, 0};         // the schema this header was built against
+    static constexpr Version version{1, 1};         // the schema this header was built against
     std::string data_group;
     int year = 0;
+    Ref<::swofty::content::Package> box;            // the box it races in
+    Ref<Calendar> calendar;                         // empty: the career's
     Keyed<SeasonTeam, &SeasonTeam::slot> teams;     // matched by slot, not by position
     Keyed<SeasonChange, &SeasonChange::round, &SeasonChange::slot, &SeasonChange::seat> changes;
     json::Value extra;                              // fields from a newer minor, kept for the round trip
 };
-SWOFTY_RECORD(Season, data_group, year, teams, changes)
+SWOFTY_RECORD(Season, data_group, year, box, calendar, teams, changes)
 
 inline Registry<Season> seasons{"career.season", { .applies = Applies::read, .snapshot = true, .snapshot_budget = 65536 }};
 
@@ -366,7 +382,9 @@ Driver ids run 208 to 16382, and the core allocates 208 to 253, then 256 upward.
 
 An explicit `stat_id` you ship stays your record's id from then on. Other addons and saved careers refer to it.
 
-Rows an older addon's database operations copy with `add-row` keep their ids the same way, in `$DATA/registry/row-ids.json`, keyed by addon, table and row label ([Kept ids](/reference/ops/database#kept-ids)); a clash in one profile moves a row's id in that profile only. A copy never takes an id `ids.json` holds, and the `ids.json` pools never allocate an id `row-ids.json` keeps for a row.
+Rows an older addon's database operations copy with `add-row` keep their ids the same way, in `$DATA/registry/row-ids.json`, keyed by addon, table and row label ([Kept ids](/reference/ops/database#kept-ids)); a clash in one profile moves a row's id in that profile only. A copy never takes an id `ids.json` holds, and the `ids.json` pools never allocate an id `row-ids.json` keeps for a row. The one exception is a vehicle package when its pool has no other id: it may take an id kept for the package row of an add-on the build leaves out, first of add-ons that are not installed, then of installed ones that are off, and never one of an add-on a career of the profile needs, or of any add-on while the career index does not read. The launcher lists those ids in `swofty/spare_ids.json`. When the add-on returns, its row takes its id back and the core moves the package that had it.
+
+A game start in someone else's room uses the host's ids. The launcher keeps them with the time of the start in `$DATA/registry/room-ids.json`, since a replay recorded in the room holds them. When you open such a replay in Theatre later, the core reads that file, takes the room that ran when the replay was written, and maps the host's team, vehicle and driver ids to yours, in the grid's list and in the list of each session of the weekend. A replay whose season is off or not installed is refused with the game's own message, and so is one your install has a car missing for. `SWOFTY_REPLAY_SESSION_IDS=0` leaves the session lists as they are and turns the check for missing cars off.
 
 ```text
 [registry] stat ids: driver.identity swofty.f1-1990/alain_prost -> 241 (pool 208-16382, 16117 free after this)
@@ -377,7 +395,7 @@ A row already in the database the game loads keeps its id. That is a stock row, 
 
 - **The record moves.** When such a row holds your record's `stat_id`, or the id `ids.json` kept for it, under another label, your record takes the next free id of its pool. The core logs it once per game start.
 - **The new id is kept.** The record keeps it at every start while the row is there, and gets its own `stat_id` back when the row is gone.
-- **A career saved before the move** still holds the old id in its map. At `career.load`, the guard names the row that holds it (see [Dependencies and guards](/std/dependencies)).
+- **A career saved before the move** still holds the old id in its map. At `career.load`, the core names the row that holds it on a `[guards] career.load` line in `loader.log`, and doesn't stop the career (see [Dependencies and guards](/std/dependencies#tracks-have-stable-identities)).
 - **Stock rows and the older addon's rows are never changed.**
 
 ```text

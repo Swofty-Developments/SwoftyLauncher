@@ -8,7 +8,7 @@ use crate::services::library::AddonItem;
 use crate::shell::Shell;
 use crate::shell::host::{Host, Hosted, reports_nothing};
 use crate::ui::format::{ago_since, title_case};
-use crate::ui::scale::{Hit, px};
+use crate::ui::scale::{Hit, font_px, line_px, px};
 use crate::ui::theme::Palette;
 use crate::ui::{chevron, label};
 use gpui_kit::assets::IconName;
@@ -118,7 +118,7 @@ impl Shell {
             .conflicts
             .report
             .as_ref()
-            .is_some_and(|r| r.is_current(&self.library.profile));
+            .is_some_and(|r| r.is_current(&self.lib().profile));
         if !current || !self.addon_on(m) {
             return Vec::new();
         }
@@ -128,7 +128,7 @@ impl Shell {
     /// Removals of stock database records the last build of the current load order skipped.
     pub(super) fn stock_removals(&self, m: &AddonItem) -> usize {
         match &self.addons.conflicts.report {
-            Some(r) if r.is_current(&self.library.profile) && self.addon_on(m) => {
+            Some(r) if r.is_current(&self.lib().profile) && self.addon_on(m) => {
                 r.stock_removals.get(&m.manifest.id).copied().unwrap_or(0)
             }
             _ => 0,
@@ -154,7 +154,7 @@ impl Shell {
     pub(super) fn conflicts_block(&self, id: &str, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let report = self.addons.conflicts.report.as_ref();
         let kept = self
-            .library
+            .lib()
             .addons
             .iter()
             .find(|a| a.manifest.id == id)
@@ -165,7 +165,7 @@ impl Shell {
             None => {
                 tr("Not checked yet. Checking plans this profile's build without installing it.").to_owned()
             }
-            Some(r) if !r.is_current(&self.library.profile) => trf!(
+            Some(r) if !r.is_current(&self.lib().profile) => trf!(
                 "Checked {ago}, before addons were turned on, off or moved. Check again to update it.",
                 ago = ago_since(r.built_at)
             ),
@@ -175,8 +175,8 @@ impl Shell {
             ),
             Some(r) => trf!("Checked {ago}", ago = ago_since(r.built_at)),
         };
-        let stale = report
-            .is_some_and(|r| !r.is_current(&self.library.profile) || self.changed_since(id, r.built_at));
+        let stale =
+            report.is_some_and(|r| !r.is_current(&self.lib().profile) || self.changed_since(id, r.built_at));
         let name = |a: &str| self.addon_name(a);
         let registry: Vec<String> = self
             .addons
@@ -203,7 +203,7 @@ impl Shell {
             )
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(font_px(12.))
                     .text_color(p.text_placeholder)
                     .child(note),
             )
@@ -212,7 +212,7 @@ impl Shell {
                     h_flex()
                         .gap(px(6.))
                         .items_start()
-                        .text_size(px(13.))
+                        .text_size(font_px(13.))
                         .text_color(p.text_muted)
                         .child(
                             Icon::new(IconName::TriangleAlert)
@@ -226,7 +226,7 @@ impl Shell {
                 d.child(
                     h_flex()
                         .gap(px(6.))
-                        .text_size(px(13.))
+                        .text_size(font_px(13.))
                         .text_color(p.text_muted)
                         .child(
                             Icon::new(IconName::CircleCheck)
@@ -249,7 +249,7 @@ impl Shell {
             .when(!registry.is_empty(), |d| {
                 d.child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(font_px(12.))
                         .text_color(p.text_placeholder)
                         .child(tr("In game, as of your last session")),
                 )
@@ -257,7 +257,7 @@ impl Shell {
                     h_flex()
                         .gap(px(6.))
                         .items_start()
-                        .text_size(px(13.))
+                        .text_size(font_px(13.))
                         .text_color(p.text_muted)
                         .child(
                             Icon::new(IconName::TriangleAlert)
@@ -320,8 +320,8 @@ impl Shell {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(13.))
-                            .line_height(px(19.))
+                            .text_size(font_px(13.))
+                            .line_height(line_px(19.))
                             .child(text),
                     )
                     .child(chevron(open, p))
@@ -356,7 +356,7 @@ impl Shell {
             let key = key.clone();
             div()
                 .id(SharedString::from(id))
-                .text_size(px(12.))
+                .text_size(font_px(12.))
                 .text_color(p.accent)
                 .cursor_pointer()
                 .hover(move |s| s.text_color(p.accent_hover))
@@ -377,14 +377,14 @@ impl Shell {
                 out.push(
                     div()
                         .pt(px(6.))
-                        .text_size(px(11.))
+                        .text_size(font_px(11.))
                         .text_color(p.text_placeholder)
                         .child(g.clone()),
                 );
                 out.extend(names.iter().take(left).map(|n| {
                     div()
-                        .text_size(px(12.))
-                        .line_height(px(17.))
+                        .text_size(font_px(12.))
+                        .line_height(line_px(17.))
                         .text_color(p.text_muted)
                         .child(n.clone())
                 }));
@@ -415,7 +415,7 @@ impl Shell {
             .children(groups.iter().map(|(g, names)| {
                 h_flex()
                     .gap(px(6.))
-                    .text_size(px(12.))
+                    .text_size(font_px(12.))
                     .child(div().text_color(p.text).child(g.clone()))
                     .child(
                         div()
@@ -426,7 +426,7 @@ impl Shell {
             .when(unlisted > total, |d| {
                 d.child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(font_px(12.))
                         .text_color(p.text_placeholder)
                         .child(trf!("{total} more not listed", total = unlisted - total)),
                 )
@@ -465,7 +465,7 @@ impl Hosted for AddonsPage {
 
 impl Host<AddonsPage> for Shell {
     fn split(&mut self) -> (&mut AddonsPage, AddonsNeeds<'_>) {
-        let blocked = self.vanilla() || self.launching();
+        let blocked = self.vanilla() || self.launching() || self.games.side().is_some();
         (
             &mut self.addons,
             AddonsNeeds {

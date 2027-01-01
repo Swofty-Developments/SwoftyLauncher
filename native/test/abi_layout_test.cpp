@@ -25,7 +25,7 @@ static void expect(bool ok, const std::string &what)
     X(participant, 20)                                                                                                           \
     X(flags, 24)                                                                                                                 \
     X(ers_class, 25)                                                                                                             \
-    X(pad, 26)                                                                                                                   \
+    X(overtake_active, 26)                                                                                                       \
     X(speed, 28)                                                                                                                 \
     X(rpm, 32)                                                                                                                   \
     X(rpm_limit, 36)                                                                                                             \
@@ -97,7 +97,8 @@ static_assert(offsetof(SwoftyLiveSession, duration_s) == 416 && offsetof(SwoftyL
               offsetof(SwoftyLiveSession, pit_rejoin_position) == 430 && offsetof(SwoftyLiveSession, start_lights) == 431 &&
               offsetof(SwoftyLiveSession, hud_visible) == 432 && offsetof(SwoftyLiveSession, hud_hidden_by) == 433 &&
               offsetof(SwoftyLiveSession, mfd_panel) == 434 && offsetof(SwoftyLiveSession, camera) == 435 &&
-              offsetof(SwoftyLiveSession, suggested_gear) == 436 && offsetof(SwoftyLiveSession, pad3) == 437);
+              offsetof(SwoftyLiveSession, suggested_gear) == 436 && offsetof(SwoftyLiveSession, practice_target_valid) == 437 &&
+              offsetof(SwoftyLiveSession, practice_target_delta_ms) == 438);
 
 // SwoftyLiveCarDetail (table version 6).
 #define DETAIL                                                                                                                   \
@@ -132,7 +133,21 @@ static_assert(offsetof(SwoftyLiveSession, duration_s) == 416 && offsetof(SwoftyL
     X(driver_id, 116)                                                                                                            \
     X(personal_best_sector_ms, 120)                                                                                              \
     X(safety_car_delta_s, 132)                                                                                                   \
-    X(reserved, 136)
+    X(engine_temp_c, 136)                                                                                                        \
+    X(straight_mode_distance_m, 138)                                                                                             \
+    X(front_wing_damage, 140)                                                                                                    \
+    X(rear_wing_damage, 142)                                                                                                     \
+    X(floor_damage, 143)                                                                                                         \
+    X(diffuser_damage, 144)                                                                                                      \
+    X(sidepod_damage, 145)                                                                                                       \
+    X(gearbox_damage, 146)                                                                                                       \
+    X(straight_mode_active, 147)                                                                                                 \
+    X(brake_damage, 148)                                                                                                         \
+    X(tyre_inner_temp, 152)                                                                                                      \
+    X(brake_bias, 156)                                                                                                           \
+    X(diff_on_throttle, 157)                                                                                                     \
+    X(straight_mode_available, 158)                                                                                              \
+    X(pad2, 159)
 static_assert(sizeof(SwoftyLiveCarDetail) == 160 && alignof(SwoftyLiveCarDetail) == 8);
 #define X(f, at) static_assert(offsetof(SwoftyLiveCarDetail, f) == (at), #f);
 DETAIL
@@ -162,11 +177,15 @@ static_assert(offsetof(SwoftyLive, weather) == offsetof(SwoftyLive, driver_portr
     X(weather, 120)                                                                                                              \
     X(driver_name_code, 128)                                                                                                     \
     X(order, 136)                                                                                                                \
-    X(wide, 144)
+    X(wide, 144)                                                                                                                 \
+    X(forecast, 152)
 #define X(f, at) static_assert(offsetof(SwoftyLive, f) == (at), #f);
 LIVE_TABLE
 #undef X
-static_assert(sizeof(SwoftyLive) == 152 && SWOFTY_LIVE_VERSION == 10);
+static_assert(sizeof(SwoftyLive) == 160 && SWOFTY_LIVE_VERSION == 11);
+static_assert(sizeof(SwoftyLiveForecastSample) == 4 && sizeof(SwoftyLiveForecast) == 272 &&
+              offsetof(SwoftyLiveForecast, samples) == 16);
+static_assert(offsetof(SwoftyLiveSession, overtake_enabled) == 58 && offsetof(SwoftyLiveSession, track_name) == 60);
 static_assert(SWOFTY_LIVE_MAX_CARS == 32 && SWOFTY_LIVE_CARS == 64);
 static_assert(offsetof(SwoftyLiveSession, order) == 144 && offsetof(SwoftyLiveSession, classified) == 272 &&
               offsetof(SwoftyLiveSession, road_order) == 276);
@@ -200,13 +219,14 @@ STANDINGS_SEASON
     X(podiums, 20)                                                                                                               \
     X(race_number, 24)                                                                                                           \
     X(flags, 25)                                                                                                                 \
+    X(driver_kind, 26)                                                                                                           \
     X(round_points, 28)                                                                                                          \
     X(reserved, 156)
 static_assert(sizeof(SwoftyStandingsRow) == 160 && alignof(SwoftyStandingsRow) == 4 && SWOFTY_STANDINGS_MAX_ROUNDS == 32);
 #define X(f, at) static_assert(offsetof(SwoftyStandingsRow, f) == (at), #f);
 STANDINGS_ROW
 #undef X
-static_assert(offsetof(SwoftyStandings, constructors) == 4 * sizeof(void *) && SWOFTY_STANDINGS_VERSION == 2);
+static_assert(offsetof(SwoftyStandings, constructors) == 4 * sizeof(void *) && SWOFTY_STANDINGS_VERSION == 3);
 static_assert(offsetof(SwoftyStandings, points_system) == 5 * sizeof(void *));
 
 // SwoftyPointsSystem (SwoftyStandings::points_system, table version 2).
@@ -237,8 +257,12 @@ POINTS_SYSTEM
     X(flags, 20)                                                                                                                 \
     X(data_group, 24)                                                                                                            \
     X(team_label, 88)                                                                                                            \
-    X(team_name, 152)
-static_assert(sizeof(SwoftyMyTeamInfo) == 216 && alignof(SwoftyMyTeamInfo) == 4);
+    X(team_name, 152)                                                                                                            \
+    X(team_short_name, 216)                                                                                                      \
+    X(primary_colour, 280)                                                                                                       \
+    X(secondary_colour, 284)                                                                                                     \
+    X(menu_colour, 288)
+static_assert(sizeof(SwoftyMyTeamInfo) == 292 && alignof(SwoftyMyTeamInfo) == 4);
 #define X(f, at) static_assert(offsetof(SwoftyMyTeamInfo, f) == (at), #f);
 MY_TEAM_INFO
 #undef X
@@ -267,7 +291,7 @@ MY_TEAM_INFO
     X(switch_team, 168)                                                                                                          \
     X(offers, 176)
 static_assert(sizeof(SwoftyMyTeam) == 184 && alignof(SwoftyMyTeam) == 8 && SWOFTY_MY_TEAM_VERSION == 2 &&
-              SWOFTY_MY_TEAM_EXISTING == 1 && SWOFTY_MY_TEAM_RELEASE_OLD == 1);
+              SWOFTY_MY_TEAM_EXISTING == 1 && SWOFTY_MY_TEAM_COLOURS == 2 && SWOFTY_MY_TEAM_RELEASE_OLD == 1);
 #define X(f, at) static_assert(offsetof(SwoftyMyTeam, f) == (at), #f);
 MY_TEAM_TABLE
 #undef X
@@ -322,6 +346,31 @@ static_assert(sizeof(SwoftyCareerRnd) == 80 && alignof(SwoftyCareerRnd) == 8 && 
 #define X(f, at) static_assert(offsetof(SwoftyCareerRnd, f) == (at), #f);
 CAREER_RND_TABLE
 #undef X
+// SwoftyRender (SwoftyCoreRender, table version 1) and the SwoftyRenderState it fills.
+#define RENDER_TABLE                                                                                                             \
+    X(size, 0)                                                                                                                   \
+    X(version, 4)                                                                                                                \
+    X(available, 8)                                                                                                              \
+    X(request, 16)                                                                                                               \
+    X(state, 24)                                                                                                                 \
+    X(cancel, 32)
+static_assert(sizeof(SwoftyRender) == 40 && alignof(SwoftyRender) == 8 && SWOFTY_RENDER_VERSION == 1);
+#define X(f, at) static_assert(offsetof(SwoftyRender, f) == (at), #f);
+RENDER_TABLE
+#undef X
+#define RENDER_STATE                                                                                                             \
+    X(size, 0)                                                                                                                   \
+    X(state, 4)                                                                                                                  \
+    X(frame, 8)                                                                                                                  \
+    X(frames, 12)                                                                                                                \
+    X(pack, 16)                                                                                                                  \
+    X(error, 1040)
+static_assert(sizeof(SwoftyRenderState) == 1296 && alignof(SwoftyRenderState) == 4);
+#define X(f, at) static_assert(offsetof(SwoftyRenderState, f) == (at), #f);
+RENDER_STATE
+#undef X
+static_assert(SWOFTY_RENDER_QUEUED == 1 && SWOFTY_RENDER_RENDERING == 2 && SWOFTY_RENDER_DONE == 3 && SWOFTY_RENDER_FAILED == 4 &&
+              SWOFTY_RENDER_UNAVAILABLE == 5);
 
 int main()
 {

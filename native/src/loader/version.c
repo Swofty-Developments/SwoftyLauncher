@@ -1,5 +1,6 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <psapi.h>
 #include <sddl.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -12,7 +13,9 @@
 #include "pe_exports.h"
 #include "data_folder.h"
 #include "alog.h"
+#include "log_scrub.h"
 #include "stack_room.h"
+#include "loader_memory.h"
 #include "supported_builds.h"
 #include "build_gate.h"
 #include "pe_imports.h"
@@ -25,54 +28,7 @@
 #define POLL_MS 50
 #define FOREIGN_WINDOW_GRACE_MS 30000
 
-static const char *const fwd_names[] = {
-    "GetFileVersionInfoA",
-    "GetFileVersionInfoByHandle",
-    "GetFileVersionInfoExA",
-    "GetFileVersionInfoExW",
-    "GetFileVersionInfoSizeA",
-    "GetFileVersionInfoSizeExA",
-    "GetFileVersionInfoSizeExW",
-    "GetFileVersionInfoSizeW",
-    "GetFileVersionInfoW",
-    "VerFindFileA",
-    "VerFindFileW",
-    "VerInstallFileA",
-    "VerInstallFileW",
-    "VerLanguageNameA",
-    "VerLanguageNameW",
-    "VerQueryValueA",
-    "VerQueryValueW",
-};
-#define NFWD (sizeof fwd_names / sizeof *fwd_names)
-__attribute__((used)) void *swofty_fwd[NFWD];
-
-#define FWD(i, n)                                                                                                                \
-    __asm__(".text\n.globl fwd_" #n "\n.def fwd_" #n "; .scl 2; .type 32; .endef\n"                                              \
-            "fwd_" #n ": jmp *swofty_fwd+" #i "*8(%rip)\n");
-FWD(0, GetFileVersionInfoA)
-FWD(1, GetFileVersionInfoByHandle)
-FWD(2, GetFileVersionInfoExA)
-FWD(3, GetFileVersionInfoExW)
-FWD(4, GetFileVersionInfoSizeA)
-FWD(5, GetFileVersionInfoSizeExA)
-FWD(6, GetFileVersionInfoSizeExW)
-FWD(7, GetFileVersionInfoSizeW)
-FWD(8, GetFileVersionInfoW)
-FWD(9, VerFindFileA)
-FWD(10, VerFindFileW)
-FWD(11, VerInstallFileA)
-FWD(12, VerInstallFileW)
-FWD(13, VerLanguageNameA)
-FWD(14, VerLanguageNameW)
-FWD(15, VerQueryValueA)
-FWD(16, VerQueryValueW)
-
-static ULONG_PTR WINAPI fwd_missing(void)
-{
-    SetLastError(ERROR_PROC_NOT_FOUND);
-    return 0;
-}
+#include "version_forward.h"
 
 typedef struct {
     char name[9];
@@ -103,7 +59,7 @@ static volatile LONG diag_crash_reports, activation_logged;
 
 static int log_async;
 
-static void emit(HANDLE h, const char *body)
+static void emit_line(HANDLE h, const char *body)
 {
     if (h == INVALID_HANDLE_VALUE)
         return;
@@ -114,14 +70,8 @@ static void emit(HANDLE h, const char *body)
     char buf[ALOG_LINE];
     if (h == log_file && log_async) {
         if (alog_push(body, m, &now, tid)) {
-            if (!strncmp(body, "[crash]", 7))
+            if (alog_urgent(body))
                 alog_flush();
-            return;
-        }
-        if (alog_lock_bounded(&alog_state, ALOG_FLUSH_WAIT_MS)) {
-            alog_drain_locked(&alog_state);
-            WriteFile(h, buf, (DWORD)alog_format_line(buf, body, m, &now, tid), &w, NULL);
-            LeaveCriticalSection(&alog_state.drain_lock);
             return;
         }
     }
@@ -129,6 +79,32 @@ static void emit(HANDLE h, const char *body)
     EnterCriticalSection(&log_lock);
     WriteFile(h, buf, n, &w, NULL);
     LeaveCriticalSection(&log_lock);
+}
+
+/* Its own frame, so a line without a user folder costs no second buffer of stack. */
+static __attribute__((noinline)) void emit_scrubbed(HANDLE h, const char *body)
+{
+    char clean[ALOG_LINE];
+    scrub_users(clean, sizeof clean, body);
+    emit_line(h, clean);
+}
+
+static void emit(HANDLE h, const char *body)
+{
+    size_t len;
+    if (scrub_next(body, body, &len))
+        emit_scrubbed(h, body);
+    else
+        emit_line(h, body);
+}
+
+static void know_user(const wchar_t *variable)
+{
+    wchar_t wide[MAX_PATH];
+    char name[3 * MAX_PATH];
+    DWORD n = GetEnvironmentVariableW(variable, wide, MAX_PATH);
+    if (n && n < MAX_PATH && WideCharToMultiByte(CP_UTF8, 0, wide, -1, name, sizeof name, NULL, NULL))
+        scrub_know(name);
 }
 
 static void vlog(const char *fmt, va_list ap)
@@ -309,6 +285,10 @@ static SwoftyApi api_v1 = {1,    slog, module_base, scan, NULL, NULL, NULL, NULL
 static SwoftyCoreInitFn core_init;
 static SwoftyCoreCommitFn core_commit;
 static SwoftyCoreStageFn core_stage;
+typedef int (*PostfxInitLegacyFn)(SwoftyAddonInitFn, const SwoftyApi *);
+static PostfxInitLegacyFn core_postfx_init_legacy;
+typedef int (*SwoftyCoreExpectedFaultFn)(DWORD code);
+static SwoftyCoreExpectedFaultFn core_expected_fault;
 static HMODULE core_module;
 static struct {
     wchar_t name[MAX_PATH];
@@ -342,6 +322,14 @@ static void finish_init(const wchar_t *name, const char *symbol, int r)
         addons_ready++;
 }
 
+static LoaderMemory memory_now(void)
+{
+    PROCESS_MEMORY_COUNTERS_EX m = {0};
+    m.cb = sizeof m;
+    int read = K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *)&m, sizeof m) != 0;
+    return loader_memory(read, m.PrivateUsage, m.WorkingSetSize);
+}
+
 static void load_addon(const wchar_t *dir, const wchar_t *name, int core_dir)
 {
     wchar_t path[MAX_PATH * 2];
@@ -363,7 +351,9 @@ static void load_addon(const wchar_t *dir, const wchar_t *name, int core_dir)
             core_commit = cc;
             /* v1 plugins scan through the core as well, so on a packed build they are refused encrypted code. */
             api_v1.scan = api.scan;
+            core_expected_fault = (SwoftyCoreExpectedFaultFn)(void *)GetProcAddress(m, "SwoftyCoreExpectedFault");
             core_stage = (SwoftyCoreStageFn)(void *)GetProcAddress(m, "SwoftyCoreStage");
+            core_postfx_init_legacy = (PostfxInitLegacyFn)(void *)GetProcAddress(m, "SwoftyCorePostfxInitLegacy");
             slog("addon %ls: provides the mixin API v%u%s", name, api.version, core_stage ? ", stage handlers" : "");
         } else {
             slog("addon %ls: exports SwoftyCoreAttach but did not attach", name);
@@ -1303,7 +1293,12 @@ static __attribute__((noinline)) void crash_hand_off(const char *when, EXCEPTION
 static LONG CALLBACK loader_veh(EXCEPTION_POINTERS *e)
 {
     DWORD code = e->ExceptionRecord->ExceptionCode;
-    if (!ea_diag || !exc_fatal(code) || InterlockedIncrement(&diag_crash_reports) > 8)
+    if (!ea_diag || !exc_fatal(code))
+        return EXCEPTION_CONTINUE_SEARCH;
+    /* A read of the core's that catches its own fault is no crash and takes none of the 8 reports. */
+    if (core_expected_fault && core_expected_fault(code))
+        return EXCEPTION_CONTINUE_SEARCH;
+    if (InterlockedIncrement(&diag_crash_reports) > 8)
         return EXCEPTION_CONTINUE_SEARCH;
     size_t left;
     if (crash_low_stack(code, &left))
@@ -1340,10 +1335,11 @@ static void ea_stage_probe(const char *when, int window)
 static void finish_batch(int first)
 {
     if (core_commit)
-        slog("addons: mixin commit done, %d mixin addon(s) active", core_commit());
+        slog("addons: mixin commit done, %d hook group(s) active", core_commit());
     for (int i = first; i < deferred_count; i++) {
         slog("addon %ls: calling %s (API v1)", deferred[i].name, deferred[i].symbol);
-        finish_init(deferred[i].name, deferred[i].symbol, deferred[i].init(&api_v1));
+        int result = core_postfx_init_legacy ? core_postfx_init_legacy(deferred[i].init, &api_v1) : deferred[i].init(&api_v1);
+        finish_init(deferred[i].name, deferred[i].symbol, result);
     }
     slog("addons: done, %d addon(s) loaded, %d initialised", addons_loaded, addons_ready);
 }
@@ -1375,11 +1371,17 @@ static void load_addons_once(const char *why, LPCWSTR detail, int stage)
     unhook_iat(loaded_early ? STAGE_EARLY : STAGE_LATE);
     if (loaded_early)
         arm_filled_iat();
+    LoaderMemory start = memory_now();
     load_dir(L"core", 1, PICK_ALL);
+    LoaderMemory core = memory_now();
     register_pass(core_module);
     load_plugins(loaded_early ? PICK_EARLY : PICK_ALL);
     load_dir(L"", 0, loaded_early ? PICK_EARLY : PICK_ALL);
+    LoaderMemory addons = memory_now();
     finish_batch(0);
+    char memory[256];
+    loader_memory_line(memory, sizeof memory, start, core, addons, memory_now());
+    slog("%s", memory);
     if (!loaded_early)
         unhook_iat(0);
     InterlockedExchange(&load_state, 2);
@@ -1780,8 +1782,9 @@ static void log_refused(void)
 
 /* Hook trampolines must sit within 2 GB of the code they patch. On a build whose core loads at the window
    stage the game has filled the address space around the image by then, so the pool is reserved here, at
-   attach, and the core takes it over (SwoftyLoaderHookPool). */
-#define HOOK_POOL_SIZE (2u << 20)
+   attach, and the core takes it over (SwoftyLoaderHookPool). The core keeps part of it and hands the rest to
+   addons, whose own hook libraries would otherwise search the full space (SwoftyCoreHookMemory). */
+#define HOOK_POOL_SIZE (8u << 20)
 #define HOOK_POOL_REACH 0x40000000ULL
 static uintptr_t hook_pool;
 
@@ -1811,8 +1814,8 @@ static void reserve_hook_pool(void)
         at = next < at ? next : at - 0x10000;
     }
     if (hook_pool)
-        slog("hook pool: %u KB reserved at %p (%s the image) for the core's hook trampolines", HOOK_POOL_SIZE >> 10,
-             (void *)hook_pool, hook_pool >= end ? "above" : "below");
+        slog("hook pool: %u KB reserved at %p (%s the image) for hook trampolines", HOOK_POOL_SIZE >> 10, (void *)hook_pool,
+             hook_pool >= end ? "above" : "below");
     else
         slog("hook pool: no free %u KB within 1 GB of the image at attach; the core searches for trampoline memory "
              "itself",
@@ -1974,19 +1977,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved)
     write_start_marker();
 
     wchar_t sys[MAX_PATH * 2];
-    UINT len = GetSystemDirectoryW(sys, MAX_PATH);
-    wcscpy(sys + len, L"\\version.dll");
-    HMODULE real = LoadLibraryW(sys);
-    if (real == self)
-        real = NULL;
-    int missing = 0;
-    for (size_t i = 0; i < NFWD; i++) {
-        swofty_fwd[i] = real ? (void *)GetProcAddress(real, fwd_names[i]) : NULL;
-        if (!swofty_fwd[i]) {
-            swofty_fwd[i] = (void *)fwd_missing;
-            missing++;
-        }
-    }
+    SWOFTY_FWD_ATTACH(self, sys, real, missing)
 
     GetModuleFileNameW(NULL, exe_path, MAX_PATH);
     wchar_t *slash = wcsrchr(exe_path, L'\\');
@@ -1998,6 +1989,9 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved)
     game_dir[slash ? slash - exe_path : 0] = 0;
     apply_session_env();
     InitializeCriticalSection(&log_lock);
+    alog_zone_refresh();
+    know_user(L"USERPROFILE");
+    know_user(L"WINEUSERNAME");
     open_log();
     {
         char sync[8] = {0};

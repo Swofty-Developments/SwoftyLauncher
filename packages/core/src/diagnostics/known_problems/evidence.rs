@@ -17,6 +17,9 @@ pub(super) const READ_CAP: u64 = 32 << 20;
 /// Of a file over [`READ_CAP`], the start that is kept: the boot, build and system lines.
 const HEAD_CAP: u64 = 4 << 20;
 
+/// The end of the line that stands for the middle left out of a file over [`READ_CAP`].
+pub(super) const MIDDLE_LEFT_OUT: &str = "bytes of the middle of this log were not read";
+
 /// What a crashed session left behind, as the rules read it.
 #[derive(Debug, Clone, Default)]
 pub struct Evidence {
@@ -26,8 +29,14 @@ pub struct Evidence {
     pub report: Option<String>,
     /// The session's perf.log.
     pub perf: Option<String>,
+    /// Whether the session's Proton log says vkd3d-proton ran out of device memory.
+    pub vulkan_out_of_memory: bool,
     /// The names of the files and folders in the game folder.
     pub game_files: Vec<String>,
+    /// The textures the enabled addons' files hold fewer bytes of than their headers need.
+    pub short_textures: Vec<crate::games::ShortTexture>,
+    /// The engine sound bundles in the game folder that are not bundles.
+    pub sound_bundles: Vec<String>,
     /// Addon names by id, for addons the rules name.
     pub names: BTreeMap<String, String>,
     /// The installed version of each addon, by id.
@@ -48,6 +57,8 @@ pub struct Evidence {
     pub plugins: BTreeMap<String, String>,
     /// The game's exit code, or the crash code the session recorded.
     pub code: Option<u32>,
+    /// The letter of the drive that is too full for the page file to grow; only a crash reads it.
+    pub full_drive: Option<char>,
     /// The game exe's version, when it can be read.
     pub game_version: Option<String>,
     /// The game exe's size and PE link timestamp, the pair that identifies a build.
@@ -104,7 +115,12 @@ impl Evidence {
             loader,
             report,
             perf,
+            vulkan_out_of_memory: super::graphics::vkd3d_out_of_memory(&session.wine_log()),
             game_files,
+            sound_bundles: game
+                .zip(crate::games::def(swofty_addon::game::GameId::F1_25).build)
+                .map(|(dir, build)| build.damaged_sound_files(dir))
+                .unwrap_or_default(),
             names,
             code,
             game_version,
@@ -125,6 +141,9 @@ impl Evidence {
             .map(|(id, m)| (id.clone(), m.version.to_string()))
             .collect();
         let profile = store.active_profile();
+        if let Some(build) = crate::games::def(swofty_addon::game::GameId::F1_25).build {
+            build.drop_supplied_sound_files(&mut self.sound_bundles, store, &profile);
+        }
         if let Ok(p) = store.profile(&profile) {
             self.off = p
                 .addons
@@ -152,6 +171,9 @@ impl Evidence {
             self.enabled = report.order;
             self.conflicts = report.pairs;
             self.kept_lists = report.kept_lists;
+        }
+        if let Some(build) = crate::games::def(swofty_addon::game::GameId::F1_25).build {
+            self.short_textures = build.known_short_textures(store, &profile, &self.enabled);
         }
         self.withdrawn = withdrawn_on(store, &profile, &self.enabled, &self.builtin, addons);
         self.plugins = self
@@ -237,8 +259,18 @@ pub(crate) fn read_perf(dir: &Path) -> Option<String> {
         .find_map(|rel| read_capped(&dir.join(rel)))
 }
 
-pub(super) fn read_capped(path: &Path) -> Option<String> {
+/// A log's text; of one over 32 MiB only its start and its end.
+pub fn read_capped(path: &Path) -> Option<String> {
     read_head_and_tail(std::fs::File::open(path).ok()?, READ_CAP, HEAD_CAP)
+}
+
+/// Copy the log `from` to `to`; one over 32 MiB is copied as [`read_capped`] reads it.
+pub fn copy_capped(from: &Path, to: &Path) -> std::io::Result<()> {
+    if std::fs::metadata(from)?.len() <= READ_CAP {
+        return std::fs::copy(from, to).map(|_| ());
+    }
+    let text = read_capped(from).ok_or_else(|| std::io::Error::other("the log could not be read"))?;
+    std::fs::write(to, text)
 }
 
 pub(super) fn read_head_and_tail<R: Read + Seek>(mut file: R, cap: u64, head: u64) -> Option<String> {
@@ -260,7 +292,7 @@ pub(super) fn read_head_and_tail<R: Read + Seek>(mut file: R, cap: u64, head: u6
     let skip = end.iter().position(|b| *b == b'\n').map_or(0, |i| i + 1);
     let mut text = String::from_utf8_lossy(&start).into_owned();
     text.push_str(&format!(
-        "[log] {} bytes of the middle of this log were not read\n",
+        "[log] {} {MIDDLE_LEFT_OUT}\n",
         len - start.len() as u64 - (end.len() - skip) as u64
     ));
     text.push_str(&String::from_utf8_lossy(&end[skip..]));

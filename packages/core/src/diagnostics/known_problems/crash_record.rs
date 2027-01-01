@@ -212,7 +212,7 @@ pub(super) fn wine(e: &Evidence, loaded: &[String]) -> bool {
 }
 
 /// When a loader line was written, in seconds, from its `2026-10-27 15:00:08.518` start.
-pub(super) fn stamp(line: &str) -> Option<f64> {
+pub(crate) fn stamp(line: &str) -> Option<f64> {
     let mut date = line.get(..10)?.split('-').map(|n| n.parse::<u32>().ok());
     let (y, m, d) = (date.next()??, date.next()??, date.next()??);
     let mut time = line.get(11..23)?.split([':', '.']).map(|n| n.parse::<u32>().ok());
@@ -240,25 +240,6 @@ pub(super) fn crash_line<'a>(e: &'a Evidence, f: &Fatal) -> Option<&'a str> {
                 .lines()
                 .find(|l| l.contains(FATAL_LINE) && l.contains("reached the top-level filter"))
         })
-}
-
-/// The loader lines of the session the game crashed in: from its last session load start before the crash to the
-/// crash line. A log with no session load keeps everything before the crash; one with no crash line keeps all of it.
-pub(super) fn crashed_session<'a>(e: &'a Evidence, f: &Fatal) -> &'a str {
-    let loader = e.loader.as_str();
-    let end = crash_line(e, f).map_or(loader.len(), |l| l.as_ptr() as usize - loader.as_ptr() as usize);
-    let before = &loader[..end];
-    let start = before
-        .match_indices(super::weekend::SESSION_LOAD)
-        .filter(|(at, _)| {
-            before[*at..]
-                .lines()
-                .next()
-                .is_some_and(|l| l.trim_end().ends_with("-> Entering"))
-        })
-        .last()
-        .map_or(0, |(at, _)| at);
-    &before[start..]
 }
 
 /// The thread that wrote a loader line, from the `[  384]` after its time.

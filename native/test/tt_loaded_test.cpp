@@ -33,6 +33,18 @@ int main()
     std::vector<tl::BoxLists> boxes{
         {"sw_f1_2015", ""}, {"bdx_s5_2012", "bdx_s5_2012_tt"}, {"ms_f1_2015", ""}, {"cs_f1_2021", ""}};
 
+    {
+        std::vector<tl::BoxLists> seasons{{"sw_f1_2012", "sw_f1_2012_tt"}};
+        auto lights = [&](const char *list, const char *mode) {
+            return tl::rev_lights_at_load(load(seasons, list, mode), mode, HOST);
+        };
+        expect(lights("sw_f1_2012", HOST) == tl::RevLights::apply, "a lobby without a box press gets the season rev lights");
+        expect(lights("sw_f1_2012_tt", HOST) == tl::RevLights::apply, "the separate Time Trial list selects season lights");
+        expect(lights("other", HOST) == tl::RevLights::restore, "an unlisted host grid releases the old rev lights");
+        expect(lights("", HOST) == tl::RevLights::keep, "a missing list preserves the last known selection");
+        expect(lights("sw_f1_2012", "f1_2026") == tl::RevLights::keep, "a stock setup is not changed");
+    }
+
     // The loaded list is the pressed box's: nothing changes.
     tl::Loaded same = load(boxes, "sw_f1_2015", HOST);
     expect(same.kind == tl::Kind::box && same.box == "sw_f1_2015", "a box's list is that box");
@@ -62,8 +74,11 @@ int main()
             "[boards] content follows the loaded list: game/f1_2025 (box f1_2025; box pressed was sw_f1_2015, active was content "
             "swofty.swofty-seasons-2015/sw_2015)",
         "the follow line names the board content, the box, the press and what was active");
-    expect(tl::board_content("") == "game/f1_2025" && tl::board_content(SW15) == SW15,
-           "the board content is the package, else the game's board");
+    expect(tl::board_content("", "f1_2025") == "game/f1_2025" && tl::board_content("", "f1_2026") == "game/f1_2025" &&
+               tl::board_content(SW15, "sw_f1_2015") == SW15,
+           "the board content is the package, else the game's own box");
+    expect(tl::board_content("", "f2_2025") == "game/f2_2025" && tl::board_content("", "f2_2024") == "game/f2_2024",
+           "an F2 box is never named as F1 25");
     f = tl::follow(own26, "", "stock box sw_f1_2020", "sw_f1_2020");
     expect(f.action == tl::Action::follow && f.box == "f1_2026",
            "an addon box pressed and the F1 26 list loaded follows to f1_2026");

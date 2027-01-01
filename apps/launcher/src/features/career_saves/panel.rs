@@ -7,7 +7,7 @@ use swofty_i18n::{tr, trf};
 use super::labels::list;
 use super::state::Version;
 use crate::shell::Shell;
-use crate::ui::scale::{Hit, px};
+use crate::ui::scale::{Hit, font_px, px};
 use crate::ui::theme::Palette;
 
 impl Shell {
@@ -20,12 +20,12 @@ impl Shell {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Div {
-        let when = vault::human(v.snap.at);
+        let when = super::ask_restore::copy_time(v.snap.at);
         let line = |head: &'static str, tone: Hsla, text: String| {
             h_flex()
                 .gap(px(8.))
                 .items_start()
-                .text_size(px(13.))
+                .text_size(font_px(13.))
                 .child(
                     div()
                         .w(px(100.))
@@ -99,7 +99,12 @@ impl Shell {
             .border_1()
             .border_color(p.border_variant)
             .children(lines)
-            .children(close.map(|c| div().text_size(px(12.)).text_color(p.text_placeholder).child(c)))
+            .children(close.map(|c| {
+                div()
+                    .text_size(font_px(12.))
+                    .text_color(p.text_placeholder)
+                    .child(c)
+            }))
             .child(
                 h_flex()
                     .gap(px(8.))

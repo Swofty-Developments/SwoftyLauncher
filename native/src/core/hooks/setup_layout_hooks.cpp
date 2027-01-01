@@ -8,6 +8,7 @@
 #include "core/hooks/context.hpp"
 #include "core/hooks/hooks.hpp"
 #include "core/hooks/setup_row_text.hpp"
+#include "core/hooks/setup_wire_hooks.hpp"
 #include "core/runtime/build.hpp"
 #include "core/runtime/loader/hook_install.hpp"
 #include "core/runtime/runtime.hpp"
@@ -63,8 +64,9 @@
 //                                         the layout controls is written again right after (setup_row_text.hpp).
 // Each is looked up on its own. One that does not resolve logs a line and leaves the stock screen (a layout is then
 // never entered), and the layout is left again, with its cells and strings put back, whenever the scope's facts stop
-// matching (checked at every populate and at every Car_Setup_ApplyTuning, so a session in another mode restores before
-// its cars are tuned). A row's name goes on the game's own text key for that slider (the lang override), a section's
+// matching (checked at every populate, at every Car_Setup_ApplyTuning and when the session start loads the fuel, so a
+// session in another mode restores before its cars are tuned). The registry's layouts are read at the first of those and
+// again whenever the setup screen opens. A row's name goes on the game's own text key for that slider (the lang override), a section's
 // title on the tab's title key, the unit on the group's shared range key when every row of that group agrees. A row's
 // description, and the name of a slider without a key of its own (2 and 3), go on the core's per-slider keys
 // (row_desc_key, row_name_key), written into the row's entry and list row after every populate and value change. The layouts are the registry's setup.layout records, and SWOFTY_SETUP_LAYOUT_FILE (a
@@ -102,7 +104,7 @@ const runtime::Sig S_CELLS{
     "site_Game_CarSetupVm_SliderCells",
     "48 8D 05 ?? ?? ?? ?? 48 8B 04 F0 48 8B 00 C5 F8 57 C0 C5 F0 57 C9 48 85 C0 74 05 C5 FA 10 48 08 48 8D 05 "
     "?? ?? ?? ?? 48 8B 04 F0 48 8B 00 48 85 C0 74 05 C5 FA 10 40 08 48 8D 05 ?? ?? ?? ?? 48 8B 04 F0",
-    0xc19a90,
+    0xc198a0,
     runtime::Sig::addr,
     0,
     0,
@@ -154,6 +156,8 @@ ResolveFn g_resolve;
 using Entry = c::ParsedLayout;
 std::vector<Entry> g_layouts;
 int g_active = -1;
+bool g_loaded, g_screen_opened;
+std::atomic<bool> g_room_reads{false};
 c::ScopeSwitch g_switch;
 std::vector<std::string> g_keys;
 std::set<int> g_row_descs, g_row_names;
@@ -206,6 +210,7 @@ bool add_layout(const std::string &id, const swofty::json::Value &rec, const cha
 
 void load_layouts()
 {
+    g_loaded = true;
     g_layouts.clear();
     auto &store = swofty_core::registry::store();
     for (const std::string &id : store.list("setup.layout", "")) {
@@ -232,8 +237,31 @@ void load_layouts()
              " from the registry, " + std::to_string(g_layouts.size() - from_registry) + " from SWOFTY_SETUP_LAYOUT_FILE");
 }
 
+bool steps_now(c::SetupSteps &steps)
+{
+    for (int i = 0; i < c::SETUP_SLIDER_COUNT; i++) {
+        float mn = 0, mx = 0;
+        if (!read_cells(i, mn, mx, steps[size_t(i)]))
+            return false;
+    }
+    return true;
+}
+
+bool early_off()
+{
+    static const bool off = [] {
+        char v[8] = {};
+        return GetEnvironmentVariableA("SWOFTY_SETUP_LAYOUT_EARLY", v, sizeof v) && v[0] == '0';
+    }();
+    return off;
+}
+
 int wanted()
 {
+    if (!c::layout_may_be_on(g_screen_opened, swofty_core::setup_wire_hooks::armed(), early_off()))
+        return -1;
+    if (!g_loaded)
+        load_layouts();
     auto facts = hooks::core().current();
     return c::pick_layout(g_layouts, facts.get());
 }
@@ -695,6 +723,7 @@ uint64_t d_populate(void *vm)
 {
     {
         std::lock_guard<std::mutex> g(g_lock);
+        g_screen_opened = true;
         reload_locked();
         refresh_locked();
         if (g_probe) {
@@ -728,6 +757,66 @@ bool slider_cells(int slider, float &min, float &max, int &steps)
     if (!g_cells_ok || slider < 0 || slider >= c::SETUP_SLIDER_COUNT)
         return false;
     return read_cells(slider, min, max, steps);
+}
+
+bool wire_read_tables(std::vector<c::WireTable> &tables)
+{
+    if (!g_cells_ok)
+        return false;
+    std::lock_guard<std::mutex> g(g_lock);
+    if (!g_loaded)
+        load_layouts();
+    c::WireTable own{"this game", {}};
+    if (!steps_now(own.steps))
+        return false;
+    c::WireTable stock{"the game without a setup layout", own.steps};
+    g_switch.without(stock.steps);
+    tables.clear();
+    c::add_wire_table(tables, std::move(own));
+    c::add_wire_table(tables, stock);
+    for (const auto &e : g_layouts)
+        c::add_wire_table(tables, {"layout " + e.layout.id, c::steps_with(e.layout, stock.steps)});
+    return true;
+}
+
+bool wire_write_steps(c::SetupSteps &steps)
+{
+    if (!g_cells_ok)
+        return false;
+    std::lock_guard<std::mutex> g(g_lock);
+    if (!steps_now(steps))
+        return false;
+    steps = g_switch.message_steps(steps, g_screen_opened, g_room_reads.load());
+    return true;
+}
+
+uint32_t layouts_print()
+{
+    if (!g_cells_ok)
+        return 0;
+    std::lock_guard<std::mutex> g(g_lock);
+    if (!g_loaded)
+        load_layouts();
+    c::SetupSteps stock;
+    if (!steps_now(stock))
+        return 0;
+    g_switch.without(stock);
+    std::vector<c::WireTable> all;
+    for (const auto &e : g_layouts)
+        all.push_back({e.layout.id, c::steps_with(e.layout, stock)});
+    return c::wire_tables_print(stock, std::move(all));
+}
+
+void room_reads_layout(bool every_game)
+{
+    static const bool off = [] {
+        char v[8] = {};
+        return GetEnvironmentVariableA("SWOFTY_SETUP_ROOM_WIDTHS", v, sizeof v) && v[0] == '0';
+    }();
+    bool on = every_game && !off;
+    if (g_room_reads.exchange(on) != on)
+        swofty::log("[setups] room: car setups go out %s before the setup screen opened",
+                    on ? "in the layout's steps also" : "without the layout's steps");
 }
 
 void arm()
@@ -806,7 +895,7 @@ void arm()
         swofty::log("[setups] layout: %s did not resolve; a row's label or format shows only until the game formats it",
                     S_FORMAT.what);
     g_armed = true;
-    swofty::log("[setups] layout hooks armed: layouts are read when the setup screen opens, probe %s", g_probe ? "on" : "off");
+    swofty::log("[setups] layout hooks armed: probe %s", g_probe ? "on" : "off");
 }
 
 }

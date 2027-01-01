@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::ui::scale::px;
+use crate::ui::scale::{font_px, line_px, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::spinner::Spinner;
@@ -31,19 +31,30 @@ use crate::ui::theme::Palette;
 /// A crash newer than this opens the modal by itself; an older one only shows
 /// in the play bar.
 pub(crate) const FRESH_SECS: f64 = 15. * 60.;
+/// The diagnoses of a session that ended while F1 25 was stuck.
+const STUCK_IDS: [&str; 5] = [
+    "boot_stall",
+    "save_not_loaded",
+    "stalled_save",
+    "stuck_loading",
+    "stuck_weekend",
+];
+const DISMISSED_MARKER: &str = "crash-dialog-dismissed";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kicker {
     Crashed,
+    NotResponding,
     Stuck,
     Found,
 }
 
 impl Kicker {
-    fn of(crashed: bool, diagnosis: Option<&Diagnosis>) -> Self {
+    fn of(crashed: bool, not_responding: bool, diagnosis: Option<&Diagnosis>) -> Self {
         match diagnosis {
+            _ if crashed && not_responding => Self::NotResponding,
             _ if crashed => Self::Crashed,
-            Some(d) if !matches!(d.id, "boot_stall" | "stalled_save" | "stuck_weekend") => Self::Found,
+            Some(d) if !STUCK_IDS.contains(&d.id) => Self::Found,
             _ => Self::Stuck,
         }
     }
@@ -51,10 +62,56 @@ impl Kicker {
     fn text(self) -> &'static str {
         match self {
             Self::Crashed => tr("F1 25 crashed"),
+            Self::NotResponding => game::closed_not_responding(),
             Self::Stuck => tr("F1 25 got stuck"),
             Self::Found => tr("Found in your last session"),
         }
     }
+}
+
+/// The text of the [`known_problems::NO_COOP_LIST`] diagnosis in the launcher's language.
+fn no_coop_list_text() -> (String, String, Vec<String>) {
+    (
+        tr("This Co-op career can't load on this PC").to_owned(),
+        tr("F1 25 can't find this career's list of cars on this PC. It was closed before the session started, because it would have crashed.").to_owned(),
+        vec![
+            tr("If you were hosting, ask the other player to host this career instead.").to_owned(),
+            trf!(
+                "If the other player was hosting, or that doesn't help, press {button} and say which career it is.",
+                button = send_logs::label()
+            ),
+        ],
+    )
+}
+
+/// The text of the [`known_problems::NO_ENTRANT_LIST`] diagnosis in the launcher's language.
+fn no_entrant_list_text() -> (String, String, Vec<String>) {
+    (
+        tr("This session can't load on this PC").to_owned(),
+        tr("F1 25 can't find this session's list of cars on this PC. It was closed before the session started, because it would have crashed.").to_owned(),
+        vec![
+            tr("In a multiplayer room, ask the host to close F1 25 and start it again from the room, then start yours again from the room.").to_owned(),
+            trf!(
+                "If that doesn't help, press {button} and say what you were loading.",
+                button = send_logs::label()
+            ),
+        ],
+    )
+}
+
+/// The modal's text for a game closed while it wasn't responding that no diagnosis fits. `covered` is that the logs are
+/// sent or on their way.
+fn not_responding_text(covered: bool) -> (String, String, Vec<String>) {
+    let join = tr("Join the support Discord, so the developers can reply to you there.").to_owned();
+    let press = trf!(
+        "Press {button} and say what you were doing when it closed.",
+        button = send_logs::label()
+    );
+    (
+        tr("We couldn't tell why it wasn't responding").to_owned(),
+        tr("F1 25 can stop responding for a moment while it loads. If it was still loading, start it again and give it time. If it happens again, the developers can look at your logs.").to_owned(),
+        if covered { vec![join] } else { vec![press, join] },
+    )
 }
 
 /// What the crash modal shows for one crashed session, or one that ended stuck.
@@ -63,6 +120,8 @@ pub(crate) struct CrashView {
     pub dir: PathBuf,
     pub diagnosis: Option<Diagnosis>,
     pub crashed: bool,
+    /// The crash is a game closed while it wasn't responding.
+    pub not_responding: bool,
     /// The exit code and last exception, as the play bar shows them.
     pub summary: String,
     /// The send of this crash's logs the launcher made by itself, for a crash in a room.
@@ -114,6 +173,7 @@ struct Diagnosed {
     summary: Result<String, StartFailure>,
     diagnosis: Option<Diagnosis>,
     crashed: bool,
+    not_responding: bool,
     fresh: bool,
 }
 
@@ -131,6 +191,15 @@ impl Hosted for Crashes {
 impl Crashes {
     pub(crate) fn shown(&self) -> Option<&CrashView> {
         self.view.as_ref().filter(|_| self.open)
+    }
+
+    fn dismiss_dialog(&mut self) {
+        if let Some(view) = self.shown()
+            && let Err(e) = std::fs::write(view.dir.join(DISMISSED_MARKER), [])
+        {
+            eprintln!("swofty-launcher: could not note the crash dialog dismissal: {e}");
+        }
+        self.open = false;
     }
 
     /// Takes a session that crashed or ended and is not diagnosed yet; false for any other.
@@ -151,6 +220,7 @@ impl Crashes {
             summary,
             diagnosis,
             crashed,
+            not_responding,
             fresh,
         } = found;
         let mut send = None;
@@ -169,10 +239,11 @@ impl Crashes {
                 dir: dir.clone(),
                 diagnosis,
                 crashed,
+                not_responding,
                 summary: text.clone(),
                 auto,
             });
-            self.open |= fresh;
+            self.open |= fresh && !dir.join(DISMISSED_MARKER).is_file();
         }
         self.latest = Some((dir, summary));
         send
@@ -225,6 +296,7 @@ impl Crashes {
         if let Some(s) = session.filter(|s| crashes.begin(s)) {
             let session = s.clone();
             let crashed = s.crashed();
+            let not_responding = s.not_responding();
             let game_dir = needs.install.map(|i| i.dir.clone());
             let store = needs.store.clone();
             let fresh = s.ended.is_some_and(|e| game::now_secs() - e < FRESH_SECS);
@@ -244,13 +316,20 @@ impl Crashes {
                     .spawn(async move {
                         let facts = CrashFacts::read(&session, fresh);
                         if !crashed {
-                            let stall = known_problems::stall(&session, game_dir.as_deref(), &store)
+                            let stall = known_problems::blocked(&session, game_dir.as_deref(), &store)
+                                .or_else(|| {
+                                    known_problems::coop_list_missing(&session, game_dir.as_deref(), &store)
+                                })
+                                .or_else(|| known_problems::stall(&session, game_dir.as_deref(), &store))
                                 .or_else(|| known_problems::stuck(&session, game_dir.as_deref(), &store))
                                 .or_else(|| known_problems::tyres(&session, game_dir.as_deref(), &store))
                                 .or_else(|| known_problems::logos(&session, game_dir.as_deref(), &store))
                                 .or_else(|| known_problems::saves(&session, game_dir.as_deref(), &store))
                                 .or_else(|| {
                                     known_problems::overlay_hidden(&session, game_dir.as_deref(), &store)
+                                })
+                                .or_else(|| {
+                                    known_problems::dropped_news(&session, game_dir.as_deref(), &store, fresh)
                                 });
                             return (Ok(String::new()), stall, facts);
                         }
@@ -271,6 +350,7 @@ impl Crashes {
                         summary,
                         diagnosis,
                         crashed,
+                        not_responding,
                         fresh,
                     };
                     if let Some(room) = crashes.took(found, plan) {
@@ -366,7 +446,7 @@ fn step(n: usize, text: String, p: Palette) -> Div {
                 .justify_center()
                 .rounded_full()
                 .bg(p.accent.opacity(0.16))
-                .text_size(px(12.))
+                .text_size(font_px(12.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.accent)
                 .child(n.to_string()),
@@ -376,8 +456,8 @@ fn step(n: usize, text: String, p: Palette) -> Div {
                 .flex_1()
                 .min_w_0()
                 .pt(px(2.))
-                .text_size(px(13.))
-                .line_height(px(19.))
+                .text_size(font_px(13.))
+                .line_height(line_px(19.))
                 .text_color(p.text)
                 .child(text),
         )
@@ -385,7 +465,7 @@ fn step(n: usize, text: String, p: Palette) -> Div {
 
 /// The line under the steps for logs the launcher sent by itself: on their way and how far they got, sent, or
 /// not sent and why.
-fn auto_note(auto: &AutoSend, stage: Option<String>, p: Palette) -> Div {
+fn auto_note(auto: &AutoSend, not_responding: bool, stage: Option<String>, p: Palette) -> Div {
     let note = h_flex()
         .w_full()
         .gap(px(10.))
@@ -395,8 +475,8 @@ fn auto_note(auto: &AutoSend, stage: Option<String>, p: Palette) -> Div {
         .bg(p.surface)
         .border_1()
         .border_color(p.border_variant)
-        .text_size(px(13.))
-        .line_height(px(19.));
+        .text_size(font_px(13.))
+        .line_height(line_px(19.));
     let text = |t: String| div().flex_1().min_w_0().child(t);
     match auto {
         AutoSend::Sending => note
@@ -407,10 +487,12 @@ fn auto_note(auto: &AutoSend, stage: Option<String>, p: Palette) -> Div {
                     .flex_1()
                     .min_w_0()
                     .gap(px(2.))
-                    .child(tr(
-                        "F1 25 crashed in your room, so the launcher is sending your logs to the developers…",
-                    ))
-                    .children(stage.map(|s| div().text_size(px(12.)).child(s))),
+                    .child(if not_responding {
+                        tr("The launcher is sending your logs to the developers…")
+                    } else {
+                        tr("F1 25 crashed in your room, so the launcher is sending your logs to the developers…")
+                    })
+                    .children(stage.map(|s| div().text_size(font_px(12.)).child(s))),
             ),
         AutoSend::Sent { reference } => note
             .child(
@@ -424,12 +506,14 @@ fn auto_note(auto: &AutoSend, stage: Option<String>, p: Palette) -> Div {
                     .flex_1()
                     .min_w_0()
                     .gap(px(2.))
-                    .child(div().text_color(p.text).child(tr(
-                        "F1 25 crashed in your room, so your logs were already sent to the developers. You don't need to send them again.",
-                    )))
+                    .child(div().text_color(p.text).child(if not_responding {
+                        tr("Your logs were already sent to the developers. You don't need to send them again.")
+                    } else {
+                        tr("F1 25 crashed in your room, so your logs were already sent to the developers. You don't need to send them again.")
+                    }))
                     .children(reference.as_ref().map(|r| {
                         div()
-                            .text_size(px(12.))
+                            .text_size(font_px(12.))
                             .text_color(p.text_muted)
                             .child(trf!("Reference {reference}", reference = r))
                     })),
@@ -441,10 +525,14 @@ fn auto_note(auto: &AutoSend, stage: Option<String>, p: Palette) -> Div {
                     .mt(px(2.))
                     .text_color(p.error),
             )
-            .child(text(trf!(
-                "F1 25 crashed in your room, but your logs couldn't be sent by themselves. {why}",
-                why = why
-            ))),
+            .child(text(if not_responding {
+                trf!("Your logs couldn't be sent by themselves. {why}", why = why)
+            } else {
+                trf!(
+                    "F1 25 crashed in your room, but your logs couldn't be sent by themselves. {why}",
+                    why = why
+                )
+            })),
     }
 }
 
@@ -467,11 +555,14 @@ impl Shell {
     pub(crate) fn crash_overlay(&self, p: Palette, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let view = self.crashes.shown()?;
         let known = view.diagnosis.is_some();
-        let kicker = Kicker::of(view.crashed, view.diagnosis.as_ref());
+        let kicker = Kicker::of(view.crashed, view.not_responding, view.diagnosis.as_ref());
         let auto = view.auto_shown(self.account.allowed());
         let covered = auto.is_some_and(AutoSend::covers);
         let (title, what, steps) = match &view.diagnosis {
+            Some(d) if d.id == known_problems::NO_COOP_LIST => no_coop_list_text(),
+            Some(d) if d.id == known_problems::NO_ENTRANT_LIST => no_entrant_list_text(),
             Some(d) => (d.title.clone(), d.what.clone(), d.steps.clone()),
+            None if view.not_responding => not_responding_text(covered),
             None if covered => (
                 tr("We couldn't tell why it crashed").to_owned(),
                 tr("Swofty Launcher looked at what the game left behind and didn't recognise this crash. Your logs are already with the developers. Join the Swofty Developments Discord so they can get back to you.").to_owned(),
@@ -490,7 +581,7 @@ impl Shell {
             ),
         };
         let close = cx.listener(|this, _, _, cx| {
-            this.crashes.open = false;
+            this.crashes.dismiss_dialog();
             cx.notify();
         });
         let send = cx.listener(|this, _, window, cx| this.send_crash_logs(window, cx));
@@ -555,10 +646,10 @@ impl Shell {
                     .gap(px(6.))
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(font_px(13.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(match kicker {
-                                Kicker::Crashed | Kicker::Stuck => p.error,
+                                Kicker::Crashed | Kicker::NotResponding | Kicker::Stuck => p.error,
                                 Kicker::Found => p.warning,
                             })
                             .child(kicker.text()),
@@ -566,8 +657,8 @@ impl Shell {
                     .child(
                         div()
                             .text_center()
-                            .text_size(px(22.))
-                            .line_height(px(28.))
+                            .text_size(font_px(22.))
+                            .line_height(line_px(28.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(p.text)
                             .child(title),
@@ -575,8 +666,8 @@ impl Shell {
                     .child(
                         div()
                             .text_center()
-                            .text_size(px(14.))
-                            .line_height(px(21.))
+                            .text_size(font_px(14.))
+                            .line_height(line_px(21.))
                             .text_color(p.text_muted)
                             .child(what),
                     ),
@@ -592,7 +683,7 @@ impl Shell {
                     .border_color(p.border_variant)
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(font_px(11.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text_muted)
                             .child(if known {
@@ -603,13 +694,13 @@ impl Shell {
                     )
                     .children(steps.into_iter().enumerate().map(|(i, s)| step(i + 1, s, p))),
             )
-            .children(auto.map(|a| auto_note(a, self.crashes.stage(&view.dir), p)))
+            .children(auto.map(|a| auto_note(a, view.not_responding, self.crashes.stage(&view.dir), p)))
             .child(buttons)
             .when(!view.summary.is_empty(), |c| {
                 c.child(
                     div()
                         .text_center()
-                        .text_size(px(11.))
+                        .text_size(font_px(11.))
                         .text_color(p.text_placeholder)
                         .child(view.summary.clone()),
                 )
@@ -636,7 +727,7 @@ mod tests {
 
     use swofty_core::diagnostics::known_problems::Diagnosis;
 
-    use super::{AutoSend, CrashView, Crashes, Diagnosed, Kicker, Plan};
+    use super::{AutoSend, CrashView, Crashes, Diagnosed, Kicker, Plan, STUCK_IDS, not_responding_text};
 
     fn found(dir: &str, summary: Result<String, StartFailure>, crashed: bool, fresh: bool) -> Diagnosed {
         Diagnosed {
@@ -644,6 +735,7 @@ mod tests {
             summary,
             diagnosis: None,
             crashed,
+            not_responding: false,
             fresh,
         }
     }
@@ -664,6 +756,7 @@ mod tests {
             ended: Some(2.0),
             exit_code,
             end: None,
+            gpu_memory: None,
         }
     }
 
@@ -684,6 +777,7 @@ mod tests {
             dir: PathBuf::from("s1"),
             diagnosis: None,
             crashed: true,
+            not_responding: false,
             summary: String::new(),
             auto: Some(AutoSend::Sent {
                 reference: Some("1311204".into()),
@@ -708,6 +802,31 @@ mod tests {
         assert!(crashes.shown().is_none());
         crashes.took(found("s2", Ok("exit c0000005".into()), true, true), Plan::Ask);
         assert_eq!(crashes.shown().map(|v| v.dir.clone()), Some(PathBuf::from("s2")));
+    }
+
+    #[test]
+    fn a_dismissed_crash_dialog_stays_closed_after_restart() {
+        let root = std::env::temp_dir().join(format!("swofty-crash-dismissed-{}", std::process::id()));
+        let dir = root.join("session-one");
+        std::fs::create_dir_all(&dir).unwrap();
+        let crash = || found(dir.to_str().unwrap(), Ok("exit c0000005".into()), true, true);
+        let mut initial = Crashes::default();
+        initial.took(crash(), Plan::Ask);
+        assert!(initial.shown().is_some());
+        initial.dismiss_dialog();
+        assert!(initial.shown().is_none());
+
+        let mut restarted = Crashes::default();
+        restarted.took(crash(), Plan::Ask);
+        assert!(restarted.shown().is_none());
+        assert_eq!(restarted.view.as_ref().map(|v| &v.dir), Some(&dir));
+        let next = root.join("session-two");
+        restarted.took(
+            found(next.to_str().unwrap(), Ok(String::new()), true, true),
+            Plan::Ask,
+        );
+        assert_eq!(restarted.shown().map(|v| &v.dir), Some(&next));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -898,25 +1017,55 @@ mod tests {
 
     #[test]
     fn a_crash_keeps_its_crashed_kicker() {
-        assert_eq!(Kicker::of(true, None), Kicker::Crashed);
+        assert_eq!(Kicker::of(true, false, None), Kicker::Crashed);
         assert_eq!(
-            Kicker::of(true, Some(&diagnosis("tyres_not_placed"))),
+            Kicker::of(true, false, Some(&diagnosis("tyres_not_placed"))),
             Kicker::Crashed
         );
     }
 
     #[test]
-    fn a_stall_or_stuck_clean_exit_keeps_its_stuck_kicker() {
-        for id in ["boot_stall", "stalled_save", "stuck_weekend"] {
-            assert_eq!(Kicker::of(false, Some(&diagnosis(id))), Kicker::Stuck, "{id}");
+    fn a_game_closed_while_not_responding_isnt_called_a_crash() {
+        let memory = diagnosis("windows_nearly_out_of_memory");
+        for found in [None, Some(&memory)] {
+            let kicker = Kicker::of(true, true, found);
+            assert_eq!(kicker, Kicker::NotResponding);
+            assert_eq!(kicker.text(), "F1 25 was closed while it wasn't responding");
         }
-        assert_eq!(Kicker::of(false, None), Kicker::Stuck);
+        for covered in [true, false] {
+            let (title, what, steps) = not_responding_text(covered);
+            for text in [title, what].into_iter().chain(steps.clone()) {
+                assert!(!text.contains("crash"), "{text}");
+            }
+            assert_eq!(steps.len(), if covered { 1 } else { 2 });
+        }
+    }
+
+    #[test]
+    fn a_stall_or_stuck_clean_exit_keeps_its_stuck_kicker() {
+        for id in STUCK_IDS {
+            assert_eq!(
+                Kicker::of(false, false, Some(&diagnosis(id))),
+                Kicker::Stuck,
+                "{id}"
+            );
+        }
+        assert_eq!(Kicker::of(false, false, None), Kicker::Stuck);
     }
 
     #[test]
     fn any_other_clean_exit_finding_gets_the_neutral_kicker() {
-        for id in ["tyres_not_placed", "logos_not_built", "profile_not_saved"] {
-            assert_eq!(Kicker::of(false, Some(&diagnosis(id))), Kicker::Found, "{id}");
+        for id in [
+            "tyres_not_placed",
+            "logos_not_built",
+            "profile_not_saved",
+            "addons_dropped",
+        ] {
+            assert_eq!(
+                Kicker::of(false, false, Some(&diagnosis(id))),
+                Kicker::Found,
+                "{id}"
+            );
         }
     }
 }

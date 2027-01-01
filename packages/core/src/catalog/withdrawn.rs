@@ -102,7 +102,7 @@ pub fn checked<'a>(
     installed.values().filter(move |m| {
         !store.is_builtin(&m.id)
             && !crate::updates::managed::is_managed(&m.id)
-            && super::source::takes_updates(m)
+            && super::source::takes_updates(store, m)
     })
 }
 
@@ -167,7 +167,7 @@ pub fn update<'a>(
         };
         if withdrawn && !kept.is_some_and(|c| c.withdrawn) {
             lines.push(format!(
-                "{} {} is installed and was withdrawn from the Addon Browser",
+                "{} {} is installed and was withdrawn from Discover",
                 m.id, m.version
             ));
         }

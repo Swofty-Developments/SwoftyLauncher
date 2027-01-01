@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::ui::scale::px;
+use crate::ui::scale::{font_px, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::v_flex;
@@ -58,6 +58,7 @@ impl Shell {
         if let Some(id) = self.db.pending_open.take() {
             self.db_leave(Then::Open(id), window, cx);
         }
+        self.db_follow_want(cx);
         self.db_apply_reveal(cx);
         self.sync_fields(window, cx);
     }
@@ -220,7 +221,7 @@ impl Shell {
             .child(
                 div()
                     .pt(px(8.))
-                    .text_size(px(13.))
+                    .text_size(font_px(13.))
                     .text_color(p.text_muted)
                     .child(text.to_owned()),
             )

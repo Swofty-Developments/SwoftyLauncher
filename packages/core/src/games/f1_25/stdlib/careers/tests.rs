@@ -4,9 +4,6 @@ use std::path::Path;
 use serde_json::Value;
 
 use super::index_file::*;
-use super::play::*;
-use super::record::*;
-use super::rows::*;
 use super::*;
 use crate::manifest::AddonManifest;
 use crate::row_ids::IdOwners;
@@ -520,6 +517,154 @@ fn records_the_owners_of_the_added_ids_a_career_holds() {
     assert_eq!(stop_line(&list, &["x.season".to_owned()], &installed), None);
 }
 
+fn look_owners() -> IdOwners {
+    let one =
+        |table: &str, id: i64, addon: &str| ((table.to_owned(), id), BTreeSet::from([addon.to_owned()]));
+    [
+        one("driver.look", 1783, "season.2020"),
+        one("driver.look", 1900, "season.2021"),
+        one("entrants.teams.team", 501, "season.2021"),
+    ]
+    .into_iter()
+    .collect::<BTreeMap<_, _>>()
+    .into()
+}
+
+fn career_with_look(look: i64) -> Vec<Career> {
+    parse(&format!(
+        r#"[{{"career":"progressive:a","label":"Albon","addons":[],"driver_raw":62,"team_raw":501,"vehicle_raw":9,
+            "look_raw":{look},"slot":"a","status":"present"}}]"#
+    ))
+}
+
+#[test]
+fn names_the_season_a_careers_driver_still_wears_the_look_of() {
+    let installed = installed_of(&["season.2021"]);
+    let on = vec!["season.2021".to_owned()];
+    let mut list = career_with_look(1783);
+    let settle = |list: &mut Vec<Career>, max: &BTreeMap<String, i64>| {
+        settle_rows(list, &look_owners(), max, &installed, None)
+    };
+    assert!(settle(&mut list, &stock_max()));
+    let whys = |list: &[Career]| -> Vec<(String, String)> {
+        list[0]
+            .addons
+            .iter()
+            .map(|a| (a.id.clone(), a.why.clone().unwrap()))
+            .collect()
+    };
+    assert_eq!(
+        whys(&list),
+        [
+            ("season.2021".to_owned(), OWN_WHY.to_owned()),
+            ("season.2020".to_owned(), LOOK_WHY.to_owned())
+        ]
+    );
+    assert!(!settle(&mut list, &stock_max()));
+    assert!(!settle(&mut list, &BTreeMap::new()));
+    assert_eq!(stop_line(&list, &on, &installed), None);
+    assert_eq!(
+        look_line(&list, &on, &installed).as_deref(),
+        Some(
+            "1 career in your save uses a driver look from season.2020 (not installed) (Albon). Without it, the \
+             game may crash when you open that career. Install it if needed, turn it on and press Play."
+        )
+    );
+    assert_eq!(needing(&list, "season.2020").len(), 1);
+    assert_eq!(missing_looks(&list[0], &on, &installed), ["season.2020"]);
+    let both = installed_of(&["season.2020", "season.2021"]);
+    assert!(look_line(&list, &on, &both).unwrap().contains("(off)"));
+    let all = vec!["season.2020".to_owned(), "season.2021".to_owned()];
+    assert_eq!(look_line(&list, &all, &both), None);
+    assert!(missing_looks(&list[0], &all, &both).is_empty());
+    list[0]
+        .extra
+        .insert("status".into(), Value::String("deleted".into()));
+    assert!(missing_looks(&list[0], &on, &installed).is_empty());
+}
+
+#[test]
+fn a_season_that_owns_the_car_and_the_look_is_missed_for_both() {
+    let installed = installed_of(&["season.2021"]);
+    let mut list = career_with_look(1900);
+    let settle = |list: &mut Vec<Career>| settle_rows(list, &look_owners(), &stock_max(), &installed, None);
+    assert!(settle(&mut list));
+    assert_eq!(list[0].addons.len(), 1);
+    assert_eq!(list[0].addons[0].why.as_deref(), Some(OWN_WHY));
+    assert!(!settle(&mut list));
+    let mut list = parse(&serde_json::to_string(&list).unwrap());
+    assert_eq!(missing_looks(&list[0], &[], &installed), ["season.2021"]);
+    assert!(look_line(&list, &[], &installed).unwrap().contains("may crash"));
+    assert!(stop_line(&list, &[], &installed).is_some());
+    list[0].extra.remove("look_raw");
+    assert!(settle(&mut list));
+    assert!(missing_looks(&list[0], &[], &installed).is_empty());
+    assert_eq!(list[0].addons[0].why.as_deref(), Some(OWN_WHY));
+}
+
+#[test]
+fn an_addon_the_core_recorded_is_marked_for_the_look_and_keeps_its_reason() {
+    let installed = installed_of(&["season.2020"]);
+    let mut list = career_with_look(1783);
+    list[0].addons.push(CareerAddon {
+        id: "season.2020".into(),
+        why: Some("career content".into()),
+        ..CareerAddon::default()
+    });
+    assert!(settle_rows(
+        &mut list,
+        &look_owners(),
+        &stock_max(),
+        &installed,
+        None
+    ));
+    let addon = list[0].addons.iter().find(|a| a.id == "season.2020").unwrap();
+    assert_eq!(addon.why.as_deref(), Some("career content"));
+    assert_eq!(missing_looks(&list[0], &[], &installed), ["season.2020"]);
+}
+
+#[test]
+fn a_look_that_changed_or_is_stock_needs_no_addon() {
+    let installed = installed_of(&["season.2020", "season.2021"]);
+    let mut list = career_with_look(1783);
+    settle_rows(&mut list, &look_owners(), &BTreeMap::new(), &installed, None);
+    assert_eq!(list[0].addons[0].id, "season.2020");
+    list[0].extra.insert("look_raw".into(), 1900.into());
+    assert!(settle_rows(
+        &mut list,
+        &look_owners(),
+        &BTreeMap::new(),
+        &installed,
+        None
+    ));
+    assert_eq!(list[0].addons.len(), 1);
+    assert_eq!(list[0].addons[0].id, "season.2021");
+    assert_eq!(list[0].addons[0].why.as_deref(), Some(LOOK_WHY));
+    assert!(settle_rows(
+        &mut list,
+        &look_owners(),
+        &stock_max(),
+        &installed,
+        None
+    ));
+    assert_eq!(list[0].addons[0].why.as_deref(), Some(OWN_WHY));
+    list[0].extra.insert("team_raw".into(), 9.into());
+    assert!(settle_rows(
+        &mut list,
+        &look_owners(),
+        &stock_max(),
+        &installed,
+        None
+    ));
+    assert_eq!(list[0].addons[0].why.as_deref(), Some(LOOK_WHY));
+    assert!(list[0].addons[0].look);
+    for stock in [62, 16383] {
+        let mut list = career_with_look(stock);
+        settle_rows(&mut list, &look_owners(), &BTreeMap::new(), &installed, None);
+        assert!(list[0].addons.is_empty());
+    }
+}
+
 #[test]
 fn the_stock_database_is_read_only_for_careers_that_may_hold_added_ids() {
     let reads = std::cell::Cell::new(0);
@@ -974,6 +1119,21 @@ fn resume_needs_label_an_addon_mode_with_its_addon() {
 }
 
 #[test]
+fn an_addon_needed_only_for_the_drivers_look_never_names_the_mode() {
+    let mut list = parse(
+        r#"[{"career":"a","slot":"1","mode":"driver_career_1990","addons":[{"id":"x.look"},{"id":"x.mode"}]},
+          {"career":"b","slot":"2","mode":"driver_career_1990","addons":[{"id":"x.look"}]}]"#,
+    );
+    for c in &mut list {
+        c.addons[0].why = Some(LOOK_WHY.to_owned());
+    }
+    let installed = installed_of(&["x.look", "x.mode"]);
+    let out = resume_needs(&list, &[], &installed, None);
+    assert_eq!(out[0].mode_label, installed["x.mode"].name);
+    assert_eq!(out[1].mode_label, "");
+}
+
+#[test]
 fn resume_needs_say_what_is_off_missing_or_another_version() {
     let list = parse(&format!(
         r#"[{{"career":"c1","slot":"67cdf241e227f68c","addons":[
@@ -1240,116 +1400,180 @@ fn a_patch_update_of_the_recorded_version_is_not_a_mismatch() {
     assert!(!by("a.off").on, "an addon that is off is missing");
 }
 
-fn saved_careers() -> Vec<Career> {
-    let own = |id: &str| format!(r#"{{"id":"{id}","version":"1.0.5","why":"{OWN_WHY}"}}"#);
-    parse(&format!(
-        r#"[{{"career":"played","profile":"p","slot":"1","listed_session":"1795144582000","last_played":1795167539,
-              "addons":[{},{},{},{{"id":"x.guess","version":"1.0.5","why":"{ROWS_WHY}"}}]}},
-           {{"career":"listed","profile":"p","slot":"2","listed_session":"1795170570918","last_played":1795167539,
-              "addons":[{}]}},
-           {{"career":"elsewhere","profile":"other","slot":"3","listed_session":"1795144582000","last_played":1795167539,
-              "addons":[{}]}},
-           {{"career":"gone","profile":"p","slot":"4","status":"deleted","listed_session":"1795144582000",
-              "last_played":1795167539,"addons":[{}]}}]"#,
-        own("x.2017"),
-        own("x.minor"),
-        own("x.off"),
-        own("x.2017"),
-        own("x.2017"),
-        own("x.2017"),
-    ))
-}
+const SINCE: i64 = 1795144000000;
+const DURING: i64 = 1795167539;
+const BEFORE: i64 = 1795100000;
 
-#[test]
-fn a_career_saved_at_a_patch_update_records_it_and_lists_clean() {
-    let mut list = saved_careers();
-    let installed = installed_at(&[
-        ("x.2017", "1.0.6"),
-        ("x.minor", "1.1.0"),
-        ("x.off", "1.0.6"),
-        ("x.guess", "1.0.6"),
-    ]);
-    let on: Vec<String> = ["x.2017", "x.minor", "x.guess"].map(str::to_owned).into();
-    let mine = |c: &Career| c.profile.as_deref() == Some("p");
-    assert!(refresh_versions(&mut list, &mine, &on, &installed));
-    let version = |c: usize, id: &str| {
-        list[c]
-            .addons
-            .iter()
-            .find(|a| a.id == id)
-            .and_then(|a| a.version.clone())
-            .unwrap()
-    };
-    assert_eq!(version(0, "x.2017"), "1.0.6");
-    assert_eq!(
-        version(0, "x.minor"),
-        "1.0.5",
-        "another minor version is not recorded"
-    );
-    assert_eq!(
-        version(0, "x.off"),
-        "1.0.5",
-        "an addon that was off is not recorded"
-    );
-    assert_eq!(
-        version(0, "x.guess"),
-        "1.0.5",
-        "an addon that was only on is not a need"
-    );
-    assert_eq!(version(1, "x.2017"), "1.0.5", "a career the session did not save");
-    assert_eq!(version(2, "x.2017"), "1.0.5", "another profile's career");
-    assert_eq!(version(3, "x.2017"), "1.0.5", "a career deleted in game");
-    assert!(!refresh_versions(&mut list, &mine, &on, &installed));
-
-    let needs = resume_needs(&list[..2], &on, &installed, None);
-    let played = |id: &str| needs[0].addons.iter().find(|a| a.id == id).unwrap().clone();
-    assert!(played("x.2017").at_version);
-    assert_eq!(played("x.2017").made_with, "1.0.6");
-    assert!(
-        !played("x.minor").at_version,
-        "another minor version still asks first"
-    );
-
-    let back = installed_at(&[("x.2017", "1.0.5"), ("x.minor", "1.1.0")]);
-    let needs = resume_needs(&list[..2], &on, &back, None);
-    assert!(
-        !needs[0].addons[0].at_version,
-        "the career was saved with 1.0.6, so 1.0.5 is older"
-    );
-    assert!(needs[1].addons[0].at_version);
-}
-
-#[test]
-fn a_session_records_the_patch_update_a_saved_career_was_saved_with() {
-    let root = std::env::temp_dir().join(format!("swofty-careers-patch-{}", std::process::id()));
-    std::fs::remove_dir_all(&root).ok();
-    let addon = root.join("addons").join("x.2017");
-    std::fs::create_dir_all(&addon).unwrap();
-    std::fs::write(
-        addon.join("swofty.json"),
-        r#"{ "schema_version": 1, "id": "x.2017", "name": "X 2017", "version": "1.0.6", "author": "a",
-             "compat": { "game": "f1_25" } }"#,
+/// One career of profile `p` needing `addons` at 1.0.5, its slot dated `last_played` and last stamped as saved
+/// while loaded at `last_saved`, with `more` fields.
+fn career_of(id: &str, addons: &[&str], last_saved: i64, last_played: i64, more: &str) -> String {
+    let addons = addons
+        .iter()
+        .map(|a| format!(r#"{{"id":"{a}","version":"1.0.5","why":"{OWN_WHY}"}}"#))
+        .collect::<Vec<_>>()
+        .join(",");
+    format!(
+        r#"{{"career":"{id}","profile":"p","slot":"{id}","listed_session":"{SINCE}","last_saved":{},
+            "last_played":{last_played},"addons":[{addons}]{more}}}"#,
+        last_saved * 1000
     )
-    .unwrap();
+}
+
+fn built<'a>(addons: &'a BTreeMap<String, String>) -> Built<'a> {
+    Built {
+        since_ms: Some(SINCE),
+        addons,
+    }
+}
+
+fn versions(of: &[(&str, &str)]) -> BTreeMap<String, String> {
+    of.iter().map(|(id, v)| (id.to_string(), v.to_string())).collect()
+}
+
+fn recorded(c: &Career) -> Vec<(&str, &str)> {
+    c.addons
+        .iter()
+        .map(|a| (a.id.as_str(), a.version.as_deref().unwrap()))
+        .collect()
+}
+
+#[test]
+fn a_career_loaded_and_saved_takes_the_versions_it_was_saved_with() {
+    let mut list = parse(&format!(
+        "[{},{}]",
+        career_of("patch", &["x.2017"], DURING, DURING, ""),
+        career_of("minor", &["x.minor", "x.older"], DURING, DURING, ""),
+    ));
+    let on = versions(&[("x.2017", "1.0.6"), ("x.minor", "2.1.0"), ("x.older", "1.0.1")]);
+    assert!(refresh_versions(&mut list, &|_| true, &built(&on)));
+    assert_eq!(recorded(&list[0]), [("x.2017", "1.0.6")]);
+    assert_eq!(recorded(&list[1]), [("x.minor", "2.1.0"), ("x.older", "1.0.1")]);
+    assert!(!refresh_versions(&mut list, &|_| true, &built(&on)));
+
+    let installed = installed_at(&[("x.minor", "2.1.0"), ("x.older", "1.0.1")]);
+    let order: Vec<String> = ["x.minor", "x.older"].map(str::to_owned).into();
+    let needs = resume_needs(&list[1..], &order, &installed, None);
+    assert!(needs[0].addons.iter().all(|a| a.on && a.at_version));
+}
+
+#[test]
+fn an_updated_addon_stays_a_mismatch_until_the_career_is_loaded_and_saved() {
+    let on = versions(&[("x.minor", "1.1.0")]);
+    for (case, last_saved, last_played) in [
+        ("the career wasn't loaded this session", BEFORE, BEFORE),
+        ("the load failed, so nothing was saved", BEFORE, BEFORE),
+        (
+            "the slot was written but not as the loaded career",
+            BEFORE,
+            DURING,
+        ),
+    ] {
+        let mut list = parse(&format!(
+            "[{}]",
+            career_of("c", &["x.minor"], last_saved, last_played, "")
+        ));
+        assert!(!refresh_versions(&mut list, &|_| true, &built(&on)), "{case}");
+        assert_eq!(recorded(&list[0]), [("x.minor", "1.0.5")], "{case}");
+    }
+    let mut list = parse(&format!("[{}]", career_of("c", &["x.minor"], DURING, DURING, "")));
+    let unknown = Built {
+        since_ms: None,
+        addons: &on,
+    };
+    assert!(!refresh_versions(&mut list, &|_| true, &unknown));
+    let none = BTreeMap::new();
+    assert!(!refresh_versions(&mut list, &|_| true, &built(&none)));
+    assert!(!refresh_versions(&mut list, &|_| false, &built(&on)));
+    let installed = installed_at(&[("x.minor", "1.1.0")]);
+    let needs = resume_needs(&list, &["x.minor".to_owned()], &installed, None);
+    assert!(!needs[0].addons[0].at_version);
+}
+
+#[test]
+fn a_mid_session_save_counts_as_saving_the_career() {
+    let mut list = parse(&format!(
+        "[{}]",
+        career_of("c", &["x.minor"], DURING, DURING + 2, "")
+    ));
+    assert!(refresh_versions(
+        &mut list,
+        &|_| true,
+        &built(&versions(&[("x.minor", "1.1.0")]))
+    ));
+    assert_eq!(recorded(&list[0]), [("x.minor", "1.1.0")]);
+}
+
+#[test]
+fn an_addon_that_was_off_stays_needed_and_missing() {
+    let mut list = parse(&format!(
+        "[{}]",
+        career_of("c", &["x.minor", "x.off"], DURING, DURING, "")
+    ));
+    assert!(refresh_versions(
+        &mut list,
+        &|_| true,
+        &built(&versions(&[("x.minor", "1.1.0")]))
+    ));
+    assert_eq!(recorded(&list[0]), [("x.minor", "1.1.0"), ("x.off", "1.0.5")]);
+    let installed = installed_at(&[("x.minor", "1.1.0"), ("x.off", "1.1.0")]);
+    let needs = resume_needs(&list, &["x.minor".to_owned()], &installed, None);
+    assert!(!needs[0].addons.iter().find(|a| a.id == "x.off").unwrap().on);
+}
+
+#[test]
+fn a_guess_a_deleted_career_and_an_online_career_keep_their_versions() {
+    let guess = format!(r#"{{"id":"x.guess","version":"1.0.5","why":"{ROWS_WHY}"}}"#);
+    let mut list = parse(&format!(
+        r#"[{{"career":"guessed","slot":"1","last_saved":{},"last_played":{DURING},"addons":[{guess}]}},
+           {},
+           {{"career":"online:room","last_saved":{},"addons":[{{"id":"x.host","version":"1.0.5","why":"{OWN_WHY}"}}]}}]"#,
+        DURING * 1000,
+        career_of("gone", &["x.2017"], DURING, DURING, r#","status":"deleted""#),
+        DURING * 1000,
+    ));
+    let on = versions(&[("x.guess", "1.1.0"), ("x.2017", "1.1.0"), ("x.host", "1.1.0")]);
+    assert!(!refresh_versions(&mut list, &|_| true, &built(&on)));
+}
+
+#[test]
+fn a_session_records_the_versions_it_was_built_with_not_the_ones_installed_since() {
+    let root = std::env::temp_dir().join(format!("swofty-careers-versions-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let install = |version: &str| {
+        let addon = root.join("addons").join("x.2017");
+        std::fs::create_dir_all(&addon).unwrap();
+        std::fs::write(
+            addon.join("swofty.json"),
+            format!(
+                r#"{{ "schema_version": 1, "id": "x.2017", "name": "X 2017", "version": "{version}", "author": "a",
+                     "compat": {{ "game": "f1_25" }} }}"#
+            ),
+        )
+        .unwrap();
+    };
+    install("1.1.0");
     std::fs::create_dir_all(root.join("profiles")).unwrap();
     std::fs::write(
         root.join("profiles").join("p.json"),
         r#"{"schema_version":1,"name":"p","addons":[{"id":"x.2017","enabled":true}]}"#,
     )
     .unwrap();
+    let on = crate::store::Store::new(&root).versions_on("p");
+    assert_eq!(on.get("x.2017").map(String::as_str), Some("1.1.0"));
+    assert_eq!(on.get("x.off"), None);
+    install("1.2.0");
     let index = data_path(&root);
     std::fs::create_dir_all(index.parent().unwrap()).unwrap();
     std::fs::write(
         &index,
         format!(
-            r#"{{"version":1,"careers":[{{"career":"played","profile":"p","slot":"1","listed_session":"1795144582000",
-                "last_played":1795167539,"addons":[{{"id":"x.2017","version":"1.0.5","why":"{OWN_WHY}"}}]}}]}}"#
+            r#"{{"version":1,"careers":[{}]}}"#,
+            career_of("c", &["x.2017"], DURING, DURING, "")
         ),
     )
     .unwrap();
-    record_session(&root, "p", "", BTreeMap::new).unwrap();
-    let list = read(&index);
-    assert_eq!(list[0].addons[0].version.as_deref(), Some("1.0.6"));
+    record_session(&root, "p", "", &built(&on), BTreeMap::new).unwrap();
+    assert_eq!(recorded(&read(&index)[0]), [("x.2017", "1.1.0")]);
     std::fs::remove_dir_all(&root).ok();
 }
 
@@ -1399,4 +1623,109 @@ fn a_career_is_known_by_its_save_slot_guid_across_ids() {
     assert!(numbered.same_career(&c(r#"{"career":"x.my_team:3","renamed_from":["my_team:3"]}"#)));
     assert_eq!(guid_of("driver_career:0000000000000000"), None);
     assert_eq!(guid_of("dc-00320000"), None);
+}
+
+#[test]
+fn a_calendar_need_is_warned_about_and_gives_way_to_a_proven_one() {
+    let installed = installed_of(&["x.season", "x.cal"]);
+    let mut list = old_careers();
+    for (id, why) in [("x.season", CALENDAR_WHY), ("x.cal", CALENDAR_TRACK_WHY)] {
+        list[1].addons.push(CareerAddon {
+            id: id.to_owned(),
+            version: None,
+            need: None,
+            why: Some(why.to_owned()),
+            look: false,
+            calendar: None,
+        });
+    }
+    assert_eq!(missing(&list[1], &[], &installed).len(), 2);
+    assert!(record::version_calendar_needs(&mut list, &installed));
+    assert!(list[1].addons.iter().all(|a| a.version.is_some()));
+    assert!(!record::version_calendar_needs(&mut list, &installed));
+    assert!(settle_rows(
+        &mut list,
+        &id_owners(),
+        &stock_max(),
+        &installed,
+        None
+    ));
+    let why = |id: &str| {
+        list[1]
+            .addons
+            .iter()
+            .find(|a| a.id == id)
+            .and_then(|a| a.why.clone())
+    };
+    assert_eq!(why("x.season").as_deref(), Some(OWN_WHY));
+    assert_eq!(why("x.cal").as_deref(), Some(CALENDAR_TRACK_WHY));
+    assert!(settle_rows(
+        &mut list,
+        &IdOwners::default(),
+        &stock_max(),
+        &installed,
+        None
+    ));
+    let left = |id: &str| list[1].addons.iter().find(|a| a.id == id).cloned().unwrap();
+    assert_eq!(left("x.season").why.as_deref(), Some(CALENDAR_WHY));
+    assert_eq!(left("x.season").calendar, None);
+}
+
+#[test]
+fn a_career_that_only_lacks_its_race_dates_is_not_said_to_fail() {
+    let installed = installed_of(&["x.cal"]);
+    let mut list = old_careers();
+    list[1].addons = vec![CareerAddon {
+        id: "x.cal".into(),
+        why: Some(CALENDAR_WHY.into()),
+        ..CareerAddon::default()
+    }];
+    let line = dates_line(&list, &[], &installed).unwrap();
+    assert!(line.contains("may lose race dates without"), "{line}");
+    assert!(
+        resume_needs(&list, &[], &installed, None)
+            .iter()
+            .any(|n| n.addons.iter().any(|a| a.dates))
+    );
+    assert!(play_line(&list[1..2], &[], &installed).is_none());
+
+    let lacking = ids(&[1], &[2], &[3]);
+    let needs = resume_needs(&list, &[], &installed, Some(&lacking));
+    assert!(
+        needs
+            .iter()
+            .filter(|n| n.missing_rows.is_some())
+            .all(|n| n.addons.iter().all(|a| !a.dates))
+    );
+    assert!(
+        needs
+            .iter()
+            .any(|n| n.missing_rows.is_some() && !n.addons.is_empty())
+    );
+
+    list[1].addons[0].calendar = Some(CALENDAR_TRACK_WHY.into());
+    assert!(dates_line(&list, &[], &installed).is_none());
+    assert!(play_line(&list[1..2], &[], &installed).is_some());
+}
+
+#[test]
+fn grid_drivers_name_only_the_addons_that_are_off_or_missing() {
+    let list = parse(
+        r#"[{"career":"a","slot":"1","grid":["x.s2013","x.s2014","x.gone"]},
+          {"career":"new","slot":"2","addons":[{"id":"x.prog","why":"career content g"}],"grid":["x.prog"]},
+          {"career":"left","slot":"3","grid":["x.s2014"]},
+          {"career":"deleted","slot":"4","status":"deleted","grid":["x.s2013"]}]"#,
+    );
+    let installed: BTreeMap<String, AddonManifest> = ["x.prog", "x.s2013", "x.s2014"]
+        .into_iter()
+        .map(|id| (id.to_owned(), manifest(id, "1.0.0")))
+        .collect();
+    let all: Vec<String> = installed.keys().cloned().collect();
+    let some = ["x.prog".to_owned(), "x.s2014".to_owned()];
+    assert_eq!(missing_grid(&list[0], &all, &installed), ["x.gone"]);
+    assert_eq!(missing_grid(&list[0], &some, &installed), ["x.s2013", "x.gone"]);
+    assert!(missing_grid(&list[1], &some, &installed).is_empty());
+    assert!(missing_grid(&list[2], &some, &installed).is_empty());
+    assert!(missing_grid(&list[3], &some, &installed).is_empty());
+    assert!(play_line(&list, &some, &installed).is_none());
 }

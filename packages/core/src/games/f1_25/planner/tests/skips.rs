@@ -80,7 +80,7 @@ fn any_addons_change_to_a_track_left_out_for_room_is_skipped_with_a_warning() {
     let features = Features::default();
     let opt_in = BTreeSet::new();
     let mut p = Planner::new(&features, &opt_in).names(named(&[(CAREER, "Classic Career")]));
-    p.leave_out_track("anderst", "Anderstorp");
+    p.leave_out_track("anderst", "Anderstorp", 64);
     p.push(op(
         CAREER,
         &set_round("TrackDataSet[_metadata_=f1_2026].TrackData[_metadata_=anderst]"),
@@ -112,7 +112,7 @@ fn a_change_to_a_missing_track_that_is_not_left_out_still_fails_the_build() {
     let features = Features::default();
     let opt_in = BTreeSet::new();
     let mut p = Planner::new(&features, &opt_in).names(named(&[(CAREER, "Classic Career")]));
-    p.leave_out_track("anderst", "Anderstorp");
+    p.leave_out_track("anderst", "Anderstorp", 64);
     p.push(op(
         CAREER,
         &set_round("TrackDataSet[_metadata_=f1_2026].TrackData[_metadata_=imola]"),
@@ -198,4 +198,19 @@ fn a_row_nothing_removed_or_only_a_later_addon_renamed_keeps_the_plain_error() {
     ));
     let e = p.apply_db(&mut track_sets()).unwrap_err().to_string();
     assert_eq!(e, plain.replace("f2_2030", "f2_2026"));
+}
+
+#[test]
+fn an_imported_mod_in_the_way_is_only_told_to_turn_off() {
+    let features = Features::default();
+    let opt_in = BTreeSet::new();
+    let mut p = Planner::new(&features, &opt_in).names(swap_and_korea());
+    p.keep_counts(BTreeSet::from([SWAP.to_owned()]), Box::new(|_| false));
+    p.push(op(SWAP, &put("TrackDataSet_2._metadata_", "f2_2025")));
+    p.push(op(
+        KOREA,
+        &set_round("TrackDataSet[_metadata_=f2_2026].TrackData[_metadata_=bahrain]"),
+    ));
+    let e = p.apply_db(&mut track_sets()).unwrap_err().to_string();
+    assert!(e.ends_with("Turn SERPS Ineos Mercedes Concept off"), "{e}");
 }

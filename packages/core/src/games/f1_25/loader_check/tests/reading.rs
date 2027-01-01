@@ -108,25 +108,19 @@ fn shortens_the_home_folder_in_paths() {
     let short = if cfg!(windows) { "%USERPROFILE%" } else { "~" };
     assert_eq!(
         tidy_with(
-            r"C:\Users\Matthijs Prinsen\AppData\Local\x.dll",
-            Some(r"C:\Users\Matthijs Prinsen")
+            r"C:\Users\Sample Player\AppData\Local\x.dll",
+            Some(r"C:\Users\Sample Player")
         ),
         format!(r"{short}\AppData\Local\x.dll")
     );
     assert_eq!(
-        tidy_with(
-            r"c:/users/matthijs prinsen/x.dll",
-            Some(r"C:\Users\Matthijs Prinsen\")
-        ),
+        tidy_with(r"c:/users/sample player/x.dll", Some(r"C:\Users\Sample Player\")),
         format!("{short}/x.dll")
     );
-    assert_eq!(tidy_with(SYSTEM, Some(r"C:\Users\Matthijs Prinsen")), SYSTEM);
+    assert_eq!(tidy_with(SYSTEM, Some(r"C:\Users\Sample Player")), SYSTEM);
     assert_eq!(
-        tidy_with(
-            r"C:\Users\Matthijs Prinsen2\x.dll",
-            Some(r"C:\Users\Matthijs Prinsen")
-        ),
-        r"C:\Users\Matthijs Prinsen2\x.dll"
+        tidy_with(r"C:\Users\Sample Player2\x.dll", Some(r"C:\Users\Sample Player")),
+        r"C:\Users\Sample Player2\x.dll"
     );
     assert_eq!(tidy_with("/home/a/x.dll", None), "/home/a/x.dll");
 }
@@ -151,4 +145,26 @@ fn names_the_antivirus_and_whether_it_is_on() {
         "Microsoft Defender Antivirus (off)"
     );
     assert_eq!(antivirus_name("Norton", None), "Norton");
+}
+
+#[cfg(windows)]
+#[test]
+fn the_running_exe_and_the_layers_are_read_for_the_game_process() {
+    let me = std::env::current_exe().expect("the test exe");
+    let name = me
+        .file_name()
+        .expect("a file name")
+        .to_string_lossy()
+        .to_lowercase();
+    let lines = manager_evidence(std::process::id());
+    let exe = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("running exe: "))
+        .expect("a running exe line");
+    assert!(exe.to_lowercase().ends_with(&name), "{exe}");
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("compatibility layers on F1Manager24.exe: "))
+    );
 }

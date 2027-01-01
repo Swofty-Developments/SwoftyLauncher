@@ -30,8 +30,10 @@
 #include "core/hooks/context.hpp"
 #include "core/hooks/core_events.hpp"
 #include "core/hooks/hooks.hpp"
+#include "core/hooks/pit_hold.hpp"
 #include "core/hooks/player_facts.hpp"
 #include "core/hooks/setup_layout_hooks.hpp"
+#include "core/hooks/setup_wire_hooks.hpp"
 #include "core/hooks/race_fuel_rules.hpp"
 #include "core/frontend/view_state.hpp"
 #include "core/hooks/session_points.hpp"
@@ -353,6 +355,7 @@ void d_pit_status(void *lane, uint8_t vehicle, uint32_t status)
     g_pit->original<void>(lane, vehicle, status);
     if (!known || !read_entry(after, stops_after) || after == before)
         return;
+    pit_hold::on_status(vehicle, before, after);
     events::session_pit(vehicle, before, after);
     if (stops_after != stops_before)
         events::session_pit_stop(vehicle, stops_after);
@@ -419,10 +422,10 @@ const car_profile::OwnerContent &owned(const std::string &owner)
         for (const char *registry : {"career.mode", "career.content"})
             for (const std::string &id : store.list(registry, owner + "/")) {
                 auto rec = store.get(registry, id);
-                const swofty::json::Value &group = rec.value["data_group"];
-                if (rec.status == swofty_core::registry::Status::ok && group.is_string() && !group.as_string().empty() &&
-                    rec.value["kind"].as_string() != "online_career")
-                    o.groups.emplace_back(group.as_string());
+                if (rec.status != swofty_core::registry::Status::ok)
+                    continue;
+                if (std::string group = car_profile::owned_group(rec.value); !group.empty())
+                    o.groups.push_back(std::move(group));
             }
     }
     return g_owned[owner] = std::move(o);
@@ -484,10 +487,15 @@ struct Identity {
     uintptr_t car = 0;
     bool known = false;
     car_identity::Refs refs;
+    uint32_t driver = 0; // the entrant's driver ref as it was read, for driver_changed
 };
 
 Identity g_identity[car_live::MAX_CARS];
 uint32_t g_waiting = 0;
+
+constexpr uint32_t NO_ENTRANT = ~uint32_t(0);
+
+uint32_t driver_ref(const ids::Ids &e) { return uint32_t(e.driver_domain) << 16 | e.driver; }
 
 const car_identity::Refs *identity_of(uint32_t index, uintptr_t car)
 {
@@ -520,6 +528,7 @@ const car_identity::Refs *identity_of(uint32_t index, uintptr_t car)
                         "car.profile team, vehicle or driver selector picks it",
                         index);
         id.refs = {};
+        id.driver = NO_ENTRANT;
         id.known = true;
         id.gen = gen;
         return &id.refs;
@@ -551,6 +560,7 @@ const car_identity::Refs *identity_of(uint32_t index, uintptr_t car)
         seen.driver = rows::driver_label(e.driver);
     static const std::vector<std::string> no_chain;
     id.refs = car_identity::refs_of(seen, facts ? facts->chain : no_chain, identity_index(), registry_source());
+    id.driver = driver_ref(e);
     id.known = true;
     id.gen = gen;
     std::string kind = e.team_kind == ids::MY_TEAM      ? " (a My Team car)"
@@ -561,6 +571,23 @@ const car_identity::Refs *identity_of(uint32_t index, uintptr_t car)
     if (g_logged.insert("car:" + std::to_string(epoch) + ":" + std::to_string(index) + ":" + line).second)
         swofty::log("[cars] car %u: %s", index, line.c_str());
     return &id.refs;
+}
+
+// Whether the car's entrant names another driver than the one its refs were read from. The refs are then dropped, so the
+// next identity_of reads them again.
+bool driver_changed(uint32_t index)
+{
+    if (index >= car_live::MAX_CARS || !g_identity[index].known)
+        return false;
+    ids::Ids e;
+    std::string why;
+    ids::Read r = ids::read_car(index, e, &why);
+    if (r != ids::Read::ok && r != ids::Read::no_entrant)
+        return false;
+    if (g_identity[index].driver == (r == ids::Read::ok ? driver_ref(e) : NO_ENTRANT))
+        return false;
+    g_identity[index] = Identity{};
+    return true;
 }
 
 void check_names(const std::vector<car_profile::Entry> &entries)
@@ -614,7 +641,7 @@ car_profile::Memo::Key profile_key(bool ai)
     return k;
 }
 
-void apply_profiles(uint32_t index, bool force = false)
+void apply_profiles(car_profile::FrameProfiles &profiles, uint32_t index, bool force = false)
 {
     static const uint32_t probe = perf::probe("core", "car_live profiles");
     perf::Scope scope(probe);
@@ -627,7 +654,7 @@ void apply_profiles(uint32_t index, bool force = false)
     if (g_profiled.fresh(index, key))
         return;
     g_profiled.note(index, key);
-    auto entries = profile_entries();
+    const auto &entries = profiles.get(key.store, profile_entries);
     check_within(entries);
     bool wants = std::any_of(entries.begin(), entries.end(),
                              [](const car_profile::Entry &e) { return car_identity::needs(e.profile.cars); });
@@ -669,7 +696,7 @@ void apply_profiles(uint32_t index, bool force = false)
     }
 }
 
-void retry_waiting()
+void retry_waiting(car_profile::FrameProfiles &profiles)
 {
     if (!g_waiting)
         return;
@@ -685,7 +712,7 @@ void retry_waiting()
             continue;
         }
         if (identity_of(i, reinterpret_cast<uintptr_t>(handle)))
-            apply_profiles(i, true);
+            apply_profiles(profiles, i, true);
     }
 }
 
@@ -697,8 +724,8 @@ void sync_players()
     auto facts = core().current();
     if (!facts)
         return;
-    // The vehicle of each participant (and so of the player): the registry record of the car when one names its
-    // vehicle row, else game/<row>. Addons read it from the event context and SwoftyLapHost.player_label(1).
+    // The driver and vehicle of each participant (and so of the player): the registry record when one names the game's
+    // row, else game/<row>. Addons read them from the event context; SwoftyLapHost.player_label(1) is the vehicle.
     auto identify = [](uint32_t car, Entrant &out) {
         void *handle = nullptr;
         if (Ops::op_car(car, &handle, nullptr) != SWOFTY_ASSET_OK)
@@ -706,13 +733,11 @@ void sync_players()
         const car_identity::Refs *refs = identity_of(car, reinterpret_cast<uintptr_t>(handle));
         if (!refs)
             return false;
-        out.vehicle.clear();
-        for (const auto &id : refs->vehicle)
-            if (out.vehicle.empty() || out.vehicle.starts_with("game/"))
-                out.vehicle = id;
+        out.vehicle = player_facts::record_of(refs->vehicle);
+        out.driver = player_facts::record_of(refs->driver);
         return true;
     };
-    auto change = player_facts::sync<Ops>(g_players, *facts, session_control_mode, identify);
+    auto change = player_facts::sync<Ops>(g_players, *facts, session_control_mode, identify, driver_changed, GetTickCount64());
     if (!change)
         return;
     const bool seen = facts->epoch == g_epoch;
@@ -788,6 +813,7 @@ void frame(double, void *)
     static const uint32_t unlock_probe = perf::probe("core", "car_live unlock_tick");
     static const uint32_t apply_probe = perf::probe("core", "car_live apply_car");
     static const uint32_t flush_probe = perf::probe("core", "car_live flush");
+    car_profile::FrameProfiles profiles;
     sync_players();
     auto facts = core().current();
     bool changed = facts && facts->epoch != g_epoch;
@@ -799,7 +825,7 @@ void frame(double, void *)
         uint32_t n = 0;
         if (Ops::op_count(&n) == SWOFTY_ASSET_OK)
             for (uint32_t i = 0; i < n; i++)
-                apply_profiles(i);
+                apply_profiles(profiles, i);
         Ops::flush();
     }
     {
@@ -821,7 +847,7 @@ void frame(double, void *)
         if (Ops::op_count(&n) == SWOFTY_ASSET_OK) {
             mem::Trust trust(runtime::HEAP_TRUST_MS);
             for (uint32_t i = 0; i < n; i++) {
-                apply_profiles(i, true);
+                apply_profiles(profiles, i, true);
                 Ops::apply_car(i);
             }
         }
@@ -834,7 +860,7 @@ void frame(double, void *)
         bool rebuilt = p.what == Ops::What::built || p.what == Ops::What::reset;
         if (!hold && p.what != Ops::What::setup && (rebuilt || !(profiled & bit))) {
             profiled |= bit;
-            apply_profiles(p.index, rebuilt);
+            apply_profiles(profiles, p.index, rebuilt);
         }
         if (!hold && !(applied & bit)) {
             applied |= bit;
@@ -861,7 +887,7 @@ void frame(double, void *)
         }
     }
     if (!in_replay)
-        retry_waiting();
+        retry_waiting(profiles);
     mem::Trust trust(runtime::HEAP_TRUST_MS);
     perf::Scope scope(flush_probe);
     Ops::flush();
@@ -1102,6 +1128,7 @@ void arm_car_points()
         g_setup->install(false, "the core");
     }
     setup_layout_hooks::arm();
+    setup_wire_hooks::arm();
 }
 
 }

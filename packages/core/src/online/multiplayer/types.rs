@@ -53,6 +53,14 @@ pub struct Cover {
     pub percent: u8,
 }
 
+/// The step a game names while its cover is lifted and the player has its menus (`LIFTED_STEP` in the core's
+/// room_cover_logic.hpp).
+pub const LIFTED_STEP: &str = "Waiting for you in F1 25";
+
+/// The steps a game names while it tells the player that it has no profile, with its cover gone (`save_step` in the
+/// core's room_cover_logic.hpp).
+pub const SAVE_STEPS: [&str; 2] = ["F1 25 didn't load your save", "F1 25 hasn't loaded your save yet"];
+
 /// What the game last reported about itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GameStatus {
@@ -71,6 +79,15 @@ pub struct GameStatus {
     pub room_failed: Option<String>,
     #[serde(default)]
     pub content: Option<String>,
+}
+
+impl GameStatus {
+    /// The launch cover hides the game's own menus now.
+    pub fn covered(&self) -> bool {
+        self.cover
+            .as_ref()
+            .is_some_and(|c| c.step != LIFTED_STEP && !SAVE_STEPS.contains(&c.step.as_str()))
+    }
 }
 
 /// The content name of the F1 2026 cars in [`RoomContent::host`].
@@ -134,6 +151,13 @@ pub struct RoomSettings {
     /// The addons a new career's set is made from ([`SetCandidate`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub candidates: Option<Vec<SetCandidate>>,
+}
+
+impl RoomSettings {
+    /// [`RoomInfo::takes_any_addon`] of the room these settings open.
+    pub fn takes_any_addon(&self) -> bool {
+        !self.public && self.mode.is_race()
+    }
 }
 
 impl Default for RoomSettings {
@@ -454,6 +478,20 @@ pub struct SetUpdate {
     pub dropped: Vec<String>,
     #[serde(default, deserialize_with = "lenient")]
     pub dropped_with_data: Vec<String>,
+    /// Whether an addon that joins the career now gets ids of its own there that stay the same for both players.
+    /// `None` from a room server that doesn't keep them for addons that join later.
+    #[serde(default)]
+    pub later_ids: Option<bool>,
+    /// The addons that join the career and can't be in one build with another of its addons.
+    #[serde(default, deserialize_with = "lenient")]
+    pub conflicts: Vec<SetConflict>,
+}
+
+/// Two addons of a set, by name, of which one declares that it conflicts with the other.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetConflict {
+    pub addon: String,
+    pub other: String,
 }
 
 /// A saved career's set as the careers list sums it up.
@@ -617,6 +655,24 @@ pub struct RoomSummary {
     pub addons: Option<RoomAddons>,
     #[serde(default)]
     pub created_at: u64,
+    /// Who is in the room, the host first, from a server that lists them; `members` stays the count.
+    #[serde(default)]
+    pub players: Vec<RoomPlayer>,
+}
+
+/// Someone in an open room, as the room list shows them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomPlayer {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub avatar: Option<String>,
+    #[serde(default)]
+    pub host: bool,
+    /// Only the caller's friends carry it.
+    #[serde(default)]
+    pub friend: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -684,6 +740,9 @@ pub struct HostAddon {
     /// The SHA-256 of the Addon Browser download the host's copy came from.
     #[serde(default)]
     pub registry: Option<String>,
+    /// What the host's copy holds, from a host launcher and a session module that name it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
     /// Its place in the host's load order among the addons that change game data.
     #[serde(default)]
     pub order: Option<usize>,
@@ -836,6 +895,13 @@ impl RoomInfo {
     pub fn is_career(&self) -> bool {
         self.mode == RoomMode::Career
     }
+
+    /// Whether the host may bring any addon: a private race room. Its host's list names the cosmetic ones that
+    /// aren't the Addon Browser's too, so everyone needs them. A public room takes only the Addon Browser's, and
+    /// so does a career, whose room is never listed.
+    pub fn takes_any_addon(&self) -> bool {
+        !self.public && !self.is_career()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -891,7 +957,21 @@ pub struct MemberState {
     pub fingerprint: PrintMatch,
     pub relay: RelayStatus,
     pub stage: Option<MemberStage>,
+    /// The member's game has frozen, as their launcher says; never set by a module that doesn't say it.
+    #[serde(default)]
+    pub frozen: bool,
     pub traffic: Option<MemberStats>,
+    /// Another member's session module is newer; a module from before the notice doesn't say.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outdated: bool,
+    /// The gameplay addons whose copy on the other side holds other files at the same version, as "name version":
+    /// each guest's to the host, the host's to a guest. An older module or launcher on either side doesn't say.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_copies: Vec<String>,
+    /// The member's launcher lost the room, which waits for it until then, in Unix seconds. An older module or room
+    /// server doesn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lost_until: Option<u64>,
 }
 
 /// The module asks the launcher to start the game for the session.

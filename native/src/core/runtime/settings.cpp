@@ -13,8 +13,11 @@
 #include "core/runtime/settings_logic.hpp"
 #include "core/registry/older.hpp"
 #include "core/runtime/runtime.hpp"
+#include "core/runtime/write_behind.hpp"
 #include "core/career/hub_tab.hpp"
 #include "core/frontend/ui_vm.hpp"
+#include "core/frontend/keybind_capture.hpp"
+#include "core/frontend/setting_graph.hpp"
 #include "swofty_api.h"
 
 namespace {
@@ -89,19 +92,20 @@ std::string read_file(const std::wstring &path)
 
 DWORD write_requests(const std::string &text)
 {
-    for (size_t i = requests.find_first_of(L"\\/", 3); i != std::wstring::npos; i = requests.find_first_of(L"\\/", i + 1))
-        CreateDirectoryW(requests.substr(0, i).c_str(), nullptr);
-    std::wstring tmp = requests + L".tmp";
-    HANDLE f = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f == INVALID_HANDLE_VALUE)
-        return GetLastError();
-    DWORD n = 0, err = 0;
-    if (!WriteFile(f, text.data(), (DWORD)text.size(), &n, nullptr) || n != text.size())
-        err = GetLastError() ? GetLastError() : ERROR_WRITE_FAULT;
-    CloseHandle(f);
-    if (!err && !MoveFileExW(tmp.c_str(), requests.c_str(), MOVEFILE_REPLACE_EXISTING))
-        err = GetLastError();
-    return err;
+    namespace wq = runtime::write_queue;
+    auto data = std::make_shared<const std::string>(text);
+    auto job = [path = requests, data] {
+        for (size_t i = path.find_first_of(L"\\/", 3); i != std::wstring::npos; i = path.find_first_of(L"\\/", i + 1))
+            CreateDirectoryW(path.substr(0, i).c_str(), nullptr);
+        if (runtime::write_behind::write_whole(path, *data))
+            return wq::Result{};
+        DWORD e = GetLastError();
+        return wq::Result{int(e ? e : ERROR_WRITE_FAULT), "error " + std::to_string(e),
+                          runtime::write_behind::worth_retrying(path, e)};
+    };
+    auto out = runtime::write_behind::queue().submit("settings requests", {{requests, wq::Kind::replace, data, {}}}, job,
+                                                     runtime::write_behind::cannot_wait());
+    return out.state == wq::Outcome::full ? ERROR_NOT_ENOUGH_MEMORY : DWORD(out.result.code);
 }
 
 BOOL CALLBACK close_main(HWND h, LPARAM count)
@@ -252,7 +256,14 @@ void settings_attach(SwoftyApi *a, const std::wstring &dir)
         for (auto &c : jm["enable_commands"].a)
             m.enable_commands.push_back(c.str());
         for (auto &jo : jm["options"].a) {
+            if (jo["type"].str() == "action")
+                continue; // A UI event has no setting, watcher or requests.json entry.
             Option o{jo["id"].str(), 0, {}, (size_t)jo["current"].num(-1), false, {}, {}};
+            if (jo["type"].str() == "keybind") {
+                o.type = SWOFTY_SETTING_CHOICE;
+                if (jm["enabled"].type != json::Value::Bool || jm["enabled"].b)
+                    frontend::keybind::wanted.store(true);
+            }
             for (uint32_t t = 1; t < 4; t++)
                 if (jo["type"].str() == type_names[t])
                     o.type = t;
@@ -264,7 +275,12 @@ void settings_attach(SwoftyApi *a, const std::wstring &dir)
                 m.options.push_back(std::move(o)), count++;
         }
         bool on = jm["enabled"].type == json::Value::Bool ? jm["enabled"].b : true;
+        if (on && !m.dlls.empty())
+            for (const auto &jo : jm["options"].a)
+                if (jo["graph"].type == json::Value::Obj)
+                    frontend::graphs::wanted.store(true);
         m.active = on;
+        m.name = jm["name"].str(m.id.c_str());
         for (auto &r : jm["mfd"]["rows"].a)
             for (size_t j = 0; on && j < m.options.size(); j++)
                 if (m.options[j].id == r.str() && mfd_rows.size() < 8)
@@ -303,6 +319,19 @@ bool settings_mfd_step(size_t row, int dir)
     std::string command = n ? o.states[(at + n + (dir < 0 ? n - 1 : 1)) % n].command : std::string();
     ReleaseSRWLockExclusive(&lock);
     return !command.empty() && settings_command(djb2(command));
+}
+
+std::vector<SettingsAddonName> settings_addon_names()
+{
+    std::vector<SettingsAddonName> out;
+    if (!loaded)
+        return out;
+    AcquireSRWLockShared(&lock);
+    for (const auto &a : addons)
+        if (a.active)
+            out.push_back({a.id, a.name});
+    ReleaseSRWLockShared(&lock);
+    return out;
 }
 
 std::string settings_addon(const void *from, std::string &dll)
@@ -345,9 +374,34 @@ const SwoftyAddons addons_table = {
     addons_api_on,
 };
 
+int graph_request(SwoftySettingGraphRequest *out)
+{
+    auto &preview = frontend::graphs::preview();
+    if (!loaded || !preview.showing())
+        return 0;
+    const Owner *w = caller(__builtin_return_address(0));
+    return w->addon >= 0 && preview.request(addons[w->addon].id, out, GetTickCount64());
+}
+
+int graph_publish(uint64_t ticket, uint32_t span, const float *samples, uint32_t count)
+{
+    auto &preview = frontend::graphs::preview();
+    if (!loaded || !preview.showing())
+        return 0;
+    const Owner *w = caller(__builtin_return_address(0));
+    return w->addon >= 0 && preview.publish(addons[w->addon].id, ticket, span, samples, count, GetTickCount64());
+}
+
+const SwoftySettingGraphs graphs_table{sizeof(SwoftySettingGraphs), SWOFTY_SETTING_GRAPHS_VERSION, graph_request, graph_publish};
+
 }
 
 extern "C" __declspec(dllexport) const SwoftyAddons *SwoftyCoreAddons(void) { return &addons_table; }
+
+extern "C" __declspec(dllexport) const SwoftySettingGraphs *SwoftyCoreSettingGraphs(uint32_t version)
+{
+    return version == SWOFTY_SETTING_GRAPHS_VERSION ? &graphs_table : nullptr;
+}
 
 int settings_get(const char *id, uint32_t type, SwoftySettingValue *out)
 {
@@ -422,6 +476,8 @@ bool settings_state(const std::string &addon, const std::string &option, size_t 
     ReleaseSRWLockShared(&lock);
     return found;
 }
+
+uint64_t settings_epoch() { return epoch.load(std::memory_order_acquire); }
 
 bool settings_command(uint32_t hash)
 {

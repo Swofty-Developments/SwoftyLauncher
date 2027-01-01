@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::ui::scale::px;
+use crate::ui::scale::{font_px, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dialog::DialogFooter;
@@ -44,9 +44,10 @@ pub fn icon() -> IconName {
     }
 }
 
-const WHAT_IS_SENT: &str = "Your launcher and game logs. They can include folder paths with your computer's \
-                            user name, your hardware, and your installed mods and profiles. Passwords and \
-                            tokens in the launcher's settings are left out.";
+const WHAT_IS_SENT: &str = "Your launcher and game logs. They can include folder paths, your hardware, and your \
+                            installed mods and profiles. Your user folder's name is left out of folder paths in \
+                            the text files; a crash dump can still hold it. Passwords and tokens in the launcher's settings are \
+                            left out.";
 
 /// The dialog sent the logs: the parts and the reference the log server gave.
 pub(crate) struct LogsSent(pub(crate) send_logs::Sent);
@@ -81,7 +82,14 @@ pub struct SendLogs {
 }
 
 impl SendLogs {
-    fn new(store: Store, game: GameInfo, allowed: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        store: Store,
+        game: GameInfo,
+        allowed: bool,
+        description: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let remembered = store.config().discord_username.unwrap_or_default();
         let name = cx.new(|cx| {
             InputState::new(window, cx)
@@ -92,6 +100,7 @@ impl SendLogs {
             TextareaState::new(window, cx)
                 .placeholder(tr("What happened? What were you doing when it went wrong?"))
                 .rows(4)
+                .default_value(description.to_owned())
         });
         cx.subscribe(&name, |_, _, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {
@@ -157,6 +166,7 @@ impl SendLogs {
             room: room_state(self.allowed, swofty_core::online::multiplayer::client::snapshot),
             automatic: None,
             overcooked_2: None,
+            f1_manager_24: None,
         };
         let sending = send_logs::available();
         self._work = Some(cx.spawn_in(window, async move |this, cx| {
@@ -164,6 +174,7 @@ impl SendLogs {
                 .background_executor()
                 .spawn(async move {
                     report.overcooked_2 = send_logs::overcooked_2_copy(&store);
+                    report.f1_manager_24 = send_logs::f1_manager_24_copy(&store);
                     let bundle = Bundle::collect(&store, &report);
                     let progress = |s: Stage| {
                         if let Ok(mut slot) = stage.lock() {
@@ -237,7 +248,7 @@ impl SendLogs {
     }
 
     fn status(&self, p: Palette) -> Option<Div> {
-        let row = || h_flex().gap(px(8.)).items_start().text_size(px(13.));
+        let row = || h_flex().gap(px(8.)).items_start().text_size(font_px(13.));
         let text = |t: String| div().flex_1().min_w_0().child(t);
         let with_zip = |line: Div, zip: Option<&PathBuf>, also: bool| {
             v_flex()
@@ -336,7 +347,7 @@ fn manual(zip: &Path, also: bool, p: Palette) -> Div {
         .flex_wrap()
         .gap_x(px(4.))
         .pl(px(23.))
-        .text_size(px(13.))
+        .text_size(font_px(13.))
         .child(div().text_color(p.text_muted).child(if also {
             tr("You can also send your logs manually for debugging.")
         } else {
@@ -359,9 +370,14 @@ fn manual(zip: &Path, also: bool, p: Palette) -> Div {
 fn field(title: &'static str, hint: Option<SharedString>, p: Palette) -> Div {
     h_flex()
         .justify_between()
-        .text_size(px(13.))
+        .text_size(font_px(13.))
         .child(div().font_weight(FontWeight::MEDIUM).child(title))
-        .children(hint.map(|h| div().text_size(px(12.)).text_color(p.text_placeholder).child(h)))
+        .children(hint.map(|h| {
+            div()
+                .text_size(font_px(12.))
+                .text_color(p.text_placeholder)
+                .child(h)
+        }))
 }
 
 fn no_session() -> Callout {
@@ -381,7 +397,7 @@ impl Render for SendLogs {
         let hint = |check: Result<String, String>| {
             check.err().filter(|_| !locked).map(|e| {
                 div()
-                    .text_size(px(12.))
+                    .text_size(font_px(12.))
                     .text_color(if self.tried { p.error } else { p.text_muted })
                     .child(e)
             })
@@ -428,13 +444,13 @@ impl Render for SendLogs {
                             .gap(px(2.))
                             .child(
                                 div()
-                                    .text_size(px(13.))
+                                    .text_size(font_px(13.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(tr("What gets sent")),
                             )
                             .child(
                                 div()
-                                    .text_size(px(13.))
+                                    .text_size(font_px(13.))
                                     .text_color(p.text_muted)
                                     .child(WHAT_IS_SENT),
                             ),
@@ -470,10 +486,19 @@ impl Shell {
 
     /// Opens Send Logs and gives back its form, which says when it sent the logs.
     pub(crate) fn open_send_logs(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<SendLogs> {
+        self.open_logs_with_description("", window, cx)
+    }
+
+    pub(crate) fn open_logs_with_description(
+        &mut self,
+        description: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<SendLogs> {
         let game = game_info(self.game.install.as_ref());
         let store = self.store.clone();
         let allowed = self.account.allowed();
-        let form = cx.new(|cx| SendLogs::new(store, game, allowed, window, cx));
+        let form = cx.new(|cx| SendLogs::new(store, game, allowed, description, window, cx));
         let opened = form.clone();
         let focus = std::cell::Cell::new(true);
         window.open_alert_dialog(cx, move |alert, window, cx| {

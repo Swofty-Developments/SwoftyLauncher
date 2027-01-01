@@ -28,6 +28,8 @@ impl<'a> Planner<'a> {
             stock_removals: BTreeMap::new(),
             track_removals: BTreeMap::new(),
             lists: None,
+            lists_guarded: BTreeSet::new(),
+            left_lists: BTreeMap::new(),
             kept_lists: BTreeMap::new(),
             copies: Vec::new(),
             lenient: BTreeMap::new(),
@@ -39,7 +41,20 @@ impl<'a> Planner<'a> {
             overlays: None,
             mipmaps: None,
             row_ids: None,
+            counts: None,
+            kept_counts: BTreeMap::new(),
+            kept_rows: BTreeMap::new(),
+            added_keys: Default::default(),
+            imported: BTreeSet::new(),
+            keep_list_rows: true,
+            kept_pools: BTreeSet::new(),
         }
+    }
+
+    /// Whether a row count an addon sets on a driver pool leaves the rows other addons added; on unless set.
+    pub fn keep_list_rows(mut self, on: bool) -> Self {
+        self.keep_list_rows = on;
+        self
     }
 
     pub fn overlays(mut self, names: &'a OverlayNames<'a>) -> Self {
@@ -86,18 +101,21 @@ impl<'a> Planner<'a> {
     }
 
     /// Skips, with a warning, any addon's change whose row of track `code` is still missing after every addon's
-    /// changes: the build leaves that track, named `track`, out because the game's track lists are full.
-    pub fn leave_out_track(&mut self, code: &str, track: &str) {
-        self.left_out_tracks.insert(code.to_owned(), track.to_owned());
+    /// changes: the build leaves that track, named `track`, out because the game has
+    /// room for `room` tracks.
+    pub fn leave_out_track(&mut self, code: &str, track: &str, room: usize) {
+        self.left_out_tracks
+            .insert(code.to_owned(), (track.to_owned(), room));
     }
 
-    // The name of the left-out track whose row `e`'s selector matches no row of; `None` for any other failure.
-    pub(super) fn left_out_track(&self, e: &swofty_addon::Error) -> Option<&str> {
+    // The name of the left-out track whose row `e`'s selector matches no row of, and how many tracks the game has room
+    // for; `None` for any other failure.
+    pub(super) fn left_out_track(&self, e: &swofty_addon::Error) -> Option<(String, usize)> {
         if !no_row(e) {
             return None;
         }
         let failing = no_row_selectors(e).pop()?;
-        self.left_out_tracks.get(failing.want.trim()).map(String::as_str)
+        self.left_out_tracks.get(failing.want.trim()).cloned()
     }
 
     /// Records that the core adds rows to `tables` at the game's start, from

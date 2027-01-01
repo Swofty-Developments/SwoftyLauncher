@@ -30,6 +30,12 @@ src/core/career/career_saves.cpp: std::string session_id = std::to_string(
 src/core/render/badges/badge_images.cpp: std::map<std::string, Image> images;
 src/core/render/badges/badge_images.cpp: ArchiveAccess archive_access;
 
+# The queue locks, observer hooks and observer lock default-construct independently of other units.
+src/core/render/d3d12/device_hooks.cpp: std::array<std::recursive_mutex, 32> depth_submit_locks;
+src/core/render/d3d12/depth_writer_probe.cpp: Hooks hooks;
+src/core/render/d3d12/depth_writer_probe.cpp: std::shared_mutex pipeline_metadata;
+src/core/render/d3d12/removal_trace.cpp: TraceHooks hooks;
+
 # Reads the process environment.
 src/core/testing/direct_start.cpp: const bool diag_on = env_flag("SWOFTY_DIRECT_DIAG");
 # Write constinit function pointers in testing/direct_start.cpp, which hold their value before any dynamic
@@ -79,9 +85,15 @@ src/core/frontend/home_tiles.cpp: swofty_core::guards::SiteGuard world_guard{run
 src/core/frontend/showroom_tiles.cpp: ShowroomTiles guard;
 src/core/frontend/team_groups.cpp: TeamGroups guard;
 src/core/guards/ai/ai_corner_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::ai_corner_guard,
+src/core/guards/ai/ai_corner_marker_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::ai_corner_marker_guard,
 src/core/guards/ai/ai_line_set_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::ai_line_set,
 src/core/guards/ai/ai_marker_cap_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::ai_marker_cap,
+src/core/guards/ai/ai_merge_line_guard.cpp: MergeLineGuard guard{guards::CoreSetId::ai_merge_line_guard,
 src/core/guards/ai/ai_vehicle_slots_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::ai_vehicle_slots,
+src/core/guards/career/coop_list_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::coop_list,
+src/core/guards/career/scene_head_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::scene_head,
+src/core/guards/career/cutscene_driver_guard.cpp: DriverGuard guard{guards::CoreSetId::cutscene_driver,
+src/core/guards/career/cutscene_car_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::cutscene_car,
 src/core/guards/career/myteam_vehicle_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::myteam_vehicle_guard,
 src/core/guards/career/myteam_vehicle_heal.cpp: HealGuard guard;
 src/core/guards/career/myteam_vehicle_keep.cpp: KeepGuard guard;
@@ -99,13 +111,19 @@ src/core/guards/cars/tyre_slots.cpp: guards::SiteGuard guard{
 src/core/guards/engine/anim_clip_time_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::anim_clip_time,
 src/core/guards/engine/anim_packet_time_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::anim_packet_time,
 src/core/guards/engine/audio_queue.cpp: guards::SiteGuard guard{
+src/core/guards/engine/ffb_reset_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::ffb_reset,
 src/core/guards/engine/heap_sizes.cpp: HeapSizes guard;
 src/core/guards/engine/param_studio_slots_guard.cpp: SlotGuard guard{guards::CoreSetId::param_studio_slots,
+src/core/guards/engine/particle_life_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::particle_life,
 src/core/guards/engine/phys_nonfinite_guard.cpp: PhysNonfiniteLog guard;
+src/core/guards/engine/save_pool_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::save_pool,
+src/core/frontend/share_setup.cpp: guards::SiteGuard guard{guards::CoreSetId::share_setup,
+src/core/guards/engine/slow_load_guard.cpp: SlowLoadGuard guard{
 src/core/guards/engine/watchdog_grace.cpp: guards::SiteGuard guard{
 src/core/guards/frontend/fe_tile_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::fe_tile_guard,
 src/core/guards/frontend/gp_continue_guard.cpp: ContinueGuard guard;
 src/core/guards/frontend/leaderboard_guard.cpp: LeaderboardGuard guard;
+src/core/guards/frontend/lobby_tab_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::lobby_tab,
 src/core/guards/frontend/theatre_list.cpp: TheatreListGuard guard;
 src/core/guards/frontend/tile_list_select_guard.cpp: TileListSelectGuard guard;
 src/core/guards/garage/garage_crew.cpp: CrewGuard guard;
@@ -113,18 +131,27 @@ src/core/guards/garage/garage_setup.cpp: guards::SiteGuard guard{guards::CoreSet
 src/core/guards/garage/garage_slots.cpp: guards::SiteGuard guard{guards::CoreSetId::garage_slots,
 src/core/guards/garage/pit_box.cpp: PitBoxGuard guard;
 src/core/guards/garage/pit_slots.cpp: guards::SiteGuard guard{
+src/core/guards/session/empty_stints_guard.cpp: guards::SiteGuard guard{
+src/core/guards/session/entrant_vehicle_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::entrant_vehicle,
 src/core/guards/session/estimate_laptime_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::estimate_laptime,
 src/core/guards/session/humans_first_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::humans_first,
 src/core/guards/session/marshal_lights_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::marshal_lights,
 src/core/guards/session/quali_tyres_guard.cpp: QualiTyresGuard guard;
+src/core/guards/session/race_end_probe.cpp: guards::SiteGuard guard{guards::CoreSetId::race_end_probe,
+src/core/guards/session/pit_stint_guard.cpp: guards::SiteGuard guard{
 src/core/guards/session/red_flag_recompute_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::red_flag_recompute,
+src/core/guards/session/saved_race_guard.cpp: SavedRaceLog guard;
 src/core/guards/session/session_enter.cpp: guards::SiteGuard guard{guards::CoreSetId::session_enter,
 src/core/guards/session/team_slots.cpp: guards::SiteGuard guard{guards::CoreSetId::team_slots,
 src/core/guards/session/thrustmaster_lcd.cpp: guards::SiteGuard guard{guards::CoreSetId::thrustmaster_lcd,
 src/core/guards/tracks/collision_pool_guard.cpp: CollisionPool guard;
+src/core/guards/overlay/pad_focus_guard.cpp: guards::SiteGuard guard{
+src/core/guards/session/camera_target_key_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::camera_target_key,
+src/core/guards/tracks/season_track_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::season_track,
 src/core/guards/tracks/track_acclim.cpp: guards::SiteGuard guard{guards::CoreSetId::track_acclim,
 src/core/guards/tracks/track_list_guard.cpp: TrackListGuard guard;
 src/core/guards/tracks/track_select.cpp: TrackSelectGuard guard;
+src/core/guards/tracks/track_space_gap_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::track_space_gap,
 src/core/guards/tracks/trackinfo_count_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::trackinfo_count,
 src/core/guards/tracks/trackinfo_tiles_guard.cpp: TrackInfoTiles guard;
 src/core/hooks/car_live.cpp: static loader::FunctionSet car_levers_core_set{loader::CoreSetId::car_levers, car_levers_mixins, car_levers_commit};
@@ -175,3 +202,4 @@ src/core/render/d3d12/srv_clamp.cpp: SrvReports reports;
 src/core/render/grade.cpp: Grader grader;
 src/core/render/postfx.cpp: Pipeline pipeline;
 src/core/telemetry/udp_ids.cpp: ids::Map map;
+src/core/hooks/pit_hold.cpp: HoldGuard guard{guards::CoreSetId::pit_hold,

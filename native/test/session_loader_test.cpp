@@ -1,9 +1,10 @@
 // Host-native unit test for the load-stall report's session loader section (native/src/core/diagnostics/session_loader_logic.hpp):
 // the id lookup against a robin-hood node map and an MSVC-style row tree built here the way the game builds them
 // (found, missing, no row, unreadable, a looping tree and a probe that never ends), the loader fields and id list the
-// capture reads, the first id the update stops at, the id list verdicts and cap, the raw rows and the text of every
-// branch. Built and run by native/test/run_tests.sh session_loader.
+// capture reads, the first id the update stops at, the id list verdicts and cap, the raw rows, the text of every
+// branch, and what a session load waits for (session_load_logic.hpp). Built and run by native/test/run_tests.sh session_loader.
 
+#include "core/diagnostics/session_load_logic.hpp"
 #include "core/diagnostics/session_loader_logic.hpp"
 
 #include <cstdio>
@@ -456,6 +457,50 @@ static void capture_done_and_states()
     CHECK(!std::strcmp(sl::assets_text(1), "the update returns at once"));
 }
 
+static void frontend_gate()
+{
+    Loader l({{0x1, 2}}, 1, 0);
+    uint64_t owner = l.m.alloc(0x100), holder = l.m.alloc(0x300), object = l.m.alloc(0x100), vtable = l.m.alloc(0x200);
+    const uint64_t method = 0x143709d90ull;
+    l.m.put<uint64_t>(l.at + sl::kGateOwner, owner);
+    l.m.put<uint64_t>(owner + sl::kGateHolder, holder);
+    l.m.put<uint64_t>(holder + sl::kGateObject, object);
+    l.m.put<uint64_t>(object, vtable);
+    l.m.put<uint64_t>(vtable + sl::kGateSlot, method);
+    l.m.put<uint64_t>(object + 0xf8, 0xfeedull);
+    sl::Snapshot &s = fresh(l.at);
+    sl::capture(l.m.reader(), s);
+    sl::text(s, g_out, sizeof g_out, namer);
+    CHECK(s.frontend.got == 5 && s.frontend.link[2] == object && s.frontend.link[4] == method);
+    CHECK(has(g_out, "  +0x10   asset load 0: not started; Sess_Loader_Update does not get that far while +0x11b is 0\n"));
+    CHECK(has(g_out, "  +0x11b  front-end gate 0\n"));
+    CHECK(has(g_out, "    its method at vtable +0x100 0x143709d90 (F1_25.exe+0x3709d90)\n"));
+    CHECK(has(g_out, "    object bytes +0x000..+0x100:\n"));
+    CHECK(has(g_out, "    +0f0  0000000000000000 000000000000feed\n"));
+    CHECK(!has(g_out, "is 0 or not readable"));
+
+    const uint64_t at[5] = {l.at + sl::kGateOwner, owner + sl::kGateHolder, holder + sl::kGateObject, object,
+                            vtable + sl::kGateSlot};
+    const char *stops[5] = {"    [loader+0xa8] is 0 or not readable\n", "    [+0x88] is 0 or not readable\n",
+                            "    [+0x260], the object is 0 or not readable\n", "    its vtable is 0 or not readable\n",
+                            "    its method at vtable +0x100 is 0 or not readable\n"};
+    for (int i = 4; i >= 0; i--) {
+        l.m.put<uint64_t>(at[i], 0);
+        sl::capture(l.m.reader(), s);
+        sl::text(s, g_out, sizeof g_out, namer);
+        CHECK(s.frontend.got == i);
+        CHECK(has(g_out, stops[i]));
+        CHECK(has(g_out, "object bytes") == (i >= 3));
+    }
+
+    l.m.put<uint8_t>(l.at + sl::kFrontendGate, 1);
+    sl::capture(l.m.reader(), s);
+    sl::text(s, g_out, sizeof g_out, namer);
+    CHECK(has(g_out, "  +0x10   asset load 0: the update starts the asset load and sets 1\n"));
+    CHECK(has(g_out, "  +0x11b  front-end gate 1\n"));
+    CHECK(!has(g_out, "[loader+0xa8]"));
+}
+
 static void blind_stop()
 {
     Loader l({{0x1, 2}, {0x2, 0}, {0x3, 1}});
@@ -620,7 +665,7 @@ struct SpawnWorld {
             uint64_t node = m.alloc(0x10);
             m.put<uint32_t>(node + sl::kNodeId, vehicles[i].first);
             if (vehicles[i].second >= 0) {
-                uint64_t req = m.alloc(0x20);
+                uint64_t req = m.alloc(0x6900);
                 m.put<uint8_t>(req, uint8_t(vehicles[i].second));
                 m.put<uint64_t>(node + sl::kNodeRequest, req);
             }
@@ -643,6 +688,83 @@ struct SpawnWorld {
     static uint64_t vt_slot(uint64_t vtable) { return vtable + sl::kModuleUnloadReady; }
     uint64_t spawn_vtable = 0;
 };
+
+static void decal_waits()
+{
+    SpawnWorld w({{3, 5}, {14, 4}, {18, 4}}, {}, true);
+    sl::Snapshot &s = fresh(w.at);
+    s.unload_proven = true;
+    s.spawn_vtable = w.spawn_vtable;
+    sl::capture(w.m.reader(), s);
+    CHECK(s.spawning.waits == 0 && s.spawning.waits_total == 0);
+
+    s.decals_proven = true;
+    sl::capture(w.m.reader(), s);
+    CHECK(s.spawning.waits == 2 && s.spawning.waits_total == 2);
+    CHECK(s.spawning.wait[0].vehicle == 14 && s.spawning.wait[0].request_read && !s.spawning.wait[0].service);
+
+    uint64_t service = w.m.alloc(0x200), list = w.m.alloc(40 * sl::kDecalStride), decal = w.m.alloc(0x40),
+             empty = w.m.alloc(0x40);
+    w.m.put<uint8_t>(s.spawning.wait[0].request + sl::kRequestWait, 1);
+    w.m.put<uint64_t>(s.spawning.wait[0].request + sl::kRequestService, service);
+    w.m.put<uint64_t>(s.spawning.wait[1].request + sl::kRequestService, 0x10);
+    w.m.put<uint8_t>(service + sl::kServiceState, 2);
+    w.m.put<uint8_t>(service + sl::kServicePending, 1);
+    w.m.put<uint16_t>(service + sl::kServiceLivery, 812);
+    w.m.put<uint64_t>(service + sl::kServiceDecalsBegin, list);
+    w.m.put<uint64_t>(service + sl::kServiceDecalsEnd, list + 40 * sl::kDecalStride);
+    w.m.put<uint64_t>(list, decal);
+    w.m.put<uint64_t>(list + sl::kDecalStride, empty);
+    w.m.put<uint16_t>(decal + sl::kDecalSet, 57);
+    w.m.put<uint64_t>(decal + 0x20, 77);
+    w.m.put<uint32_t>(decal + sl::kDecalArea, 3);
+    w.m.put<uint16_t>(empty + sl::kDecalSet, sl::kNoDecalSet);
+    sl::capture(w.m.reader(), s);
+    const sl::DecalWait &d = s.spawning.wait[0];
+    CHECK(d.wait == 1 && d.service_read && d.state == 2 && d.pending == 1 && d.livery == 812);
+    CHECK(d.list_read && d.total == 40 && d.read == 32);
+    CHECK(d.decal[0].read && d.decal[0].word[4] == 77 && d.decal[1].read && !d.decal[2].read);
+    sl::text(s, g_out, sizeof g_out, namer);
+    CHECK(has(g_out, "    vehicle 14 Generating, request 0x"));
+    CHECK(has(g_out, ", +0x6868 1, decal service 0x"));
+    CHECK(has(g_out, "      service state 2 ePreloadingDecals, regeneration pending 1, livery id 812\n"));
+    CHECK(has(g_out, "      40 decal(s) in 0x"));
+    CHECK(has(g_out, " set id 57, area id 3: "));
+    CHECK(has(g_out, " 000000000000004d 0000000000000003\n"));
+    CHECK(has(g_out, " set id none, area id 0: "));
+    CHECK(has(g_out, "      decal #2 object 0x0: not readable\n"));
+    CHECK(has(g_out, "      8 more decal(s) not shown\n"));
+    CHECK(has(g_out, "      the service is not readable\n"));
+    CHECK(has(g_out, "      its decal list is not readable\n"));
+}
+
+static void decal_waits_full_report()
+{
+    std::vector<std::pair<uint8_t, int>> cars;
+    for (uint8_t i = 0; i < sl::kMaxDecalWaits; i++)
+        cars.push_back({i, 4});
+    SpawnWorld w(cars, {}, true);
+    sl::Snapshot &s = fresh(w.at);
+    s.unload_proven = true;
+    s.spawn_vtable = w.spawn_vtable;
+    s.decals_proven = true;
+    sl::capture(w.m.reader(), s);
+    CHECK(s.spawning.waits == sl::kMaxDecalWaits);
+
+    uint64_t service = w.m.alloc(0x200), list = w.m.alloc(sl::kMaxDecals * sl::kDecalStride), decal = w.m.alloc(0x40);
+    w.m.put<uint64_t>(service + sl::kServiceDecalsBegin, list);
+    w.m.put<uint64_t>(service + sl::kServiceDecalsEnd, list + sl::kMaxDecals * sl::kDecalStride);
+    for (size_t i = 0; i < sl::kMaxDecals; i++)
+        w.m.put<uint64_t>(list + i * sl::kDecalStride, decal);
+    for (size_t i = 0; i < s.spawning.waits; i++)
+        w.m.put<uint64_t>(s.spawning.wait[i].request + sl::kRequestService, service);
+    sl::capture(w.m.reader(), s);
+    size_t n = sl::text(s, g_out, sizeof g_out, namer);
+    CHECK(n < (size_t(128) << 10));
+    CHECK(s.spawning.wait[sl::kMaxDecalWaits - 1].read == sl::kMaxDecals);
+    CHECK(has(g_out, "    vehicle 7 Generating, request 0x"));
+    CHECK(has(g_out, "      decal #31 object 0x"));
+}
 
 static void unload_gates_spawning()
 {
@@ -963,6 +1085,140 @@ static void spawn_vtables()
     CHECK(sl::spawn_vtable_rva(bp::Build::unknown) == 0);
 }
 
+struct Load {
+    Mem m;
+    IdMap map{m, 63, 32, 0};
+    uint64_t at = m.alloc(0x400), state = m.alloc(0x1000), holder = m.alloc(0x200);
+
+    Load()
+    {
+        m.put<uint32_t>(at + sl::kState, 1);
+        for (uint64_t f : {sl::kLoad0c, sl::kAssets, sl::kLoad14, sl::kLoad18, sl::kSubtasks, sl::kLoadCutscene, sl::kLoad24})
+            m.put<uint32_t>(at + f, 2);
+        m.put<uint8_t>(at + sl::kLoad10c, 1);
+        m.put<uint8_t>(at + sl::kLoadThumbsDone, 1);
+        m.put<uint8_t>(at + sl::kLoadSpawnMade, 1);
+        m.put<uint64_t>(at + sl::kIdSystem, map.sys);
+        m.put<uint64_t>(state + sl::kStateLoaderHolder, holder);
+        m.put<uint64_t>(holder + sl::kStateLoader, at);
+    }
+
+    void ids(uint64_t from, uint64_t to, const std::vector<uint32_t> &list)
+    {
+        uint64_t p = m.alloc(list.size() * 4 + 4);
+        for (size_t i = 0; i < list.size(); i++)
+            m.put<uint32_t>(p + i * 4, list[i]);
+        m.put<uint64_t>(at + from, p);
+        m.put<uint64_t>(at + to, p + list.size() * 4);
+    }
+
+    uint64_t now = 100000, tick_age = 0;
+    bool probed = true;
+
+    std::string summary(bool proven = true, uint64_t object = 0)
+    {
+        static sl::LoadWait w;
+        sl::read_load_wait(m.reader(), at, w);
+        char out[768];
+        sl::Seen tick{probed, at, now - tick_age, 1};
+        sl::load_summary(sl::read_load_state(m.reader(), object), w, tick, now, proven, out, sizeof out);
+        return out;
+    }
+};
+
+static void load_waits()
+{
+    {
+        Load l;
+        l.map.insert(0x111, 1);
+        l.map.row(1, 2);
+        l.map.insert(0x222, 2);
+        l.map.row(2, 1);
+        l.ids(sl::kLoadGridBegin, sl::kLoadGridEnd, {0x111, 0x222, 0x333});
+        l.m.put<uint8_t>(l.at + sl::kLoadThumbsDone, 0);
+        CHECK(l.summary() == "session load: waiting for 2 of 3 grid thumbnails (+0x168) not ready (first 0x00000222) "
+                             "[Sess_Loader_Update last ran 0.0 s ago]\n");
+        l.tick_age = 61000;
+        CHECK(l.summary() == "session load: what it waits for is unknown (the loader is not ticking); its fields show: 2 of 3 "
+                             "grid thumbnails (+0x168) not ready (first 0x00000222) [Sess_Loader_Update last ran 61.0 s ago]\n");
+        l.probed = false;
+        CHECK(has(l.summary().c_str(), "waiting for 2 of 3 grid thumbnails"));
+        CHECK(has(l.summary().c_str(), "[Sess_Loader_Update is not probed]"));
+
+        static sl::LoadWait w;
+        sl::read_load_wait(l.m.reader(), l.at, w);
+        CHECK(w.grid.read && w.grid.total == 3 && w.grid.ready == 1 && w.grid.unknown == 0);
+        CHECK(w.grid.id[0].ready() && w.grid.id[1].state == 1 && w.grid.id[2].where == sl::Missing);
+        char out[4096];
+        sl::load_text(sl::read_load_state(l.m.reader(), l.state), w, true, out, sizeof out, nullptr);
+        CHECK(has(out, "ready flag +0xdf4 0"));
+        CHECK(has(out, "3 id(s), 1 report 2, 0 not readable"));
+        CHECK(has(out, "00000222=1"));
+        CHECK(has(out, "00000333=none"));
+        sl::load_text(sl::read_load_state(l.m.reader(), 0), w, false, out, sizeof out, nullptr);
+        CHECK(has(out, "fields not decoded on this build"));
+        CHECK(!has(out, "00000222"));
+    }
+    {
+        Load l;
+        l.map.insert(0x444, 4);
+        l.map.row(4, 1);
+        l.ids(sl::kLoadSpawnBegin, sl::kLoadSpawnEnd, {0x444});
+        l.m.put<uint8_t>(l.at + sl::kLoadSpawnMade, 0);
+        CHECK(has(l.summary().c_str(), "waiting for 1 of 1 vehicle thumbnails (+0x1a8) not ready (first 0x00000444) ["));
+    }
+    {
+        Load l;
+        l.m.put<uint32_t>(l.at + sl::kLoadCutscene, 1);
+        l.m.put<uint8_t>(l.at + sl::kLoadCutsceneOn, 1);
+        l.m.put<uint32_t>(l.at + sl::kLoadCutsceneStep, 1);
+        CHECK(has(l.summary().c_str(), "session load: waiting for cutscene preparation, step +0x21c 1 (the cutscene manager is "
+                                       "preparing scenes) ["));
+    }
+    {
+        Load l;
+        CHECK(has(l.summary().c_str(), "unknown (every loader field is met and the +0x1d8 sub-task list is empty)"));
+        uint64_t tasks = l.m.alloc(32);
+        l.m.put<uint64_t>(l.at + sl::kListCBegin, tasks);
+        l.m.put<uint64_t>(l.at + sl::kListCEnd, tasks + 32);
+        CHECK(has(l.summary().c_str(), "the 2 +0x1d8 sub-task(s) were not asked"));
+        l.tick_age = 61000;
+        CHECK(has(l.summary().c_str(), "unknown (the loader is not ticking; every loader field is met; the 2 +0x1d8"));
+        l.m.put<uint64_t>(l.at + sl::kListCEnd, tasks);
+        CHECK(has(l.summary().c_str(), "unknown (the loader is not ticking; every loader field is met and the +0x1d8 sub-task "
+                                       "list is empty)"));
+        l.tick_age = 0;
+        l.m.put<uint64_t>(l.at + sl::kListCEnd, tasks - 16);
+        CHECK(has(l.summary().c_str(), "sub-task list is not readable"));
+        l.m.put<uint8_t>(l.at + sl::kLoadThumbsDone, 0);
+        CHECK(has(l.summary().c_str(), "why is unknown (the +0x168 list is empty)"));
+        l.m.put<uint64_t>(l.at + sl::kLoadGridEnd, 3);
+        CHECK(has(l.summary().c_str(), "why is unknown (the +0x168 list is not readable)"));
+        l.m.put<uint8_t>(l.at + sl::kLoadThumbsDone, 1);
+        CHECK(has(l.summary(false).c_str(), "unknown"));
+        CHECK(has(l.summary(true, l.state).c_str(), "every loader field is met"));
+        l.m.put<uint8_t>(l.state + sl::kStateReady, 1);
+        CHECK(has(l.summary(true, l.state).c_str(), "ready flag (+0xdf4) is set"));
+        l.m.put<uint8_t>(l.state + sl::kStateReady, 0);
+        l.m.put<uint32_t>(l.at + sl::kState, 2);
+        CHECK(has(l.summary(true, l.state).c_str(), "the loader is done"));
+        l.m.put<uint32_t>(l.at + sl::kState, 5);
+        CHECK(has(l.summary().c_str(), "unknown (the loader's state +0x8 is 5, not 1)"));
+        l.at = 0x7000000000ull;
+        CHECK(has(l.summary().c_str(), "not readable"));
+        l.at = 0;
+        CHECK(has(l.summary().c_str(), "no session loader seen"));
+    }
+    {
+        sl::Seen update{true, 0x1000, 50, 1}, unload{true, 0x2000, 40, 1}, tick{true, 0x3000, 60, 1};
+        uint64_t other = 0;
+        CHECK(sl::pick(update, unload, tick, other) == 0x3000 && other == 0x1000);
+        tick.ms = 45;
+        CHECK(sl::pick(update, unload, tick, other) == 0x1000 && other == 0x2000);
+        CHECK(sl::pick(sl::Seen{}, sl::Seen{}, tick, other) == 0x3000 && other == 0);
+    }
+}
+
 int main()
 {
     spawn_vtables();
@@ -974,6 +1230,7 @@ int main()
     endless_probe();
     capture_stuck();
     capture_done_and_states();
+    frontend_gate();
     blind_stop();
     verdicts();
     capped();
@@ -981,12 +1238,15 @@ int main()
     unreadable_loader();
     probes();
     unload_gates_spawning();
+    decal_waits();
+    decal_waits_full_report();
     gate_verdicts();
     unload_unreadable();
     world_tasks();
     world_unreadable();
     world_loose();
     world_names();
+    load_waits();
     if (g_fail) {
         std::printf("session_loader: %d failure(s)\n", g_fail);
         return 1;

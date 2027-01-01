@@ -1,4 +1,5 @@
 #include "core/career/career_entity.hpp"
+#include "core/career/career_look_logic.hpp"
 
 #include "core/runtime/runtime.hpp"
 
@@ -8,10 +9,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "core/runtime/layout.hpp"
 #include "core/guards/career/myteam_vehicle_heal_logic.hpp"
+#include "core/guards/guard.hpp"
 #include "core/diagnostics/perf.hpp"
+#include "core/runtime/guarded_copy.hpp"
 
 // Career (g_Game_Manager, GameManager, GameModeContext, ChampionshipHolder, CareerEntity,
 // EntrantRecord, k_Career_<Class>Desc). The championship entity is
@@ -130,6 +134,52 @@ template <class E = g::CareerEntity, class R = g::EntrantRecord> void entrants(u
     }
 }
 
+template <class M = g::GameManager, class C = g::GameModeContext, class H = g::ChampionshipHolder, class E = g::CareerEntity,
+          class R = g::EntrantRecord>
+bool saved_look(uint32_t &out)
+{
+    if constexpr (layout::career_chain<M, C, H, E> && layout::CAREER && layout::ENTRANT) {
+        const career::look::Layout L{offsetof(M, mode_context),
+                                     offsetof(C, championship_holder),
+                                     offsetof(H, entity),
+                                     offsetof(E, component_registry),
+                                     offsetof(E, entrants_begin),
+                                     offsetof(E, entrants_end),
+                                     offsetof(R, ordinal_flags),
+                                     offsetof(R, driver_customisation),
+                                     sizeof(R),
+                                     MAX_ENTRANTS,
+                                     HUMAN_FLAG};
+        return career::look::human_look(
+            binding("g_Game_Manager"), L, [](uintptr_t at, auto &v) { return runtime::guarded_copy(at, v); },
+            [](uintptr_t p) { return mem::in_image(p); }, out);
+    } else {
+        (void)out;
+        return false;
+    }
+}
+
+template <class E = g::CareerEntity, class R = g::EntrantRecord> std::vector<uint32_t> human_keys(uintptr_t e)
+{
+    std::vector<uint32_t> keys;
+    if constexpr (layout::CAREER && layout::ENTRANT) {
+        uintptr_t b = 0, en = 0;
+        if (!e || !mem::read(e + offsetof(E, entrants_begin), b) || !mem::read(e + offsetof(E, entrants_end), en) || !b ||
+            en < b || (en - b) % sizeof(R) || (en - b) / sizeof(R) > MAX_ENTRANTS || (en != b && !mem::readable(b, en - b)))
+            return keys;
+        for (uintptr_t p = b; p < en; p += sizeof(R)) {
+            uint32_t flags = 0, key = 0;
+            if (!mem::read(p + offsetof(R, ordinal_flags), flags) || !mem::read(p + offsetof(R, id_lo), key))
+                return {};
+            if (flags & HUMAN_FLAG)
+                keys.push_back(key);
+        }
+    } else {
+        (void)e;
+    }
+    return keys;
+}
+
 template <class E = g::CareerEntity, class R = g::EntrantRecord> void heal_my_team_cars()
 {
     if constexpr (layout::CAREER && layout::ENTRANT) {
@@ -161,6 +211,26 @@ uintptr_t entity() { return championship_entity(); }
 uintptr_t component(uintptr_t e, const char *type) { return component_of(e, type); }
 
 uintptr_t component_by_desc(uintptr_t e, uintptr_t desc) { return registry_get(e, desc); }
+
+bool player_look(uint32_t &out)
+{
+    static const bool off = [] {
+        char v[16] = {};
+        bool is = swofty_core::guards::env_off("SWOFTY_CAREER_LOOK", v);
+        if (is)
+            swofty::log("[saves] the career driver's look is not recorded (SWOFTY_CAREER_LOOK=%s)", v);
+        return is;
+    }();
+    if (off)
+        return false;
+    return saved_look(out);
+}
+
+std::vector<uint32_t> human_drivers()
+{
+    mem::Trust trust(runtime::HEAP_TRUST_MS);
+    return human_keys(championship_entity());
+}
 
 void heal_my_team() { heal_my_team_cars(); }
 

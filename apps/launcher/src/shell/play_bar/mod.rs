@@ -1,7 +1,9 @@
+pub(crate) mod graphics_memory;
+pub(crate) mod low_memory;
 pub(crate) mod save_area;
 pub(crate) mod unsupported_build;
 
-use crate::ui::scale::px;
+use crate::ui::scale::{font_px, line_px, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, h_flex};
@@ -10,14 +12,19 @@ use swofty_i18n::{tr, trf};
 
 use crate::services::game::{self};
 
-pub(crate) const HEIGHT: f32 = 72.;
+/// Play's width beside the game in the top bar, without the menu arrow.
+pub(crate) const PLAY_WIDTH: f32 = 150.;
+/// The space between the game, Play and what stands beside it.
+pub(crate) const LAUNCH_GAP: f32 = 6.;
 use crate::shell::Shell;
 use crate::ui::theme::Palette;
 use swofty_core::install::Source;
 
 mod button;
 mod game_info;
+mod launch;
 pub(crate) mod picker;
+mod play_menu;
 mod side;
 mod status;
 
@@ -36,8 +43,8 @@ pub(crate) fn badge(text: &'static str, color: Hsla) -> Div {
         .px(px(5.))
         .rounded(px(4.))
         .bg(color.opacity(0.14))
-        .text_size(px(10.))
-        .line_height(px(16.))
+        .text_size(font_px(10.))
+        .line_height(line_px(16.))
         .font_weight(FontWeight::BOLD)
         .text_color(color)
         .child(text)
@@ -47,11 +54,22 @@ pub(crate) fn link(id: &'static str, label: &'static str, p: Palette) -> Statefu
     div()
         .id(id)
         .cursor_pointer()
-        .text_size(px(13.))
+        .text_size(font_px(13.))
         .text_color(p.text_muted)
         .underline()
         .hover(move |s| s.text_color(p.text))
         .child(label)
+}
+
+/// The ring around a Play an invite is waiting on ([`crate::shell::games::Games::invited`]).
+fn invited_ring(p: Palette) -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color: p.accent.opacity(0.55),
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(12.),
+        spread_radius: px(3.),
+        inset: false,
+    }]
 }
 
 fn status_row() -> Div {
@@ -60,7 +78,7 @@ fn status_row() -> Div {
         .min_w_0()
         .overflow_hidden()
         .gap(px(9.))
-        .text_size(px(13.))
+        .text_size(font_px(13.))
 }
 
 fn launch_failed(row: Div, text: impl std::fmt::Display, p: Palette) -> Div {
@@ -95,7 +113,7 @@ impl Shell {
                     .gap(px(6.))
                     .items_center()
                     .cursor_pointer()
-                    .text_size(px(12.))
+                    .text_size(font_px(12.))
                     .text_color(p.text_muted)
                     .hover(move |s| s.text_color(p.text))
                     .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
@@ -105,39 +123,9 @@ impl Shell {
             )
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(font_px(12.))
                     .text_color(p.text_placeholder)
                     .child(concat!("v", env!("CARGO_PKG_VERSION"))),
             )
-    }
-
-    pub(crate) fn play_bar(&self, p: Palette, wide: bool, cx: &mut Context<Self>) -> AnyElement {
-        if let Some(side) = self.games.side() {
-            return self.side_play_bar(side, p, wide, cx);
-        }
-        let state = self.play_state();
-        h_flex()
-            .h(px(HEIGHT))
-            .flex_shrink_0()
-            .bg(p.chrome)
-            .border_t_1()
-            .border_color(p.border_variant)
-            .child(self.game_picker(p, cx))
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .items_center()
-                    .pl(px(16.))
-                    .pr(px(16.))
-                    .gap(px(20.))
-                    .child(self.game_info(p, wide, cx))
-                    .child(self.status(&state, p, cx))
-                    .children(self.save_area(&state, p))
-                    .child(self.footer_links(p, cx))
-                    .child(self.big_button(&state, p, cx)),
-            )
-            .into_any_element()
     }
 }

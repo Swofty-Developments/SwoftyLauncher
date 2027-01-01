@@ -29,6 +29,7 @@
 #include <swofty/timing.hpp>
 #include <swofty/hooks.hpp>
 #include <swofty/registry.hpp>
+#include <swofty/render.hpp>
 #include <swofty/services.hpp>
 #include <swofty/systems/ai.hpp>
 #include <swofty/systems/career.hpp>
@@ -285,7 +286,7 @@ static void unavailable_without_core()
           round.ai_grip_scale == 0.87f && round.when.size() == 2 && !round.fuel_modes);
     CHECK(std::string(cars::profiles.name()) == "car.profile" && !cars::profiles.schema().empty());
     CHECK(std::string(cars::setup_layouts.name()) == "setup.layout" &&
-          cars::setup_layouts.schema().find("\"x-version\":\"1.1\"") != std::string::npos &&
+          cars::setup_layouts.schema().find("\"x-version\":\"1.2\"") != std::string::npos &&
           cars::setup_layouts.schema().find("\"sections\"") != std::string::npos);
     cars::SetupLayout layout_round;
     cars::SetupLayoutRow lean_row;
@@ -935,6 +936,33 @@ static void content_ownership()
     swofty::detail::set_content_ops_table(nullptr);
 }
 
+static double g_penalty = 5.0;
+static float g_hold;
+static int fake_time_penalty(uint32_t car, double *s)
+{
+    if (car == 9)
+        return SWOFTY_ASSET_LATE;
+    *s = g_penalty;
+    return SWOFTY_ASSET_OK;
+}
+static int fake_set_time_penalty(uint32_t car, double s)
+{
+    if (s < 0 || s > 3600)
+        return SWOFTY_ASSET_INVALID;
+    return car == 9 ? SWOFTY_ASSET_LATE : (g_penalty = s, SWOFTY_ASSET_OK);
+}
+static int fake_set_pit_hold(uint32_t car, float s) { return car < 27 ? (g_hold = s, SWOFTY_ASSET_OK) : SWOFTY_ASSET_INVALID; }
+static int fake_pit_hold(uint32_t car, SwoftyPitHold *h)
+{
+    if (car >= 27 || h->size < sizeof(SwoftyPitHold))
+        return SWOFTY_ASSET_INVALID;
+    h->armed = g_hold;
+    h->holding = 0;
+    h->served = 4.5f;
+    h->serves = 2;
+    h->crew = SWOFTY_PIT_CREW_FREEZE;
+    return SWOFTY_ASSET_OK;
+}
 static void session_operations()
 {
     cars::live::Car car(3);
@@ -963,7 +991,11 @@ static void session_operations()
                          fake_clock_paused,
                          fake_garage_return,
                          fake_restriction_lift,
-                         fake_restrictions_lifted};
+                         fake_restrictions_lifted,
+                         fake_time_penalty,
+                         fake_set_time_penalty,
+                         fake_set_pit_hold,
+                         fake_pit_hold};
     CHECK(sessions::disqualify(car) == sessions::Result::unavailable);
     swofty::detail::set_session_ops_table(&ops);
     CHECK(sessions::disqualify(cars::live::Car(2)) == sessions::Result::ok);
@@ -999,6 +1031,19 @@ static void session_operations()
           pit::lift_restriction(pit::Restriction::no_return_to_garage, true) == sessions::Result::unavailable &&
           !pit::restriction_lifted(pit::Restriction::no_return_to_garage));
     ops.version = SWOFTY_SESSION_OPS_VERSION;
+    ops.version = 4;
+    CHECK(!sessions::time_penalty(car) && sessions::set_time_penalty(car, 0) == sessions::Result::unavailable);
+    CHECK(!sessions::pit_hold(car) && sessions::set_pit_hold(car, 3) == sessions::Result::unavailable);
+    ops.version = SWOFTY_SESSION_OPS_VERSION;
+    CHECK(sessions::time_penalty(car) == 5.0);
+    CHECK(!sessions::time_penalty(cars::live::Car(9)));
+    CHECK(sessions::set_time_penalty(car, 2.5) == sessions::Result::ok && sessions::time_penalty(car) == 2.5);
+    CHECK(sessions::set_time_penalty(car, -1) == sessions::Result::invalid);
+    CHECK(sessions::set_time_penalty(cars::live::Car(9), 1) == sessions::Result::late);
+    CHECK(sessions::set_pit_hold(car, 7.5f) == sessions::Result::ok);
+    auto hold = sessions::pit_hold(car);
+    CHECK(hold && hold->armed == 7.5f && hold->serves == 2 && hold->served == 4.5f && hold->crew == sessions::PitCrew::freeze);
+    CHECK(!sessions::pit_hold(cars::live::Car(30)));
     static_assert(sizeof(pit::events::GarageLeave) == 276 && offsetof(pit::events::GarageLeave, place) == 19 &&
                   pit::events::GarageLeave::version == 2);
     CHECK(sessions::set_control(car, sessions::Control::ai) == sessions::Result::ok && g_mode == 1);
@@ -1216,6 +1261,67 @@ static void addons_queries()
     CHECK(!a::available());
 }
 
+namespace render_fake {
+constexpr const char *JOB = "0123456789abcdef0123456789abcdef";
+std::string page, input, cancelled;
+int available() { return 1; }
+int request(SwoftyText p, SwoftyText in, char *job, size_t cap)
+{
+    page.assign(p.data, p.size);
+    input.assign(in.data, in.size);
+    if (page.empty() || cap < 33)
+        return SWOFTY_ASSET_INVALID;
+    std::memcpy(job, JOB, 33);
+    return SWOFTY_ASSET_OK;
+}
+int state(const char *job, SwoftyRenderState *out)
+{
+    if (std::strcmp(job, JOB) != 0 || out->size != sizeof(SwoftyRenderState))
+        return SWOFTY_ASSET_INVALID;
+    out->state = SWOFTY_RENDER_DONE;
+    out->frame = 980;
+    out->frames = 980;
+    std::snprintf(out->pack, sizeof out->pack, "C:\\data\\cache\\render\\a.b\\%s.swseq", JOB);
+    return SWOFTY_ASSET_OK;
+}
+int cancel(const char *job)
+{
+    cancelled = job;
+    return SWOFTY_ASSET_OK;
+}
+}
+
+static void render_jobs()
+{
+    namespace r = swofty::render;
+    r::Job j;
+    CHECK(!r::available());
+    CHECK(r::request("web/p.html", "{}").empty());
+    CHECK(!r::state(render_fake::JOB, j));
+    r::cancel(render_fake::JOB);
+    CHECK(render_fake::cancelled.empty());
+
+    SwoftyRender small{sizeof(uint32_t) * 2, SWOFTY_RENDER_VERSION, render_fake::available,
+                       render_fake::request, render_fake::state,    render_fake::cancel};
+    r::detail::set_table(&small);
+    CHECK(!r::available());
+    SwoftyRender t{sizeof(SwoftyRender), SWOFTY_RENDER_VERSION, render_fake::available,
+                   render_fake::request, render_fake::state,    render_fake::cancel};
+    r::detail::set_table(&t);
+    CHECK(r::available());
+    std::string padded = "xxweb/p.htmlyy";
+    std::string id = r::request(std::string_view(padded).substr(2, 10), "{\"a\": 1}");
+    CHECK(id == render_fake::JOB && render_fake::page == "web/p.html" && render_fake::input == "{\"a\": 1}");
+    CHECK(r::request("", "{}").empty());
+    CHECK(r::state(id, j) && j.state == r::State::done && j.frame == 980 && j.frames == 980 && j.pack.ends_with(".swseq") &&
+          j.error.empty());
+    CHECK(!r::state("nope", j));
+    r::cancel(id);
+    CHECK(render_fake::cancelled == id);
+    r::detail::set_table(nullptr);
+    CHECK(!r::available());
+}
+
 static void mfd_rows()
 {
     namespace m = swofty::hud::mfd;
@@ -1267,6 +1373,7 @@ static void mfd_rows()
 
 int main()
 {
+    render_jobs();
     mfd_rows();
     addons_queries();
     game_memory();

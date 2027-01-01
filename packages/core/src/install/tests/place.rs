@@ -3,7 +3,7 @@ use std::path::Path;
 
 use super::*;
 use crate::cache::link::Pending;
-use crate::game_folder::baseline::Hashes;
+use crate::game_folder::baseline::{Baseline, Hashes};
 use crate::game_folder::placed::Placed;
 use crate::install::checks::refuse_drop_ins;
 use crate::install::copy::{Copied, Linker, copy_report};
@@ -16,6 +16,7 @@ const SECOND: &str = "2025_asset_groups/ui_package/second.erp";
 const MAP: &str = "2025_asset_groups/environment_package/tracks/okayama/wep/okayama_common.erp";
 const MAP_AI: &str = "2025_asset_groups/environment_package/tracks/okayama/ai/okayama_ai.erp";
 const CORE: &str = "swofty/addons/core/swofty_core.dll";
+const CONFIG: &str = "swofty/addons/a.b/config.json";
 const REG: &str = "WINE REGISTRY Version 2\n\n[Software\\\\Wine] 1700000000\n\"Version\"=\"win10\"\n";
 
 struct Fixture {
@@ -590,7 +591,7 @@ fn the_free_space_check_counts_only_the_files_the_link_cache_lacks() {
     };
     assert_eq!(inst.linking(&plan, &mut hashes(&f)), Some((empty, copying)));
     assert_eq!(
-        inst.need(&plan, &baseline, &mut hashes(&f)),
+        inst.need(&plan, &baseline, inst.linking(&plan, &mut hashes(&f))),
         Some(inst.space(&plan, &baseline)),
         "an empty cache needs room for every copy"
     );
@@ -644,12 +645,67 @@ fn files_linked_straight_from_the_build_need_no_room_on_the_game_drive() {
         copy_only: true,
         ..installer(&f, &game, &out)
     };
-    assert_eq!(copy_only.need(&plan, &baseline, &mut hashes(&f)), None);
+    assert_eq!(
+        copy_only.need(&plan, &baseline, copy_only.linking(&plan, &mut hashes(&f))),
+        None
+    );
     let unknown = Installer {
         volume: |_| None,
         ..installer(&f, &game, &out)
     };
-    assert_eq!(unknown.need(&plan, &baseline, &mut hashes(&f)), None);
+    assert_eq!(
+        unknown.need(&plan, &baseline, unknown.linking(&plan, &mut hashes(&f))),
+        None
+    );
+}
+
+fn no_links(_: &Path) -> Option<String> {
+    Some("Incorrect function.".into())
+}
+
+#[test]
+fn a_game_drive_that_cannot_hard_link_gets_no_link_cache() {
+    let f = Fixture::new("space-no-links");
+    let game = f.game();
+    let mut plan = f.plan();
+    plan.added.insert(FIRST.into(), f.built(FIRST, "first"));
+    plan.added.insert(SECOND.into(), f.loose(SECOND, "second"));
+    let stale = crate::cache::link::root(&game.dir).join(FIRST);
+    std::fs::create_dir_all(stale.parent().unwrap()).unwrap();
+    std::fs::write(&stale, "stale").unwrap();
+    let lines = RefCell::new(Vec::new());
+    let out = |l: &str| lines.borrow_mut().push(l.to_owned());
+    let inst = Installer {
+        volume: apart,
+        unlinkable: no_links,
+        ..installer(&f, &game, &out)
+    };
+    let copying = ("first".len() + "second".len()) as u64;
+    let every = Pending {
+        copies: copying,
+        frees: "stale".len() as u64,
+    };
+    assert_eq!(inst.linking(&plan, &mut hashes(&f)), Some((every, copying)));
+    inst.apply(&plan).unwrap();
+    assert_eq!(f.read(FIRST).as_deref(), Some("first"));
+    assert_eq!(f.read(SECOND).as_deref(), Some("second"));
+    assert!(!crate::cache::link::root(&game.dir).exists());
+    assert!(
+        lines
+            .borrow()
+            .iter()
+            .any(|l| l
+                .starts_with("installing: copy (link cache unavailable: the game drive cannot hard link"))
+    );
+}
+
+#[test]
+fn a_drive_that_hard_links_is_left_without_probe_files() {
+    let f = Fixture::new("link-probe");
+    let game = f.game();
+    let before = f.snapshot();
+    assert_eq!(crate::cache::link::unlinkable(&game.dir), None);
+    assert_eq!(f.snapshot(), before);
 }
 
 static FREE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -673,7 +729,9 @@ fn a_play_the_drive_cannot_hold_is_refused_with_the_drive_what_it_needs_and_what
         ..installer(&f, &game, &out)
     };
     let baseline = inst.baseline().unwrap();
-    let need = inst.need(&plan, &baseline, &mut hashes(&f)).unwrap();
+    let need = inst
+        .need(&plan, &baseline, inst.linking(&plan, &mut hashes(&f)))
+        .unwrap();
     let (_, volume, bytes) = need[0].clone();
     FREE.store(bytes - 1, std::sync::atomic::Ordering::SeqCst);
     match inst.apply(&plan).unwrap_err() {
@@ -710,6 +768,178 @@ fn a_play_the_drive_cannot_hold_is_refused_with_the_drive_what_it_needs_and_what
     assert_eq!(f.read(SECOND).as_deref(), Some("second"));
 }
 
+static LEFT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn left(_: &Path) -> Option<u64> {
+    Some(LEFT.load(std::sync::atomic::Ordering::SeqCst))
+}
+
+#[test]
+fn an_install_that_leaves_f1_25_too_little_room_to_start_changes_nothing_and_says_how_much_is_missing() {
+    let f = Fixture::new("space-start");
+    let game = f.game();
+    let original = f.snapshot();
+    let mut plan = f.plan();
+    plan.data.insert(GVDB.into(), f.built(GVDB, "db-modded"));
+    plan.added.insert(SECOND.into(), f.loose(SECOND, "second"));
+    let out = |_: &str| {};
+    let keep = crate::data::space::GAME_NEEDS;
+    let inst = Installer {
+        copy_only: true,
+        free_space: left,
+        keep_free: Some((game.dir.clone(), keep)),
+        ..installer(&f, &game, &out)
+    };
+    let baseline = inst.baseline().unwrap();
+    let writes: u64 = inst.space(&plan, &baseline).iter().map(|(_, _, n)| n).sum();
+    LEFT.store(keep + writes - 1, std::sync::atomic::Ordering::SeqCst);
+    match inst.apply(&plan).unwrap_err() {
+        Error::NoRoomToStart { drive, left, short } => {
+            assert_eq!((drive.as_str(), left, short), ("one", keep - 1, 1))
+        }
+        e => panic!("{e}"),
+    }
+    assert_eq!(f.snapshot(), original);
+    assert!(Journal::open(&f.data).unwrap().is_empty());
+    LEFT.store(keep + writes, std::sync::atomic::Ordering::SeqCst);
+    inst.apply(&plan).unwrap();
+    assert_eq!(f.read(SECOND).as_deref(), Some("second"));
+}
+
+/// What `inst` says stays free on the game's drive after it installs `plan`.
+fn stays_free(inst: &Installer, plan: &Plan, f: &Fixture, stash: bool) -> i128 {
+    let baseline = inst.baseline().unwrap();
+    let linking = inst.linking(plan, &mut hashes(f));
+    inst.left_on(&f.game, plan, &baseline, linking, stash).unwrap().1
+}
+
+fn tight(_: &Path) -> Option<u64> {
+    Some(1 << 30)
+}
+
+/// The state files an install of `files` files writes in the data folder.
+fn state(files: u64) -> i128 {
+    i128::from(files * crate::install::apply::STATE_PER_FILE)
+}
+
+#[test]
+fn originals_replaced_by_direct_links_count_as_freed_unless_they_are_kept() {
+    let f = Fixture::new("left-direct");
+    let game = f.game();
+    let original = "x".repeat(1 << 20);
+    put(&f.game.join(GVDB), &original);
+    let mut plan = f.plan();
+    plan.data.insert(GVDB.into(), f.built(GVDB, "db-modded"));
+    let out = |_: &str| {};
+    let inst = Installer {
+        free_space: tight,
+        ..installer(&f, &game, &out)
+    };
+    let (free, size) = (1i128 << 30, original.len() as i128);
+    assert_eq!(
+        stays_free(&inst, &plan, &f, false),
+        free - state(1),
+        "the first backup takes what deleting the original frees"
+    );
+    let roomy = installer(&f, &game, &out);
+    roomy.apply(&plan).unwrap();
+    roomy.roll_back(false).unwrap();
+    assert_eq!(stays_free(&inst, &plan, &f, false), free + size - state(1));
+    assert_eq!(stays_free(&inst, &plan, &f, true), free - state(1));
+    let keeping = |keep: i128| Installer {
+        keep_free: Some((f.game.clone(), keep as u64)),
+        free_space: tight,
+        ..installer(&f, &game, &out)
+    };
+    assert!(matches!(
+        keeping(free + size - state(1) + 1).apply(&plan).unwrap_err(),
+        Error::NoRoomToStart { short: 1, .. }
+    ));
+    keeping(free + size - state(1)).apply(&plan).unwrap();
+}
+
+#[test]
+fn a_cache_no_file_goes_through_any_more_counts_as_freed() {
+    let f = Fixture::new("left-stale");
+    let game = f.game();
+    let mut plan = f.plan();
+    plan.added.insert(FIRST.into(), f.built(FIRST, "first"));
+    put(&crate::cache::link::root(&game.dir).join(SECOND), "stale");
+    let out = |_: &str| {};
+    let inst = Installer {
+        free_space: tight,
+        ..installer(&f, &game, &out)
+    };
+    assert_eq!(stays_free(&inst, &plan, &f, false), (1 << 30) + 5 - state(1));
+}
+
+#[test]
+fn a_partly_filled_cache_takes_what_it_lacks_or_every_copy_when_that_has_no_room() {
+    let f = Fixture::new("left-partly");
+    let game = f.game();
+    let mut plan = f.plan();
+    plan.data.insert(GVDB.into(), f.built(GVDB, "db-modded"));
+    plan.added.insert(FIRST.into(), f.built(FIRST, "first"));
+    let out = |_: &str| {};
+    let roomy_drive = Installer {
+        volume: apart,
+        ..installer(&f, &game, &out)
+    };
+    roomy_drive.apply(&plan).unwrap();
+    roomy_drive.roll_back(false).unwrap();
+    plan.added.insert(SECOND.into(), f.built(SECOND, "second"));
+    assert_eq!(stays_free(&roomy_drive, &plan, &f, false), (1 << 40) - 6 + 5);
+    assert_eq!(stays_free(&roomy_drive, &plan, &f, true), (1 << 40) - 6);
+    let tight_drive = Installer {
+        volume: apart,
+        free_space: tight,
+        ..installer(&f, &game, &out)
+    };
+    assert_eq!(
+        stays_free(&tight_drive, &plan, &f, false),
+        (1 << 30) - (9 + 5 + 6) + 5
+    );
+}
+
+#[test]
+fn an_install_on_another_drive_leaves_the_start_drive_as_it_is() {
+    let f = Fixture::new("space-elsewhere");
+    let game = f.game();
+    let mut plan = f.plan();
+    plan.added.insert(SECOND.into(), f.loose(SECOND, "second"));
+    let out = |_: &str| {};
+    let inst = |at: &str, keep: u64| Installer {
+        volume: |p| {
+            Some(Volume {
+                id: p.ends_with("profile").to_string(),
+                name: "C:".into(),
+            })
+        },
+        free_space: |_| Some(5 << 30),
+        keep_free: Some((f.root.join(at), keep)),
+        ..installer(&f, &game, &out)
+    };
+    assert!(matches!(
+        inst("game", 5 << 30).apply(&plan).unwrap_err(),
+        Error::NoRoomToStart { .. }
+    ));
+    inst("profile", 5 << 30).apply(&plan).unwrap();
+}
+
+#[test]
+fn the_missing_room_to_start_is_rounded_up_and_what_is_left_down() {
+    let mb = |n: u64| n << 20;
+    let said = Error::NoRoomToStart {
+        drive: "C:".into(),
+        left: mb(2047),
+        short: mb(1),
+    };
+    assert_eq!(
+        said.to_string(),
+        "Free up at least 0.1 GB on C: to start F1 25. It needs 2.0 GB free there and would find 1.9 GB"
+    );
+}
+
 #[test]
 fn launcher_caches_on_the_game_drive_are_linked_and_addon_files_go_through_the_link_cache() {
     let data = Path::new("/data");
@@ -723,4 +953,186 @@ fn launcher_caches_on_the_game_drive_are_linked_and_addon_files_go_through_the_l
     assert!(crate::install::copy::through_cache(Some(false), &root, &addon));
     assert!(crate::install::copy::through_cache(Some(true), &root, &placed));
     assert!(crate::install::copy::through_cache(None, &root, &addon));
+}
+
+#[test]
+fn only_the_launchers_own_folder_holds_no_originals() {
+    for rel in [
+        CONFIG,
+        "Swofty/a",
+        "SWOFTY\\addons\\a.b\\config.json",
+        "./swofty//a",
+        LOADER_DIR,
+    ] {
+        assert!(in_loader_dir(rel), "{rel}");
+    }
+    for rel in [
+        GVDB,
+        "swofty-cache/a",
+        "a/swofty/b",
+        "swofty/../F1_25.exe",
+        "swofty\\..\\F1_25.exe",
+        "",
+    ] {
+        assert!(!in_loader_dir(rel), "{rel}");
+    }
+}
+
+/// `f`'s plan with `body` put at [`CONFIG`], as an addon's helper that also writes it in the game folder does.
+fn helper_plan(f: &Fixture, body: &str) -> Plan {
+    let mut plan = f.plan();
+    plan.added.insert(CONFIG.into(), f.loose(CONFIG, body));
+    put(&f.game.join(CONFIG), body);
+    plan
+}
+
+#[test]
+fn a_file_an_addons_helper_writes_in_swofty_never_stops_play() {
+    let f = Fixture::new("helper-writes");
+    let game = f.game();
+    let inst = installer(&f, &game, &quiet);
+    for body in ["one", "two", "two"] {
+        inst.apply(&helper_plan(&f, body)).unwrap();
+        assert_eq!(f.read(CONFIG).as_deref(), Some(body));
+        assert!(inst.baseline().unwrap().files.is_empty());
+        inst.roll_back(false).unwrap();
+        assert_eq!(f.read(CONFIG), None);
+    }
+
+    put(&f.game.join(FIRST), "first");
+    let mut plan = f.plan();
+    plan.added.insert(FIRST.into(), f.built(FIRST, "first"));
+    let Err(Error::Leftovers(found)) = inst.apply(&plan) else {
+        panic!("the same bytes anywhere else are a leftover");
+    };
+    assert!(found.len() == 1 && found[0].owned, "{found:?}");
+}
+
+#[test]
+fn a_helpers_file_recorded_as_an_original_heals_on_the_next_play() {
+    let f = Fixture::new("helper-recorded");
+    let game = f.game();
+    let inst = installer(&f, &game, &quiet);
+    put(&f.game.join(CONFIG), "old");
+    let mut recorded = Baseline::new(&game.identity);
+    recorded.record(&inst.objects(), &f.game, CONFIG, &()).unwrap();
+    recorded.save(&f.data).unwrap();
+    let mut placed = Placed::load(&f.data).unwrap();
+    placed.insert(CONFIG, sha256_bytes(b"new"), true);
+    placed.save(&f.data).unwrap();
+    assert!(inst.baseline().unwrap().files.is_empty());
+    assert!(!Placed::load(&f.data).unwrap().get(CONFIG).unwrap().replaced);
+
+    // The recorded original is back in the folder.
+    let plan = helper_plan(&f, "new");
+    put(&f.game.join(CONFIG), "old");
+    inst.apply(&plan).unwrap();
+    assert_eq!(f.read(CONFIG).as_deref(), Some("new"));
+    assert_eq!(aside(&f), ["old"]);
+    inst.roll_back(false).unwrap();
+    for body in ["new", "newer", "newest"] {
+        inst.apply(&helper_plan(&f, body)).unwrap();
+        assert_eq!(f.read(CONFIG).as_deref(), Some(body));
+        inst.roll_back(false).unwrap();
+    }
+    assert_eq!(aside(&f), ["old"]);
+}
+
+/// What was set aside from [`CONFIG`], in order of its text.
+fn aside(f: &Fixture) -> Vec<String> {
+    let all = crate::game_folder::recovery::set_aside_dir(&f.data);
+    let mut out: Vec<String> = std::fs::read_dir(all)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| std::fs::read_to_string(e.path().join(CONFIG)).ok())
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn a_placed_file_changed_while_playing_is_set_aside_and_play_goes_on() {
+    let f = Fixture::new("helper-changed");
+    let game = f.game();
+    let inst = installer(&f, &game, &quiet);
+    let mut plan = f.plan();
+    plan.added.insert(CONFIG.into(), f.loose(CONFIG, "ours"));
+    for changed in ["in game 1", "in game 2", "in game 2"] {
+        inst.apply(&plan).unwrap();
+        assert_eq!(f.read(CONFIG).as_deref(), Some("ours"));
+        // A plugin's save takes the place of the placed file, which may be a link.
+        std::fs::remove_file(f.game.join(CONFIG)).unwrap();
+        put(&f.game.join(CONFIG), changed);
+        inst.roll_back(false).unwrap();
+        assert_eq!(f.read(CONFIG).as_deref(), Some(changed), "the rollback leaves it");
+    }
+    inst.apply(&plan).unwrap();
+    assert_eq!(aside(&f), ["in game 1", "in game 2"]);
+
+    // A plan another file stops changes nothing.
+    inst.roll_back(false).unwrap();
+    put(&f.game.join(CONFIG), "in game 3");
+    put(&f.game.join(FIRST), "the player's");
+    plan.added.insert(FIRST.into(), f.built(FIRST, "first"));
+    assert!(matches!(inst.apply(&plan), Err(Error::Leftovers(c)) if c.len() == 1 && c[0].path == FIRST));
+    assert_eq!(f.read(CONFIG).as_deref(), Some("in game 3"));
+}
+
+#[test]
+fn a_restore_keeps_a_changed_file_of_an_addon() {
+    let f = Fixture::new("helper-restore");
+    let game = f.game();
+    let inst = installer(&f, &game, &quiet);
+    put(&f.game.join(CONFIG), "changed");
+    let mut recorded = Baseline::new(&game.identity);
+    recorded.record(&inst.objects(), &f.game, CONFIG, &()).unwrap();
+    recorded.save(&f.data).unwrap();
+    put(&f.game.join(CONFIG), "the player's");
+    inst.restore_setting_aside().unwrap();
+    assert_eq!(f.read(CONFIG), None);
+    let kept = crate::addons::storage::unrecorded_dir(&f.data).join(CONFIG);
+    assert_eq!(std::fs::read_to_string(kept).unwrap(), "the player's");
+}
+
+#[test]
+fn an_install_whose_journal_cannot_be_written_changes_no_game_file() {
+    let f = Fixture::new("no-journal");
+    let game = f.game();
+    let mut plan = f.plan();
+    plan.data.insert(GVDB.into(), f.built(GVDB, "db-mod"));
+    put(&f.data.join("state/journal"), "not a folder");
+    let original = f.snapshot();
+    let quiet = |_: &str| {};
+    assert!(installer(&f, &game, &quiet).apply(&plan).is_err());
+    assert_eq!(f.snapshot(), original);
+}
+
+#[test]
+fn a_sessions_journal_holds_the_versions_its_build_was_made_with() {
+    let f = Fixture::new("journal-versions");
+    for id in ["x.on", "x.off"] {
+        let manifest = format!(
+            r#"{{ "schema_version": 1, "id": "{id}", "name": "{id}", "version": "1.2.0", "author": "a",
+                 "compat": {{ "game": "f1_25" }} }}"#
+        );
+        put(&f.data.join("addons").join(id).join("swofty.json"), &manifest);
+    }
+    put(
+        &f.data.join("profiles/MODDED.json"),
+        r#"{"schema_version":1,"name":"MODDED","addons":[{"id":"x.on","enabled":true},{"id":"x.off","enabled":false}]}"#,
+    );
+    let game = f.game();
+    let mut plan = f.plan();
+    plan.data.insert(GVDB.into(), f.built(GVDB, "db-modded"));
+    let quiet = |_: &str| {};
+    let inst = Installer {
+        session: true,
+        ..installer(&f, &game, &quiet)
+    };
+    inst.apply(&plan).unwrap();
+    let open = Journal::open(&f.data).unwrap();
+    assert_eq!(open[0].addons.get("x.on").map(String::as_str), Some("1.2.0"));
+    assert_eq!(open[0].addons.get("x.off"), None);
+    assert!(open[0].created_ms().is_some());
 }

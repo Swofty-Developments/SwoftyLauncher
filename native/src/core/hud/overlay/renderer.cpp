@@ -1,5 +1,7 @@
 #include "core/hud/overlay/renderer.hpp"
 
+#include "core/hud/overlay/settings.hpp"
+#include "core/hud/overlay/shaders.hpp"
 #include "core/render/d3d12_hooks.hpp"
 
 #include <swofty/mixin.hpp>
@@ -13,31 +15,8 @@ namespace hud::overlay {
 
 bool Renderer::compile(pD3DCompile fn, const char *entry, const char *model, ID3DBlob **out)
 {
-    static constexpr char hlsl[] =
-        "cbuffer C:register(b0){float2 inv;}"
-        "Texture2D T:register(t1);SamplerState S:register(s0);"
-        "struct I{float2 p:POSITION;float2 t:TEXCOORD;float4 c:COLOR;uint m:MODE;};"
-        "struct O{float4 p:SV_POSITION;float2 t:TEXCOORD;float4 c:COLOR;nointerpolation uint m:MODE;};"
-        "O VS(I i){O o;o.p=float4(i.p.x*inv.x-1.0,1.0-i.p.y*inv.y,0,1);o.t=i.t;o.c=i.c;o.m=i.m;return o;}"
-        "float4 PS(O i):SV_TARGET{float4 s=T.Sample(S,i.t);float w=max(fwidth(s.r),1e-5);uint k=i.m&255;"
-        "float4 t=float4(1,1,1,1);if(k==1)t=s;else if(k==2){float e=0.5-float((i.m>>8)&255)/510.0;"
-        "float h=w*(0.5+float((i.m>>16)&255)/16.0);float a=smoothstep(e-h,e+h,s.r);t=float4(a,a,a,a);}"
-        "return float4(t.rgb*i.c.rgb*i.c.a,t.a*i.c.a);}"
-        "Texture2D L:register(t0);"
-        "cbuffer K:register(b1){uint mode;float white;}"
-        "float4 CVS(uint id:SV_VertexID):SV_POSITION{float2 t=float2((id<<1)&2,id&2);"
-        "return float4(t*float2(2,-2)+float2(-1,1),0,1);}"
-        "float3 lin(float3 c){return c<=0.04045?c/12.92:pow((c+0.055)/1.055,2.4);}"
-        "float3 pq(float3 n){float3 y=pow(max(n/10000.0,0),0.1593017578125);"
-        "return pow((0.8359375+18.8515625*y)/(1+18.6875*y),78.84375);}"
-        "float4 CPS(float4 p:SV_POSITION):SV_TARGET{float4 v=L.Load(int3(p.xy,0));if(v.a<=0.0)discard;"
-        "float3 c=v.rgb/v.a;"
-        "if(mode==1){float3 l=lin(c);l=float3(dot(l,float3(0.6274040,0.3292820,0.0433136)),"
-        "dot(l,float3(0.0690970,0.9195400,0.0113612)),dot(l,float3(0.0163916,0.0880132,0.8955950)));c=pq(l*white);}"
-        "else if(mode==2){c=lin(c)*(white/80.0);}"
-        "return float4(c*v.a,v.a);}";
     ID3DBlob *err = nullptr;
-    HRESULT hr = fn(hlsl, sizeof hlsl - 1, nullptr, nullptr, nullptr, entry, model, 0, 0, out, &err);
+    HRESULT hr = fn(shader_text::HLSL, sizeof shader_text::HLSL - 1, nullptr, nullptr, nullptr, entry, model, 0, 0, out, &err);
     if (err) {
         if (FAILED(hr))
             swofty::log("[overlay] %s: %.*s", entry, int(err->GetBufferSize()),
@@ -60,19 +39,53 @@ ID3D12RootSignature *Renderer::make_sig(const D3D12_ROOT_SIGNATURE_DESC &rs)
     return SUCCEEDED(hr) ? sig : nullptr;
 }
 
-bool Renderer::make_root()
+void Renderer::use_shipped_shaders()
 {
+    for (size_t i = 0; i < shader_text::COUNT; i++)
+        shaders[i].code = {SHIPPED_SHADERS[i].data, SHIPPED_SHADERS[i].size};
+    swofty::log("[overlay] the renderer uses its shipped shaders and does not load d3dcompiler_47.dll for them");
+}
+
+bool Renderer::compile_shaders(SetupTimes &times)
+{
+    times.compiler = GetModuleHandleA("d3dcompiler_47.dll") ? SetupTimes::already_loaded : SetupTimes::loaded_now;
     HMODULE compiler = LoadLibraryA("d3dcompiler_47.dll");
     auto compile_fn = compiler ? reinterpret_cast<pD3DCompile>(GetProcAddress(compiler, "D3DCompile")) : nullptr;
+    times.done(SetupTimes::library);
     if (!compile_fn) {
         swofty::log("[overlay] d3dcompiler_47.dll!D3DCompile is unavailable; overlay rendering off");
         return false;
     }
-    if (!compile(compile_fn, "VS", "vs_5_0", &vs) || !compile(compile_fn, "PS", "ps_5_0", &ps) ||
-        !compile(compile_fn, "CVS", "vs_5_0", &cvs) || !compile(compile_fn, "CPS", "ps_5_0", &cps)) {
-        swofty::log("[overlay] overlay shader compilation failed");
-        return false;
+    for (size_t i = 0; i < shader_text::COUNT; i++) {
+        Shader &s = shaders[i];
+        bool ok = compile(compile_fn, shader_text::ENTRIES[i].name, shader_text::ENTRIES[i].model, &s.blob);
+        times.done(SetupTimes::Step(SetupTimes::vs + i));
+        if (!ok) {
+            swofty::log("[overlay] overlay shader compilation failed");
+            return false;
+        }
+        s.code = {s.blob->GetBufferPointer(), s.blob->GetBufferSize()};
     }
+    return true;
+}
+
+// The way back when the driver refuses a pipeline made of the shipped shaders: they are compiled as without them.
+bool Renderer::leave_shipped_shaders(SetupTimes &times)
+{
+    if (!shipped)
+        return false;
+    shipped = false;
+    swofty::log("[overlay] a pipeline with the shipped shaders could not be made; the shaders are compiled instead");
+    return compile_shaders(times);
+}
+
+bool Renderer::make_root(SetupTimes &times)
+{
+    shipped = settings().shaders_shipped;
+    if (shipped)
+        use_shipped_shaders();
+    else if (!compile_shaders(times))
+        return false;
     D3D12_DESCRIPTOR_RANGE trange{};
     trange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
     trange.NumDescriptors = 1;
@@ -113,7 +126,16 @@ bool Renderer::make_root()
     crs.NumParameters = 2;
     crs.pParameters = cp;
     comp_root = make_sig(crs);
-    return root && comp_root && (geo = make_pso(LAYER_FMT, false));
+    times.done(SetupTimes::roots);
+    if (!root || !comp_root)
+        return false;
+    geo = make_pso(LAYER_FMT, false);
+    times.done(SetupTimes::pipeline);
+    if (!geo && leave_shipped_shaders(times)) {
+        geo = make_pso(LAYER_FMT, false);
+        times.done(SetupTimes::pipeline);
+    }
+    return geo != nullptr;
 }
 
 ID3D12PipelineState *Renderer::make_pso(DXGI_FORMAT fmt, bool composite)
@@ -125,9 +147,8 @@ ID3D12PipelineState *Renderer::make_pso(DXGI_FORMAT fmt, bool composite)
         {"MODE", 0, DXGI_FORMAT_R32_UINT, 0, 20, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0}};
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
     pd.pRootSignature = composite ? comp_root : root;
-    ID3DBlob *v = composite ? cvs : vs, *p = composite ? cps : ps;
-    pd.VS = {v->GetBufferPointer(), v->GetBufferSize()};
-    pd.PS = {p->GetBufferPointer(), p->GetBufferSize()};
+    pd.VS = shaders[composite ? 2 : 0].code;
+    pd.PS = shaders[composite ? 3 : 1].code;
     if (!composite)
         pd.InputLayout = {layout, 4};
     pd.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
@@ -156,6 +177,8 @@ ID3D12PipelineState *Renderer::pso_for(DXGI_FORMAT fmt)
         if (p.fmt == fmt)
             return p.pso;
     ID3D12PipelineState *pso = make_pso(fmt, true);
+    if (SetupTimes untold; !pso && leave_shipped_shaders(untold))
+        pso = make_pso(fmt, true);
     if (pso)
         psos.push_back({fmt, pso});
     return pso;
@@ -179,26 +202,43 @@ ID3D12Resource *Renderer::buffer(D3D12_HEAP_TYPE type, UINT64 size, D3D12_RESOUR
                                                                                                                      : nullptr;
 }
 
+// A slot's own command list and vertex buffer (MAX_VERTS vertices of upload memory).
+bool Renderer::make_slot(Slot &s)
+{
+    if (FAILED(dev->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&s.alloc))) ||
+        FAILED(dev->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, s.alloc, nullptr, IID_PPV_ARGS(&s.list))))
+        return false;
+    s.list->Close();
+    s.vbuf = buffer(D3D12_HEAP_TYPE_UPLOAD, UINT64(sizeof(Vertex)) * MAX_VERTS, D3D12_RESOURCE_STATE_GENERIC_READ);
+    D3D12_RANGE none{0, 0};
+    return s.vbuf && SUCCEEDED(s.vbuf->Map(0, &none, reinterpret_cast<void **>(&s.vmap)));
+}
+
+void Renderer::release_slot(Slot &s)
+{
+    release(s.list);
+    release(s.alloc);
+    release(s.vbuf);
+    s.vmap = nullptr;
+    s.done_at = 0;
+}
+
 bool Renderer::make_resources(ID3D12CommandQueue *q)
 {
-    for (auto &s : slots) {
-        if (FAILED(dev->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&s.alloc))))
+    for (slot_count = 0; slot_count < SLOTS_AT_START; slot_count++)
+        if (!make_slot(slots[slot_count]))
             return false;
-        if (FAILED(dev->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, s.alloc, nullptr, IID_PPV_ARGS(&s.list))))
-            return false;
-        s.list->Close();
-    }
     if (FAILED(dev->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence))))
         return false;
     D3D12_DESCRIPTOR_HEAP_DESC hd{};
     hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
-    hd.NumDescriptors = SLOTS * 2;
+    hd.NumDescriptors = MAX_SLOTS * 2;
     if (FAILED(dev->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&rtv_heap))))
         return false;
     rtv_inc = dev->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
     D3D12_DESCRIPTOR_HEAP_DESC sd{};
     sd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-    sd.NumDescriptors = SLOTS + TEX_MAX;
+    sd.NumDescriptors = MAX_SLOTS + TEX_MAX + Sequences::descriptors();
     sd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
     if (FAILED(dev->CreateDescriptorHeap(&sd, IID_PPV_ARGS(&srv_heap))))
         return false;
@@ -208,18 +248,14 @@ bool Renderer::make_resources(ID3D12CommandQueue *q)
     null_srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
     null_srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
     null_srv.Texture2D.MipLevels = 1;
-    for (UINT i = 0; i < TEX_MAX; i++)
+    for (UINT i = 0; i < TEX_MAX + Sequences::descriptors(); i++)
         dev->CreateShaderResourceView(nullptr, &null_srv, tex_cpu(i));
     textures.reset();
-    vbuf = buffer(D3D12_HEAP_TYPE_UPLOAD, UINT64(sizeof(Vertex)) * MAX_VERTS * SLOTS, D3D12_RESOURCE_STATE_GENERIC_READ);
-    D3D12_RANGE none{0, 0};
-    if (!vbuf || FAILED(vbuf->Map(0, &none, reinterpret_cast<void **>(&vmap))))
-        return false;
     D3D12_QUERY_HEAP_DESC qd{};
     qd.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
-    qd.Count = SLOTS * 2;
+    qd.Count = MAX_SLOTS * 2;
     if (SUCCEEDED(q->GetTimestampFrequency(&ts_freq)) && ts_freq && SUCCEEDED(dev->CreateQueryHeap(&qd, IID_PPV_ARGS(&ts_heap))))
-        ts_buf = buffer(D3D12_HEAP_TYPE_READBACK, SLOTS * 16, D3D12_RESOURCE_STATE_COPY_DEST);
+        ts_buf = buffer(D3D12_HEAP_TYPE_READBACK, MAX_SLOTS * 16, D3D12_RESOURCE_STATE_COPY_DEST);
     if (!ts_buf)
         release(ts_heap);
     return true;
@@ -228,14 +264,14 @@ bool Renderer::make_resources(ID3D12CommandQueue *q)
 D3D12_CPU_DESCRIPTOR_HANDLE Renderer::tex_cpu(UINT i)
 {
     D3D12_CPU_DESCRIPTOR_HANDLE h = srv_heap->GetCPUDescriptorHandleForHeapStart();
-    h.ptr += SIZE_T(SLOTS + i) * srv_inc;
+    h.ptr += SIZE_T(MAX_SLOTS + i) * srv_inc;
     return h;
 }
 
 D3D12_GPU_DESCRIPTOR_HANDLE Renderer::tex_gpu(UINT i)
 {
     D3D12_GPU_DESCRIPTOR_HANDLE h = srv_heap->GetGPUDescriptorHandleForHeapStart();
-    h.ptr += UINT64(SLOTS + i) * srv_inc;
+    h.ptr += UINT64(MAX_SLOTS + i) * srv_inc;
     return h;
 }
 
@@ -253,14 +289,25 @@ bool Renderer::same_device(ID3D12CommandQueue *q)
     return same;
 }
 
+bool Renderer::set_up(ID3D12CommandQueue *q, SetupTimes &times)
+{
+    if (!make_root(times))
+        return false;
+    bool ok = make_resources(q);
+    times.done(SetupTimes::buffers);
+    return ok;
+}
+
 bool Renderer::init(ID3D12CommandQueue *q)
 {
     if (FAILED(q->GetDevice(IID_PPV_ARGS(&dev))))
         return false;
-    if (!make_root() || !make_resources(q))
-        return false;
-    ready = true;
-    return true;
+    SetupTimes times;
+    ready = set_up(q, times);
+    char line[512];
+    if (!settings().killed("times") && times.text(line, sizeof line, ready))
+        swofty::log("%s", line);
+    return ready;
 }
 
 void Renderer::bury()
@@ -338,11 +385,29 @@ Renderer::Outcome Renderer::render(const Target &t, ID3D12CommandQueue *q, const
     const DXGI_FORMAT fmt = t.fmt;
     const UINT width = t.width, height = t.height;
     ID3D12Resource *buf = t.res;
-    Slot &s = slots[next];
-    if (fence->GetCompletedValue() < s.done_at)
+    uint64_t done_at[MAX_SLOTS];
+    for (UINT i = 0; i < slot_count; i++)
+        done_at[i] = slots[i].done_at;
+    const int picked = pick_slot(done_at, slot_count, next, fence->GetCompletedValue());
+    if (picked < 0)
         return busy;
+    const UINT k = UINT(picked);
+    if (k == slot_count) {
+        const uint64_t now = GetTickCount64();
+        if (!grow.may_try(now))
+            return busy;
+        if (!make_slot(slots[k])) {
+            release_slot(slots[k]);
+            if (grow.failed(now))
+                swofty::log("[overlay] another command list slot could not be made; the renderer keeps %u", slot_count);
+            return busy;
+        }
+        slot_count++;
+        swofty::log("[overlay] the GPU holds every command list slot; the renderer now keeps %u", slot_count);
+    }
+    Slot &s = slots[k];
     bury();
-    read_timestamps(next);
+    read_timestamps(k);
     size_t n = std::min<size_t>(verts.size(), MAX_VERTS);
     float x0 = float(width), y0 = float(height), x1 = 0, y1 = 0;
     for (size_t i = 0; i < n; i++) {
@@ -356,27 +421,27 @@ Renderer::Outcome Renderer::render(const Target &t, ID3D12CommandQueue *q, const
     ID3D12PipelineState *pso = pso_for(fmt);
     if (!pso || !ensure_layer(width, height))
         return broken;
-    size_t base = size_t(next) * MAX_VERTS * sizeof(Vertex);
-    memcpy(vmap + base, verts.data(), n * sizeof(Vertex));
+    memcpy(s.vmap, verts.data(), n * sizeof(Vertex));
     if (FAILED(s.alloc->Reset()) || FAILED(s.list->Reset(s.alloc, geo)))
         return broken;
     ID3D12GraphicsCommandList *l = s.list;
     if (ts_heap)
-        l->EndQuery(ts_heap, D3D12_QUERY_TYPE_TIMESTAMP, next * 2);
+        l->EndQuery(ts_heap, D3D12_QUERY_TYPE_TIMESTAMP, k * 2);
     textures.sync(*this, l);
+    sequences.sync(*this, l, k);
     D3D12_CPU_DESCRIPTOR_HANDLE rtv = rtv_heap->GetCPUDescriptorHandleForHeapStart(), lrtv = rtv;
-    rtv.ptr += SIZE_T(next) * 2 * rtv_inc;
-    lrtv.ptr += (SIZE_T(next) * 2 + 1) * rtv_inc;
+    rtv.ptr += SIZE_T(k) * 2 * rtv_inc;
+    lrtv.ptr += (SIZE_T(k) * 2 + 1) * rtv_inc;
     D3D12_RENDER_TARGET_VIEW_DESC rv{};
     rv.Format = fmt;
     rv.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
     dev->CreateRenderTargetView(buf, &rv, rtv);
     dev->CreateRenderTargetView(layer, nullptr, lrtv);
     D3D12_CPU_DESCRIPTOR_HANDLE srv = srv_heap->GetCPUDescriptorHandleForHeapStart();
-    srv.ptr += SIZE_T(next) * srv_inc;
+    srv.ptr += SIZE_T(k) * srv_inc;
     dev->CreateShaderResourceView(layer, nullptr, srv);
     D3D12_GPU_DESCRIPTOR_HANDLE gsrv = srv_heap->GetGPUDescriptorHandleForHeapStart();
-    gsrv.ptr += UINT64(next) * srv_inc;
+    gsrv.ptr += UINT64(k) * srv_inc;
     if (layer_state != D3D12_RESOURCE_STATE_RENDER_TARGET)
         transition(l, layer, layer_state, D3D12_RESOURCE_STATE_RENDER_TARGET);
     layer_state = D3D12_RESOURCE_STATE_RENDER_TARGET;
@@ -390,7 +455,7 @@ Renderer::Outcome Renderer::render(const Target &t, ID3D12CommandQueue *q, const
     float inv[2] = {2.0f / float(width ? width : 1), 2.0f / float(height ? height : 1)};
     l->SetGraphicsRoot32BitConstants(0, 2, inv, 0);
     l->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    D3D12_VERTEX_BUFFER_VIEW vbv{vbuf->GetGPUVirtualAddress() + base, UINT(n * sizeof(Vertex)), sizeof(Vertex)};
+    D3D12_VERTEX_BUFFER_VIEW vbv{s.vbuf->GetGPUVirtualAddress(), UINT(n * sizeof(Vertex)), sizeof(Vertex)};
     l->IASetVertexBuffers(0, 1, &vbv);
     l->SetDescriptorHeaps(1, &srv_heap);
     for (const hud::drawlist::Batch &b : batches) {
@@ -400,8 +465,11 @@ Renderer::Outcome Renderer::render(const Target &t, ID3D12CommandQueue *q, const
                       std::min(box.right, LONG(std::ceil(b.clip.x1))), std::min(box.bottom, LONG(std::ceil(b.clip.y1)))};
         if (sr.right <= sr.left || sr.bottom <= sr.top)
             continue;
-        UINT tex = b.tex >= 0 && UINT(b.tex) < TEX_MAX ? UINT(b.tex) : 0;
-        l->SetGraphicsRootDescriptorTable(1, tex_gpu(tex));
+        UINT tex = b.tex >= 0 && UINT(b.tex) < TEX_MAX ? UINT(b.tex) : 0, descriptor = tex;
+        bool draw = true;
+        if (sequences.remap(tex, descriptor, draw) && !draw)
+            continue;
+        l->SetGraphicsRootDescriptorTable(1, tex_gpu(descriptor));
         l->RSSetScissorRects(1, &sr);
         l->DrawInstanced(std::min<UINT>(b.count, UINT(n) - b.first), 1, b.first, 0);
     }
@@ -415,16 +483,16 @@ Renderer::Outcome Renderer::render(const Target &t, ID3D12CommandQueue *q, const
     l->RSSetScissorRects(1, &box);
     l->SetGraphicsRootSignature(comp_root);
     l->SetDescriptorHeaps(1, &srv_heap);
-    uint32_t k[2] = {mode, 0};
-    memcpy(&k[1], &white, 4);
-    l->SetGraphicsRoot32BitConstants(0, 2, k, 0);
+    uint32_t output[2] = {mode, 0};
+    memcpy(&output[1], &white, 4);
+    l->SetGraphicsRoot32BitConstants(0, 2, output, 0);
     l->SetGraphicsRootDescriptorTable(1, gsrv);
     l->SetPipelineState(pso);
     l->DrawInstanced(3, 1, 0, 0);
     transition(l, buf, D3D12_RESOURCE_STATE_RENDER_TARGET, t.state);
     if (ts_heap) {
-        l->EndQuery(ts_heap, D3D12_QUERY_TYPE_TIMESTAMP, next * 2 + 1);
-        l->ResolveQueryData(ts_heap, D3D12_QUERY_TYPE_TIMESTAMP, next * 2, 2, ts_buf, UINT64(next) * 16);
+        l->EndQuery(ts_heap, D3D12_QUERY_TYPE_TIMESTAMP, k * 2 + 1);
+        l->ResolveQueryData(ts_heap, D3D12_QUERY_TYPE_TIMESTAMP, k * 2, 2, ts_buf, UINT64(k) * 16);
     }
     if (FAILED(l->Close()))
         return broken;
@@ -432,20 +500,19 @@ Renderer::Outcome Renderer::render(const Target &t, ID3D12CommandQueue *q, const
     render::d3d12::exec_original(q, 1, lists);
     q->Signal(fence, ++fence_val);
     s.done_at = fence_val;
-    next = (next + 1) % SLOTS;
+    next = (k + 1) % slot_count;
     return drawn;
 }
 
 void Renderer::shutdown()
 {
+    sequences.release_all();
     release(rtv_heap);
     release(srv_heap);
-    release(vbuf);
-    vmap = nullptr;
-    for (auto &s : slots) {
-        release(s.list);
-        release(s.alloc);
-    }
+    for (auto &s : slots)
+        release_slot(s);
+    slot_count = next = 0;
+    grow = {};
     release(fence);
     for (auto &p : psos)
         release(p.pso);
@@ -460,10 +527,10 @@ void Renderer::shutdown()
     release(ts_buf);
     release(root);
     release(comp_root);
-    release(vs);
-    release(ps);
-    release(cvs);
-    release(cps);
+    for (Shader &s : shaders) {
+        release(s.blob);
+        s.code = {};
+    }
     release(dev);
     ready = false;
 }

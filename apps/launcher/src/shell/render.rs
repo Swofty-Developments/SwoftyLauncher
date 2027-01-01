@@ -1,56 +1,63 @@
+use crate::features::ads::release;
 use crate::shell::notices::Notify;
-use crate::ui::scale::px;
-use crate::ui::theme::palette;
+use crate::ui::motion::{Enter, Motion};
+use crate::ui::scale::{font_px, px};
+use crate::ui::theme::{ScrollArea, palette};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use std::time::{Duration, Instant};
+use std::time::Instant;
+use swofty_core::game::GameId;
 
 use super::{Page, PlayState, Shell};
+
+/// The height of the status strip with two lines in it.
+const STATUS_STRIP: f32 = 65.;
 
 /// The window and content sizes the last frame was laid out at.
 pub(crate) struct Layout {
     pub(crate) window_width: f32,
     pub(crate) content_width: f32,
+    /// The window's height in layout units, less the status strip over the page.
+    pub(crate) page_height: f32,
     pub(crate) short: bool,
+}
+
+impl release::Slots for Shell {
+    fn slots(&self) -> &crate::features::ads::Ads {
+        &self.ads
+    }
+
+    fn game_runs(&self) -> Option<bool> {
+        if self.overlays.onboarding.is_some() || self.overlays.found_data.is_some() {
+            return None;
+        }
+        Some(matches!(
+            self.play_state(),
+            PlayState::Running | PlayState::Elsewhere(_)
+        ))
+    }
 }
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _step = crate::app::app_log::ui_step("drawing the window");
         let started = Instant::now();
         self.painted = Instant::now();
         let p = palette(cx);
+        self.show_waiting_notices(window, cx);
         if let Some(wizard) = self.onboarding_view(p, cx) {
             self.ads.begin(false);
             return wizard
                 .children(self.popup_layer(p, cx))
                 .children(self.ads.sweep());
         }
-        let state = self.play_state();
-        if self
-            .ads
-            .game(matches!(state, PlayState::Running | PlayState::Elsewhere(_)))
-        {
-            cx.spawn(async move |this, cx| {
-                cx.background_executor()
-                    .timer(crate::features::ads::RELEASE_AFTER)
-                    .await;
-                let released = this
-                    .update(cx, |this, cx| {
-                        let released = this.ads.release_for_game();
-                        if released.is_some() {
-                            cx.notify();
-                        }
-                        released
-                    })
-                    .ok()
-                    .flatten();
-                if let Some(released) = released {
-                    released.finish();
-                }
-            })
-            .detach();
+        if let Some(found) = self.found_data_view(p, cx) {
+            self.ads.begin(false);
+            return found.children(self.popup_layer(p, cx)).children(self.ads.sweep());
         }
+        let state = self.play_state();
+        release::from_draw(self, cx);
         let covered = self.ads_covered(window, cx);
         self.ads.begin(covered);
         let ad_video = self.ad_video(&state, p, cx);
@@ -63,77 +70,63 @@ impl Render for Shell {
             crate::ui::scale::current(),
         );
         self.layout.window_width = layout_width;
-        let side = self
-            .games
-            .side()
-            .is_none()
-            .then(|| self.profiles_sidebar(p, cx))
-            .flatten();
-        if side.is_some() {
-            self.layout.content_width = (self.layout.content_width - self.profiles_width()).max(320.);
-        }
+        self.layout.content_width = (self.layout.content_width - self.dock_width()).max(320.);
+        let strip = self.status_strip(p, cx);
+        self.layout.page_height = f32::from(window.viewport_size().height) / crate::ui::scale::current()
+            - if strip.is_some() { STATUS_STRIP } else { 0. };
         self.sync_sliders(window, cx);
         self.sync_blocks(window, cx);
         self.db_pending_tab(window, cx);
         if self.navigation.page == Page::Database {
             self.sync_db(window, cx);
         }
-        for note in std::mem::take(&mut self.db.toasts) {
-            window.notify(note, cx);
-        }
-        for note in std::mem::take(&mut self.browser.toasts) {
-            window.notify(note, cx);
-        }
-        for note in std::mem::take(&mut self.addons.toasts) {
-            window.notify(note, cx);
-        }
-        for note in std::mem::take(&mut self.account.toasts) {
-            window.notify(note, cx);
-        }
         let own_store = self.games.side().is_some();
         let content = match self.navigation.page {
-            Page::Addons if own_store => self.game_addons_page(p, cx),
             Page::News => self.news_page(p, short, cx),
             Page::Importer => self.importer_page(p, cx),
             Page::Tools => v_flex()
-                .id("tools-page-scroll")
                 .size_full()
-                .overflow_y_scroll()
+                .scroll_in_frame("tools-page-scroll")
                 .child(div().flex_shrink_0().child(self.tools_page(p, cx)))
                 .into_any_element(),
             Page::Addons => self.addons_page(p, cx),
+            Page::LibraryTools => self.library_tools_page(p, window, cx),
             Page::Browser => self.browser_page(p, cx),
             Page::Modpacks => self.modpacks_page(p, cx),
+            Page::Setups => self.setups_page(p, window, cx),
             Page::Levels => self.levels_page(p, cx),
+            Page::SaveEditor => self.save_editor_page(p, cx),
             Page::Downloads => self.downloads_page(p, cx),
             Page::Shaders => self.shaders.clone().into_any_element(),
             Page::Database => self.db_page(p, cx),
             Page::Careers => self.careers_page(p, wide, cx),
+            Page::Multiplayer if self.games.active == GameId::F1Manager24 => self.manager_page(p, window, cx),
             Page::Multiplayer => self.multiplayer_page(p, window, cx),
             Page::Coop => self.coop_page(p, window, cx),
             Page::Online => self.online_page(p, window, cx),
             Page::Moderation => self.time_trial_page(p, window, cx),
             Page::Store => self.store_page(p, window, cx),
             Page::Settings => self.settings_page(p, cx),
+            Page::Friends => crate::features::social::friends_page(self, window, cx),
+            Page::Profile => crate::features::social::profile_page(self, window, cx),
             Page::Section(i) => self.section_page(i, p, cx),
         };
         if self.overlays.dropping && !cx.has_active_drag() {
             self.overlays.dropping = false;
         }
-        let has_sub = self.sub_nav(layout_width).is_some();
+        let section = self.section_bar(p, cx);
+        let sub_height = section.as_ref().map(|s| s.1);
+        let section = section.map(|s| s.0);
+        let dock = self.dock_panel(p, window, cx);
+        let tint = self.current_tab().map_or(p.accent, |t| t.tint(&p));
         let page = self.page_name();
-        let content = if self.navigation.transition == 0 || cx.reduce_motion() {
+        let content = if self.navigation.transition == 0 {
             content
         } else {
             div()
                 .size_full()
                 .child(content)
-                .with_animation(
-                    ("page-enter", self.navigation.transition),
-                    Animation::new(Duration::from_millis(160)).with_easing(ease_out_quint()),
-                    |el, t| el.opacity(0.72 + 0.28 * t),
-                )
-                .into_any_element()
+                .enter(("page-enter", self.navigation.transition), Enter::RISE)
         };
         let tree = v_flex()
             .id("shell")
@@ -160,57 +153,109 @@ impl Render for Shell {
             }))
             .bg(p.background)
             .text_color(p.text)
-            .text_size(px(14.))
+            .font_family(crate::ui::tokens::font::BODY)
+            .text_size(font_px(14.))
             .child(self.top_bar(p, layout_width, window, cx))
             .child(
-                self.game_fade(
-                    "game-fade-page",
-                    8.,
-                    h_flex().flex_1().min_h_0().items_start().bg(p.background).child(
-                        h_flex()
-                            .flex_1()
-                            .h_full()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .bg(p.background)
-                            .children(side)
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .h_full()
-                                    .min_w_0()
-                                    .pt(crate::ui::scale::fixed(if has_sub {
-                                        super::topbar::SUB_HEIGHT - 20.
-                                    } else {
-                                        0.
-                                    }))
-                                    .child(content),
-                            ),
-                    ),
-                    cx.reduce_motion(),
-                ),
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .items_stretch()
+                    .child(
+                        self.game_fade(
+                            "game-fade-page",
+                            8.,
+                            v_flex()
+                                .relative()
+                                .flex_1()
+                                .h_full()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .bg(p.background)
+                                .children(strip)
+                                .children(section)
+                                .child(
+                                    h_flex()
+                                        .relative()
+                                        .flex_1()
+                                        .min_h_0()
+                                        .min_w_0()
+                                        .child(
+                                            div()
+                                                .absolute()
+                                                .top_0()
+                                                .left_0()
+                                                .right_0()
+                                                .h(px(220.))
+                                                .bg(crate::ui::kit::section_wash(tint, p)),
+                                        )
+                                        .child(v_flex().flex_1().h_full().min_w_0().child(content)),
+                                ),
+                            cx.reduce_motion(),
+                        ),
+                    )
+                    .children(dock),
             )
-            .children(self.sub_row(p, layout_width, cx))
-            .children(self.download_notch(p, layout_width, has_sub, window, cx))
+            .children(self.download_notch(p, sub_height, window, cx))
             .children(self.popover_layer(p, window, cx))
             .children(self.popup_layer(p, cx))
             .children(self.update_bar(p))
-            .child(self.play_bar(p, wide, cx))
             .children(ad_video)
             .children(self.task_dialog(p, window, cx))
             .children(self.crash_overlay(p, cx).filter(|_| !own_store))
             .children(self.multiplayer_dialog(p, cx).filter(|_| !own_store))
+            .children(self.manager_dialog(p, window, cx))
             .children(self.multiplayer_outro(p, cx).filter(|_| !own_store))
             .children(self.ban_overlay(p, cx))
+            .children(self.login_sheet_overlay(p, cx))
             .children(self.email_login_overlay(p, cx))
+            .children(crate::features::social::overlay(self, window, cx))
+            .children(self.profile_editor(p, cx))
+            .children(self.report_dialog(p, cx))
             .children(self.data_move_overlay(p, cx))
-            .children(self.found_data_overlay(p, cx))
             .when(self.overlays.dropping, |d| d.child(self.drop_overlay(p)))
             .children(self.scale_rescue(p, window, cx))
             .children(self.tour_layer(p, window, cx))
+            .children(self.design_survey(p, cx))
+            .children(self.binding_layer(p, cx))
             .children(self.consent_probe(p))
             .children(self.ads.sweep());
         self.note_slow("render", page, started);
         tree
+    }
+}
+
+impl Shell {
+    /// Shows the notices left by work without a window, over whichever page is up: an addon that couldn't be
+    /// installed from a shared profile's link has to say so on the welcome page too.
+    fn show_waiting_notices(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let waiting = [
+            &mut self.db.toasts,
+            &mut self.browser.toasts,
+            &mut self.addons.toasts,
+            &mut self.account.toasts,
+        ];
+        for note in waiting.into_iter().flat_map(std::mem::take) {
+            window.notify(note, cx);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The whole window can't be drawn in a test, so this reads the order in `render`.
+    #[test]
+    fn waiting_notices_are_shown_over_the_pages_that_replace_the_window() {
+        let source = include_str!("render.rs");
+        let render = source.split("fn render(").nth(1).unwrap();
+        let render = render.split("\n    }\n").next().unwrap();
+        let shown = render.find("self.show_waiting_notices(").unwrap();
+        for page in ["self.onboarding_view(", "self.found_data_view("] {
+            let view = render.find(page).unwrap();
+            assert!(shown < view, "{page} comes before the notices");
+            let early = render[view..].split("return ").nth(1).unwrap();
+            let early = early.split(';').next().unwrap();
+            assert!(early.contains(".popup_layer("), "{page} shows no notices");
+        }
     }
 }

@@ -3,8 +3,59 @@ use std::path::Path;
 use crate::GAME_EXE;
 use crate::diagnostics::quarantine::PreferSource;
 use crate::install::PROXY;
+use crate::platform::run_as_admin::AdminLayer;
 
-use super::{Findings, MAX_EVENTS, Proxy, Seen, file_name, in_folder, tidy};
+use super::{Event, Findings, MAX_EVENTS, Probe, Proxy, Seen, file_name, in_folder, tidy};
+
+fn event_line(log: &str, e: &Event) -> String {
+    format!(
+        "  {log} {}{}: {}{}: {}{}{}",
+        e.id,
+        e.at.as_ref().map(|t| format!(" at {t}")).unwrap_or_default(),
+        e.file.as_deref().map(tidy).unwrap_or_else(|| "?".into()),
+        e.process
+            .as_deref()
+            .map(|p| format!(" in {}", file_name(p)))
+            .unwrap_or_default(),
+        e.what(),
+        e.policy.as_ref().map(|p| format!(" ({p})")).unwrap_or_default(),
+        e.threat.as_ref().map(|t| format!(" ({t})")).unwrap_or_default(),
+    )
+}
+
+fn antivirus_line(av: &Probe<Vec<String>>) -> String {
+    match av {
+        Ok(names) if names.is_empty() => "antivirus registered with Windows: none".into(),
+        Ok(names) => format!("antivirus registered with Windows: {}", names.join(", ")),
+        Err(e) => format!("antivirus registered with Windows: not readable ({e})"),
+    }
+}
+
+/// What Windows says once `file` has left the game folder.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(super) fn removal_lines(
+    file: &str,
+    av: &Probe<Vec<String>>,
+    defender: &Probe<Vec<Event>>,
+) -> Vec<String> {
+    let mut out = vec![antivirus_line(av)];
+    match defender {
+        Ok(events) => {
+            let name = file.to_lowercase();
+            let named: Vec<&Event> = events
+                .iter()
+                .filter(|e| e.file.as_ref().is_some_and(|f| f.to_lowercase().contains(&name)))
+                .collect();
+            out.push(format!(
+                "Defender log: {} detection event(s) naming {file}",
+                named.len()
+            ));
+            out.extend(named.iter().take(MAX_EVENTS).map(|e| event_line("Defender", e)));
+        }
+        Err(e) => out.push(format!("Defender log: not readable ({e})")),
+    }
+    out
+}
 
 impl Findings {
     /// The findings as log lines.
@@ -145,32 +196,12 @@ impl Findings {
                         log.name,
                         events.len()
                     ));
-                    for e in events.iter().take(MAX_EVENTS) {
-                        out.push(format!(
-                            "  {} {}{}: {}{}: {}{}{}",
-                            log.name,
-                            e.id,
-                            e.at.as_ref().map(|t| format!(" at {t}")).unwrap_or_default(),
-                            e.file.as_deref().map(tidy).unwrap_or_else(|| "?".into()),
-                            e.process
-                                .as_deref()
-                                .map(|p| format!(" in {}", file_name(p)))
-                                .unwrap_or_default(),
-                            e.what(),
-                            e.policy.as_ref().map(|p| format!(" ({p})")).unwrap_or_default(),
-                            e.threat.as_ref().map(|t| format!(" ({t})")).unwrap_or_default(),
-                        ));
-                    }
+                    out.extend(events.iter().take(MAX_EVENTS).map(|e| event_line(log.name, e)));
                 }
                 Err(e) => out.push(format!("{} log: not readable ({e})", log.name)),
             }
         }
-        match &self.antivirus {
-            Some(Ok(names)) if names.is_empty() => out.push("antivirus registered with Windows: none".into()),
-            Some(Ok(names)) => out.push(format!("antivirus registered with Windows: {}", names.join(", "))),
-            Some(Err(e)) => out.push(format!("antivirus registered with Windows: not readable ({e})")),
-            None => {}
-        }
+        out.extend(self.antivirus.as_ref().map(antivirus_line));
         match self.wine_override {
             Some(true) => out.push(format!("Proton prefix: user.reg has the {PROXY} override")),
             Some(false) => out.push(format!(
@@ -252,4 +283,18 @@ impl Findings {
         }
         out
     }
+}
+
+/// The compatibility layers on F1Manager24.exe as one evidence line. A layer loads AcLayers.dll first, which pulls
+/// the System32 `version.dll` in before the game's own folder is searched.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(super) fn layers_line(found: &[AdminLayer]) -> String {
+    if found.is_empty() {
+        return "compatibility layers on F1Manager24.exe: none".to_owned();
+    }
+    let all: Vec<String> = found
+        .iter()
+        .map(|l| format!("{} ({}, {})", l.layers.trim(), l.scope(), l.exe))
+        .collect();
+    format!("compatibility layers on F1Manager24.exe: {}", all.join("; "))
 }

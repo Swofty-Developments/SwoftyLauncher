@@ -1,5 +1,6 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde_json::Value;
 
@@ -10,18 +11,26 @@ mod addons;
 pub mod automatic;
 mod collect;
 mod crashes;
+pub(crate) mod decals;
+mod f1_manager_24;
 mod files;
+mod hud;
+mod late_events;
+mod not_found;
 mod overcooked_2;
 pub mod perf;
 mod redact;
 mod summary;
 mod system;
 pub mod upload;
+pub(crate) mod user_folder;
 
 pub use automatic::{Automatic, Outcome, RoomRun};
 pub use collect::newest_sessions;
 pub use crashes::{Crash, newest_crash, recent_crashes, summarise_crash};
+pub use f1_manager_24::f1_manager_24_copy;
 use files::{file_name, modified};
+pub use late_events::EventLook;
 pub use overcooked_2::overcooked_2_copy;
 pub use redact::{redact_env, redact_json, redact_page_tokens, secret_name};
 pub use system::os_description;
@@ -35,6 +44,8 @@ pub const MESSAGE_MAX: usize = 1000;
 pub const FILE_CAP: u64 = 5 << 20;
 pub const TOTAL_CAP: u64 = 40 << 20;
 pub const PART_LIMIT: usize = 9 << 20;
+/// How long collecting takes files; those it has not reached by then are left out and named in summary.txt.
+pub const COLLECT_TIME: Duration = Duration::from_secs(180);
 pub const SESSIONS: usize = 3;
 pub const SNAPSHOT: &str = "swofty/addons/swofty.career-editor/snapshot.json";
 const CAREER_EDITOR: &str = "swofty.career-editor";
@@ -45,7 +56,9 @@ pub const KEPT_DIR: &str = "logs";
 pub const KEPT: usize = 10;
 pub const LAUNCH_LOGS: [&str; 2] = ["state/launcher-run.log", "state/wrapper-run.log"];
 pub const NET_TRACE: &str = "swofty/net-trace.log";
-pub const NET_TRACE_CAP: u64 = 16 << 20;
+/// The relay extractor rejects an entire report above 12 MiB per entry.
+/// The on-disk multiplayer trace may reach 16 MiB, so reserve space for the truncation notice.
+pub const NET_TRACE_CAP: u64 = RELAY_ENTRY_CAP - GAP_NOTE;
 /// How many saved fingerprint comparisons a bundle carries, newest first.
 const PRINTS_SENT: usize = 3;
 
@@ -61,9 +74,20 @@ const WINDOW_KEEP: u64 = 512 << 10;
 /// The most a cut loader.log keeps, in all its left-out parts together, of the lines the known-problem checks match
 /// on ([`crate::diagnostics::known_problems::log_needles`]), so a notice's evidence line is in the bundle.
 const EVIDENCE_KEEP: u64 = 64 << 10;
+/// The same for the lines around its session loads ([`files::SESSION_LOAD`]).
+const SESSION_KEEP: u64 = 64 << 10;
+/// The same for its physics lines ([`files::PHYSICS_LINES`]), with a limit of their own: the first and the last ones.
+const PHYSICS_KEEP: u64 = 32 << 10;
+/// The same for the orders of a cut room log, and again for what tells its course ([`files::ROOM_LINES`]). In a race
+/// with three players that is about two hours of orders.
+const ROOM_KEEP: u64 = 256 << 10;
+/// The same for the calls the game refused: a room can ask for one thing it never gets many times a second.
+const REFUSALS_KEEP: u64 = 32 << 10;
 const GAP_NOTE: u64 = 128;
 const PERF_READ: u64 = 1 << 20;
-const DUMP_CAP: u64 = 24 << 20;
+// The relay checks uncompressed bytes, even for a dump that compresses to a tiny ZIP.
+const RELAY_ENTRY_CAP: u64 = 12 << 20;
+const DUMP_CAP: u64 = RELAY_ENTRY_CAP;
 /// How many crash reports a bundle carries, newest first; only the newest keeps its minidump, the others
 /// are listed in `crash/dumps.txt`.
 pub const CRASHES_SENT: usize = 5;
@@ -138,12 +162,13 @@ pub fn check_message(raw: &str) -> std::result::Result<String, String> {
     }
 }
 
-/// Whether the data folder holds a launch log or a game session of F1 25 or
-/// Overcooked 2, the logs that show what happened when the game ran.
+/// Whether the data folder holds a launch log or a game session of F1 25, Overcooked 2 or F1 Manager 2024, the
+/// logs that show what happened when the game ran.
 pub fn has_session(store: &Store) -> bool {
     LAUNCH_LOGS.iter().any(|l| store.root.join(l).is_file())
         || !newest_sessions(store, 1).is_empty()
         || !overcooked_2::newest_sessions(&store.root, 1).is_empty()
+        || !f1_manager_24::newest_sessions(&store.root, 1).is_empty()
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -192,6 +217,8 @@ pub struct Report {
     pub automatic: Option<Automatic>,
     /// The Overcooked 2 copy Play uses, from [`overcooked_2_copy`].
     pub overcooked_2: Option<crate::games::Found>,
+    /// The F1 Manager 2024 copy Play uses, from [`f1_manager_24_copy`].
+    pub f1_manager_24: Option<crate::games::Found>,
 }
 
 impl Report {
@@ -204,6 +231,7 @@ impl Report {
             room,
             automatic: Some(automatic),
             overcooked_2: None,
+            f1_manager_24: None,
         }
     }
 }
@@ -241,6 +269,7 @@ pub struct Part {
 pub struct Limits {
     pub file: u64,
     pub total: u64,
+    pub time: Duration,
 }
 
 impl Default for Limits {
@@ -248,6 +277,7 @@ impl Default for Limits {
         Self {
             file: FILE_CAP,
             total: TOTAL_CAP,
+            time: COLLECT_TIME,
         }
     }
 }
@@ -367,11 +397,7 @@ pub fn size(bytes: u64) -> String {
     }
 }
 
-fn now_secs() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
-}
+use crate::time::now_secs;
 
 /// `YYYYMMDD-HHMMSS` in UTC.
 pub fn utc_stamp(secs: i64) -> String {

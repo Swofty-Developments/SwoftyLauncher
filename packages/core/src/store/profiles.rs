@@ -121,12 +121,21 @@ impl Store {
     }
 
     pub fn create_profile(&self, name: &str, from: Option<&str>) -> Result<Profile> {
+        self.make_profile(name, from, false)
+    }
+
+    /// [`Self::create_profile`]; with `same`, the copy stands for `from` itself, as a rename makes it, and keeps the
+    /// shared profile link `from` is tied to. Another copy is a profile of its own and isn't tied to it.
+    fn make_profile(&self, name: &str, from: Option<&str>, same: bool) -> Result<Profile> {
         self.check_new_profile_name(name)?;
         let mut p = match from {
             Some(src) => self.profile(src)?,
             None => Profile::new(name),
         };
         p.name = name.into();
+        if !same {
+            p.share = None;
+        }
         p.normalise();
         self.adopt_builtins(&mut p);
         if from.is_none() {
@@ -151,7 +160,7 @@ impl Store {
         // The running game keeps writing to the saves folder this would move.
         if let Some(j) = crate::game_folder::journal::Journal::open(&self.root)?
             .into_iter()
-            .find(|j| j.profile == from)
+            .find(|j| j.profile == from && !j.out_of_reach())
         {
             return Err(Error::Other(format!(
                 "{from} is installed in the game folder (journal {}); close F1 25 or run \
@@ -175,7 +184,7 @@ impl Store {
             }
             std::fs::remove_dir(&saves_to).ok();
         }
-        let p = self.create_profile(to, Some(from))?;
+        let p = self.make_profile(to, Some(from), true)?;
         // The saves move first: they fail most often, and until the old profile is
         // gone everything can still go back to how it was.
         let undo = || {
@@ -200,6 +209,7 @@ impl Store {
         crate::saves::launcher::rename_in_marker(&self.root, from, to)?;
         crate::stdlib::careers::rename_profile(&self.root, from, to)?;
         crate::addons::storage::profile_deleted(&self.root, from)?;
+        crate::game_folder::journal::Journal::follow_profile(&self.root, from, to)?;
         if self.config().active_profile.as_deref().unwrap_or(DEFAULT_PROFILE) == from {
             self.set_active_profile(to)?;
         }
@@ -247,7 +257,7 @@ impl Store {
         };
         if let Some(j) = crate::game_folder::journal::Journal::open(&self.root)?
             .into_iter()
-            .find(|j| j.profile == name)
+            .find(|j| j.profile == name && !j.out_of_reach())
         {
             return Err(Error::Other(format!(
                 "{name} is installed in the game folder (journal {}); close F1 25 or run \
@@ -281,6 +291,15 @@ impl Store {
         })
     }
 
+    /// Deletes the profile `name` made a moment ago, unless an F1 25 saves folder of that name holds careers, left
+    /// from an older profile of that name: deleting the profile would delete them too. Whether it was deleted.
+    pub fn delete_new_profile(&self, name: &str) -> Result<bool> {
+        if self.plan_profile_deletion(name)?.saves {
+            return Ok(false);
+        }
+        self.delete_profile(name).map(|_| true)
+    }
+
     pub fn delete_profile(&self, name: &str) -> Result<ProfileDeletion> {
         let _write = profile_write();
         let plan = self.plan_profile_deletion(name)?;
@@ -305,6 +324,7 @@ impl Store {
             }
         }
         crate::addons::storage::profile_deleted(&self.root, name)?;
+        crate::game_folder::journal::Journal::follow_profile(&self.root, name, "")?;
         Ok(plan)
     }
 

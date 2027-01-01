@@ -43,6 +43,8 @@ namespace runtime {
 
 // The text of swofty/settings.json as the launcher wrote it (empty when absent).
 const std::string &settings_json_text();
+// The game's language code (`ger`, `eng`); empty when it is not known.
+std::string game_language();
 
 namespace myteam_heal {
 struct Load;
@@ -61,6 +63,15 @@ struct Overlay {
 };
 
 const Overlay *resource_overlay(DWORD wait_ms);
+struct BootOverlay {
+    bool listed = false;
+    size_t replaced = 0;
+};
+// The registered overlay archives of flow_boot.erp and how many of its stock resources they replace.
+BootOverlay boot_overlay();
+bool overlay_archive(uint64_t hash);
+// The core's file route serves another file for this game path.
+bool file_replaced(const std::string &game_path);
 void overlay_registered(const std::vector<uint64_t> &erp_hashes, size_t groups);
 void overlay_dropped(const std::string &why);
 std::string erp_name(uint64_t hash);
@@ -172,6 +183,9 @@ inline bool game_in_front()
 void mfd_setup();
 void mfd_tick();
 void mfd_rows_setup();
+void mfd_pip_guard_setup();
+void ui_slots_guard_setup();
+void ui_slots_menu_opened();
 void osd_editor_setup();
 void osd_editor_start();
 void mfd_rows_tick();
@@ -212,7 +226,16 @@ std::string older_addon(const void *from);
 // Makes an entrant list count as the box the player pressed, for a session started without the picker (a replay of that box): the
 // session's car count follows the pressed box.
 void era_press(const char *entrant_list);
+// The player chose a route on the home screen: a replay read earlier does not name the next session.
+void era_home_route(bool theatre);
+// A recorded state of a replay is about to be applied (replay_load_note.hpp). Cheap after the first of a session.
+void era_replay_read(bool no_cars);
 void era_session_load();
+// Logs why and closes the game at a session load it would crash on (exit code era::CONTINUE_STOP_EXIT).
+[[noreturn]] void era_stop_session_load(const std::string &why);
+// A session load begins in this game mode, which the co-op list guard (guards/career/coop_list_guard.cpp) words its
+// stop by.
+void coop_list_load(const std::string &game_mode);
 // Whether the Time Trial session being loaded holds a list no box names (its name in `list`): its laps get no board.
 bool era_session_unlisted(std::string &list);
 // The running session's points system (boxes/picker/sessions.cpp): era_points_capture reads it from the session's game
@@ -225,6 +248,17 @@ void era_session_trace(const char *state, int to);
 void era_session_unloaded(const char *state, int to);
 // Puts the career season's box rules back into the career's setup mode (boxes/picker/career_rules.cpp).
 void era_career_unloaded();
+// Before the game builds a career's standings (standings_drop.cpp hooks Career_Rebuild_ChampionshipStandings and
+// Career_Rebuild_SeasonStandings): the career season's rules, points included, go into the career's setup mode first.
+// Returns what the standings built next count with.
+namespace standings_recount {
+enum class Rules;
+}
+standings_recount::Rules era_career_standings_rebuild(const char *what, bool season_changed = false);
+// Whether the loaded career's season points are in its setup mode now; never for an online career.
+bool era_career_points_in();
+// Whether the last career rules written held points: one load, for a check every frame.
+bool era_career_points_written();
 // Career saves (career_saves.cpp): the career index and per-career addon data.
 void career_saves_start();
 // The loaded career becomes saves::current() before the first career.loaded handler runs (career.cpp's run_load); the
@@ -276,6 +310,11 @@ int career_apply_data_ratings(const std::string &data_group, int year);
 // Dropped scores (standings_drop.cpp): while the loaded career is filed under data_group, the drivers' championship counts
 // each driver's best N results; 0 counts every result.
 int standings_drop_set(const std::string &data_group, uint32_t best);
+void standings_rules_setup();
+// Every flow frame, one load while no rebuild is owed: has the game rebuild a career's standings once when it built them
+// before the season's points were in. True when it did. standings_recount_unloaded allows the next career its own.
+bool standings_recount_frame();
+void standings_recount_unloaded();
 // The addon that registered the career content of data_group (and its save container name), or empty.
 std::string career_content_owner(const std::string &data_group, std::string *save_name = nullptr);
 struct MyTeamContent {
@@ -316,19 +355,45 @@ void online_career_restore(const std::string &career, const std::string &shared)
 bool online_career_may_write(const std::string &career, const char *addon);
 bool online_career_terms(const std::string &json, std::string &why);
 bool online_career_in_room();
+bool online_career_guest(); // in a room, and not known to be its host
 bool online_career_room_set(std::set<std::string> &out);
 void myteam_vehicle_heal_entrants(const myteam_heal::Load &load);
 bool myteam_keep_forced(const std::string &label);
-bool myteam_keep_substitute(SwoftyContext *c, uint32_t stat, const std::string &label);
+bool myteam_keep_substitute(SwoftyContext *c, uint32_t stat, const std::string &label, bool skips, const char *&why);
 void watchdog_flow(uint32_t hash, uint32_t to, const char *name);
+// A flow state changed (career.cpp): the crash handler takes the game's root state exiting as its quit (crash.cpp).
+void crash_flow(uint32_t hash, uint32_t to);
 void watchdog_load(const char *why);
+void watchdog_screen(const char *name);
 void hub_calendar_flow(uint32_t hash, uint32_t to);
 void hub_calendar_team_hq();
+void hub_calendar_tick();
+// The career day from the game's clock; false without a career or when it does not read.
+bool hub_calendar_day(unsigned &day);
+// The stopped time advance log (time_advance.cpp): the flow and screen feeds, and the frame's look.
+void time_advance_flow(uint32_t to, const char *name);
+void time_advance_screen(const char *name);
+void time_advance_tick();
 void hub_calendar_load_loop();
+std::string hub_calendar_now();
+std::string standings_place();
+void weekend_exit_flow(uint32_t to, const char *name);
+void session_load_without_weekend(const std::string &mode);
 void hub_calendar_added(void *calendar, const void *activity, uint32_t day);
 void load_stall_flow(uint32_t hash, uint32_t to, const char *name);
 void session_job_probe_flow(uint32_t to, const char *name);
+// The tyre effect list guard (tyre_vfx_guard.cpp), run from the entry probe's hook. tyre_vfx_entry gives the address to
+// continue at when the call is to be skipped, else 0.
+bool tyre_vfx_wanted();
+void tyre_vfx_placed(const char *failure);
+uintptr_t tyre_vfx_entry(uint32_t vehicle, uint32_t wheel, uint64_t visual, uint64_t stack);
 void load_stall_screen(const char *name);
+// The game's window was just asked to close, or the process is exiting. A wait that ends then did not get through.
+bool game_closing();
+// The flows out of None and the newest screen, as a load-stall report gives them; "not recorded" while the watch is off.
+void load_stall_describe(char *out, size_t cap);
+// A UI screen opened (ui.cpp), named in the blank UI element log (blank_element_guard.cpp).
+void blank_element_screen(const char *name);
 void load_stall_signal(uint32_t trigger, uint64_t detail_ms);
 void load_stall_game_line(const char *line);
 void load_stall_setup();
@@ -339,6 +404,14 @@ void session_loader_flow(uint32_t to, const char *name);
 // Hooks the render model part pool's allocator and logs how full the pool is at session load and 5 s after the session
 // is ready (part_pool.cpp).
 void part_pool_setup();
+// The bytes allocated of the game heap `name` and its size, read from the heap object; the object is asked of the
+// heap registry until it exists and kept while it still reads as that heap. One name only (part_pool.cpp).
+bool named_heap_usage(const char *name, uint64_t &allocated, uint64_t &size);
+// A room lobby's flipping scenario and ACTOR_MISC_POOL's level, logged (lobby_loop.cpp).
+void lobby_loop_setup();
+bool lobby_loop_on();
+void lobby_scenario_set(uint8_t scenario, int role);
+void lobby_loop_tick();
 // The pit probe diagnostics switch, SWOFTY_PIT_PROBE (diagnostics/pit_probe.cpp).
 void pit_probe_setup();
 void field_census_setup();
@@ -349,6 +422,13 @@ void pit_lane_capacity_setup();
 // SWOFTY_PIT_STREAM_TRACE=1: trace-only hooks on the pit lane replay recordable pair (capacity/pit_stream_trace.cpp).
 void pit_stream_trace_setup();
 void part_pool_flow(uint32_t to, const char *name);
+// Logs, as a session ends, how many too distant reflections the reflection delay guard muted in it.
+void reflect_delay_flow(uint32_t to, const char *name);
+// Logs when the game began to do without a refused spare block of graphics memory, and when it got one again. Only the
+// load-stall thread calls this.
+void spare_heap_poll();
+// Lets the UI root children guard log again as a session loads.
+void ui_root_children_flow(uint32_t to, const char *name);
 // Forgets the session's parsed barrier components as a session unloads or loads, and the material pair overrides as
 // it unloads; logs the parsed barrier components as a session starts and its barrier activity as it ends
 // (hooks/physics_ops.cpp).
@@ -357,6 +437,29 @@ void physics_ops_flow(uint32_t to, const char *name);
 void physics_ops_tick();
 // Finds the route record behind the load-stall report's front end boot route section (boot_route.cpp).
 void boot_route_setup();
+// The load-stall report's Team HQ scene section and the career states' long Entering lines (team_hq.cpp).
+void team_hq_setup();
+// Says whether this build has the ring wait the load-stall report's thread samples print (stall_report.cpp).
+void stall_ring_setup();
+void team_hq_flow(uint32_t hash, uint32_t to, const char *name, uint64_t state);
+void team_hq_poll();
+size_t team_hq_report(char *out, size_t cap);
+// The asset group sets cutscenes still wait for, with their age (cutscene_wait.cpp).
+size_t cutscene_sets_report(char *out, size_t cap);
+// A game log line, kept where it names an asset group not found. Any thread.
+void team_hq_game_line(const char *line);
+// The load-stall watchdog's thread only: a front end scene change pending too long (scene_change_logic.hpp). due logs
+// the line when one gets through, and says why a report is due, which of how many; taken spends it once written.
+bool scene_change_due(bool in_session, char *why, size_t cap, int &index, int &max);
+void scene_change_taken();
+// Whether the front end's scene change is pending, and the game's name table behind the decal service's "body" lookup
+// (0 where not found), for the decal material guard (team_hq.cpp).
+bool front_end_switch_pending();
+uint64_t decal_body_names();
+// The game log's last decal and vehicle state changes, for the crash report.
+size_t decal_steps_text(char *out, size_t cap);
+// Finds the resource module behind the load-stall report's asset loader section (asset_loader.cpp).
+void asset_loader_setup();
 void tyre_models_tick();
 void tyre_models_drop();
 void garage_placement_reset();
@@ -376,10 +479,15 @@ void hud_fatal();
 void grade_setup();
 void srv_clamp_setup();
 void rtas_guard_setup();
+void removal_trace_setup();
 void postfx_setup();
+size_t core_locks_report(char *out, size_t cap);
 void telemetry_setup();
 void telemetry_tick();
 void telemetry_session_enter();
+void telemetry_session_end();
+// Logs what the physics non-finite repair did in the session that ended (guards/engine/phys_nonfinite_guard.cpp).
+void phys_nonfinite_session_end();
 bool telemetry_wants_udp();
 void telemetry_udp(const uint8_t *buf, size_t len);
 struct LiveEvent {
@@ -437,9 +545,14 @@ bool session_host_message(const char *id, void *reply, void *ctx);
 void session_host_home(void *vm);
 void session_host_exit();
 int session_host_cover_signal();
+// The season document names a track this game has no record of, at the championship's event `event`. True when the
+// session plugin answers that it ends the join.
+bool session_host_track_missing(uint32_t track, uint32_t event);
 // The session plugin's restore of an online career's addon data before its career.loaded; false with no listener.
 bool session_host_career_restore(const char *career, const char *shared_id);
 void net_trace_setup();
+// Before the process ends: waits up to half a second for the socket trace's waiting lines to be written.
+void net_trace_flush();
 void udp_ids_setup();
 // Notes an added track's statId for the Swofty Track telemetry packet (udp_ids.cpp).
 void udp_track(int64_t stat_id, const std::string &addon, const std::string &code);
@@ -467,6 +580,8 @@ bool flow_link_listen(FlowLinkListener listener);
 // Despawns the front end's main scene (the menu backdrop) once; a direct start never runs StateFrontend's exit.
 void direct_start_despawn_frontend_scene(const char *when);
 std::string direct_start_request_text();
+// What a direct start holds the first-run state before the main menu for, or null when it doesn't. Takes no lock.
+const char *direct_start_hold();
 // For the cover: 0 while a session target is on its way, 1 once its session is on screen, -1 when it failed.
 int direct_start_cover_signal();
 // A UI screen opened (ui.cpp): the session's own screen takes the cover off.
@@ -503,7 +618,9 @@ void db_older_edits(const std::function<void(uint64_t key, int tag, const std::s
 int lang_add(const json::Value &entry);
 int file_add(const json::Value &entry);
 std::string file_route_prefix();
-bool file_route(const std::string &game_path, const std::string *target, const std::string &source, std::string &why);
+// A fallback must yield to existing routes, addon overlays and files already opened by the game.
+bool file_route(const std::string &game_path, const std::string *target, const std::string &source, std::string &why,
+                bool only_if_free = false);
 bool file_route_target(const std::string &game_path, std::string &target);
 
 }

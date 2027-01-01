@@ -665,6 +665,8 @@ inline constexpr address<"Sess_RaceState_ResetTimingAndTowState"> Sess_RaceState
 inline constexpr address<"Sess_RaceState_VehicleHasNamedEntry"> Sess_RaceState_VehicleHasNamedEntry{}; // L2 experimental
 inline constexpr address<"Sess_RaceStrategy_BuildPitPlan"> Sess_RaceStrategy_BuildPitPlan{}; // L2 experimental
 inline constexpr address<"Sess_RaceStrategy_BuildRedFlagStints"> Sess_RaceStrategy_BuildRedFlagStints{}; // L2 experimental
+using Sess_RaceStrategy_BuildTyreCandidates_t = void(void *strategy);
+inline constexpr fn<"Sess_RaceStrategy_BuildTyreCandidates", Sess_RaceStrategy_BuildTyreCandidates_t> Sess_RaceStrategy_BuildTyreCandidates{}; // L2 experimental
 inline constexpr address<"Sess_RaceStrategy_CopyPlanStints"> Sess_RaceStrategy_CopyPlanStints{}; // L2 experimental
 inline constexpr address<"Sess_RaceStrategy_EvaluateStintTyre"> Sess_RaceStrategy_EvaluateStintTyre{}; // L2 experimental
 inline constexpr address<"Sess_RaceStrategy_FinalisePlan"> Sess_RaceStrategy_FinalisePlan{}; // L2 experimental
@@ -733,6 +735,8 @@ inline constexpr address<"Sess_RetirementSequence_OnEnter"> Sess_RetirementSeque
 inline constexpr address<"Sess_RetirementSequence_PlayTerminalDamage"> Sess_RetirementSequence_PlayTerminalDamage{}; // L2 experimental
 inline constexpr address<"Sess_RetirementSequence_ShouldEnd"> Sess_RetirementSequence_ShouldEnd{}; // L2 experimental
 inline constexpr address<"Sess_RetirementSequence_Update"> Sess_RetirementSequence_Update{}; // L2 experimental
+using Sess_RuleManager_FindSubsystem_ByName_t = void *(void *mgr, const char *name);
+inline constexpr fn<"Sess_RuleManager_FindSubsystem_ByName", Sess_RuleManager_FindSubsystem_ByName_t> Sess_RuleManager_FindSubsystem_ByName{}; // L2 experimental
 inline constexpr address<"Sess_RuleManager_HandleSessionEvents"> Sess_RuleManager_HandleSessionEvents{}; // L2 experimental
 using Sess_RuleManager_Initialise_t = uint32_t(void *self, void *systems, void *components);
 inline constexpr fn<"Sess_RuleManager_Initialise", Sess_RuleManager_Initialise_t> Sess_RuleManager_Initialise{}; // L2 experimental
@@ -843,6 +847,8 @@ inline constexpr address<"Sess_StartLightsSync_MustAdvance"> Sess_StartLightsSyn
 inline constexpr address<"Sess_StartLights_Enter"> Sess_StartLights_Enter{}; // L2 experimental
 inline constexpr address<"Sess_StartLights_Init"> Sess_StartLights_Init{}; // L2 experimental
 inline constexpr address<"Sess_Start_VehiclesInGarages"> Sess_Start_VehiclesInGarages{}; // L2 experimental
+using Sess_StateCareerHub_PostUiMessage_12_A6_t = void(void *self);
+inline constexpr fn<"Sess_StateCareerHub_PostUiMessage_12_A6", Sess_StateCareerHub_PostUiMessage_12_A6_t> Sess_StateCareerHub_PostUiMessage_12_A6{}; // L2 experimental
 inline constexpr address<"Sess_State_EnterOnTrackCommon"> Sess_State_EnterOnTrackCommon{}; // L2 experimental
 inline constexpr address<"Sess_State_HandleFlowInterrupt"> Sess_State_HandleFlowInterrupt{}; // L2 experimental
 inline constexpr address<"Sess_State_OnPauseRequested"> Sess_State_OnPauseRequested{}; // L2 experimental
@@ -937,12 +943,15 @@ inline constexpr call<"site_Sess_AiVehicleRegisterCall"> site_Sess_AiVehicleRegi
 inline constexpr call<"site_Sess_ControllerSystem_ApplyRecordCall"> site_Sess_ControllerSystem_ApplyRecordCall{}; // L2 experimental
 inline constexpr site<"site_Sess_GarageSlots_Done"> site_Sess_GarageSlots_Done{}; // L2 experimental
 inline constexpr site<"site_Sess_GarageSlots_GarageLoad"> site_Sess_GarageSlots_GarageLoad{}; // L2 experimental
+inline constexpr site<"site_Sess_GarageSlots_ListAssignments"> site_Sess_GarageSlots_ListAssignments{}; // L2 experimental
+inline constexpr site<"site_Sess_GarageSlots_ListStandings"> site_Sess_GarageSlots_ListStandings{}; // L2 experimental
 inline constexpr call<"site_Sess_InGamePlayerFinishedAiCall"> site_Sess_InGamePlayerFinishedAiCall{}; // L2 experimental
 inline constexpr site<"site_Sess_InGameRaceRetirementDriver"> site_Sess_InGameRaceRetirementDriver{}; // L2 experimental
 inline constexpr site<"site_Sess_InGameRaceRetirementDriverJoin"> site_Sess_InGameRaceRetirementDriverJoin{}; // L2 experimental
 inline constexpr call<"site_Sess_InGameSessionCompleteAiCall"> site_Sess_InGameSessionCompleteAiCall{}; // L2 experimental
 inline constexpr site<"site_Sess_MarshalLights_PrevLightLoad"> site_Sess_MarshalLights_PrevLightLoad{}; // L2 experimental
 inline constexpr site<"site_Sess_MarshalLights_WalkDone"> site_Sess_MarshalLights_WalkDone{}; // L2 experimental
+inline constexpr site<"site_Sess_Parse_Entrant_VehicleRef"> site_Sess_Parse_Entrant_VehicleRef{}; // L2 experimental
 inline constexpr site<"site_Sess_PitEvalListNext"> site_Sess_PitEvalListNext{}; // L2 experimental
 inline constexpr site<"site_Sess_PitEvalListSlot"> site_Sess_PitEvalListSlot{}; // L2 experimental
 inline constexpr site<"site_Sess_PitEvalOwnSlot"> site_Sess_PitEvalOwnSlot{}; // L2 experimental
@@ -951,8 +960,10 @@ inline constexpr site<"site_Sess_PitRankEpilogue"> site_Sess_PitRankEpilogue{}; 
 inline constexpr site<"site_Sess_PitRankListNext"> site_Sess_PitRankListNext{}; // L2 experimental
 inline constexpr site<"site_Sess_PitRankListSlot"> site_Sess_PitRankListSlot{}; // L2 experimental
 inline constexpr site<"site_Sess_PitRankOwnSlot"> site_Sess_PitRankOwnSlot{}; // L2 experimental
+inline constexpr site<"site_Sess_PitStopUpdateJob_ScaledDt"> site_Sess_PitStopUpdateJob_ScaledDt{}; // L2 experimental
 inline constexpr site<"site_Sess_PuPanel_Constructed"> site_Sess_PuPanel_Constructed{}; // L2 experimental
 inline constexpr site<"site_Sess_PuPanel_SlotHolder"> site_Sess_PuPanel_SlotHolder{}; // L2 experimental
+inline constexpr site<"site_Sess_RedFlag_UnlapLapCount"> site_Sess_RedFlag_UnlapLapCount{}; // L2 experimental
 inline constexpr site<"site_Sess_SessionEnter_VehicleLookup"> site_Sess_SessionEnter_VehicleLookup{}; // L2 experimental
 inline constexpr site<"site_Sess_SetupVehicleComponents_ListBuilt"> site_Sess_SetupVehicleComponents_ListBuilt{}; // L2 experimental
 inline constexpr site<"site_Sess_SetupVehicleComponents_ListStart"> site_Sess_SetupVehicleComponents_ListStart{}; // L2 experimental
@@ -967,6 +978,7 @@ inline constexpr site<"site_Sess_TyreWearSlotLookup"> site_Sess_TyreWearSlotLook
 inline constexpr site<"site_Sess_VehicleTrackFactor_VehicleSlot"> site_Sess_VehicleTrackFactor_VehicleSlot{}; // L2 experimental
 inline constexpr site<"site_Sess_VirtualSession_EstimateTail"> site_Sess_VirtualSession_EstimateTail{}; // L2 experimental
 inline constexpr site<"site_Sess_VirtualSession_EstimateTyreQuery"> site_Sess_VirtualSession_EstimateTyreQuery{}; // L2 experimental
+inline constexpr site<"site_Sess_VirtualSession_SimulateLapEntry"> site_Sess_VirtualSession_SimulateLapEntry{}; // L2 experimental
 inline constexpr site<"site_Sess_WheelMapInsertCall"> site_Sess_WheelMapInsertCall{}; // L2 experimental
 inline constexpr vtable<"vt_Sess_AiController", 4> vt_Sess_AiController{}; // L2 experimental
 inline constexpr vtable<"vt_Sess_CareerHubLocation", 20> vt_Sess_CareerHubLocation{}; // L2 experimental, SessionStateCareerHubLocation

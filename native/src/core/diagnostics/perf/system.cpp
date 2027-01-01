@@ -426,7 +426,51 @@ std::vector<std::string> modules_seen;
 
 uint64_t ft(FILETIME f) { return (uint64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime; }
 
-void scan(double secs, Minute &m)
+void read_memory(HANDLE process, memory::Process &p)
+{
+    PROCESS_MEMORY_COUNTERS_EX pm{};
+    pm.cb = sizeof pm;
+    p.readable = GetProcessMemoryInfo(process, reinterpret_cast<PROCESS_MEMORY_COUNTERS *>(&pm), sizeof pm) != FALSE;
+    p.private_bytes = pm.PrivateUsage;
+}
+
+std::string image_path(HANDLE process)
+{
+    wchar_t path[1024];
+    DWORD size = 1024;
+    return QueryFullProcessImageNameW(process, 0, path, &size) ? narrow(path, size) : std::string();
+}
+
+bool launched_on()
+{
+    char v[8] = {};
+    DWORD n = GetEnvironmentVariableA("SWOFTY_PERF_MEMORY", v, sizeof v);
+    return !(n && n < sizeof v && v[0] == '0');
+}
+
+void launched(const std::vector<memory::Process> &all, Minute &m)
+{
+    static const bool on = launched_on();
+    if (!on)
+        return;
+    std::unordered_map<uint32_t, const memory::Process *> by_pid;
+    for (const memory::Process &p : all)
+        by_pid.emplace(p.pid, &p);
+    for (const memory::Process &p : all) {
+        if (!memory::is_launchers(p, by_pid))
+            continue;
+        HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, p.pid);
+        if (!h)
+            continue;
+        memory::Process read = p;
+        read_memory(h, read);
+        if (read.readable && read.private_bytes)
+            memory::add(m.launched, memory::launched_as(p.name, image_path(h)), read.private_bytes);
+        CloseHandle(h);
+    }
+}
+
+void scan(double secs, bool with_memory, Minute &m)
 {
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap == INVALID_HANDLE_VALUE)
@@ -436,6 +480,7 @@ void scan(double secs, Minute &m)
     DWORD self = GetCurrentProcessId();
     uint64_t others = 0;
     std::vector<pace::Hog> hogs;
+    std::vector<memory::Process> all;
     PROCESSENTRY32W pe{};
     pe.dwSize = sizeof pe;
     for (BOOL more = Process32FirstW(snap, &pe); more; more = Process32NextW(snap, &pe)) {
@@ -445,14 +490,30 @@ void scan(double secs, Minute &m)
         std::string name = narrow(pe.szExeFile, 64);
         if (pace::known_tool(name) && std::find(m.tools.begin(), m.tools.end(), pace::lower(name)) == m.tools.end())
             m.tools.push_back(pace::lower(name));
+        if (with_memory) {
+            m.processes.emplace_back();
+            m.processes.back().pid = pid, m.processes.back().parent = pe.th32ParentProcessID;
+            m.processes.back().name = name;
+        }
+        all.emplace_back();
+        all.back().pid = pid, all.back().parent = pe.th32ParentProcessID;
+        all.back().name = name;
         HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
         if (!h)
             continue;
+        if (with_memory) {
+            auto t0 = std::chrono::steady_clock::now();
+            read_memory(h, m.processes.back());
+            m.memory_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        }
         FILETIME c, e, k, u;
         if (GetProcessTimes(h, &c, &e, &k, &u)) {
             auto [it, fresh] = seen.try_emplace(pid);
             Seen &s = it->second;
             uint64_t cpu = ft(k) + ft(u);
+            all.back().created = ft(c);
+            if (with_memory)
+                m.processes.back().created = ft(c);
             if (fresh || s.created != ft(c)) {
                 s = Seen();
                 s.created = ft(c);
@@ -469,6 +530,7 @@ void scan(double secs, Minute &m)
         CloseHandle(h);
     }
     CloseHandle(snap);
+    launched(all, m);
     std::erase_if(seen, [](const auto &kv) { return !kv.second.alive; });
     if (primed && secs > 0) {
         m.other_cores = double(others) / 1e7 / secs;
@@ -515,12 +577,14 @@ pace::Mode mode_of(const wchar_t *device)
     return m;
 }
 
-pace::Window window_of(HWND hwnd)
+pace::Window window_of(HWND hwnd, HMONITOR *monitor)
 {
     pace::Window w;
     if (!hwnd || !IsWindow(hwnd))
         return w;
     HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    if (monitor)
+        *monitor = mon;
     MONITORINFOEXW mi{};
     mi.cbSize = sizeof mi;
     RECT r{};
@@ -533,6 +597,64 @@ pace::Window window_of(HWND hwnd)
                r.bottom >= mi.rcMonitor.bottom;
     w.caption = (GetWindowLongW(hwnd, GWL_STYLE) & WS_CAPTION) == WS_CAPTION;
     return w;
+}
+
+pace::Output find_output(HMONITOR mon, const LUID &render)
+{
+    pace::Output out;
+    if (!mon || under_wine())
+        return out;
+    auto create = proc<HRESULT(WINAPI *)(REFIID, void **)>(L"dxgi.dll", "CreateDXGIFactory1");
+    IDXGIFactory1 *f = nullptr;
+    if (!create || FAILED(create(__uuidof(IDXGIFactory1), reinterpret_cast<void **>(&f))) || !f)
+        return out;
+    std::string render_name;
+    unsigned render_index = 0;
+    bool render_found = false;
+    IDXGIAdapter1 *a = nullptr;
+    for (UINT i = 0; i < 8 && f->EnumAdapters1(i, &a) != DXGI_ERROR_NOT_FOUND; i++) {
+        DXGI_ADAPTER_DESC1 d{};
+        bool have = a && SUCCEEDED(a->GetDesc1(&d));
+        if (have && same(d.AdapterLuid, render))
+            render_found = true, render_index = i, render_name = pace::clean(narrow(d.Description, 64), 64);
+        IDXGIOutput *o = nullptr;
+        for (UINT j = 0; have && !out.known && a->EnumOutputs(j, &o) != DXGI_ERROR_NOT_FOUND; j++) {
+            DXGI_OUTPUT_DESC od{};
+            if (o && SUCCEEDED(o->GetDesc(&od)) && od.Monitor == mon) {
+                out.known = true;
+                out.owner = i;
+                out.owner_name = pace::clean(narrow(d.Description, 64), 64);
+                out.cross = !same(d.AdapterLuid, render);
+            }
+            if (o)
+                o->Release();
+            o = nullptr;
+        }
+        if (a)
+            a->Release();
+        a = nullptr;
+    }
+    f->Release();
+    if (!render_found)
+        out.known = false;
+    out.render = render_index;
+    out.render_name = render_name;
+    return out;
+}
+
+pace::Output output_of(HMONITOR mon, const LUID &render, bool render_known)
+{
+    static HMONITOR last_mon = nullptr;
+    static LUID last_luid{};
+    static bool last_known = false, have_last = false;
+    static pace::Output last;
+    if (!render_known)
+        return pace::Output();
+    if (have_last && last_mon == mon && last_known == render_known && same(last_luid, render))
+        return last;
+    last = find_output(mon, render);
+    last_mon = mon, last_luid = render, last_known = render_known, have_last = true;
+    return last;
 }
 
 double primary_hz()
@@ -716,7 +838,7 @@ void boot()
     boot_windows();
     boot_game_settings();
     Minute primer;
-    procs::scan(1, primer);
+    procs::scan(1, false, primer);
     cpu::sample();
 }
 
@@ -759,7 +881,7 @@ void sample()
     session_cpu.add(c);
 }
 
-Minute minute(double secs)
+Minute minute(double secs, bool with_memory)
 {
     Minute m;
     ChainSeen c;
@@ -767,12 +889,14 @@ Minute minute(double secs)
         std::lock_guard<std::mutex> g(chain_lock);
         c = chain_seen;
     }
-    pace::Window w = window_of(c.hwnd);
+    HMONITOR mon = nullptr;
+    pace::Window w = window_of(c.hwnd, &mon);
+    w.output = output_of(mon, c.luid, c.luid_known);
     m.refresh = w.known && w.on.hz > 1 ? double(w.on.hz) : primary_hz();
     std::string text = pace::display_line(w, c.chain);
     if (text != display_logged)
         m.display = display_logged = text;
-    procs::scan(secs, m);
+    procs::scan(secs, with_memory, m);
     procs::modules(m);
     Gpu *gpu = game_gpu();
     std::lock_guard<std::mutex> l(lock);

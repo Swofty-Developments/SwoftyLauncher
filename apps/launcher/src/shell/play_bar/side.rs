@@ -1,21 +1,32 @@
 //! The play bar of a game the launcher plays through its own services: the copy, what Play will do, and Play.
 
-use crate::ui::scale::px;
+use crate::ui::scale::{font_px, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable, Icon, Side as MenuSide, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::game::StoreId;
-use swofty_core::updates::updater::Gate;
+use swofty_core::game_folder::busy::Count;
+use swofty_core::games::f1_manager_24::tracks::READING;
 use swofty_i18n::{tr, trf, trn};
 
-use super::{HEIGHT, badge, launch_failed, link, status_row};
+use super::{badge, launch_failed, link, status_row};
 use crate::shell::Shell;
 use crate::shell::games::{Side, SideState, store_label};
 use crate::ui::theme::Palette;
+
+/// How far the first Play with new track files has read them.
+fn reading_line(c: Count) -> String {
+    trf!(
+        "Checking the track files, only once: {done} of {total} MB",
+        done = c.done,
+        total = c.total
+    )
+}
 
 fn store_colour(store: Option<StoreId>, p: Palette) -> Hsla {
     match store {
@@ -27,51 +38,19 @@ fn store_colour(store: Option<StoreId>, p: Palette) -> Hsla {
 }
 
 impl Shell {
-    pub(super) fn side_play_bar(
+    pub(super) fn side_info(
         &self,
         side: &Side,
         p: Palette,
         wide: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let gate = self.update_gate(&self.play_state());
-        h_flex()
-            .h(px(HEIGHT))
-            .flex_shrink_0()
-            .bg(p.chrome)
-            .border_t_1()
-            .border_color(p.border_variant)
-            .child(self.game_picker(p, cx))
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .items_center()
-                    .pl(px(16.))
-                    .pr(px(16.))
-                    .gap(px(20.))
-                    .child(self.side_info(side, p, wide, cx))
-                    .child(match self.update_status(gate, status_row(), p, cx) {
-                        Some(row) => row.into_any_element(),
-                        None => self.side_status(side, p),
-                    })
-                    .child(self.footer_links(p, cx))
-                    .child(match gate {
-                        Gate::Play => self.side_button(side, p, cx),
-                        _ => self.update_button(gate, p, cx),
-                    }),
-            )
-            .into_any_element()
-    }
-
-    fn side_info(&self, side: &Side, p: Palette, wide: bool, cx: &mut Context<Self>) -> AnyElement {
         let width = if wide { 320. } else { 240. };
         let name = side.def.info.name;
         let muted = |s: String| {
             div()
                 .min_w_0()
-                .text_size(px(12.))
+                .text_size(font_px(12.))
                 .text_color(p.text_placeholder)
                 .truncate()
                 .child(s)
@@ -86,7 +65,7 @@ impl Shell {
                 .child(
                     div()
                         .w_full()
-                        .text_size(px(14.))
+                        .text_size(font_px(14.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(p.text)
                         .truncate()
@@ -123,6 +102,7 @@ impl Shell {
         let shell = cx.entity().downgrade();
         let copies = side.copies.clone();
         let active = copy.dir.clone();
+        let game = side.game();
         Button::new("side-copy-switcher")
             .ghost()
             .h(px(48.))
@@ -171,11 +151,11 @@ impl Shell {
                                     h_flex()
                                         .gap(px(8.))
                                         .child(badge(store_label(store), store_colour(store, p)))
-                                        .child(div().text_size(px(13.)).child(build.clone())),
+                                        .child(div().text_size(font_px(13.)).child(build.clone())),
                                 )
                                 .child(
                                     div()
-                                        .text_size(px(12.))
+                                        .text_size(font_px(12.))
                                         .text_color(p.text_muted)
                                         .truncate()
                                         .child(folder.clone()),
@@ -183,7 +163,9 @@ impl Shell {
                         })
                         .checked(c.dir == active)
                         .on_click(move |_, _, cx| {
-                            shell.update(cx, |s, cx| s.pick_side_copy(dir.clone(), cx)).ok();
+                            shell
+                                .update(cx, |s, cx| s.pick_side_copy(game, dir.clone(), cx))
+                                .ok();
                         }),
                     );
                 }
@@ -192,10 +174,17 @@ impl Shell {
             .into_any_element()
     }
 
-    fn side_status(&self, side: &Side, p: Palette) -> AnyElement {
+    pub(super) fn side_status(&self, side: &Side, p: Palette) -> AnyElement {
         let dot = |c: Hsla| div().size(px(7.)).rounded_full().bg(c).flex_shrink_0();
         let row = status_row();
-        let addons = trn(side.on(), "{count} addon on", "{count} addons on");
+        let addons = match side.on() {
+            0 => tr("No addons on").to_owned(),
+            on => trn(on, "{count} addon on", "{count} addons on"),
+        };
+        let addons = match self.prefs.use_profiles {
+            true => format!("{} · {addons}", side.library.profile.name),
+            false => addons,
+        };
         let line = |row: Div, colour: Hsla, text: String| {
             row.text_color(p.text_muted)
                 .child(dot(colour))
@@ -205,19 +194,27 @@ impl Shell {
         match side.state() {
             SideState::Running => {
                 let pid = side.run.as_ref().map_or(0, |r| r.started.game_pid());
-                line(
-                    row,
-                    p.success,
-                    trf!("Running · {addons} · pid {pid}", addons = addons, pid = pid),
-                )
+                let text = match side.armed.is_empty() {
+                    true => trf!("Running · {addons} · pid {pid}", addons = addons, pid = pid),
+                    false => trf!(
+                        "Running · {addons} · room native on · pid {pid}",
+                        addons = addons,
+                        pid = pid
+                    ),
+                };
+                line(row, p.success, text)
             }
             SideState::Stopping => line(row, p.warning, tr("Closing the game…").to_owned()),
             SideState::Starting => {
-                let text = match side.stage() {
-                    Some(stage) => tr(stage),
-                    None => tr("Starting with the Swofty Core…"),
+                let reading = swofty_core::counted().filter(|c| c.what == READING && c.total > 0);
+                let text = match reading.map(reading_line).or_else(|| side.stage()) {
+                    Some(stage) => stage,
+                    None if self.prefs.use_profiles => {
+                        trf!("Starting with profile {name}…", name = side.library.profile.name)
+                    }
+                    None => tr("Starting with the Swofty Core…").to_owned(),
                 };
-                line(row, p.accent, text.to_owned())
+                line(row, p.accent, text)
             }
             _ if side.notice.is_some() => {
                 launch_failed(row, side.notice.as_deref().unwrap_or_default(), p).into_any_element()
@@ -230,20 +227,47 @@ impl Shell {
                 )))
                 .into_any_element(),
             SideState::Ready => {
-                let core = side
-                    .core
-                    .as_deref()
-                    .map(|d| swofty_core::games::overcooked_2::core_dir::CoreDir(d.to_path_buf()).versions())
-                    .and_then(|v| v.core);
-                let text = match (&side.ended, core) {
-                    (Some(e), _) if !e.failed.is_empty() => trf!(
+                let failed = side.ended.as_ref().filter(|e| !e.failed.is_empty()).map(|e| {
+                    trf!(
                         "{addons} · {count} failed to load last time",
                         addons = addons,
                         count = e.failed.len()
-                    ),
-                    (_, Some(v)) => trf!("{addons} · Swofty Core {version}", addons = addons, version = v),
-                    (_, None) => addons,
+                    )
+                });
+                let memory = self.low_memory_line();
+                let warns = memory.as_ref().is_some_and(|m| !m.quiet);
+                let colour = if warns || side.odd_file {
+                    p.warning
+                } else {
+                    p.success
                 };
+                let odd = side.odd_file.then(|| {
+                    let headline = trf!(
+                        "{file} in your game folder isn't the original file.",
+                        file = "steam_api64.dll"
+                    );
+                    let detail = tr("The game may not start. Verify the game files in Steam.").to_owned();
+                    let others = failed
+                        .iter()
+                        .cloned()
+                        .chain(memory.iter().flat_map(|m| [m.headline.clone(), m.help.clone()]));
+                    let all: Vec<String> = [headline.clone(), detail.clone()]
+                        .into_iter()
+                        .chain(others)
+                        .collect();
+                    (headline, detail, all)
+                });
+                let (mut text, mut under) =
+                    super::low_memory::beside(memory, failed, || match side.core_version() {
+                        Some(v) => trf!("{addons} · Swofty Core {version}", addons = addons, version = v),
+                        None => addons.clone(),
+                    });
+                let mut tip = None;
+                if let Some((headline, detail, all)) = odd {
+                    text = headline;
+                    under = Some(detail);
+                    tip = Some(all);
+                }
                 let log = side
                     .ended
                     .as_ref()
@@ -252,10 +276,26 @@ impl Shell {
                             .join(swofty_core::games::overcooked_2::session::LOG_FILE)
                     })
                     .filter(|l| l.is_file());
-                let row = row
-                    .text_color(p.text_muted)
-                    .child(dot(p.success))
-                    .child(div().min_w_0().truncate().child(text));
+                let row = row.text_color(p.text_muted).child(dot(colour)).child(
+                    v_flex()
+                        .id("side-ready-lines")
+                        .min_w_0()
+                        .gap(px(2.))
+                        .child(div().min_w_0().truncate().child(text))
+                        .children(
+                            under
+                                .map(|under| div().min_w_0().text_size(font_px(12.)).truncate().child(under)),
+                        )
+                        .when_some(tip, |d, tip| {
+                            d.tooltip(move |window, cx| {
+                                let tip = tip.clone();
+                                Tooltip::element(move |_, _| {
+                                    v_flex().max_w(px(480.)).gap(px(4.)).children(tip.clone())
+                                })
+                                .build(window, cx)
+                            })
+                        }),
+                );
                 match log {
                     Some(log) => row
                         .child(
@@ -270,10 +310,10 @@ impl Shell {
         }
     }
 
-    fn side_button(&self, side: &Side, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn side_button(&self, side: &Side, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let state = side.state();
         let (icon, label, bg, fg, enabled) = match state {
-            SideState::Ready => (IconName::Play, tr("Play"), p.accent, p.on_accent, true),
+            SideState::Ready => (IconName::Play, tr("Play"), p.accent_fill, p.on_accent, true),
             SideState::Running => (IconName::Square, tr("Stop"), p.elevated, p.error, true),
             SideState::Starting => (
                 IconName::LoaderCircle,
@@ -302,20 +342,22 @@ impl Shell {
         };
         let ready = state == SideState::Ready;
         let running = state == SideState::Running;
+        let game = side.game();
+        let invited = ready && self.games.invited == Some(side.game());
         div()
             .id("play")
-            .h(px(52.))
-            .w(px(170.))
+            .h(px(crate::shell::topbar::ACTION_HEIGHT))
+            .w(px(super::PLAY_WIDTH))
             .flex_shrink_0()
-            .rounded(px(9.))
+            .rounded(px(8.))
+            .when(invited, |d| d.shadow(super::invited_ring(p)))
             .bg(bg)
             .text_color(fg)
             .flex()
             .items_center()
             .justify_center()
             .gap(px(8.))
-            .when(!ready, |d| d.border_1().border_color(p.border))
-            .when(ready, |d| d.hover(move |s| s.bg(p.accent_hover)))
+            .when(ready, |d| d.hover(move |s| s.bg(p.accent_fill_hover)))
             .when(running, |d| d.hover(move |s| s.bg(p.selected)))
             .when(enabled, |d| d.cursor_pointer())
             .map(|d| match icon {
@@ -324,14 +366,14 @@ impl Shell {
             })
             .child(
                 div()
-                    .text_size(px(15.))
+                    .text_size(font_px(15.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(label),
             )
             .when(enabled, |d| {
                 d.on_click(cx.listener(move |this, _, window, cx| {
                     if running {
-                        this.stop_side(cx);
+                        this.stop_side(game, cx);
                     } else {
                         this.play_side(window, cx);
                     }

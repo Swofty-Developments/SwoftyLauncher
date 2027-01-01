@@ -7,14 +7,25 @@
 //! game closed. What it finds is recorded here for the launcher to show and
 //! for Send Logs.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::diagnostics::close_fault::CloseWatch;
+use crate::diagnostics::heap_error::HeapError;
+use crate::diagnostics::memory_end::MemoryEnd;
 use crate::diagnostics::quarantine::ATTACHED;
-use crate::platform::app_control::Block;
+use crate::platform::app_control::{Block, SMART_APP_CONTROL_OFF};
 use crate::{Result, io_err, read_json, write_json};
+
+/// The CLI's exit code when a drive ran out of room, which says so when nothing can be written.
+pub const DRIVE_FULL_EXIT: u8 = 228;
+/// What the CLI and the launcher say and read for that.
+pub const DRIVE_FULL: &str = "a drive ran out of space";
+/// What the CLI says of a wrapper that exited and left no error.
+pub const NO_REASON: &str = "without saying why";
 
 /// A clean exit this soon after the start, before the window, is a launch
 /// that failed. A player quitting from the menu has been in the game longer.
@@ -34,6 +45,7 @@ const PID: &str = "attached, pid ";
 const UNHANDLED: &str = "[crash] unhandled ";
 const TOP_LEVEL: &str = "reached the top-level filter";
 const STUB_EXIT: &str = "[stub] [offline] game exited with code ";
+const CLOSE_ASKED: &str = "ends a close the game was asked for";
 /// The loader's line for F1 25's dialog when a drive it writes to is nearly full.
 pub const LOW_DISK: &str = "dialog shown: Insufficient Storage: ";
 
@@ -51,12 +63,44 @@ pub enum Cause {
     ClosedEarly { after: f64 },
     /// Windows refused to start one of Swofty's programs.
     Blocked(Block),
+    /// Offline play's file left the F1 25 folder while the session waited
+    /// for the game, with nothing on record naming what removed it.
+    Removed {
+        program: PathBuf,
+        data: PathBuf,
+        /// Whether EA's own file was in the folder after the roll-back.
+        restored: bool,
+    },
+    /// The EA app could not start offline play's file, which is in the folder,
+    /// and nothing on record names what refused it.
+    StartRefused {
+        program: PathBuf,
+        /// Whether Smart App Control was on.
+        smart_app_control: bool,
+    },
     /// An EA app repair replaced offline play's file, so the game started
     /// without mods; the session put the file back.
     EaRepaired,
+    /// A start without mods was stopped, as offline play still had EA AntiCheat's launcher out of the game folder.
+    EaFileOut {
+        /// Whether its backup is gone too, so only a repair in the EA app brings it back.
+        repair: bool,
+    },
+    /// A room's start was stopped, as F1 25 would have run without Swofty's loader.
+    RoomWithoutLoader {
+        /// Whether the game's version is why, rather than the profile.
+        unsupported: bool,
+    },
     /// Windows won't start a program an EA app session needs: it is set to
     /// run as administrator.
     RunAsAdmin(crate::platform::run_as_admin::RunAsAdmin),
+    /// The finished build's line-ups name `entrants` no row has, which crashes the game before its main menu. The
+    /// launcher asks before it starts the game anyway.
+    MissingEntrants {
+        /// The names of the addons that caused it, as far as they are on record.
+        addons: BTreeSet<String>,
+        entrants: BTreeSet<String>,
+    },
     /// The wrapper Steam (or the launcher) started stopped with an error
     /// before the game ran: a short reason and the error chain behind it.
     Failed { reason: String, chain: Vec<String> },
@@ -98,14 +142,27 @@ impl Failure {
         }
     }
 
+    /// Whether the launcher shows this failure as a question whose answer can start the game again.
+    pub fn asks(&self) -> bool {
+        matches!(self.cause, Cause::MissingEntrants { .. })
+    }
+
     pub fn title(&self) -> &'static str {
         match &self.cause {
             Cause::AlreadyRunning { .. } => "F1 25 is already running",
             Cause::SecondCopy { .. } => "F1 25 was opened twice",
             Cause::ClosedEarly { .. } => "F1 25 closed as it started",
             Cause::Blocked(b) => b.title(),
+            Cause::Removed { .. } => "Your antivirus may have removed a Swofty program",
+            Cause::StartRefused {
+                smart_app_control: true,
+                ..
+            } => "Windows may have blocked a Swofty program",
+            Cause::StartRefused { .. } => "Windows did not start F1 25",
             Cause::EaRepaired => "The EA app repaired F1 25",
+            Cause::EaFileOut { .. } | Cause::RoomWithoutLoader { .. } => "F1 25 was not started",
             Cause::RunAsAdmin(_) => crate::platform::run_as_admin::RunAsAdmin::TITLE,
+            Cause::MissingEntrants { .. } => "F1 25 would crash with these addons",
             Cause::Failed { .. } => "The launch through Steam failed",
         }
     }
@@ -119,10 +176,26 @@ impl Failure {
             Cause::SecondCopy { .. } => "another copy of F1 25 was running, so the modded copy closed".into(),
             Cause::ClosedEarly { .. } => "F1 25 closed itself before its window opened".into(),
             Cause::Blocked(b) => b.headline(),
+            Cause::Removed { .. } => {
+                "offline play's file disappeared from the F1 25 folder, most likely removed by an antivirus"
+                    .into()
+            }
+            Cause::StartRefused {
+                smart_app_control: true,
+                ..
+            } => "Smart App Control is on and most likely blocked F1 25's launch file".into(),
+            Cause::StartRefused { .. } => "Windows did not let the EA app start F1 25's launch file".into(),
             Cause::EaRepaired => {
                 "the EA app's repair replaced offline play's file, so F1 25 started without mods".into()
             }
+            Cause::EaFileOut { .. } => {
+                "F1 25 was not started: EA AntiCheat's own file isn't back in the game folder".into()
+            }
+            Cause::RoomWithoutLoader { .. } => self.text(),
             Cause::RunAsAdmin(r) => r.headline(),
+            Cause::MissingEntrants { .. } => {
+                "F1 25 was not started: its line-ups name drivers that are missing".into()
+            }
             Cause::Failed { reason, .. } => format!("the last launch through Steam failed: {reason}"),
         }
     }
@@ -151,6 +224,15 @@ impl Failure {
                  Send Logs to Developers right after it happens."
             ),
             Cause::Blocked(b) => b.text(),
+            Cause::Removed {
+                program,
+                data,
+                restored,
+            } => removed_text(program, data, *restored, cfg!(windows)),
+            Cause::StartRefused {
+                program,
+                smart_app_control,
+            } => refused_start_text(program, *smart_app_control),
             Cause::EaRepaired => {
                 "The EA app's repair replaced offline play's file in the F1 25 folder, so F1 25 \
                  started without mods. The launcher put the file back. Close F1 25, then press Play in the \
@@ -159,7 +241,31 @@ impl Failure {
                  the file as the EA app installed it."
                     .into()
             }
+            Cause::EaFileOut { repair: false } => {
+                "EA AntiCheat's own file isn't back in the game folder yet. Close F1 25 and the EA app, then press \
+                 Play again."
+                    .into()
+            }
+            Cause::EaFileOut { repair: true } => {
+                "EA AntiCheat's own file is missing its backup. In the EA app, choose Repair for F1 25, then press \
+                 Play again."
+                    .into()
+            }
+            Cause::RoomWithoutLoader { unsupported: false } => {
+                "F1 25 can't start for this room without Swofty's loader. Pick another profile and try again.".into()
+            }
+            Cause::RoomWithoutLoader { unsupported: true } => {
+                "This version of F1 25 isn't supported in rooms yet.".into()
+            }
             Cause::RunAsAdmin(r) => r.text(),
+            Cause::MissingEntrants { addons, entrants } => format!(
+                "F1 25's line-ups name drivers that are missing: {}. F1 25 would crash before its main menu. {}",
+                some_of(entrants),
+                match addons.is_empty() {
+                    true => "Update or turn off the addon you added or changed last.".to_owned(),
+                    false => format!("This comes from: {}. Update it or turn it off.", some_of(addons)),
+                }
+            ),
             Cause::Failed { reason, chain } => format!(
                 "The last launch through Steam failed before F1 25 started: {reason}. {close}, then press \
                  Play again. Details: {}",
@@ -169,8 +275,68 @@ impl Failure {
     }
 }
 
+/// Names [`some_of`] shows before it counts the rest.
+const SHOWN: usize = 4;
+
+/// `names` as a list for a line of text, the ones past the first few counted.
+pub fn some_of(names: &BTreeSet<String>) -> String {
+    let shown: Vec<&str> = names.iter().take(SHOWN).map(String::as_str).collect();
+    match names.len() - shown.len() {
+        0 => shown.join(", "),
+        more => format!("{} (+{more})", shown.join(", ")),
+    }
+}
+
+fn removed_text(program: &Path, data: &Path, restored: bool, windows: bool) -> String {
+    let path = program.to_string_lossy();
+    let (folder, name) = path.rsplit_once(['/', '\\']).unwrap_or(("", &path[..]));
+    let data = data.display();
+    let after = if restored {
+        "EA's file is back"
+    } else {
+        "EA's file could not be put back, so repair F1 25 in the EA app before you play"
+    };
+    let allow = if windows {
+        format!(
+            "Open Windows Security > Virus & threat protection > Protection history and restore the file if it \
+             is listed, and add exclusions for the game folder, the launcher folder \
+             (%LOCALAPPDATA%\\Programs\\SwoftyLauncher) and the Swofty data folder ({data}), then press Play again."
+        )
+    } else {
+        format!(
+            "If you run an antivirus, allow the game folder and the Swofty data folder ({data}) in it, then press \
+             Play again."
+        )
+    };
+    let damaged = if restored {
+        " If the EA app says F1 25 is damaged, repair it there once."
+    } else {
+        ""
+    };
+    format!(
+        "{name} disappeared from {folder} before F1 25 started, so the launch stopped. {after}. An antivirus is \
+         the most likely cause. An EA app repair or update, or a cleanup or security program, can also remove it. \
+         {allow}{damaged}"
+    )
+}
+
+fn refused_start_text(program: &Path, smart_app_control: bool) -> String {
+    let path = program.to_string_lossy();
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(&path);
+    let what =
+        format!("Windows did not let the EA app start F1 25's launch file ({name}), so the launch stopped.");
+    if smart_app_control {
+        format!("{what} Smart App Control is on and most likely blocked it. {SMART_APP_CONTROL_OFF}")
+    } else {
+        format!(
+            "{what} Look at Windows Security > Virus & threat protection > Protection history, or your \
+             antivirus's history, for a blocked file, then press Play again."
+        )
+    }
+}
+
 /// What the session's loader.log shows about the game's start and end.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct LoaderSeen {
     pub attached: bool,
     /// The game process's id as Windows sees it (a Wine id under Proton).
@@ -179,34 +345,62 @@ pub struct LoaderSeen {
     pub second_copy: bool,
     /// The code of the first exception that reached the top-level filter.
     pub unhandled: Option<u32>,
+    /// The game process's fatal heap error, when it came before `unhandled`.
+    pub heap_error: Option<HeapError>,
+    /// What the latest game process's log says about memory running out.
+    pub memory: MemoryEnd,
+    /// The game closed with code zero and the loader reported a crash after a fatal exception.
+    pub fatal_zero_exit: bool,
     /// The game's exit code as the session launcher read it (its last line).
     pub stub_exit: Option<u32>,
     /// The game showed its own Insufficient Storage dialog.
     pub low_disk: bool,
+    /// The latest game process's exit ended a close it was asked for.
+    pub close_asked: bool,
+    /// Where the latest game process faulted while it closed, when it was asked to close first.
+    pub close_fault: Option<String>,
 }
 
 impl LoaderSeen {
     pub fn scan(text: &str) -> Self {
         let mut seen = Self::default();
+        let mut close = CloseWatch::default();
         for line in text.lines() {
             if line.contains(ATTACHED) {
                 seen.attached = true;
+                seen.close_asked = false;
+                close = CloseWatch::default();
+                seen.heap_error = None;
+                seen.memory = MemoryEnd::default();
                 seen.pid = line
                     .split_once(PID)
                     .and_then(|(_, rest)| rest.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok());
             }
+            close.line(line);
+            seen.memory.line(line);
             seen.window |= WINDOW.iter().any(|w| line.contains(w));
             seen.second_copy |= line.contains(SECOND_COPY);
             seen.low_disk |= line.contains(LOW_DISK);
-            if seen.unhandled.is_none() && line.contains(UNHANDLED) && line.contains(TOP_LEVEL) {
-                seen.unhandled = line.split_once("(0x").and_then(|(_, rest)| {
+            seen.close_asked |= line.contains("[crash] ") && line.contains(CLOSE_ASKED);
+            if seen.unhandled.is_none() && seen.heap_error.is_none() {
+                seen.heap_error = HeapError::parse(line);
+            }
+            if line.contains(UNHANDLED) && line.contains(TOP_LEVEL) {
+                let code = line.split_once("(0x").and_then(|(_, rest)| {
                     u32::from_str_radix(rest.split(|c: char| !c.is_ascii_hexdigit()).next()?, 16).ok()
                 });
+                seen.unhandled = seen.unhandled.or(code);
+                if let Some(heap) = &mut seen.heap_error {
+                    heap.exception(line, code);
+                }
             }
+            seen.fatal_zero_exit |= line.contains("[crash] writing a crash report: ")
+                && line.contains("after a fatal-class exception");
             if let Some((_, code)) = line.split_once(STUB_EXIT) {
                 seen.stub_exit = code.trim().parse().ok().or(seen.stub_exit);
             }
         }
+        seen.close_fault = close.fault();
         seen
     }
 }
@@ -220,8 +414,8 @@ pub fn classify(
     loader: Option<&LoaderSeen>,
     others: impl FnOnce() -> Vec<u32>,
 ) -> Option<Cause> {
-    let loader = loader.copied().unwrap_or_default();
-    if loader.window {
+    let loader = loader.cloned().unwrap_or_default();
+    if loader.window || loader.fatal_zero_exit {
         return None;
     }
     if loader.second_copy {
@@ -251,6 +445,29 @@ mod tests {
 [14:13:47.929] [crash] ExitProcess(0) on thread 29952, 0 s after load, before the game's window; caller stack:
 ";
 
+    #[test]
+    fn a_long_list_of_names_is_counted() {
+        let names = |n: usize| (0..n).map(|i| format!("d{i}")).collect::<BTreeSet<_>>();
+        assert_eq!(some_of(&names(4)), "d0, d1, d2, d3");
+        assert_eq!(some_of(&names(6)), "d0, d1, d2, d3 (+2)");
+    }
+
+    #[test]
+    fn missing_entrants_name_the_addon_when_one_is_on_record() {
+        let text = |addons: &[&str]| {
+            Failure::new(Cause::MissingEntrants {
+                addons: addons.iter().map(|a| (*a).to_owned()).collect(),
+                entrants: ["dm_208".to_owned()].into(),
+            })
+            .text()
+        };
+        assert!(
+            text(&["Old Pack"])
+                .contains("dm_208. F1 25 would crash before its main menu. This comes from: Old Pack.")
+        );
+        assert!(text(&[]).ends_with("the addon you added or changed last."));
+    }
+
     fn secs(s: f64) -> Duration {
         Duration::from_secs_f64(s)
     }
@@ -266,8 +483,13 @@ mod tests {
                 window: false,
                 second_copy: false,
                 unhandled: None,
+                heap_error: None,
+                memory: MemoryEnd::default(),
+                fatal_zero_exit: false,
                 stub_exit: None,
                 low_disk: false,
+                close_asked: false,
+                close_fault: None,
             }
         );
         let window = format!(
@@ -445,6 +667,51 @@ mod tests {
         assert!(text.contains("\"kind\": \"blocked\""), "{text}");
         assert!(text.contains("\"code\": 4551"), "{text}");
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn a_file_that_vanished_names_an_antivirus_as_likely_not_certain() {
+        let program = Path::new(r"W:\F1 25\EAAntiCheat.GameServiceLauncher.exe");
+        let data = Path::new(r"Y:\Swofty");
+        let text = removed_text(program, data, true, true);
+        assert!(
+            text.starts_with(r"EAAntiCheat.GameServiceLauncher.exe disappeared from W:\F1 25 before"),
+            "{text}"
+        );
+        assert!(text.contains("EA's file is back."), "{text}");
+        assert!(text.contains("most likely cause"), "{text}");
+        assert!(text.contains("Protection history"), "{text}");
+        assert!(text.contains(r"data folder (Y:\Swofty)"), "{text}");
+        let text = removed_text(program, data, false, true);
+        assert!(!text.contains("is back"), "{text}");
+        assert!(text.contains("repair F1 25 in the EA app"), "{text}");
+        let text = removed_text(program, data, true, false);
+        assert!(!text.contains("Windows"), "{text}");
+        assert!(text.contains(r"Y:\Swofty"), "{text}");
+    }
+
+    #[test]
+    fn a_refused_start_claims_no_more_than_what_is_known() {
+        let program = PathBuf::from(r"W:\F1 25\EAAntiCheat.GameServiceLauncher.exe");
+        let refused = |smart_app_control| {
+            Failure::new(Cause::StartRefused {
+                program: program.clone(),
+                smart_app_control,
+            })
+        };
+        let text = refused(false).text();
+        assert!(
+            text.starts_with(
+                "Windows did not let the EA app start F1 25's launch file (EAAntiCheat.GameServiceLauncher.exe)"
+            ),
+            "{text}"
+        );
+        assert!(text.contains("Protection history"), "{text}");
+        assert!(!text.contains("Smart App Control"), "{text}");
+        assert!(!text.contains("off"), "{text}");
+        let text = refused(true).text();
+        assert!(text.contains("is on and most likely blocked it"), "{text}");
+        assert!(text.contains("Smart App Control settings"), "{text}");
     }
 
     #[test]

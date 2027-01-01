@@ -1,3 +1,4 @@
+pub(crate) mod counts;
 mod stat_id;
 mod unlock;
 
@@ -14,7 +15,9 @@ use crate::ops::db_ops::{CopyMode, StatIdMode};
 use crate::ops::field_names::{FieldNames, row_shape};
 use crate::ops::game_db::Db;
 use crate::ops::resolve::{Base, Row, resolve_path, resolve_row};
-use crate::ops::stat_ids::{MovedStatId, stat_id_ceiling, stat_id_field, unlock_list, virtual_lists};
+use crate::ops::stat_ids::{
+    MovedStatId, TYRE_PRESET_TABLES, stat_id_ceiling, stat_id_field, unlock_list, virtual_lists,
+};
 use crate::{Error, Result};
 
 pub fn add_row_name<'a>(table: &str, from: &'a str) -> Option<&'a str> {
@@ -38,20 +41,13 @@ pub(crate) struct AddRow<'a> {
 
 fn cut_by_count(key: &str, set: &BTreeMap<String, String>) -> bool {
     set.iter().any(|(k, v)| {
-        let Some(stem) = k.strip_suffix("_instancecount_") else {
+        let Some(rows) = counts::counted_rows(k) else {
             return false;
         };
         let Ok(count) = v.trim().parse::<usize>() else {
             return false;
         };
-        let (head, word) = match stem.rsplit_once('.') {
-            Some((h, w)) => (format!("{h}."), w),
-            None => (String::new(), stem),
-        };
-        let Some(word) = word.strip_prefix('_') else {
-            return false;
-        };
-        key.strip_prefix(&format!("{head}{word}_"))
+        key.strip_prefix(&rows)
             .and_then(|r| r.split_once('.'))
             .and_then(|(i, _)| i.parse::<usize>().ok())
             .is_some_and(|i| i >= count)
@@ -182,12 +178,16 @@ pub(crate) fn add_row(db: &mut Db, names: &dyn FieldNames, cx: &mut Cx, op: AddR
             value,
         });
     }
+    if let Some(note) = counts::lower(db, src_path, &dst_path, &fields, set, &mut rows) {
+        cx.report.lines.push(format!("{what}: {note}"));
+    }
     let stat_key = dst.field("stat_id");
     let indexed = || db.stat_ids(names, &path, row, n).indexed();
     let top_level = row_shape(&dst_path).matches("_N").count() == 1;
     let unlock = unlock_list(&path);
+    let numbered_later = TYRE_PRESET_TABLES.contains(&path.as_str());
     let fresh = match (stat_id, set.contains_key("stat_id")) {
-        _ if unlock.is_some() => false,
+        _ if unlock.is_some() || numbered_later => false,
         (_, true) | (Some(StatIdMode::Keep), _) => false,
         (Some(StatIdMode::Fresh), false) => true,
         (None, false) => {
@@ -247,7 +247,13 @@ pub(crate) fn add_row(db: &mut Db, names: &dyn FieldNames, cx: &mut Cx, op: AddR
             format!("is above {}, the highest the game reads", c.max),
         )),
         // Stock scenarios share statId 14, but the core keeps an id pool for them.
-        (Some(old), _) if top_level && unlock.is_none() && (field != "stat_id" || indexed()) => {
+        (Some(old), _)
+            if top_level && unlock.is_none() && !numbered_later && (field != "stat_id" || indexed()) =>
+        {
+            let lent = kept
+                .zip(label.as_deref())
+                .and_then(|(k, label)| k.lent(&path, row, label))
+                .filter(|id| *id != old && !ids.later(*id) && ids.held(*id).is_none());
             added_holder(db, names, &path, row, n, old)
                 .map(|holder| {
                     let label = db.text(fnv1a64(format!("{holder}._metadata_")));
@@ -263,6 +269,8 @@ pub(crate) fn add_row(db: &mut Db, names: &dyn FieldNames, cx: &mut Cx, op: AddR
                     let why = format!("is kept for {record}, a record of the core's registry");
                     Some((old, None, None, Some(record), why))
                 })
+                // The host's session names the row by the id the host's build gave it.
+                .or_else(|| lent.map(|id| (old, None, None, None, format!("is {id} at the room's host"))))
         }
         _ => None,
     };
@@ -278,16 +286,19 @@ pub(crate) fn add_row(db: &mut Db, names: &dyn FieldNames, cx: &mut Cx, op: AddR
         });
         db.moved
             .insert((format!("{path}.{row}"), old.to_string()), new.to_string());
-        cx.report.moved_stat_ids.push(MovedStatId {
-            row: dst_path.clone(),
-            field,
-            label,
-            old,
-            new,
-            holder,
-            holder_label,
-            record,
-        });
+        // An id the room's host lent is no fault of the addon's, so nothing tells its author to change it.
+        if holder.is_some() || record.is_some() || ceiling.is_some_and(|c| old > c.max) {
+            cx.report.moved_stat_ids.push(MovedStatId {
+                row: dst_path.clone(),
+                field,
+                label,
+                old,
+                new,
+                holder,
+                holder_label,
+                record,
+            });
+        }
     }
     if let Some(list) = unlock {
         let unlock_row = UnlockRow {
@@ -311,6 +322,7 @@ pub(crate) fn add_row(db: &mut Db, names: &dyn FieldNames, cx: &mut Cx, op: AddR
         ));
     }
     let before = db.generation;
+    let keys = rows.iter().map(|r| r.key).collect();
     for r in rows {
         match db.get_mut(r.key) {
             Some(mut old) => old.set(r),
@@ -320,6 +332,7 @@ pub(crate) fn add_row(db: &mut Db, names: &dyn FieldNames, cx: &mut Cx, op: AddR
     cx.report.added_rows.push(AddedRow {
         from: src_path.clone(),
         row: dst_path.clone(),
+        keys,
     });
     db.get_mut(fnv1a64(&count_path))
         .expect("instance_count read it above")

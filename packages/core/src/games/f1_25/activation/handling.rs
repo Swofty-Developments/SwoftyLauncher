@@ -9,6 +9,10 @@ use swofty_formats::pkg::{self, Node, Pkg, Val};
 use crate::activation::wheel_check;
 use crate::{Result, io_err};
 
+mod replaced;
+
+pub use replaced::{Carried, carried, reapply};
+
 pub const REGISTRY: &str = "vehicle.handling";
 const VEHICLES: &str = "vehicle";
 
@@ -43,8 +47,10 @@ const DRS_REMOVED: &[&str] = &[
     "DRSFailTimeMin",
     "DRSFailTimeMax",
 ];
+/// F1 25 reads the pad button DRS shares with the handbrake as the handbrake while the flap angle is exactly 0.
+const DRS_ANGLE: &str = "DRSRotationAngleRadians";
 const DRS_SET: &[(&str, &str)] = &[
-    ("DRSRotationAngleRadians", "0.0"),
+    (DRS_ANGLE, "0.001"),
     ("DRSOpenCloseSpeed", "1"),
     ("m_aero_wing_front_drag", "1.0"),
     ("m_aero_wing_front_force", "1.0"),
@@ -220,7 +226,7 @@ pub fn resolve_path(path: &[&str], op: &Op) -> std::result::Result<Vec<Leaf>, St
         }
         ("f1_aero", ["drs", f]) => {
             let key = match *f {
-                "angle" => "DRSRotationAngleRadians",
+                "angle" => DRS_ANGLE,
                 "open_close_speed" => "DRSOpenCloseSpeed",
                 "hardware" => return Err("f1_aero.drs.hardware is a switch, not a value".into()),
                 other => return Err(format!("f1_aero.drs.{other} is not a DRS field")),
@@ -545,6 +551,14 @@ fn upgrade_blocks(root: &mut Element) -> impl Iterator<Item = &mut Element> {
 }
 
 impl Plan {
+    fn sets_drs_angle(&self) -> bool {
+        self.steps.iter().any(|s| {
+            matches!(s, Step::Leaf(l) if l.section == "F1Aero"
+                && norm(&l.key) == norm(DRS_ANGLE)
+                && matches!(l.op, Op::Set(_)))
+        })
+    }
+
     pub fn apply(&self, root: &mut Element) -> Applied {
         let mut out = Applied {
             changed: false,
@@ -566,7 +580,7 @@ impl Plan {
                 } => apply_upgrade(root, name, section, key, *op, *value, &mut out),
                 Step::DrsHardware(on) => {
                     if !*on {
-                        remove_drs(root, &mut out);
+                        remove_drs(root, self.sets_drs_angle(), &mut out);
                     }
                 }
             }
@@ -652,7 +666,7 @@ fn remove_section(root: &mut Element, section: &str, out: &mut Applied) {
     ));
 }
 
-fn remove_drs(root: &mut Element, out: &mut Applied) {
+fn remove_drs(root: &mut Element, keep_angle: bool, out: &mut Applied) {
     let Some(aero) = root.children.iter_mut().find(|c| is_el(c, "F1Aero")) else {
         out.notes.push("F1Aero: no such section for drs.hardware".into());
         return;
@@ -661,7 +675,7 @@ fn remove_drs(root: &mut Element, out: &mut Applied) {
     aero.children
         .retain(|c| !(c.kind == Kind::Element && DRS_REMOVED.iter().any(|k| c.name == k.as_bytes())));
     let removed = before - aero.children.len();
-    for (k, v) in DRS_SET {
+    for (k, v) in DRS_SET.iter().filter(|(k, _)| !(keep_angle && *k == DRS_ANGLE)) {
         match find_key(aero, k) {
             Some(i) => aero.children[i].set_attr(b"value", v.as_bytes()),
             None => out.notes.push(format!("F1Aero/{k}: missing")),
@@ -674,7 +688,7 @@ fn remove_drs(root: &mut Element, out: &mut Applied) {
     }
     out.changed = true;
     out.lines.push(format!(
-        "F1Aero: DRS hardware removed ({removed} keys dropped, flap and wing factors neutral)"
+        "F1Aero: DRS hardware removed ({removed} keys dropped, DRS wing factors neutral)"
     ));
 }
 
@@ -860,17 +874,22 @@ pub fn edit_resource(res: &Resource, plan: &Plan, packer: &Packer) -> Result<Opt
     let Some((bytes, applied)) = edit_vtf_data(&data, plan)? else {
         return Ok(None);
     };
+    Ok(Some((store_vtf(res, &bytes, packer)?, applied)))
+}
+
+/// `res` with `bytes` as its document, and the string stats that go with them.
+fn store_vtf(res: &Resource, bytes: &[u8], packer: &Packer) -> Result<Resource> {
     let mut out = res.clone();
-    crate::activation::ers::set_data(packer, &mut out, 0, &bytes)?;
+    crate::activation::ers::set_data(packer, &mut out, 0, bytes)?;
     if let Some(stats) = out.fragments.get(1) {
         let old = stats.data()?;
         let version = old
             .get(4..8)
             .map_or(1, |b| u32::from_le_bytes(b.try_into().expect("4 bytes")));
-        let doc = Document::parse(&bytes)?;
+        let doc = Document::parse(bytes)?;
         crate::activation::ers::set_data(packer, &mut out, 1, &doc.string_stats(version))?;
     }
-    Ok(Some((out, applied)))
+    Ok(out)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1055,6 +1074,7 @@ pub struct HandlingBuild {
 
 pub fn stamp<'a>(maps: impl IntoIterator<Item = &'a HandlingMap>, sources: &[PathBuf]) -> Result<String> {
     let mut h = <sha2::Sha256 as sha2::Digest>::new();
+    sha2::Digest::update(&mut h, env!("SWOFTY_PIPELINE"));
     for m in maps {
         sha2::Digest::update(
             &mut h,
@@ -1079,6 +1099,7 @@ pub fn build_stock(
     original: &dyn Fn(&str) -> PathBuf,
     cache: &Path,
     packer: &Packer,
+    cancel: &dyn Fn() -> Result<()>,
 ) -> Result<HandlingBuild> {
     let mut build = HandlingBuild::default();
     let mut by_rel: BTreeMap<&str, Vec<&HandlingMap>> = BTreeMap::new();
@@ -1099,13 +1120,23 @@ pub fn build_stock(
     let out = cache.join(stamp(&stock, &sources)?);
     build.dir = Some(out.clone());
     let log = out.join(".log");
-    if !log.is_file() {
-        let mut lines = Vec::new();
+    let damaged = |rel: &&str| crate::durable::damaged(&out.join(rel)).is_some();
+    if log.is_file() && !by_rel.keys().any(damaged) {
+        build.lines = std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect();
+    } else {
+        std::fs::remove_file(&log).ok();
         for (rel, group) in &by_rel {
-            edit_archive(&original(rel), group, &out.join(rel), &mut lines, packer)?;
+            cancel()?;
+            let dst = out.join(rel);
+            std::fs::remove_file(&dst).ok();
+            edit_archive(&original(rel), group, &dst, &mut build.lines, packer)?;
         }
         std::fs::create_dir_all(&out).map_err(io_err(&out))?;
-        std::fs::write(&log, lines.join("\n")).map_err(io_err(&log))?;
+        crate::durable::mark(&out, &log, build.lines.join("\n").as_bytes());
     }
     for rel in by_rel.keys() {
         let dst = out.join(rel);
@@ -1113,11 +1144,6 @@ pub fn build_stock(
             build.replaced.insert((*rel).to_owned(), dst);
         }
     }
-    build.lines = std::fs::read_to_string(&log)
-        .unwrap_or_default()
-        .lines()
-        .map(str::to_owned)
-        .collect();
     Ok(build)
 }
 
@@ -1574,7 +1600,7 @@ pub fn build_liveries(
             .iter()
             .filter_map(|id| maps.iter().find(|m| m.id == *id))
             .collect();
-        let dir = match livery_stamp(&group, &src) {
+        let dir = match stamp(group.iter().copied(), std::slice::from_ref(&src)) {
             Ok(stamp) => cache.join(stamp),
             Err(e) => {
                 build.warnings.push(format!("handling: livery {}: {e}", l.id));
@@ -1583,15 +1609,19 @@ pub fn build_liveries(
         };
         let out = dir.join(&l.archive);
         let log = dir.join(".log");
-        if log.is_file() {
+        let lines: Vec<String> = if log.is_file() && crate::durable::damaged(&out).is_none() {
             cached += 1;
+            std::fs::read_to_string(&log)
+                .unwrap_or_default()
+                .lines()
+                .map(str::to_owned)
+                .collect()
         } else {
             edited += 1;
+            std::fs::remove_file(&log).ok();
             let mut lines = Vec::new();
-            let written = edit_archive(&src, &group, &out, &mut lines, packer).and_then(|_| {
-                std::fs::create_dir_all(&dir).map_err(io_err(&dir))?;
-                std::fs::write(&log, lines.join("\n")).map_err(io_err(&log))
-            });
+            let written = edit_archive(&src, &group, &out, &mut lines, packer)
+                .and_then(|_| std::fs::create_dir_all(&dir).map_err(io_err(&dir)));
             if let Err(e) = written {
                 std::fs::remove_dir_all(&dir).ok();
                 build.warnings.push(format!(
@@ -1600,7 +1630,9 @@ pub fn build_liveries(
                 ));
                 continue;
             }
-        }
+            crate::durable::mark(&dir, &log, lines.join("\n").as_bytes());
+            lines
+        };
         build.dirs.push(dir);
         build.lines.push(format!(
             "handling: livery {} ({}/{}) gets the handling of {}",
@@ -1609,12 +1641,7 @@ pub fn build_liveries(
             l.archive,
             l.maps.join(", ")
         ));
-        build.lines.extend(
-            std::fs::read_to_string(&log)
-                .unwrap_or_default()
-                .lines()
-                .map(str::to_owned),
-        );
+        build.lines.extend(lines);
         if out.is_file() {
             build.replaced.insert(key, out);
         }
@@ -1628,13 +1655,6 @@ pub fn build_liveries(
         ));
     }
     build
-}
-
-fn livery_stamp(group: &[&HandlingMap], src: &Path) -> Result<String> {
-    let mut h = <sha2::Sha256 as sha2::Digest>::new();
-    sha2::Digest::update(&mut h, env!("SWOFTY_PIPELINE"));
-    sha2::Digest::update(&mut h, stamp(group.iter().copied(), &[src.to_path_buf()])?);
-    Ok(crate::game_folder::baseline::hex(&sha2::Digest::finalize(h))[..16].to_owned())
 }
 
 pub fn link_bases(maps: &mut [HandlingMap], bases: &Bases) {
@@ -1748,7 +1768,10 @@ fn archive_with(dir: &Path, resource: &str) -> Option<String> {
             let path = e.path();
             if path.is_dir() {
                 stack.push(path);
-            } else if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("erp")) {
+            } else if path
+                .file_name()
+                .is_some_and(|n| crate::erp::is_archive_name(&n.to_string_lossy()))
+            {
                 found.push(path);
             }
         }
@@ -1936,6 +1959,76 @@ mod tests {
             "{resolved} paths resolved for 2 addon targets and {} sources",
             sources.len()
         );
+    }
+
+    #[test]
+    fn a_cancelled_build_stops_before_the_next_car_and_keeps_no_result() {
+        let dir = std::env::temp_dir().join(format!("swofty-handling-cancel-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.erp"), b"not an archive").unwrap();
+        let maps = [HandlingMap {
+            id: "stock".into(),
+            target: Target::Stock("a.erp".into()),
+            plan: Plan::default(),
+            resources: None,
+            base: None,
+        }];
+        let cache = dir.join("cache");
+        let built = build_stock(
+            &maps,
+            &|rel| dir.join(rel),
+            &cache,
+            &Packer::cached(dir.join("zstd")),
+            &|| Err(crate::Error::Cancelled),
+        );
+        let kept = cache.exists();
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(matches!(built, Err(crate::Error::Cancelled)));
+        assert!(!kept, "a cancelled build left a result for the next one");
+    }
+
+    #[test]
+    fn a_damaged_handling_archive_is_made_again_and_the_next_build_reuses_it() {
+        use crate::erp::pack::frame_cache;
+        let dir = std::env::temp_dir().join(format!("swofty-handling-damaged-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let data = Document {
+            root: car(),
+            tail: Vec::new(),
+        }
+        .to_bytes();
+        let res = frame_cache::zstd_resource("eaid://vehicle_package/teams/a/a.vtf", "VTF", &data);
+        std::fs::write(dir.join("a.erp"), crate::durable::tests::archive_of(vec![res])).unwrap();
+        let maps = [HandlingMap {
+            id: "stock".into(),
+            target: Target::Stock("a.erp".into()),
+            plan: Plan::from_record(&json!({ "chassis": { "mass": 700 } })),
+            resources: None,
+            base: None,
+        }];
+        let build = || {
+            build_stock(
+                &maps,
+                &|rel| dir.join(rel),
+                &dir.join("cache"),
+                &Packer::cached(dir.join("zstd")),
+                &|| Ok(()),
+            )
+            .unwrap()
+        };
+        let first = build();
+        let out = first.replaced["a.erp"].clone();
+        let whole = std::fs::read(&out).unwrap();
+
+        crate::durable::tests::zero_in_place(&out, 0);
+        assert_eq!(build().lines, first.lines);
+        assert_eq!(std::fs::read(&out).unwrap(), whole);
+
+        std::fs::write(first.dir.as_ref().unwrap().join(".log"), "from the cache").unwrap();
+        assert_eq!(build().lines, ["from the cache"]);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -2173,6 +2266,18 @@ mod tests {
         }
         .to_bytes()
         .unwrap()
+    }
+
+    #[test]
+    fn the_archive_with_a_resource_is_never_an_apple_double_file() {
+        let dir = std::env::temp_dir().join(format!("swofty-handling-double-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["._ferrari.erp", "ferrari.erp"] {
+            std::fs::write(dir.join(name), erp_with(&["eaid://a"])).unwrap();
+        }
+        assert_eq!(archive_with(&dir, "eaid://a").as_deref(), Some("ferrari.erp"));
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -2527,6 +2632,21 @@ mod tests {
                 .contains("(1 edited, 0 from the cache,")
         );
 
+        let whole = std::fs::read(&out).unwrap();
+        for cut in [false, true] {
+            match cut {
+                false => crate::durable::tests::zero_in_place(&out, 0),
+                true => {
+                    let file = std::fs::File::options().write(true).open(&out).unwrap();
+                    file.set_len(whole.len() as u64 / 2).unwrap();
+                }
+            }
+            let healed = pack.build(&pack.read());
+            assert_eq!(std::fs::read(&out).unwrap(), whole, "cut: {cut}");
+            let summary = healed.lines.last().unwrap();
+            assert!(summary.contains("(1 edited, 0 from the cache,"), "{summary}");
+        }
+
         pack.season(650);
         let heavier = pack.build(&pack.read());
         let moved = heavier.file("t.real", "cars/redbull.erp").unwrap();
@@ -2668,6 +2788,39 @@ mod tests {
     }
 
     #[test]
+    fn a_drs_angle_the_record_sets_stays_when_the_hardware_is_off() {
+        for record in [
+            json!({ "f1_aero": { "drs": { "hardware": false, "angle": 0.2 } } }),
+            json!({ "f1_aero": { "drs": { "hardware": false } },
+                "edits": [{ "path": "f1_aero.drs.angle", "op": "set", "value": 0.2 }] }),
+            json!({ "f1_aero": { "drs": { "hardware": false } },
+                "edits": [{ "path": "f1_aero.DRSRotationAngleRadians", "op": "set", "value": 0.2 }] }),
+        ] {
+            let mut root = car();
+            let out = Plan::from_record(&record).apply(&mut root);
+            assert_eq!(
+                value(&root, "F1Aero", DRS_ANGLE),
+                "0.2",
+                "{record} {:?}",
+                out.notes
+            );
+            assert_eq!(value(&root, "F1Aero", "m_aero_wing_front_drag"), "1.0");
+        }
+    }
+
+    #[test]
+    fn a_car_that_keeps_drs_keeps_its_flap_angle() {
+        for record in [
+            json!({ "f1_aero": { "drs": { "hardware": true } } }),
+            json!({ "f1_aero": { "slipstream": { "drag": 0.65 } } }),
+        ] {
+            let mut root = car();
+            Plan::from_record(&record).apply(&mut root);
+            assert_eq!(value(&root, "F1Aero", DRS_ANGLE), "3.857", "{record}");
+        }
+    }
+
+    #[test]
     fn drs_hardware_off_takes_the_keys_out_and_neutralises_the_wings() {
         let plan = Plan::from_record(&json!({ "f1_aero": { "drs": { "hardware": false },
             "slipstream": { "drag": 0.65 } } }));
@@ -2676,7 +2829,7 @@ mod tests {
         assert!(out.changed, "{:?}", out.notes);
         let aero = root.child(b"F1Aero").unwrap();
         assert!(aero.child(b"DRSFailTimeMin").is_none());
-        assert_eq!(value(&root, "F1Aero", "DRSRotationAngleRadians"), "0.0");
+        assert_eq!(value(&root, "F1Aero", "DRSRotationAngleRadians"), "0.001");
         assert_eq!(value(&root, "F1Aero", "m_aero_wing_front_drag"), "1.0");
         assert_eq!(
             value(&root, "F1Aero", "m_aeroSlipStreamAirDensityScaleDrag"),

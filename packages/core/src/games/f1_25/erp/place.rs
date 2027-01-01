@@ -4,7 +4,7 @@ use swofty_formats::erp::{self, Erp, ErpFile, Resource};
 use swofty_formats::pkg::{Node, Pkg};
 
 use super::pack;
-use super::{ASSET_GROUPS, ErpBuild, Slot, fail};
+use super::{ASSET_GROUPS, ErpBuild, Slot, fail, unread};
 use crate::Result;
 use crate::manifest::relative_inside;
 
@@ -52,7 +52,7 @@ impl ErpBuild<'_> {
 
     pub(super) fn load_from(&mut self, from: &Path, resource: &str) -> Result<Resource> {
         if !self.archives.contains_key(from) {
-            let file = ErpFile::open(from).map_err(|e| fail(format!("{}: {e}", from.display())))?;
+            let file = ErpFile::open(from).map_err(unread(from.display()))?;
             self.archives.insert(from.to_path_buf(), file);
         }
         let file = &self.archives[from];
@@ -60,7 +60,13 @@ impl ErpBuild<'_> {
             .erp
             .find(resource)
             .map_err(|e| fail(format!("{}: {e}", from.display())))?;
-        Ok(file.load(found)?)
+        let mut reader = match self.reading.take() {
+            Some((path, reader)) if path == from => reader,
+            _ => file.reader()?,
+        };
+        let loaded = file.load_with(&mut reader, found)?;
+        self.reading = Some((from.to_path_buf(), reader));
+        Ok(loaded)
     }
 
     pub(super) fn place(&mut self, erp: &str, res: Resource, replace: bool) -> Result<()> {
@@ -105,13 +111,13 @@ impl ErpBuild<'_> {
                 .into_iter()
                 .flatten()
                 .filter_map(|e| e.ok()?.file_name().into_string().ok())
-                .filter(|n| n.to_ascii_lowercase().ends_with(".erp"))
+                .filter(|n| super::is_archive_name(n))
                 .collect();
             names.sort();
             for name in names {
                 let path = (self.original)(&format!("{dir}/{name}"));
                 let hits = Erp::read_matching(&path, |n| n == resource)
-                    .map_err(|e| fail(format!("{dir}/{name}: {e}")))?;
+                    .map_err(unread(format_args!("{dir}/{name}")))?;
                 if let Some(r) = hits.into_iter().next() {
                     found = Some(r);
                     break;

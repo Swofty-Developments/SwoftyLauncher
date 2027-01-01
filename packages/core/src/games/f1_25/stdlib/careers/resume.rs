@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use super::rows::{PLACEHOLDER_IDS, SAVE_IDS};
-use super::{Career, OWN_WHY, is_guess, same_or_patch};
+use super::{Career, MissingSponsor, OWN_WHY, is_guess, only_dates, only_look, same_or_patch};
 use crate::manifest::AddonManifest;
 use crate::stdlib::range::Range;
 
@@ -22,6 +22,9 @@ pub struct ResumeNeed {
     /// The version range the career needs, when the index records one.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub wants: String,
+    /// The career needs the addon only for its race dates.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dates: bool,
 }
 
 /// The team, car and driver rows the database a career will load into holds, by stat id.
@@ -103,6 +106,9 @@ pub struct CareerNeeds {
     /// The career's mode is one no loaded mode claimed and no installed addon gives, so the game cannot load it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unowned: bool,
+    /// Add-on sponsors the career holds that the build's database lacks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sponsors: Vec<MissingSponsor>,
 }
 
 const STOCK_MODES: [&str; 3] = ["", "driver_career", "my_team"];
@@ -112,18 +118,15 @@ fn addon_name(id: &str, installed: &BTreeMap<String, AddonManifest>) -> String {
 }
 
 /// The addon that owns the career's mode: the one recorded with a `career content` or `its career mode`
-/// reason, else the first addon the career needs.
+/// reason, else the first addon the career needs for more than the look of its driver.
 fn mode_owner(c: &Career) -> Option<&super::CareerAddon> {
     let owns = |a: &&super::CareerAddon| {
         a.why
             .as_deref()
             .is_some_and(|w| w.starts_with("career content") || w.starts_with("its career mode"))
     };
-    c.addons
-        .iter()
-        .filter(|a| !is_guess(a))
-        .find(owns)
-        .or_else(|| c.addons.iter().find(|a| !is_guess(a)))
+    let needed = || c.addons.iter().filter(|a| !is_guess(a) && !only_look(a));
+    needed().find(owns).or_else(|| needed().next())
 }
 
 /// The mode suffix an addon's career content gives (`progressive` for `driver_career_progressive` and
@@ -352,6 +355,7 @@ pub fn resume_needs(
                         at_version: false,
                         made_with: a.version.clone().unwrap_or_default(),
                         wants: a.need.clone().unwrap_or_default(),
+                        dates: only_dates(a),
                     },
                     Some(m) => ResumeNeed {
                         id: a.id.clone(),
@@ -361,7 +365,17 @@ pub fn resume_needs(
                         at_version: at_version(a, m),
                         made_with: a.version.clone().unwrap_or_default(),
                         wants: a.need.clone().unwrap_or_default(),
+                        dates: only_dates(a),
                     },
+                })
+                .collect::<Vec<_>>();
+            let missing_rows = missing_rows(c, rows, installed);
+            // A career that lacks rows too can break, not only lose its dates.
+            let addons = addons
+                .into_iter()
+                .map(|a| ResumeNeed {
+                    dates: a.dates && missing_rows.is_none(),
+                    ..a
                 })
                 .collect();
             Some(CareerNeeds {
@@ -369,9 +383,10 @@ pub fn resume_needs(
                 career: c.career.clone(),
                 mode_label: mode_label(c, installed),
                 addons,
-                missing_rows: missing_rows(c, rows, installed),
+                missing_rows,
                 missing_mode: None,
                 unowned: false,
+                sponsors: Vec::new(),
             })
         })
         .collect()

@@ -2,14 +2,15 @@
 //! module alike. Each kind says how its offer is asked for, picked and signed through [`Source`]; the steps
 //! are the same for all of them:
 //!
-//! 1. ask for the offer; with no cached copy to fall back on, again after a short wait while the server can't
-//!    be reached or is busy ([`Retry`]);
+//! 1. ask for the offer, and again after a short wait while the server can't be reached or is busy ([`Retry`]);
+//!    with a cached copy to fall back on only where [`Retry::with_copy`] says so, and never while this machine
+//!    is offline;
 //! 2. check the offer's fields and both its signatures, Ed25519 and ML-DSA-65, against the pinned [`Keys`];
 //! 3. use the cached copy when it has the offered size and sha256;
 //! 4. else download it from the offer's `cdn_url`, when it has one the launcher follows and the bytes there
-//!    verify, else from the server;
+//!    verify, else from the server, going on from what an earlier start already has of the same file;
 //! 5. when the server can't be reached for the offer or the download, the newest cached copy whose stored
-//!    offer and bytes still verify.
+//!    offer and bytes still verify; a download that broke off is then not started again for [`PAUSE`].
 //!
 //! The offer is kept as `offer.json` beside each cached copy so step 5 can verify it again offline.
 
@@ -22,14 +23,21 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::Unavailable;
+use super::transfer::{Download, Limits};
 use crate::game_folder::baseline::sha256_bytes;
 use crate::online::server::api::{Api, ApiError};
 use crate::online::server::integrity::{ML_DSA_PUBLIC_KEY, PUBLIC_KEY, decode, valid_version};
 
 pub(crate) const OFFER_FILE: &str = "offer.json";
-const CDN_TIMEOUT: Duration = Duration::from_secs(60);
-const CDN_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const KEEP: usize = 2;
+/// Beside the cached versions: the sha256 of the file whose download broke off, written when it did.
+const BROKE_OFF: &str = ".broke-off";
+/// Beside the cached versions: the folder with what has arrived of the wanted file, until the whole file is there.
+const PARTIAL: &str = ".partial";
+/// How long the cached copy is used at once after the download of that file broke off.
+const PAUSE: Duration = Duration::from_secs(15 * 60);
+/// The usual timeout of an offer request.
+const CALL: Duration = Duration::from_secs(4);
 
 /// The public keys every signed server file is checked against. The server signs each file with both, and an
 /// offer is taken only when both signatures verify: a break of Ed25519, by a quantum computer or a weakness in
@@ -76,8 +84,8 @@ pub(crate) trait Source {
     /// Everything about an offer that can be judged without the file, the signature included. It is also
     /// what a stored offer must pass for its cached copy to be used offline.
     fn check(&self, keys: &Keys, offer: &Self::Offer) -> Result<(), Unavailable>;
-    fn download(&self, api: &Api, offer: &Self::Offer, timeout: Duration) -> Result<Vec<u8>, ApiError>;
-    fn download_timeout(&self) -> Duration;
+    /// The path of the file on the server.
+    fn file(&self, offer: &Self::Offer) -> String;
     /// How long after the server last offered a version its cached copy may still stand in for the server's.
     fn max_age(&self) -> Option<Duration> {
         None
@@ -103,14 +111,23 @@ pub(crate) enum Origin {
     Cache,
 }
 
-/// How the offer and the download are asked for again: one more try after each `backoff` wait, while the time
+/// How the offer is asked for again: one more try after each `backoff` wait, while the time
 /// since the first try leaves room for the wait and `min_try` within `budget`. A later try gets what is left of
-/// the budget as its timeout, at most the call's usual one.
+/// the budget as its timeout, at most the call's usual one. A download takes only the waits from here; its limits are
+/// [`Limits`]'.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Retry {
     pub backoff: Vec<Duration>,
     pub budget: Duration,
     pub min_try: Duration,
+    /// Try again also when a cached copy could stand in for the server's: for a file whose old version does not
+    /// work with the other players' new one.
+    pub with_copy: bool,
+    /// Don't try again while this machine is offline ([`ApiError::offline`]).
+    pub(crate) online_only: bool,
+    /// The timeout of the first offer request, and the most a later one gets. The source's own call may cap both.
+    pub(crate) first_ask: Duration,
+    pub(crate) later_ask: Duration,
 }
 
 impl Default for Retry {
@@ -119,6 +136,10 @@ impl Default for Retry {
             backoff: vec![Duration::from_secs(1), Duration::from_secs(2)],
             budget: Duration::from_secs(12),
             min_try: Duration::from_secs(2),
+            with_copy: false,
+            online_only: false,
+            first_ask: CALL,
+            later_ask: CALL,
         }
     }
 }
@@ -130,6 +151,22 @@ impl Retry {
             backoff: Vec::new(),
             budget: Duration::ZERO,
             min_try: Duration::ZERO,
+            with_copy: false,
+            online_only: false,
+            first_ask: CALL,
+            later_ask: CALL,
+        }
+    }
+
+    /// The usual tries, up to 15 seconds together and also with a cached copy at hand. A server that is slow gets
+    /// two, the second with more time.
+    pub fn patient() -> Self {
+        Self {
+            budget: Duration::from_secs(15),
+            with_copy: true,
+            first_ask: Duration::from_secs(5),
+            later_ask: Duration::from_secs(9),
+            ..Self::default()
         }
     }
 }
@@ -139,7 +176,7 @@ pub(crate) fn unreachable(e: &ApiError) -> bool {
     matches!(e.status, 0 | 408 | 429) || e.status >= 500
 }
 
-fn retryable(e: &ApiError) -> bool {
+pub(crate) fn retryable(e: &ApiError) -> bool {
     matches!(e.status, 0 | 408) || e.status >= 500
 }
 
@@ -159,7 +196,12 @@ fn with_retry<T>(
             Ok(v) => return Ok(v),
             Err(e) => e,
         };
-        let Some(wait) = retry.backoff.get(n).copied().filter(|_| retryable(&e)) else {
+        let Some(wait) = retry
+            .backoff
+            .get(n)
+            .copied()
+            .filter(|_| retryable(&e) && !(retry.online_only && e.offline))
+        else {
             return Err(e);
         };
         let left = retry.budget.saturating_sub(started.elapsed());
@@ -192,8 +234,14 @@ pub(crate) fn ensure<S: Source>(
     let started = Instant::now();
     let base = source.base(data);
     let kept = cached(source, &base, keys);
-    let none = Retry::none();
-    let retry = if kept.is_some() { &none } else { retry };
+    let retry = &match kept {
+        None => retry.clone(),
+        Some(_) if retry.with_copy => Retry {
+            online_only: true,
+            ..retry.clone()
+        },
+        Some(_) => Retry::none(),
+    };
     let offline = |e: ApiError| match kept.clone() {
         Some(mut found) => {
             found.fallback = Some(e.message);
@@ -201,13 +249,21 @@ pub(crate) fn ensure<S: Source>(
         }
         None => Err(Unavailable::unreachable(e.message)),
     };
+    let mut first = true;
     let answer = match with_retry(
         &format!("{what}: asking for the offer"),
         retry,
         started,
-        CALL,
+        retry.later_ask,
         out,
-        |t| source.ask(api, t),
+        |t| {
+            let t = if std::mem::take(&mut first) {
+                t.min(retry.first_ask)
+            } else {
+                t
+            };
+            source.ask(api, t)
+        },
     ) {
         Ok(v) => v,
         Err(e) if unreachable(&e) => return offline(e),
@@ -219,25 +275,35 @@ pub(crate) fn ensure<S: Source>(
     let path = folder.join(offer.file());
     let mut origin = Origin::Cache;
     if !matches(&path, &offer) {
+        if kept.is_some() && paused(&base, offer.sha256()) {
+            return offline(ApiError::network(
+                "its download broke off a short while ago".to_owned(),
+            ));
+        }
         origin = Origin::Cdn;
-        let bytes = match from_cdn(&offer) {
+        let limits = match &kept {
+            Some(_) => Limits::spare(),
+            None => Limits::needed(),
+        };
+        let mut download = Download::new(what, offer.size(), offer.sha256(), limits, out)
+            .keeping(&base.join(PARTIAL), offer.version());
+        let bytes = match from_cdn(&offer, &mut download) {
             Some(bytes) => bytes,
-            None => match with_retry(
-                &format!("{what}: downloading it"),
-                retry,
-                started,
-                source.download_timeout(),
-                out,
-                |t| source.download(api, &offer, t),
-            ) {
+            None => match download.tried(retry, || api.file(&source.file(&offer))) {
                 Ok(bytes) => {
                     origin = Origin::Server;
                     bytes
                 }
-                Err(e) if unreachable(&e) => return offline(e),
+                Err(e) if unreachable(&e) => {
+                    if kept.is_some() && e.status == 0 {
+                        std::fs::write(base.join(BROKE_OFF), offer.sha256()).ok();
+                    }
+                    return offline(e).map_err(|e| Unavailable { broke_off: true, ..e });
+                }
                 Err(e) => return Err(Unavailable::answered(e)),
             },
         };
+        std::fs::remove_dir_all(base.join(PARTIAL)).ok();
         if bytes.len() as u64 != offer.size() {
             return Err(format!(
                 "the download is {} bytes, the offer says {}",
@@ -250,6 +316,8 @@ pub(crate) fn ensure<S: Source>(
             return Err("the download does not have the offered sha256".into());
         }
         store(&folder, offer.file(), &bytes).map_err(|e| format!("storing the file: {e}"))?;
+    } else {
+        std::fs::remove_dir_all(base.join(PARTIAL)).ok();
     }
     let noted = serde_json::to_vec_pretty(&offer)
         .map_err(std::io::Error::other)
@@ -267,8 +335,14 @@ pub(crate) fn ensure<S: Source>(
     })
 }
 
-/// The usual timeout of the offer request; the source's own call caps it again.
-const CALL: Duration = Duration::from_secs(4);
+/// Whether the download of the file `sha256` broke off less than [`PAUSE`] ago.
+fn paused(base: &Path, sha256: &str) -> bool {
+    let note = base.join(BROKE_OFF);
+    std::fs::read_to_string(&note).is_ok_and(|s| s == sha256)
+        && std::fs::metadata(&note)
+            .and_then(|m| m.modified())
+            .is_ok_and(|at| at.elapsed().is_ok_and(|age| age < PAUSE))
+}
 
 /// The newest cached version under `base` whose stored offer passes `source`'s checks, was offered within
 /// `source`'s [`Source::max_age`], and whose file has the offered size and sha256. The stored offer is written
@@ -350,24 +424,9 @@ pub(crate) fn plain(version: &str, sha256: &str, size: u64, max: u64) -> Result<
 
 /// The offered file from its `cdn_url`, when the offer has one the launcher follows and the bytes there have
 /// the offered size and sha256. No sign-in is sent. `None` sends the launcher to the server instead.
-fn from_cdn<O: Signed>(offer: &O) -> Option<Vec<u8>> {
+fn from_cdn<O: Signed>(offer: &O, download: &mut Download<'_>) -> Option<Vec<u8>> {
     let url = offer.cdn_url().filter(|url| cdn_link(url))?;
-    let mut response = ureq::get(url)
-        .header("User-Agent", "swofty-launcher")
-        .header("Accept-Encoding", "identity")
-        .config()
-        .timeout_global(Some(CDN_TIMEOUT))
-        .timeout_connect(Some(CDN_CONNECT_TIMEOUT))
-        .max_redirects(0)
-        .build()
-        .call()
-        .ok()?;
-    let bytes = response
-        .body_mut()
-        .with_config()
-        .limit(offer.size() + 1)
-        .read_to_vec()
-        .ok()?;
+    let bytes = download.elsewhere(ureq::get(url)).ok()?;
     (bytes.len() as u64 == offer.size() && sha256_bytes(&bytes) == offer.sha256()).then_some(bytes)
 }
 
@@ -378,7 +437,7 @@ pub(crate) fn cdn_link(url: &str) -> bool {
 }
 
 /// A dotted version as numbers, so `1.10` sorts after `1.9`.
-fn order(version: &str) -> Vec<u64> {
+pub(super) fn order(version: &str) -> Vec<u64> {
     version.split('.').map(|part| part.parse().unwrap_or(0)).collect()
 }
 
@@ -425,6 +484,7 @@ mod tests {
             status,
             message: format!("HTTP {status}"),
             retry_after: None,
+            offline: false,
         }
     }
 
@@ -433,6 +493,7 @@ mod tests {
             backoff: vec![Duration::from_millis(10), Duration::from_millis(10)],
             budget: Duration::from_secs(5),
             min_try: Duration::from_millis(1),
+            ..Retry::none()
         }
     }
 
@@ -506,6 +567,35 @@ mod tests {
         });
         assert_eq!(timeouts[0], CALL);
         assert!(timeouts[1..].iter().all(|t| *t <= CALL));
+    }
+
+    #[test]
+    fn an_offline_machine_is_not_asked_again_when_a_copy_stands_in() {
+        let down = || ApiError {
+            offline: true,
+            ..api_error(0)
+        };
+        for (online_only, tries) in [(true, 1), (false, 3)] {
+            let retry = Retry {
+                online_only,
+                ..quick()
+            };
+            let mut calls = 0;
+            let _: Result<(), _> = with_retry("asking", &retry, Instant::now(), CALL, &|_| {}, |_| {
+                calls += 1;
+                Err(down())
+            });
+            assert_eq!(calls, tries);
+        }
+    }
+
+    #[test]
+    fn a_later_offer_request_has_longer_than_the_first_and_both_fit_the_budget() {
+        let r = Retry::patient();
+        assert!(r.later_ask > r.first_ask);
+        assert!(r.first_ask + r.backoff[0] + r.later_ask <= r.budget);
+        assert!(r.budget <= Duration::from_secs(15));
+        assert!(r.with_copy && !Retry::default().with_copy);
     }
 
     #[test]

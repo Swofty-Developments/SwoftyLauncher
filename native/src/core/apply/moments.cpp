@@ -7,6 +7,8 @@
 #include "core/registry/table.hpp"
 #include "core/runtime/runtime.hpp"
 #include "core/apply/content/appliers.hpp"
+#include "core/apply/content/gvdb.hpp"
+#include "core/apply/content/room_scenarios.hpp"
 #include "core/apply/database.hpp"
 #include "core/apply/facts.hpp"
 #include "core/apply/files_api.hpp"
@@ -45,6 +47,7 @@ std::once_flag attached;
 std::mutex status_mu;
 std::map<std::string, std::vector<std::string>> status_lines;
 std::map<std::string, std::array<int, 3>> left_outs;
+std::map<std::string, std::vector<std::string>> stock_teams;
 std::mutex ids_mu;
 
 std::wstring registry_root()
@@ -122,9 +125,8 @@ std::string owner_of(const std::string &id)
     return s == std::string::npos ? std::string() : id.substr(0, s);
 }
 
-void facts(const reg::Context &c)
+void facts(const reg::Context &c, const std::string &session, int season_index, int year_index)
 {
-    std::string session = scheduler().session_name();
     hooks::update_facts([&](hooks::Facts &f) {
         f.mode = c.mode.empty() ? std::string("unknown") : c.mode;
         f.content = c.content.empty() ? std::string() : c.content.front();
@@ -140,6 +142,7 @@ void facts(const reg::Context &c)
             f.career->id = c.career;
             f.career->data_group = c.data_group;
             f.career->year = c.has_year ? c.year : 0;
+            f.career->year_index = year_index;
         } else {
             f.career.reset();
         }
@@ -148,8 +151,14 @@ void facts(const reg::Context &c)
                 f.session.emplace();
             f.session->type = c.session_type;
             f.session->session = session;
+            f.session->season_index = season_index;
             f.session->track = c.track;
             f.session->setup_mode = c.setup_mode;
+            tracks::GrandPrixTitles titles;
+            if (c.session_type == "race" && !c.track.empty())
+                titles = tracks::base().race_titles(c.track, hooks::uses_2026_titles(f));
+            f.session->gp_grid_key = std::move(titles.grid);
+            f.session->gp_card_key = std::move(titles.card);
         } else {
             f.session.reset();
             f.player.reset();
@@ -194,6 +203,22 @@ void extend(Value &, Value &conflicts)
         for (auto &[addon, n] : left_outs)
             out[addon] = Value::object({{"teams", Value(n[0])}, {"vehicles", Value(n[1])}, {"lists", Value(n[2])}});
         conflicts["left_out"] = out;
+    }
+    if (!stock_teams.empty()) {
+        Value out = Value::object();
+        for (auto &[addon, teams] : stock_teams) {
+            Value a = Value::array();
+            for (auto &t : teams)
+                a.push_back(Value(t));
+            out[addon] = a;
+        }
+        conflicts["stock_cars"] = out;
+        // The build these teams were found in, as the hash of the registry index it placed: the launcher names them
+        // only before a start of that same build, so never after a season was turned off or under another profile.
+        const std::string index = runtime::read_file(runtime::under_swofty("registry/index.json"), size_t(16) << 20);
+        char build[17];
+        std::snprintf(build, sizeof build, "%016llx", static_cast<unsigned long long>(content::gvdb::fnv64(index)));
+        conflicts["stock_cars_build"] = Value(std::string(build));
     }
     if (status_lines.empty())
         return;
@@ -286,7 +311,8 @@ bool vtable_is(uintptr_t obj, const char *id)
 }
 
 struct Weekend {
-    uintptr_t at = 0;
+    uintptr_t at = 0, list = 0;
+    int season_index = -1;
     uint32_t session = 0;
     bool sprint = false;
     int track = -1;
@@ -317,6 +343,8 @@ bool weekend(uintptr_t holder, Weekend &out)
         !rd(wb + wi * 8, wk) || !vtable_is(wk, "vt_Career_Weekend"))
         return false;
     out.at = wk;
+    out.list = wb;
+    out.season_index = int(si);
     out.round = wi + 1;
     out.rounds = uint32_t((we - wb) / 8);
     rd(wk + offsetof(g::Weekend, progress_state), out.progress);
@@ -343,6 +371,32 @@ bool weekend(uintptr_t holder, Weekend &out)
         out.current_complete = done[xi];
     }
     return true;
+}
+
+uint32_t rounds_to_come(const Weekend &w)
+{
+    uint32_t n = 0;
+    for (uint32_t i = w.rounds; i-- > w.round; ++n) {
+        uintptr_t at = 0;
+        uint32_t progress = 0;
+        if (!rd(w.list + i * 8, at) || !vtable_is(at, "vt_Career_Weekend") ||
+            !rd(at + offsetof(g::Weekend, progress_state), progress) || progress)
+            break;
+    }
+    return n;
+}
+
+std::vector<int> round_tracks(const Weekend &w)
+{
+    std::vector<int> out;
+    for (uint32_t i = 0; i < w.rounds; ++i) {
+        uintptr_t at = 0;
+        uint8_t track = 0xff;
+        if (rd(w.list + i * 8, at) && vtable_is(at, "vt_Career_Weekend") && rd(at + offsetof(g::Weekend, track_stat_id), track) &&
+            track != 0xff)
+            out.push_back(track);
+    }
+    return out;
 }
 
 std::mutex tracks_mu;
@@ -521,6 +575,7 @@ SessionFacts at_session_load(std::string *already_ran = nullptr)
         once("session id " + std::to_string(w.session) + " is not a known session");
     f.type = s.type;
     f.session = s.session;
+    f.season_index = w.season_index;
     f.track = track_id(w.track);
     return f;
 }
@@ -537,7 +592,7 @@ void on_stage(int stage)
 
 // Whether this game start is a shared session's: its direct start request (SWOFTY_DIRECT_START, or
 // swofty\direct_start.json, which the launcher removes before every other start) targets a room.
-bool room_boot()
+static std::string direct_request()
 {
     char env[1024] = {};
     DWORD n = GetEnvironmentVariableA("SWOFTY_DIRECT_START", env, sizeof env);
@@ -549,8 +604,18 @@ bool room_boot()
         text = env;
     else
         text = runtime::read_file(runtime::swofty_root() + L"direct_start.json", size_t(1) << 16);
+    return text;
+}
+
+bool room_boot()
+{
+    auto text = direct_request();
     return text == "room" || text.find("\"room\"") != std::string::npos;
 }
+
+bool race_room_boot() { return content::race_request(direct_request()); }
+
+std::string registry_file(const char *name) { return read_file(registry_dir() + "\\" + name); }
 
 void attach()
 {
@@ -572,6 +637,9 @@ void attach()
         if (!kept.empty() && !ids::store().reserve_json(kept, &why))
             swofty::log("[registry] stat ids: row-ids.json unreadable (%s); its ids are not held back from the pools",
                         why.c_str());
+        std::string spare = runtime::read_file(runtime::swofty_root() + L"spare_ids.json", size_t(1) << 20);
+        if (!spare.empty() && !ids::store().spare_json(spare, &why))
+            swofty::log("[registry] stat ids: swofty\\spare_ids.json unreadable (%s); no reserved id is given away", why.c_str());
         std::string room = runtime::read_file(runtime::swofty_root() + L"room_stat_ids.json", size_t(4) << 20);
         if (!room.empty() && !room_boot()) {
             swofty::log("[registry] stat ids: swofty\\room_stat_ids.json is left from an earlier shared session and this "
@@ -630,6 +698,12 @@ void left_out(const std::string &addon, int teams, int vehicles, int lists)
 {
     std::lock_guard g(status_mu);
     left_outs[addon] = {teams, vehicles, lists};
+}
+
+void stock_cars(const std::string &addon, const std::vector<std::string> &teams)
+{
+    std::lock_guard g(status_mu);
+    stock_teams[addon] = teams;
 }
 
 void write_room(const room::Report &report)
@@ -696,16 +770,18 @@ void career_unloaded()
     scheduler().career_unloaded();
 }
 
-void career_season(int year)
+void career_season(int year, int index)
 {
     attach();
-    scheduler().career_season(year);
+    scheduler().career_season(year, index);
+    runtime::era_career_standings_rebuild("career season started", true);
 }
 
-void career_dated(int year)
+void career_dated(int year, int index)
 {
     attach();
-    scheduler().career_dated(year);
+    if (scheduler().career_dated(year, index))
+        runtime::era_career_standings_rebuild("career loaded", true);
 }
 
 void box_picked(const char *entrant_list) { box_picked(entrant_list, nullptr); }
@@ -759,6 +835,8 @@ namespace {
 std::mutex reports_mu;
 ReportQueue report_queue;
 std::once_flag report_writer_once;
+std::mutex loaded_track_mu;
+std::string loaded_track;
 
 void report_writer_main()
 {
@@ -787,12 +865,18 @@ void session_load(const char *source)
     bool flow = from == "StateLoadSession";
     std::string ran;
     SessionFacts f = game::at_session_load(&ran);
+    {
+        std::lock_guard<std::mutex> held(loaded_track_mu);
+        loaded_track = f.track;
+    }
     if (!ran.empty()) {
         swofty::log("[apply] session start (%s): %s; the session is left unknown", from.c_str(), ran.c_str());
         if (flow && career::plain_saves::note_already_ran())
             runtime::hub_calendar_load_loop();
     } else if (flow)
         career::plain_saves::note_moved_on();
+    if (flow)
+        runtime::session_load_without_weekend(f.mode);
     if (facts::ModeKind k = facts::mode_kind(true, true, f.mode); k != facts::ModeKind::unknown)
         note_mode(k, "the session load");
     if (!scheduler().session_enter(f, flow))
@@ -817,6 +901,12 @@ void mode_watch()
     std::call_once(mode_watch_once, [] { std::thread(mode_watch_main).detach(); });
 }
 
+std::string loaded_session_track()
+{
+    std::lock_guard<std::mutex> held(loaded_track_mu);
+    return loaded_track;
+}
+
 std::pair<std::string, std::string> session_mode_track()
 {
     attach();
@@ -837,9 +927,19 @@ bool career_weekend(CareerWeekend &out)
     out.sessions = w.sessions;
     out.complete = w.complete;
     out.current_complete = w.current_complete;
+    out.to_come = game::rounds_to_come(w);
     out.session = facts::session_of(w.session, w.sprint).session;
     out.track = w.track < 0 ? std::string() : facts::track_of(w.track, game::cached_track_label(w.track), game::track_records());
     return true;
+}
+
+std::vector<int> career_round_tracks()
+{
+    uintptr_t holder = game::holder_of(game::current_context());
+    game::Weekend w;
+    if (!holder || !game::weekend(holder, w))
+        return {};
+    return game::round_tracks(w);
 }
 
 bool session_entrants(SessionEntrants &out)
@@ -898,12 +998,19 @@ void window()
 
 int write_reports(const char *when)
 {
-    std::lock_guard g(reports_mu);
-    save_ids();
-    make_registry_dir();
-    int r = reg::write_reports(registry_dir(), extend);
-    swofty::log("[registry] effective.json and conflicts.json %s (%s)", r == SWOFTY_ASSET_OK ? "written" : "NOT written",
-                when ? when : "");
+    int r = SWOFTY_ASSET_UNAVAILABLE;
+    run_report_write(
+        [&] {
+            std::lock_guard g(reports_mu);
+            save_ids();
+            make_registry_dir();
+            r = reg::write_reports(registry_dir(), extend);
+            swofty::log("[registry] effective.json and conflicts.json %s (%s)", r == SWOFTY_ASSET_OK ? "written" : "NOT written",
+                        when ? when : "");
+        },
+        [&](const char *why) {
+            swofty::log("[registry] effective.json and conflicts.json NOT written (%s): %s", when ? when : "", why);
+        });
     return r;
 }
 

@@ -46,6 +46,39 @@ pub use self::policy::{policy_prefers, policy_source, prefers_system32, xml_text
 
 pub type Probe<T> = std::result::Result<T, String>;
 
+/// The full paths of the modules loaded in the process `pid`, read-only; an error saying why where it can't be done.
+#[cfg(windows)]
+pub fn process_modules(pid: u32) -> Probe<Vec<String>> {
+    platform::process_modules(pid)
+}
+
+/// The Windows settings that decide whether F1Manager24.exe loads an unsigned `version.dll` of its folder, as lines.
+#[cfg(windows)]
+pub fn manager_evidence(pid: u32) -> Vec<String> {
+    platform::manager_evidence(pid)
+}
+
+#[cfg(not(windows))]
+pub fn manager_evidence(_pid: u32) -> Vec<String> {
+    Vec::new()
+}
+
+#[cfg(not(windows))]
+pub fn process_modules(_pid: u32) -> Probe<Vec<String>> {
+    Err("the game's modules are only listed on Windows".to_owned())
+}
+
+/// Whether Smart App Control is on; false where that can't be read.
+#[cfg(windows)]
+pub fn smart_app_control_on() -> bool {
+    matches!(platform::smart_app_control(), Ok(Some(1)))
+}
+
+#[cfg(not(windows))]
+pub fn smart_app_control_on() -> bool {
+    false
+}
+
 /// Each Windows tool gets this long, and they run side by side.
 #[cfg_attr(not(windows), allow(dead_code))]
 const TOOL_WAIT: Duration = Duration::from_secs(2);
@@ -261,9 +294,7 @@ impl Event {
 /// was started, `user_reg` the Proton prefix's user.reg.
 pub fn collect(game: &Path, placed: Option<&str>, since: SystemTime, user_reg: Option<&Path>) -> Findings {
     let log = game.join(LOADER_LOG);
-    let stub = std::fs::read(&log)
-        .map(|b| String::from_utf8_lossy(&b).into_owned())
-        .unwrap_or_default();
+    let stub = crate::diagnostics::known_problems::read_capped(&log).unwrap_or_default();
     let mut f = Findings {
         proxy: proxy(&game.join(PROXY), placed),
         exe_size: std::fs::metadata(game.join(GAME_EXE)).ok().map(|m| m.len()),
@@ -283,6 +314,12 @@ pub fn collect(game: &Path, placed: Option<&str>, since: SystemTime, user_reg: O
         ..a
     });
     f
+}
+
+/// Who could have taken `file` out of the game folder since `since`: the
+/// antivirus products Windows lists and Defender's detections. Windows only.
+pub fn removal_evidence(game: &Path, file: &str, since: SystemTime) -> Vec<String> {
+    platform::removal_evidence(game, file, since)
 }
 
 fn seen_base(g: &GameProcess, game: &Path, modules: Probe<Modules>) -> Seen {
@@ -305,6 +342,10 @@ fn seen_base(g: &GameProcess, game: &Path, modules: Probe<Modules>) -> Seen {
 mod platform {
     use super::*;
 
+    pub fn removal_evidence(_: &Path, _: &str, _: SystemTime) -> Vec<String> {
+        Vec::new()
+    }
+
     pub fn fill(f: &mut Findings, game: &Path, running: &[GameProcess], _: SystemTime) {
         f.games = running
             .iter()
@@ -324,4 +365,8 @@ mod platform {
     use super::*;
 
     pub fn fill(_: &mut Findings, _: &Path, _: &[GameProcess], _: SystemTime) {}
+
+    pub fn removal_evidence(_: &Path, _: &str, _: SystemTime) -> Vec<String> {
+        Vec::new()
+    }
 }

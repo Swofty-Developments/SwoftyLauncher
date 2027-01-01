@@ -1,4 +1,5 @@
 #include <atomic>
+#include "core/diagnostics/race_watch.hpp"
 #include "core/runtime/runtime.hpp"
 #include "core/runtime/settings.hpp"
 #include "core/frontend/main_menu.hpp"
@@ -13,8 +14,10 @@
 #include <swofty/mixin.hpp>
 
 #include "core/apply/moments.hpp"
+#include "core/events/addon_action.hpp"
 #include "core/events/events_dispatch.hpp"
 #include "core/diagnostics/perf.hpp"
+#include "core/diagnostics/session_freeze.hpp"
 #include "core/diagnostics/steps.hpp"
 #include "core/runtime/flow_thread.hpp"
 #include "core/events/session_lifecycle_logic.hpp"
@@ -87,6 +90,8 @@ struct Step {
 
 const Step STEPS[] = {
     {"career_tick", [] { runtime::career_tick(); }},
+    {"hub_calendar_tick", [] { runtime::hub_calendar_tick(); }},
+    {"time_advance_tick", [] { runtime::time_advance_tick(); }},
     {"live_tick", [] { runtime::live_tick(now_seconds()); }},
     {"speech_tick", [] { runtime::speech_tick(); }},
     {"radio_tick", [] { runtime::radio_tick(); }},
@@ -104,8 +109,10 @@ const Step STEPS[] = {
     {"hub_tick", [] { runtime::hub_tick(); }},
     {"tyre_models_tick", [] { runtime::tyre_models_tick(); }},
     {"physics_ops_tick", [] { runtime::physics_ops_tick(); }},
+    {"race_watch_tick", [] { runtime::race_watch_tick(); }},
     {"testagent_tick", [] { runtime::testagent_tick(); }},
     {"direct_start_tick", [] { runtime::direct_start_tick(); }},
+    {"lobby_loop_tick", [] { runtime::lobby_loop_tick(); }},
 };
 constexpr size_t STEP_COUNT = sizeof STEPS / sizeof STEPS[0];
 
@@ -162,6 +169,7 @@ void flow_mid(safetyhook::Context &)
     perf::flow_tick();
     if (!perf::frame_claim())
         return;
+    runtime::session_freeze::frame();
     runtime::flow_thread_claimed();
     double dt;
     {
@@ -247,7 +255,14 @@ int ev_subscribe(const char *event, SwoftyEventFn fn, void *user, uint32_t *toke
         return SWOFTY_ASSET_UNAVAILABLE;
     uint32_t t = 0;
     bool queued = false;
-    int r = disp.subscribe(caller_module(from), event, fn, user, &t, &queued);
+    std::string owner;
+    if (event && !std::strcmp(event, SWOFTY_EVENT_ADDON_ACTION)) {
+        std::string dll;
+        owner = settings_addon(from, dll);
+        if (owner.empty() || !settings_addon_on(owner.c_str()))
+            return SWOFTY_ASSET_INVALID;
+    }
+    int r = disp.subscribe(caller_module(from), event, fn, user, &t, &queued, owner);
     if (r == SWOFTY_ASSET_OK && token)
         *token = t;
     std::string by = who(from);
@@ -404,11 +419,19 @@ void session_emit(const session_life::Emit &e)
         tyre_models_drop();
     }
     if (e.end) {
-        lap_host::session_end();
-        swofty::log("[events] session.end (%s)", e.reason == session_life::END_RESTART  ? "restart"
-                                                 : e.reason == session_life::END_UNLOAD ? "ended as the unload began"
-                                                                                        : "StateSession exited");
-        events_fire(SWOFTY_EVENT_SESSION_END, e.reason, 0, nullptr);
+        session_life::run_end(
+            e.reason,
+            [] {
+                lap_host::session_end();
+                phys_nonfinite_session_end();
+            },
+            [&e] {
+                swofty::log("[events] session.end (%s)", e.reason == session_life::END_RESTART  ? "restart"
+                                                         : e.reason == session_life::END_UNLOAD ? "ended as the unload began"
+                                                                                                : "StateSession exited");
+                events_fire(SWOFTY_EVENT_SESSION_END, e.reason, 0, nullptr);
+            },
+            [] { telemetry_session_end(); });
     }
     if (e.unload) {
         badge_images::session_unloaded();
@@ -458,9 +481,14 @@ void session_flow(const char *known, int to)
 
 bool garage_placement_listening() { return disp.garage_listened(); }
 
+bool events_addon_action(const std::string &addon, const std::string &id, bool in_session)
+{
+    return runtime::enabled("events", nullptr) && disp.queue_action(addon, id, in_session);
+}
+
 size_t events_fire(const char *event, int64_t a, int64_t b, const void *data)
 {
-    if (!runtime::enabled("events", nullptr))
+    if (!runtime::enabled("events", nullptr) || (event && !std::strcmp(event, SWOFTY_EVENT_ADDON_ACTION)))
         return 0;
     size_t n = disp.fire(event, a, b, data, now_seconds());
     swofty_core::hooks::bridge_legacy(event, a, b, data);

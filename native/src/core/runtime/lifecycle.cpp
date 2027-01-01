@@ -20,6 +20,7 @@
 #include "core/runtime/loader/scanner.hpp"
 #include "core/runtime/runtime.hpp"
 #include "core/runtime/stage.hpp"
+#include "core/runtime/version.hpp"
 #include "core/services/services.hpp"
 
 #include <swofty/mixin.hpp>
@@ -43,6 +44,7 @@ void run(const Subsystem &s, Start point, const char *suffix)
         perf::Stopwatch step;
         s.install();
         loader::api->log(perf::STEP_LINE, step.total_ms(), (std::string("subsystem ") + s.name + suffix).c_str());
+        perf::ran(s.name);
     } else if (point == Start::code_first)
         when_code_ready_first(s.name, s.install);
     else
@@ -118,6 +120,7 @@ void Runtime::start(Start point)
 int Runtime::attach(SwoftyApi *a)
 {
     loader::api = api_ = a;
+    loader::api->log("[core] version %s", SWOFTY_CORE_VERSION);
     image().attach(a->module_base());
     hook_pool().adopt(reinterpret_cast<void (*)()>(a->module_base));
     wchar_t path[MAX_PATH] = {};
@@ -193,6 +196,8 @@ int Runtime::init_addon(const wchar_t *name, SwoftyAddonInitFn init) { return mi
 int Runtime::commit_pass()
 {
     std::lock_guard<std::recursive_mutex> c(commit_lock());
+    if (mixins().settled() || runtime::load_stage() != "early")
+        addons_loaded_ = true;
     mixins().offer_core_sets();
     size_t from = mixins().settled();
     size_t count[7] = {};
@@ -214,7 +219,7 @@ int Runtime::commit_pass()
     if (!from)
         when_code_ready(RUNTIME_SETUP, runtime::ready);
     size_t total = 0, active = mixins().active_from(from, &total);
-    loader::api->log("[core] commit: %zu of %zu mixin addon(s) active; %zu wrap(s), %zu site(s), %zu vtable slot(s), %zu "
+    loader::api->log("[core] commit: %zu of %zu hook group(s) active; %zu wrap(s), %zu site(s), %zu vtable slot(s), %zu "
                      "redirect(s), %zu patch(es)",
                      active, total, count[SWOFTY_MIXIN_WRAP], count[SWOFTY_MIXIN_SITE], count[SWOFTY_MIXIN_VTABLE],
                      count[SWOFTY_MIXIN_REDIRECT], count[SWOFTY_MIXIN_PATCH]);
@@ -416,6 +421,8 @@ void when_code_ready(const char *what, void (*fn)()) { Runtime::instance().when_
 void when_code_ready_first(const char *what, void (*fn)()) { Runtime::instance().when_code_ready(what, fn, true); }
 
 bool code_ready() { return Runtime::instance().code_ready(); }
+
+bool addons_loaded() { return Runtime::instance().addons_loaded(); }
 
 void ready() { Runtime::instance().ready(); }
 

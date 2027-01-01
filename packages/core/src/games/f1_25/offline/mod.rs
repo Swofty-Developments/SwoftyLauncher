@@ -20,6 +20,7 @@
 use std::path::{Path, PathBuf};
 
 mod antivirus;
+mod as_installed;
 mod consent;
 mod exec;
 mod extension;
@@ -30,10 +31,11 @@ mod probe;
 #[cfg(test)]
 mod tests;
 
-use self::antivirus::{ANTIVIRUS, av_error, virus_blocked};
+use self::antivirus::av_error;
 pub use self::antivirus::{
     staged_at, stub_blocked, stub_removed, stub_removed_from_extension, stub_removed_text,
 };
+pub use self::as_installed::{InPlace, put_eas_back};
 pub use self::consent::{Consent, consent, is_accepted, record_accept, withdraw};
 pub use self::exec::{Exec, exec_mode};
 use self::exec::{command, loader_hint, start_error};
@@ -41,7 +43,7 @@ pub use self::extension::{Artifacts, artifacts, fetch, install};
 use self::heal::{ea_signed, heal_disk, not_eas, require_launcher, set_aside};
 pub use self::heal::{heal_before_check, heal_stale_backup};
 pub(crate) use self::journal::Journal;
-pub use self::journal::{Slot, restage, restore, restore_pending, slot, stage};
+pub use self::journal::{Slot, eas_launcher_in_place, restage, restore, restore_pending, slot, stage};
 pub use self::probe::{Probe, probe, probe_cached, probe_path};
 
 const EAC_EXE: &str = "EAAntiCheat.GameServiceLauncher.exe";

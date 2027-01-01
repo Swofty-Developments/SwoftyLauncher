@@ -1,6 +1,10 @@
-use crate::ui::scale::{Hit, fixed};
+//! The top bar: where you are on the left, what you play on the right. The logo, the sections, then the bell, the
+//! game and Play, Send logs, Settings and the account.
+
+use crate::ui::kit::DisplayText;
+use crate::ui::scale::{fixed, font_px, line_px, px};
 use crate::ui::theme::Palette;
-use crate::ui::{logo, wordmark};
+use crate::ui::{logo, wordmark, wordmark_on_light};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
@@ -10,9 +14,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_i18n::tr;
 
-use super::fit::{self, Account};
-use super::overflow::Link;
-use super::{BAR_HEIGHT, Popover, SUB_HEIGHT, filled_icon};
+use super::fit::{self, Step};
+use super::{BAR_HEIGHT, Popover, presence_dot};
 use crate::shell::tabs::{Row, Tab};
 use crate::shell::{Page, Shell};
 
@@ -24,100 +27,156 @@ impl Shell {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let shown_tabs = self.game_tabs();
-        let labels: Vec<&str> = shown_tabs.iter().map(|t| t.label()).collect();
-        let step = fit::choose(
-            fit::bar_width(layout_width, window_buttons(window)),
-            &labels,
-            self.account.display_name().map(|n| n.chars().count()),
-            BAR_HEIGHT,
-        );
-        let collapsed = step.collapsed();
-        let account = step.account();
+        let tabs = self.nav_tabs();
+        let signed_in = self.signed_in();
+        let status = self.account_status();
+        let who = self
+            .player_display_name()
+            .map(|n| (fit::letters(&n), fit::letters(&status)));
+        let parts = fit::Parts {
+            labels: tabs.iter().map(|t| fit::letters(t.label())).collect(),
+            locked: if signed_in {
+                0
+            } else {
+                tabs.iter().filter(|t| t.needs_session()).count()
+            },
+            game: fit::letters(self.games.active.info().name),
+            play: self.play_width(),
+            update: self.update_beside(&self.play_state()).is_some(),
+            status: self.launch_status_letters(),
+            who,
+        };
+        let units = (layout_width - window_controls_width(window)) / crate::ui::scale::current();
+        let step = fit::choose(units, &parts);
+        let update_word = fit::update_word(units, &parts);
+        let game_width = fit::game_text_width(units, &parts, step, update_word);
         let current = self.current_tab();
         let focus = self
             .navigation
             .cursor
             .filter(|c| c.row == Row::Tabs)
             .map(|c| c.col);
-        let left = h_flex()
-            .id("notch-left")
+        let n = tabs.len();
+        let action_focus = |a: usize| focus == Some(n + a);
+        let brand = h_flex()
+            .id("top-logo")
             .flex_shrink_0()
             .items_center()
-            .gap(fixed(10.))
-            .ml(fixed(fit::INSET))
-            .child(logo(42.))
-            .when(step.wordmark(), |d| d.child(wordmark(84.)));
-        let tabs = if collapsed {
-            self.tab_menu(current, focus, p, cx).into_any_element()
+            .gap(px(6.))
+            .mr(px(22.))
+            .child(logo(44.))
+            .when(step.wordmark(), |d| {
+                d.child(if p.chrome.l > 0.5 {
+                    wordmark_on_light(80.)
+                } else {
+                    wordmark(80.)
+                })
+            });
+        let nav = if step.nav_menu() {
+            h_flex()
+                .h_full()
+                .items_center()
+                .child(self.tab_menu(&tabs, current, focus, p, cx))
+                .into_any_element()
         } else {
             h_flex()
-                .gap(fixed(2.))
-                .children(shown_tabs.iter().enumerate().map(|(i, tab)| {
-                    self.tab_button(*tab, Some(*tab) == current, focus == Some(i), step.tight(), p, cx)
+                .id("top-nav")
+                .h_full()
+                .flex_shrink_0()
+                .items_stretch()
+                .gap(px(4.))
+                .children(tabs.iter().enumerate().map(|(i, tab)| {
+                    self.nav_tab(
+                        *tab,
+                        Some(*tab) == current,
+                        focus == Some(i),
+                        step,
+                        !signed_in && tab.needs_session(),
+                        p,
+                        cx,
+                    )
                 }))
                 .into_any_element()
         };
-        let action_focus = |a: usize| focus == Some(shown_tabs.len() + a);
-        let notices = self.notices().len() + cx.global::<crate::shell::notices::Notices>().unread();
-        let actions = h_flex()
+        let settings_open = self.navigation.page == Page::Settings;
+        let settings = h_flex()
+            .id("open-settings")
+            .h(px(super::ACTION_HEIGHT))
             .flex_shrink_0()
-            .gap(fixed(4.))
-            .mr(fixed(6.))
-            .child(self.bell(notices, action_focus(0), p, cx))
-            .child(
-                self.icon_button(
-                    "open-settings",
-                    IconName::Settings,
-                    tr("Settings"),
-                    action_focus(1),
-                    p,
-                )
-                .when(self.navigation.page == Page::Settings, |d| d.bg(p.selected))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.navigation.cursor = None;
-                    this.navigation.popover = None;
-                    this.open_page(Page::Settings, cx);
-                })),
-            );
+            .items_center()
+            .justify_center()
+            .w(px(super::ACTION_HEIGHT))
+            .rounded(px(8.))
+            .cursor_pointer()
+            .occlude()
+            .bg(if settings_open { p.selected } else { p.hover })
+            .text_color(p.text)
+            .hover(move |s| s.bg(p.border))
+            .when(action_focus(1), |d| d.border_1().border_color(p.accent))
+            .child(Icon::new(IconName::Settings).size(px(17.)))
+            .tooltip(|window, cx| Tooltip::new(tr("Settings")).build(window, cx))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.navigation.cursor = None;
+                this.navigation.popover = None;
+                this.open_page(Page::Settings, cx);
+            }));
+        let send_logs_tip = crate::dialogs::send_logs::label();
+        let send_logs = h_flex()
+            .id("top-send-logs")
+            .h(px(super::ACTION_HEIGHT))
+            .flex_shrink_0()
+            .items_center()
+            .justify_center()
+            .w(px(super::ACTION_HEIGHT))
+            .rounded(px(8.))
+            .cursor_pointer()
+            .occlude()
+            .bg(p.hover)
+            .text_color(p.text)
+            .hover(move |s| s.bg(p.border))
+            .child(Icon::new(crate::dialogs::send_logs::icon()).size(px(17.)))
+            .tooltip(move |window, cx| Tooltip::new(send_logs_tip).build(window, cx))
+            .on_click(cx.listener(|this, _, window, cx| this.send_logs(window, cx)));
+        let notices = self.bell_count(cx);
         let right = h_flex()
             .id("top-bar-right")
-            .flex_1()
+            .flex_shrink_0()
+            .h_full()
             .items_center()
-            .justify_end()
-            .gap(fixed(10.))
-            .child(actions)
-            .child(self.account_block(account, action_focus(2), p, cx));
+            .gap(px(fit::GAP))
+            .child(self.bell(notices, action_focus(0), p, cx))
+            .child(self.launch_control(game_width, step.status(), update_word, p, cx))
+            .child(send_logs)
+            .child(settings)
+            .child(self.account_block(step, status, action_focus(2), p, cx));
         let bar = h_flex()
             .id("top-bar")
-            .w_full()
-            .h_full()
+            .size_full()
             .items_stretch()
-            .gap(fixed(fit::GAP))
-            .child(h_flex().id("top-bar-left").flex_1().child(left))
-            .child(
-                self.game_fade(
-                    "game-fade-tabs",
-                    0.,
-                    h_flex()
-                        .id("top-bar-tabs")
-                        .flex_shrink_0()
-                        .items_center()
-                        .child(tabs),
-                    cx.reduce_motion(),
-                ),
-            )
+            .pl(px(fit::PAD_LEFT))
+            .pr(px(fit::PAD_RIGHT))
+            .gap(px(fit::GAP))
+            .child(h_flex().flex_shrink_0().items_center().child(brand))
+            .child(self.game_fade(
+                "game-fade-tabs",
+                0.,
+                h_flex().h_full().flex_shrink_0().child(nav),
+                cx.reduce_motion(),
+            ))
+            .child(div().flex_1().min_w_0())
             .child(right);
+        let height = px(BAR_HEIGHT);
         #[cfg(target_os = "windows")]
         {
             let radii = gpui_kit::component::window_corner_radii(window, cx);
             h_flex()
-                .h(fixed(BAR_HEIGHT))
+                .h(height)
                 .flex_shrink_0()
                 .rounded_tl(radii.top_left)
                 .rounded_tr(radii.top_right)
                 .bg(p.chrome)
-                .overflow_hidden()
+                .border_b_1()
+                .border_color(p.border_variant)
                 .child(
                     bar.flex_1()
                         .min_w_0()
@@ -128,482 +187,332 @@ impl Shell {
         }
         #[cfg(not(target_os = "windows"))]
         crate::ui::title_bar(p)
-            .h(fixed(BAR_HEIGHT))
+            .h(height)
             .pl(fixed(0.))
             .border_0()
+            .border_b_1()
+            .border_color(p.border_variant)
             .child(bar)
             .into_any_element()
     }
 
-    pub(super) fn icon_button(
+    /// A section in the bar: its icon and name, lit in the section's colour from below with a line under it when
+    /// it is open. A section that needs a session shows a lock signed out and opens the log in sheet.
+    #[allow(clippy::too_many_arguments)]
+    fn nav_tab(
         &self,
-        id: &'static str,
-        icon: IconName,
-        tip: &'static str,
+        tab: Tab,
+        active: bool,
         focused: bool,
-        p: Palette,
-    ) -> Stateful<Div> {
-        h_flex()
-            .id(id)
-            .size(fixed(44.))
-            .items_center()
-            .justify_center()
-            .rounded(fixed(8.))
-            .border_1()
-            .cursor_pointer()
-            .occlude()
-            .text_color(p.text_muted)
-            .border_color(if focused { p.accent } else { transparent_black() })
-            .hover(move |s| s.bg(p.hover).text_color(p.text))
-            .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
-            .child(Icon::new(icon).size(fixed(24.)))
-    }
-
-    pub(super) fn bell(
-        &self,
-        count: usize,
-        focused: bool,
+        step: Step,
+        locked: bool,
         p: Palette,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> AnyElement {
+        let tint = tab.tint(&p);
+        let label = step.nav_labels();
+        let group = SharedString::from(format!("nav-{}", tab.label()));
+        let tip = match (locked, label) {
+            (true, _) => Some(tr("Log in to use this")),
+            (false, false) => Some(tab.label()),
+            (false, true) => None,
+        };
+        h_flex()
+            .id(SharedString::from(format!("tab-{}", tab.label())))
+            .group(group.clone())
+            .relative()
+            .h_full()
+            .flex_shrink_0()
+            .px(px(13.))
+            .gap(px(9.))
+            .items_center()
+            .cursor_pointer()
+            .occlude()
+            .whitespace_nowrap()
+            .text_size(font_px(15.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(if active { p.text } else { p.text_muted })
+            .when(active, |d| {
+                d.bg(linear_gradient(
+                    0.,
+                    linear_color_stop(tint.opacity(0.2), 0.),
+                    linear_color_stop(tint.opacity(0.), 0.8),
+                ))
+            })
+            .when(!active, |d| d.hover(move |s| s.text_color(p.text)))
+            .when(focused && !active, |d| d.bg(p.hover))
+            .when(locked, |d| d.opacity(0.7))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .text_color(if active { tint } else { p.text_placeholder })
+                    .group_hover(group, move |s| s.text_color(tint))
+                    .child(Icon::new(tab.icon()).size(px(20.))),
+            )
+            .when(label, |d| d.child(tab.label()))
+            .when(locked && label, |d| {
+                d.child(
+                    Icon::new(IconName::Lock)
+                        .size(px(13.))
+                        .text_color(p.text_placeholder),
+                )
+            })
+            .when(active, |d| {
+                d.child(crate::ui::motion::grow_from_centre(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom(px(-1.))
+                        .h(px(3.))
+                        .bg(tint),
+                    "underline",
+                ))
+            })
+            .when_some(tip, |d, tip| {
+                d.tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.navigation.cursor = None;
+                this.navigation.popover = None;
+                this.open_tab(tab, cx);
+            }))
+            .into_any_element()
+    }
+
+    fn bell(&self, count: usize, focused: bool, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let open = self.navigation.popover == Some(Popover::Notices);
         div()
             .relative()
+            .flex_shrink_0()
             .child(
-                self.icon_button("open-notices", IconName::Bell, tr("Notifications"), focused, p)
-                    .when(open, |d| d.bg(p.selected))
+                h_flex()
+                    .id("open-notices")
+                    .size(px(super::ACTION_HEIGHT))
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(8.))
+                    .cursor_pointer()
+                    .occlude()
+                    .bg(if open { p.selected } else { p.hover })
+                    .text_color(p.text)
+                    .when(open, |d| d.text_color(p.accent_hi))
+                    .when(focused, |d| d.border_1().border_color(p.accent))
+                    .hover(move |s| s.bg(p.border).text_color(p.text))
+                    .tooltip(|window, cx| Tooltip::new(tr("Notifications")).build(window, cx))
+                    .child(Icon::new(IconName::Bell).size(px(19.)))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.navigation.cursor = None;
                         this.open_popover(Popover::Notices, cx);
                     })),
             )
             .when(count > 0, |d| {
-                d.child(
+                d.child(crate::ui::motion::fade_in(
                     div()
                         .absolute()
-                        .top(fixed(1.))
-                        .right(fixed(0.))
-                        .min_w(fixed(15.))
-                        .h(fixed(15.))
-                        .px(fixed(4.))
+                        .top(px(1.))
+                        .right(px(1.))
+                        .min_w(px(18.))
+                        .h(px(18.))
+                        .px(px(4.))
                         .flex()
                         .items_center()
                         .justify_center()
                         .rounded_full()
-                        .bg(p.accent)
+                        .border_2()
+                        .border_color(p.chrome)
+                        .bg(p.accent_fill)
                         .text_color(p.on_accent)
-                        .text_size(fixed(10.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(count.to_string()),
-                )
+                        .text_size(font_px(10.))
+                        .font_weight(FontWeight::BOLD)
+                        .child(badge_text(count)),
+                    SharedString::from(format!("notice-badge-{count}")),
+                ))
             })
+            .child(self.tours.target(super::ANCHOR_NOTICES))
     }
 
-    pub(super) fn account_block(
+    fn account_block(
         &self,
-        account: Account,
+        step: Step,
+        status: String,
         focused: bool,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let ring = move |d: Stateful<Div>| d.when(focused, |d| d.border_2().border_color(p.accent));
-        match self.account.display_name() {
-            Some(name) => {
-                let face = match &self.account.avatar {
-                    Some(image) => div()
-                        .size(fixed(34.))
-                        .flex_shrink_0()
-                        .rounded_full()
-                        .overflow_hidden()
-                        .child(img(image.clone()).size_full().object_fit(ObjectFit::Cover))
-                        .into_any_element(),
-                    None => div()
-                        .size(fixed(34.))
-                        .flex_shrink_0()
-                        .rounded_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .bg(p.elevated)
-                        .text_size(fixed(15.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(
-                            name.chars()
-                                .next()
-                                .map(|c| c.to_uppercase().to_string())
-                                .unwrap_or_default(),
-                        )
-                        .into_any_element(),
-                };
-                ring(
-                    h_flex()
-                        .id("account-block")
-                        .occlude()
-                        .h(fixed(44.))
-                        .flex_shrink_0()
-                        .items_center()
-                        .gap(fixed(10.))
-                        .px(fixed(6.))
-                        .rounded(fixed(8.))
-                        .bg(p.surface)
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(p.hover)),
-                )
-                .child(face)
-                .children((account != Account::IconOnly).then(|| {
-                    div()
-                        .max_w(fixed(if account == Account::Small { 110. } else { 190. }))
-                        .truncate()
-                        .text_size(fixed(15.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(name)
-                }))
-                .children((account != Account::IconOnly).then(|| {
-                    Icon::new(IconName::ChevronDown)
-                        .size(fixed(18.))
-                        .text_color(p.text_muted)
-                }))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.navigation.cursor = None;
-                    this.open_popover(Popover::Account, cx);
-                }))
-                .into_any_element()
-            }
-            None => {
-                let busy = self.account.busy || self.game_busy();
-                let game_busy = self.game_busy();
-                let discord = ring(
-                    h_flex()
-                        .id("mp-login")
-                        .occlude()
-                        .h_full()
-                        .flex_shrink_0()
-                        .items_center()
-                        .gap(fixed(10.))
-                        .px(fixed(20.))
-                        .cursor_pointer()
-                        .text_size(fixed(13.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(0xffffff))
-                        .bg(rgb(crate::ui::discord::BLURPLE))
-                        .hover(|s| s.bg(rgb(crate::ui::discord::BLURPLE_HOVER)))
-                        .when(busy, |d| d.opacity(0.5))
-                        .when(game_busy, |d| {
-                            d.tooltip(|window, cx| {
-                                Tooltip::new(tr("Close the game to sign in or out")).build(window, cx)
-                            })
-                        }),
-                )
-                .child(
-                    svg()
-                        .data(crate::ui::discord::LOGO)
-                        .size(fixed(18.))
-                        .text_color(rgb(0xffffff)),
-                )
-                .children((account != Account::IconOnly).then(|| {
-                    if self.account.busy {
-                        tr("Signing in…")
-                    } else if account == Account::Small {
-                        tr("Log in")
-                    } else {
-                        tr("Log in with Discord")
-                    }
-                }))
-                .on_click(cx.listener(|this, _, _, cx| crate::shell::account::Account::sign_in(this, cx)));
-
-                let email_tip = if game_busy {
-                    tr("Close the game to sign in or out")
+        let open = self.navigation.popover == Some(Popover::Account);
+        let Some(name) = self.player_display_name() else {
+            let busy = self.account.busy;
+            let game_busy = self.game_busy();
+            return h_flex()
+                .id("login")
+                .occlude()
+                .h(px(super::ACTION_HEIGHT))
+                .flex_shrink_0()
+                .items_center()
+                .gap(px(8.))
+                .px(px(16.))
+                .rounded(px(8.))
+                .when(focused, |d| d.border_1().border_color(p.text))
+                .cursor_pointer()
+                .text_size(font_px(14.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.on_accent)
+                .bg(p.accent_fill)
+                .hover(move |s| s.bg(p.accent_fill_hover))
+                .when(busy || game_busy, |d| d.opacity(0.6))
+                .when(game_busy, |d| {
+                    d.tooltip(|window, cx| Tooltip::new(tr("Close the game to log in")).build(window, cx))
+                })
+                .child(Icon::new(IconName::UserPlus).size(px(17.)))
+                .child(if busy {
+                    tr("Signing in\u{2026}")
                 } else {
-                    tr("Log in with Email")
-                };
-                let email_show_label = account == Account::Full;
-                let email = ring(
-                    h_flex()
-                        .id("mp-email-login")
-                        .occlude()
-                        .when(email_show_label, |d| d.px(fixed(12.)).gap(fixed(6.)))
-                        .when(!email_show_label, |d| d.w(fixed(42.)))
-                        .h_full()
-                        .flex_shrink_0()
-                        .items_center()
-                        .justify_center()
-                        .cursor_pointer()
-                        .text_size(fixed(12.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .bg(p.elevated)
-                        .text_color(p.text)
-                        .hover(move |s| s.bg(p.hover))
-                        .when(busy, |d| d.opacity(0.5))
-                        .tooltip(move |window, cx| Tooltip::new(email_tip).build(window, cx)),
-                )
-                .child(
-                    svg()
-                        .data(crate::dialogs::email_login::LOGO)
-                        .size(fixed(16.))
-                        .text_color(p.text),
-                )
-                .children(email_show_label.then(|| tr("Email")))
-                .on_click(cx.listener(|this, _, window, cx| this.open_email_login(window, cx)));
-
+                    tr("Log in")
+                })
+                .on_click(cx.listener(|this, _, _, cx| this.open_login_sheet(cx)))
+                .into_any_element();
+        };
+        let face = self.my_face(&name, 36., p).child(
+            presence_dot(self.social.my_status(), 9., p.surface, p)
+                .absolute()
+                .right(fixed(-2.))
+                .bottom(fixed(-2.)),
+        );
+        let full = step.account_name();
+        div()
+            .relative()
+            .flex_shrink_0()
+            .child(
                 h_flex()
-                    .id("mp-login-group")
-                    .h_full()
-                    .flex_shrink_0()
-                    .items_stretch()
-                    .child(discord)
+                    .id("account-block")
+                    .occlude()
+                    .h(px(super::ACTION_HEIGHT))
+                    .items_center()
+                    .gap(px(10.))
+                    .pl(px(6.))
+                    .pr(px(if full { 12. } else { 8. }))
+                    .rounded(px(8.))
+                    .bg(if open { p.border } else { p.surface })
+                    .when(focused, |d| d.border_1().border_color(p.accent))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(p.border))
+                    .child(face)
+                    .when(full, |d| {
+                        d.child(
+                            v_flex()
+                                .min_w_0()
+                                .max_w(px(150.))
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_size(font_px(14.))
+                                        .line_height(line_px(18.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(p.text)
+                                        .child(name.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_size(font_px(12.5))
+                                        .line_height(line_px(16.))
+                                        .text_color(p.text_muted)
+                                        .child(status),
+                                ),
+                        )
+                    })
                     .child(
-                        div()
-                            .w(fixed(1.))
-                            .h_full()
-                            .flex_shrink_0()
-                            .bg(hsla(0., 0., 1., 0.16)),
+                        Icon::new(IconName::ChevronDown)
+                            .size(px(14.))
+                            .text_color(p.text_placeholder),
                     )
-                    .child(email)
-                    .into_any_element()
-            }
-        }
-    }
-
-    pub(super) fn tab_button(
-        &self,
-        tab: Tab,
-        active: bool,
-        focused: bool,
-        tight: bool,
-        p: Palette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        v_flex()
-            .id(SharedString::from(format!("tab-{}", tab.label())))
-            .h(fixed(BAR_HEIGHT - 8.))
-            .px(fixed(if tight { 10. } else { 22. }))
-            .gap(fixed(4.))
-            .items_center()
-            .justify_center()
-            .rounded(fixed(8.))
-            .border_1()
-            .cursor_pointer()
-            .occlude()
-            .text_size(fixed(13.))
-            .font_weight(FontWeight::MEDIUM)
-            .map(|d| {
-                let d = if active {
-                    d.bg(p.selected).text_color(p.text)
-                } else {
-                    d.text_color(p.text_muted)
-                        .hover(move |s| s.bg(p.hover).text_color(p.text))
-                };
-                d.border_color(if focused { p.accent } else { transparent_black() })
-            })
-            .child(match filled_icon(tab.icon(), cx).filter(|_| active) {
-                Some(data) => svg()
-                    .data(&data)
-                    .size(fixed(26.))
-                    .text_color(tab.tint(&p))
-                    .into_any_element(),
-                None => Icon::new(tab.icon()).size(fixed(26.)).into_any_element(),
-            })
-            .child(tab.label())
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.navigation.cursor = None;
-                this.navigation.popover = None;
-                let page = if this.current_tab() == Some(tab) {
-                    this.navigation.page
-                } else {
-                    this.tab_home(tab)
-                };
-                this.open_page(page, cx);
-            }))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.navigation.cursor = None;
+                        this.open_popover(Popover::Account, cx);
+                    })),
+            )
+            .child(self.tours.target(super::ANCHOR_ACCOUNT))
             .into_any_element()
     }
 
-    pub(super) fn tab_menu(
+    /// The signed-in player's round picture, or their initial, `size` across, ready for a presence dot.
+    pub(super) fn my_face(&self, name: &str, size: f32, p: Palette) -> Div {
+        let id = self
+            .account
+            .session
+            .as_ref()
+            .and_then(|s| s.id.clone())
+            .unwrap_or_else(|| name.to_owned());
+        let image = self
+            .account
+            .avatar
+            .as_ref()
+            .filter(|_| self.account.session.as_ref().is_some_and(|s| s.avatar.is_some()));
+        div()
+            .relative()
+            .flex_shrink_0()
+            .size(px(size))
+            .child(crate::ui::face(image, &id, name, size, p).size(px(size)))
+    }
+
+    /// The sections as one menu, for a window too narrow for the bar.
+    fn tab_menu(
         &self,
+        tabs: &[Tab],
         current: Option<Tab>,
         focus: Option<usize>,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let tabs = self.game_tabs();
-        let shown = focus
-            .filter(|i| *i < tabs.len())
-            .map(|i| tabs[i])
-            .or(current)
-            .map_or(tr("Menu"), |t| t.label());
+        let tabs = tabs.to_vec();
+        let shown = focus.filter(|i| *i < tabs.len()).map(|i| tabs[i]).or(current);
         let shell = cx.entity().downgrade();
+        let tint = shown.map_or(p.accent, |t| t.tint(&p));
         Button::new("tab-menu")
-            .outline()
-            .h(fixed(34.))
-            .label(shown)
-            .dropdown_caret(true)
+            .ghost()
+            .h(px(40.))
+            .child(
+                h_flex()
+                    .gap(px(9.))
+                    .items_center()
+                    .text_size(font_px(15.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .children(shown.map(|t| Icon::new(t.icon()).size(px(20.)).text_color(tint)))
+                    .child(shown.map_or(tr("Menu"), |t| t.label()))
+                    .child(
+                        Icon::new(IconName::ChevronDown)
+                            .size(px(14.))
+                            .text_color(p.text_placeholder),
+                    ),
+            )
             .when(focus.is_some(), |b| b.border_color(p.accent))
             .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
                 for tab in tabs.iter().copied() {
                     let shell = shell.clone();
                     menu = menu.item(
                         PopupMenuItem::new(tab.label())
+                            .icon(tab.icon())
                             .checked(Some(tab) == current)
                             .on_click(move |_, _, cx| {
-                                shell
-                                    .update(cx, |s, cx| {
-                                        let page = if s.current_tab() == Some(tab) {
-                                            s.navigation.page
-                                        } else {
-                                            s.tab_home(tab)
-                                        };
-                                        s.open_page(page, cx);
-                                    })
-                                    .ok();
+                                shell.update(cx, |s, cx| s.open_tab(tab, cx)).ok();
                             }),
                     );
                 }
                 menu
             })
     }
+}
 
-    pub(in crate::shell) fn sub_row(
-        &self,
-        p: Palette,
-        layout_width: f32,
-        cx: &mut Context<Self>,
-    ) -> Option<impl IntoElement> {
-        let nav = self.sub_nav(layout_width)?;
-        let focus = self
-            .navigation
-            .cursor
-            .filter(|c| c.row == Row::Links)
-            .map(|c| c.col);
-        let inline_len = nav.inline.len();
-        let more_active =
-            nav.more.iter().any(|l| l.page == self.navigation.page) || focus.is_some_and(|f| f >= inline_len);
-        let mut links: Vec<AnyElement> = nav
-            .inline
-            .iter()
-            .enumerate()
-            .map(|(i, l)| self.link(l, focus == Some(i), p, cx))
-            .collect();
-        if let Some(at) = nav.split.filter(|at| *at <= links.len()) {
-            links.insert(
-                at,
-                div()
-                    .id("sub-divider")
-                    .w(fixed(1.))
-                    .h_full()
-                    .flex_shrink_0()
-                    .bg(p.border)
-                    .into_any_element(),
-            );
-        }
-        let more = (!nav.more.is_empty()).then(|| {
-            let shell = cx.entity().downgrade();
-            let items: Vec<(SharedString, Page)> =
-                nav.more.iter().map(|l| (l.label.clone(), l.page)).collect();
-            let current = self.navigation.page;
-            h_flex()
-                .h_full()
-                .items_center()
-                .border_b_2()
-                .border_color(if more_active {
-                    p.accent
-                } else {
-                    transparent_black()
-                })
-                .child(
-                    Button::new("sub-more")
-                        .ghost()
-                        .tap_sm()
-                        .label(tr("More"))
-                        .dropdown_caret(true)
-                        .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
-                            for (label, page) in &items {
-                                let (shell, page) = (shell.clone(), *page);
-                                menu = menu.item(
-                                    PopupMenuItem::new(label.clone())
-                                        .checked(page == current)
-                                        .on_click(move |_, _, cx| {
-                                            shell.update(cx, |s, cx| s.open_page(page, cx)).ok();
-                                        }),
-                                );
-                            }
-                            menu
-                        }),
-                )
-        });
-        Some(
-            h_flex()
-                .id("sub-row")
-                .absolute()
-                .top(fixed(BAR_HEIGHT))
-                .left(self.sub_nav_left())
-                .right_0()
-                .justify_center()
-                .child(
-                    h_flex()
-                        .id("sub-notch")
-                        .h(fixed(SUB_HEIGHT))
-                        .items_stretch()
-                        .gap(fixed(26.))
-                        .px(fixed(30.))
-                        .rounded_b(fixed(16.))
-                        .bg(p.chrome)
-                        .children(links)
-                        .children(more),
-                ),
-        )
-    }
+/// A count on a badge: the number, or 99+ past 99.
+pub(super) fn badge_text(n: usize) -> String {
+    if n > 99 { "99+".to_owned() } else { n.to_string() }
+}
 
-    pub(super) fn link(&self, link: &Link, focused: bool, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let active = self.navigation.page == link.page;
-        let underline = self.current_tab().map_or(p.accent, |t| t.tint(&p));
-        let page = link.page;
-        let key = match page {
-            Page::Section(i) => i + 100,
-            _ => 0,
-        };
-        h_flex()
-            .id(SharedString::from(format!("link-{}-{key}", link.label)))
-            .h_full()
-            .flex_shrink_0()
-            .items_center()
-            .gap(fixed(7.))
-            .px(fixed(2.))
-            .cursor_pointer()
-            .border_b_2()
-            .text_size(fixed(13.))
-            .font_weight(if active {
-                FontWeight::SEMIBOLD
-            } else {
-                FontWeight::MEDIUM
-            })
-            .map(|d| {
-                let d = if active {
-                    d.text_color(p.text)
-                } else {
-                    d.text_color(p.text_muted).hover(move |s| s.text_color(p.text))
-                };
-                d.border_color(if active || focused {
-                    underline
-                } else {
-                    transparent_black()
-                })
-            })
-            .when(focused && !active, |d| d.bg(p.hover))
-            .child(div().whitespace_nowrap().child(link.label.clone()))
-            .children(link.count.map(|n| {
-                div()
-                    .px(fixed(6.))
-                    .rounded_full()
-                    .bg(if active { p.selected } else { p.elevated })
-                    .text_size(fixed(11.))
-                    .text_color(if active { p.accent_hover } else { p.text_muted })
-                    .child(n.to_string())
-            }))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.navigation.cursor = None;
-                this.open_page(page, cx);
-            }))
-            .into_any_element()
-    }
+/// A name in display type, for the headers of the bar's panels.
+pub(super) fn display_name(text: impl Into<SharedString>, size: f32) -> Div {
+    div().display(size).truncate().child(text.into())
 }
 
 #[cfg(target_os = "windows")]
@@ -660,6 +569,11 @@ fn caption_controls(window: &Window, p: Palette) -> impl IntoElement {
             tr("Close"),
             true,
         ))
+}
+
+/// How wide the window's own buttons are at the bar's right end.
+pub(super) fn window_controls_width(window: &Window) -> f32 {
+    window_buttons(window) as f32 * f32::from(gpui_kit::component::TITLE_BAR_HEIGHT)
 }
 
 fn window_buttons(window: &Window) -> usize {

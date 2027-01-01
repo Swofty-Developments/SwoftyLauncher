@@ -1,12 +1,12 @@
 use crate::shell::{Page, Shell};
 use crate::ui::scale::px;
+use crate::ui::scroll::Scrolled;
 use crate::ui::theme::{Palette, ScrollArea};
 use crate::ui::tokens::space::GUTTER;
 use crate::ui::{EmptyState, PageHeader, Toggle, row, row_head};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
-use gpui_kit::component::scroll::Scrollable;
 use gpui_kit::component::v_flex;
 use gpui_kit::*;
 use swofty_i18n::tr;
@@ -25,12 +25,18 @@ impl Shell {
             .actions(actions)
     }
 
-    pub(crate) fn list(
+    pub(crate) fn list(&self, id: impl Into<ElementId>, rows: Vec<AnyElement>, p: Palette) -> Scrolled<Div> {
+        self.list_under(id, None, rows, p)
+    }
+
+    /// A list whose scroll also carries `above`, a card that sits over the rows outside their border.
+    pub(crate) fn list_under(
         &self,
         id: impl Into<ElementId>,
+        above: Option<AnyElement>,
         rows: Vec<AnyElement>,
         p: Palette,
-    ) -> Scrollable<Div> {
+    ) -> Scrolled<Div> {
         v_flex()
             .flex_1()
             .min_h_0()
@@ -38,6 +44,7 @@ impl Shell {
             .px(px(GUTTER))
             .pt(px(4.))
             .pb(px(24.))
+            .children(above.map(|a| div().flex_shrink_0().pb(px(12.)).child(a)))
             .child(
                 v_flex()
                     .flex_shrink_0()
@@ -85,7 +92,7 @@ impl Shell {
     }
 
     pub(crate) fn vanilla(&self) -> bool {
-        self.library.profile.is_vanilla()
+        self.lib().profile.is_vanilla()
     }
 
     // On every page in the Addons group.

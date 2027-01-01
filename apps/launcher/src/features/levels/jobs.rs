@@ -17,6 +17,7 @@ use super::{THUMBS_DIR, Work};
 use crate::shell::Shell;
 use crate::shell::games::{Opening, SideState};
 use crate::shell::notices::{Notification, Notify};
+use crate::ui::Answers;
 
 /// An image the page wants: a thumbnail file on this computer, or a link.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,8 +78,26 @@ impl Shell {
         cx.notify();
     }
 
+    /// Lists the levels as the Levels page does when it opens, for another page showing them, once the list is
+    /// old or was never fetched.
+    pub(crate) fn want_levels(&mut self, cx: &mut Context<Self>) {
+        if self.levels.stale() {
+            self.enter_levels(cx);
+        }
+    }
+
     pub(crate) fn fetch_levels(&mut self, cx: &mut Context<Self>) {
         if self.levels.fetching {
+            return;
+        }
+        if crate::features::social::mock() {
+            let l = &mut self.levels;
+            l.online = super::mock::levels();
+            l.checked = Some(Instant::now());
+            l.reached = true;
+            l.trouble = None;
+            self.load_level_images(cx);
+            cx.notify();
             return;
         }
         self.levels.fetching = true;
@@ -457,9 +476,7 @@ impl Shell {
                 .description(tr(
                     "Players can no longer find or download it. Copies already downloaded stay on their computers, and your own copy stays under My levels.",
                 ))
-                .ok_text(tr("Delete"))
-                .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
-                .show_cancel(true)
+                .footer(Answers::danger(tr("Delete")))
                 .on_ok(move |_, window, cx| {
                     shell.update(cx, |s, cx| s.delete_level(&id, window, cx)).ok();
                     true

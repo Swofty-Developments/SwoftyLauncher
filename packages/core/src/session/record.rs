@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime};
 use serde::{Deserialize, Serialize};
 
 use crate::STEAM_APP_ID;
+use crate::diagnostics::gpu_memory::{self, GpuMemory};
 
 use super::{LOADER_FALLBACK, LOADER_LOG, LOADER_MARK};
 
@@ -16,13 +17,16 @@ pub const STOP_FILE: &str = "stop_requested";
 /// How a session's game ended. `Crash` needs evidence: a crash exit code,
 /// or an unhandled exception the mod loader saw. F1 25's own crash handler
 /// ends the game with -1, a code it also leaves when it fails while
-/// closing, so -1 alone is `Unknown`.
+/// closing, so -1 alone is `Unknown`. `ClosedFault` has that evidence too, but
+/// the game was asked to close first and faulted on its way out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Ending {
     Quit,
     Crash,
     Stopped,
+    #[serde(rename = "closed_fault")]
+    ClosedFault,
     Unknown,
 }
 
@@ -32,6 +36,7 @@ impl Ending {
             Self::Quit => "quit",
             Self::Crash => "crash",
             Self::Stopped => "stopped",
+            Self::ClosedFault => "closed_fault",
             Self::Unknown => "unknown",
         }
     }
@@ -42,6 +47,10 @@ impl Ending {
 /// The exit code the core closes F1 25 with when it stops a Grand Prix or Driver Career load that would crash
 /// (native/src/core/boxes/era_logic.hpp `CONTINUE_STOP_EXIT`).
 pub const CORE_STOPPED_LOAD: i32 = 92;
+
+/// The exit code of a game that was closed while Windows had it marked as not responding (`STATUS_APPLICATION_HANG`).
+/// It says nothing about why the game didn't respond.
+pub const NOT_RESPONDING: u32 = 0xcfff_ffff;
 
 pub fn crash_code(code: u32) -> bool {
     (0xc000_0000..0xffff_ffff).contains(&code) || code == 0x8000_0003
@@ -55,6 +64,9 @@ pub struct SessionEnd {
     pub exit_code: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crash_code: Option<u32>,
+    /// The module and offset a `ClosedFault` end faulted at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fault: Option<String>,
     pub reason: String,
 }
 
@@ -87,6 +99,7 @@ pub struct SessionRecord {
     pub ended: Option<f64>,
     pub exit_code: Option<i32>,
     pub end: Option<SessionEnd>,
+    pub gpu_memory: Option<GpuMemory>,
 }
 
 impl SessionRecord {
@@ -104,6 +117,7 @@ impl SessionRecord {
             ended: read("game_end").and_then(|s| s.parse().ok()),
             exit_code: read("exit_code").and_then(|s| s.parse().ok()),
             end: crate::read_json(&dir.join(END_FILE)).ok(),
+            gpu_memory: crate::read_json(&dir.join(gpu_memory::FILE)).ok(),
         }
     }
 
@@ -117,6 +131,15 @@ impl SessionRecord {
             Some(e) => e.end == Ending::Crash,
             None => self.exit_code.is_some_and(|c| crash_code(c as u32)),
         }
+    }
+
+    /// Whether the crash is a game closed while it wasn't responding, with no exception the mod loader saw.
+    pub fn not_responding(&self) -> bool {
+        self.crashed()
+            && match &self.end {
+                Some(e) => e.crash_code == Some(NOT_RESPONDING),
+                None => self.exit_code == Some(NOT_RESPONDING as i32),
+            }
     }
 
     pub fn wine_log(&self) -> PathBuf {

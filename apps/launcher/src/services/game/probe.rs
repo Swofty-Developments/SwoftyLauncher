@@ -9,7 +9,9 @@ use swofty_core::game_folder::stock;
 use swofty_core::online::server::integrity;
 use swofty_core::platform::process::{GameProcess, game_processes};
 use swofty_core::platform::steam;
+use swofty_core::saves::plain::inject::Refused;
 use swofty_core::session::SessionRecord;
+use swofty_core::session::frozen::Frozen;
 use swofty_core::store::Store;
 
 use super::Copies;
@@ -17,10 +19,17 @@ use super::discovery::discover_all;
 use super::import_retry::retry_import;
 use super::restore::recover_stale;
 use super::vault_watch::watch_vault;
+use crate::app::app_log;
 
 pub struct Probe {
     pub install: Option<Copies>,
     pub processes: Vec<GameProcess>,
+    /// The running game has drawn no frame for so long that the player is told it has frozen.
+    pub(crate) frozen: Option<Frozen>,
+    /// The running game still loads and Windows marks its window as not responding.
+    pub(crate) loading_silent: bool,
+    /// F1 Manager 2024 is running; only looked for when `manager` was asked.
+    pub manager_running: bool,
     pub session: Option<SessionRecord>,
     pub requests: Option<SystemTime>,
     pub merged: bool,
@@ -32,6 +41,7 @@ pub struct Probe {
     pub blocked_at: Option<f64>,
     pub launch_failed: Option<launch::Failure>,
     pub integrity_missing: Option<integrity::Notice>,
+    pub restore_refused: Option<Refused>,
     pub busy: Option<Busy>,
     pub(crate) banner_profile: String,
     pub(crate) banner: Option<Option<crate::features::career_saves::Banner>>,
@@ -46,8 +56,10 @@ pub fn probe(
     profile: &str,
     banner_due: bool,
     saves_open: bool,
+    manager: bool,
 ) -> Probe {
     let processes = game_processes();
+    let manager_running = manager && swofty_core::games::f1_manager_24::saves::game_running();
     watch_vault(store, &processes);
     retry_import(store, &processes);
     let (requests, merged) = merge_requests(store, processes.is_empty(), seen);
@@ -56,6 +68,9 @@ pub fn probe(
     Probe {
         install: rediscover.then(|| discover_all(store)),
         processes,
+        frozen: None,
+        loading_silent: false,
+        manager_running,
         session: store.latest_session().map(|d| SessionRecord::read(&d)),
         requests,
         merged,
@@ -66,6 +81,7 @@ pub fn probe(
         blocked_at: blocked_at(&store.root),
         launch_failed: launch::Failure::read(&store.root),
         integrity_missing: integrity::Notice::read(&store.root),
+        restore_refused: Refused::read(&store.root),
         busy: build_state(store),
         banner_profile: profile.to_owned(),
         banner: banner_due
@@ -79,6 +95,16 @@ pub fn probe(
     }
 }
 
+impl Probe {
+    /// Looks whether the game that runs from `dir`, Play's copy, has frozen, or doesn't respond while it loads.
+    pub(crate) fn look_for_freeze(mut self, dir: Option<&Path>) -> Self {
+        let dir = dir.filter(|_| !self.processes.is_empty());
+        self.frozen = dir.and_then(swofty_core::session::frozen::game_frozen);
+        self.loading_silent = dir.is_some_and(swofty_core::session::frozen::loading_silent);
+        self
+    }
+}
+
 /// The build a Play is running. One whose process ended is rolled back
 /// here, as at launcher start.
 pub(super) fn build_state(store: &Store) -> Option<Busy> {
@@ -86,8 +112,11 @@ pub(super) fn build_state(store: &Store) -> Option<Busy> {
     let live = Busy::live(&store.root);
     if live.is_none() {
         match recover_stale(store) {
-            Ok(lines) => lines.iter().for_each(|l| eprintln!("swofty-launcher: {l}")),
-            Err(e) => eprintln!("swofty-launcher: could not clean up an unfinished build: {e}"),
+            Ok(done) => done
+                .lines
+                .iter()
+                .for_each(|l| app_log::scrubbed(&format!("[restore] {l}"))),
+            Err(e) => app_log::scrubbed(&format!("[restore] could not clean up an unfinished build: {e}")),
         }
         if let Ok(Some(_lock)) = SessionLock::try_acquire(&store.root) {
             Busy::clear(&store.root);

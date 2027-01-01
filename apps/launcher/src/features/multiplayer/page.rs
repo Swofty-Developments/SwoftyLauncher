@@ -1,4 +1,4 @@
-use crate::ui::scale::px;
+use crate::ui::scale::{font_px, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
@@ -7,14 +7,11 @@ use gpui_kit::*;
 use super::model::{RoomFocus, shows_ad};
 use super::state::outro_wait;
 
-/// The drivers of the global ranking the Multiplayer page's rail lists above the player's own place.
-const RAIL_RANKS: usize = 5;
 use crate::features::ads::Unit;
-use crate::features::online::Online;
 use crate::shell::tabs::{OnlineTab, room_home, rooms_label};
 use crate::shell::{Page, Shell};
 use crate::ui::Overlay;
-use crate::ui::label;
+use crate::ui::kit::DisplayText;
 use crate::ui::theme::Palette;
 use swofty_i18n::{tr, trf};
 
@@ -40,13 +37,13 @@ impl Shell {
             .shadow_lg()
             .child(
                 div()
-                    .text_size(px(11.))
+                    .text_size(font_px(11.))
                     .text_color(p.text_placeholder)
                     .child(tr("ADVERTISEMENT")),
             )
             .child(
                 div()
-                    .text_size(px(22.))
+                    .text_size(font_px(22.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(p.text)
                     .text_center()
@@ -54,7 +51,7 @@ impl Shell {
             )
             .child(
                 div()
-                    .text_size(px(14.))
+                    .text_size(font_px(14.))
                     .text_color(p.text_muted)
                     .text_center()
                     .child(tr("This was brought to you by our industry partners.")),
@@ -122,20 +119,31 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.online_prepare(window, cx);
-        let crumbs = self.crumb_bar(OnlineTab::Multiplayer, self.room_crumb(Page::Multiplayer), p, cx);
-        let body = match self.room_page(Page::Multiplayer, p, cx) {
-            Some(room) => room,
-            None => {
-                let width = self.online_main_width();
-                let column = self.room_column(width, p, cx);
-                self.rooms_frame(Page::Multiplayer, column, width, p, cx)
+        match self.room_page(Page::Multiplayer, p, cx) {
+            Some(room) => {
+                let crumbs =
+                    self.crumb_bar(OnlineTab::Multiplayer, self.room_crumb(Page::Multiplayer), p, cx);
+                v_flex()
+                    .size_full()
+                    .child(crumbs)
+                    .child(v_flex().flex_1().min_h_0().child(room))
+                    .into_any_element()
             }
-        };
-        v_flex()
-            .size_full()
-            .child(crumbs)
-            .child(v_flex().flex_1().min_h_0().child(body))
-            .into_any_element()
+            None => {
+                let width = self.layout.content_width - 2. * crate::ui::tokens::space::GUTTER;
+                let focused = self
+                    .rooms
+                    .list_search
+                    .read(cx)
+                    .focus_handle(cx)
+                    .is_focused(window);
+                self.room_column(width, focused, p, cx)
+            }
+        }
+    }
+
+    pub(super) fn coop_denied(&self) -> bool {
+        !self.nav_coop() && self.room_home() != Some(Page::Coop)
     }
 
     /// The Co-op page: the room page while it shows a co-op room, else the two ways into one and the player's
@@ -146,46 +154,28 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if self.coop_denied() {
+            return self.multiplayer_access_page(p, cx);
+        }
         self.online_prepare(window, cx);
-        let crumbs = self.crumb_bar(OnlineTab::Coop, self.room_crumb(Page::Coop), p, cx);
-        let body = match self.room_page(Page::Coop, p, cx) {
-            Some(room) => room,
-            None => {
-                let width = self.online_main_width();
-                let column = self.coop_column(width, p, cx);
-                self.rooms_frame(Page::Coop, column, width, p, cx)
+        match self.room_page(Page::Coop, p, cx) {
+            Some(room) => {
+                let crumbs = self.crumb_bar(OnlineTab::Coop, self.room_crumb(Page::Coop), p, cx);
+                v_flex()
+                    .size_full()
+                    .child(crumbs)
+                    .child(v_flex().flex_1().min_h_0().child(room))
+                    .into_any_element()
             }
-        };
-        v_flex()
-            .size_full()
-            .child(crumbs)
-            .child(v_flex().flex_1().min_h_0().child(body))
-            .into_any_element()
+            None => {
+                let width = self.layout.content_width - 2. * crate::ui::tokens::space::GUTTER;
+                let focused = self.rooms.code.read(cx).focus_handle(cx).is_focused(window);
+                self.coop_column(width, focused, p, cx)
+            }
+        }
     }
 
-    /// The frame of the rooms page `page`: its main `column` with the ad under it, and the Time Trial card above
-    /// a short global ranking in the rail.
-    fn rooms_frame(
-        &mut self,
-        page: Page,
-        column: AnyElement,
-        width: f32,
-        p: Palette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let id = match page {
-            Page::Coop => "online-coop",
-            _ => "online-rooms",
-        };
-        let ad = self.page_ad(self.rooms.form_open(page), width, p);
-        let card = self.trial_card(p, cx);
-        Online::rank_ensure(self, "all", cx);
-        let ranking = self.rank_compact("all", tr("GLOBAL RANKING"), RAIL_RANKS, p, cx);
-        let main = v_flex().gap(px(20.)).child(column).children(ad);
-        self.online_frame(id, main, card, ranking)
-    }
-
-    /// The Multiplayer tab's name with the player's race room or how many rooms are open.
+    /// The Rooms page's name with the player's race room or how many rooms are open.
     pub(crate) fn rooms_tab_label(&self) -> String {
         let lobby = &self.rooms.lobby;
         rooms_label(
@@ -198,7 +188,7 @@ impl Shell {
         h_flex()
             .gap(px(6.))
             .flex_shrink_0()
-            .text_size(px(13.))
+            .text_size(font_px(13.))
             .text_color(p.text_muted)
             .child(
                 Icon::new(IconName::Gamepad2)
@@ -208,21 +198,18 @@ impl Shell {
             .child(self.room_game_state().text())
     }
 
-    pub(super) fn section_head(&self, title: impl Into<SharedString>, p: Palette) -> Div {
+    pub(super) fn section_head(&self, title: impl Into<String>, p: Palette) -> Div {
         h_flex()
             .h(px(28.))
             .gap(px(10.))
             .items_center()
-            .child(label(title, p))
+            .text_color(p.text)
+            .display_bold(26.)
+            .child(crate::ui::format::heading(&title.into()))
     }
 
     pub(super) fn room_card(&self, p: Palette) -> Div {
-        v_flex()
-            .p(px(16.))
-            .gap(px(12.))
-            .rounded(px(6.))
-            .border_1()
-            .border_color(p.border)
+        v_flex().p(px(16.)).gap(px(12.)).rounded(px(12.)).bg(p.surface)
     }
 
     /// The page's ad banner, `width` wide, while ads are on and it fits.

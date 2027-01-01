@@ -1,10 +1,16 @@
 pub mod ailine;
+pub mod collision;
 pub mod db;
 pub mod dbx;
 pub mod ers;
 pub mod facts;
 pub mod grid;
 pub mod handling;
+pub mod instances;
+pub mod limits;
 pub mod place;
+pub mod season_ai;
+pub mod tile_mend;
+pub mod trackinfo;
 pub mod ui;
 pub mod wheel_check;

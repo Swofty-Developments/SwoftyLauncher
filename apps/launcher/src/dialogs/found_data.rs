@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::time::SystemTime;
 
 use crate::shell::notices::{Notification, Notify};
-use crate::ui::scale::px;
+use crate::ui::scale::{font_px, line_px, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::spinner::Spinner;
@@ -16,14 +16,15 @@ use swofty_core::addons::builtin::CORE_ID;
 use swofty_core::data::relocate::find::{self, Found};
 use swofty_core::data::relocate::{self as data_move, Location};
 use swofty_core::session::Config;
+use swofty_core::store::Store;
 use swofty_core::updates::managed;
 use swofty_i18n::{tr, trf, trn};
 
 use crate::dialogs::data_move::install_folder;
 use crate::shell::Shell;
-use crate::ui::Overlay;
 use crate::ui::format::{ago_since, size};
 use crate::ui::theme::Palette;
+use crate::ui::theme::ScrollArea;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Stage {
@@ -58,6 +59,22 @@ fn epoch_secs(at: SystemTime) -> f64 {
         .map_or(0., |d| d.as_secs_f64())
 }
 
+/// The addons that ship with the launcher, which don't make a folder one of the player's.
+pub(crate) fn bundled_ids(store: &Store) -> Vec<String> {
+    let mut ids = vec![CORE_ID.to_owned(), managed::ID.to_owned()];
+    ids.extend(store.builtins().iter().map(|b| b.addon.manifest().id.clone()));
+    if let Some(shipped) = install_folder().map(|root| root.join("addons"))
+        && !swofty_core::platform::process::same_folder(&shipped, &store.addons_dir())
+        && let Ok(read) = std::fs::read_dir(shipped)
+    {
+        ids.extend(
+            read.flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned()),
+        );
+    }
+    ids
+}
+
 impl Shell {
     fn user_addon_count(&self) -> usize {
         self.store
@@ -68,26 +85,6 @@ impl Shell {
                     .count()
             })
             .unwrap_or(0)
-    }
-
-    fn bundled_ids(&self) -> Vec<String> {
-        let mut ids = vec![CORE_ID.to_owned(), managed::ID.to_owned()];
-        ids.extend(
-            self.store
-                .builtins()
-                .iter()
-                .map(|b| b.addon.manifest().id.clone()),
-        );
-        if let Some(shipped) = install_folder().map(|root| root.join("addons"))
-            && !swofty_core::platform::process::same_folder(&shipped, &self.store.addons_dir())
-            && let Ok(read) = std::fs::read_dir(shipped)
-        {
-            ids.extend(
-                read.flatten()
-                    .map(|e| e.file_name().to_string_lossy().into_owned()),
-            );
-        }
-        ids
     }
 
     pub(crate) fn scan_for_lost_data(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -116,7 +113,7 @@ impl Shell {
             .collect();
         let location = Location::find(install_folder(), games);
         let installs: Vec<PathBuf> = install_folder().into_iter().collect();
-        let bundled = self.bundled_ids();
+        let bundled = bundled_ids(&self.store);
         cx.spawn_in(window, async move |this, cx| {
             let found = cx
                 .background_executor()
@@ -175,7 +172,7 @@ impl Shell {
             .collect();
         let location = Location::find(install_folder(), games);
         let installs: Vec<PathBuf> = install_folder().into_iter().collect();
-        let bundled = self.bundled_ids();
+        let bundled = bundled_ids(&self.store);
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let target = chosen.clone();
@@ -216,7 +213,7 @@ impl Shell {
         cx.notify();
     }
 
-    pub(crate) fn found_data_overlay(&self, p: Palette, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+    pub(crate) fn found_data_view(&self, p: Palette, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let prompt = self.overlays.found_data.as_ref()?;
         let body = match prompt.stage {
             Stage::Switching => v_flex()
@@ -225,7 +222,7 @@ impl Shell {
                 .child(Spinner::new().with_size(px(28.)))
                 .child(
                     div()
-                        .text_size(px(18.))
+                        .text_size(font_px(18.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(p.text)
                         .child(tr("Restarting to use your addons and saves")),
@@ -234,18 +231,18 @@ impl Shell {
             Stage::Asking => self.found_data_card(prompt, p, cx).into_any_element(),
         };
         Some(
-            Overlay::new("found-data-modal")
-                .opaque(p.background)
-                .below_title_bar()
-                .scrolls()
+            crate::ui::takeover("found-data", p)
+                .child(crate::ui::title_bar(p))
                 .child(
-                    v_flex()
-                        .w(px(668.))
-                        .max_w_full()
-                        .px(px(24.))
-                        .py(px(32.))
-                        .items_center()
-                        .child(body),
+                    v_flex().flex_1().min_h_0().scroll_y("found-data-scroll").child(
+                        v_flex()
+                            .flex_shrink_0()
+                            .min_h_full()
+                            .items_center()
+                            .justify_center()
+                            .p(px(24.))
+                            .child(v_flex().w_full().max_w(px(620.)).items_center().child(body)),
+                    ),
                 ),
         )
     }
@@ -292,19 +289,24 @@ impl Shell {
                         .gap(px(4.))
                         .child(
                             div()
-                                .text_size(px(14.))
+                                .text_size(font_px(14.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.text)
                                 .child(f.path.display().to_string()),
                         )
-                        .child(div().text_size(px(12.)).text_color(p.text_muted).child(trf!(
+                        .child(div().text_size(font_px(12.)).text_color(p.text_muted).child(trf!(
                             "{count}, {total}, {used}",
                             count = count,
                             total = total,
                             used = used
                         )))
                         .when(!names.is_empty(), |c| {
-                            c.child(div().text_size(px(12.)).text_color(p.text_muted).child(names))
+                            c.child(
+                                div()
+                                    .text_size(font_px(12.))
+                                    .text_color(p.text_muted)
+                                    .child(names),
+                            )
                         }),
                 )
         });
@@ -320,7 +322,7 @@ impl Shell {
                     .child(
                         div()
                             .text_center()
-                            .text_size(px(22.))
+                            .text_size(font_px(22.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(p.text)
                             .child(tr("We found your addons and saves")),
@@ -328,8 +330,8 @@ impl Shell {
                     .child(
                         div()
                             .text_center()
-                            .text_size(px(14.))
-                            .line_height(px(21.))
+                            .text_size(font_px(14.))
+                            .line_height(line_px(21.))
                             .text_color(p.text_muted)
                             .child(tr(
                                 "This launcher has none of your addons yet. Swofty Launcher restarts to use the ones below.",

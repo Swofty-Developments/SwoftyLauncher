@@ -9,6 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::Result;
 use swofty_core::GAME_EXE;
+use swofty_core::diagnostics::launcher_memory;
 use swofty_core::install::Game;
 use swofty_core::platform::process::{descends_from, game_processes, stop_process};
 use swofty_core::session::{
@@ -20,7 +21,7 @@ use swofty_core::store::Store;
 use self::end::{EA_UNREAD, Played, end_session, why_no_code};
 use self::env::{game_env, game_link};
 use self::loader_watch::LoaderWatch;
-use super::copies::{RESTART_WAIT, running_copy, wait_relaunched};
+use super::copies::{RESTART_WAIT, ended_at, running_copy, wait_relaunched};
 use super::loader::check_loader;
 use super::platform::link;
 use super::{Refused, Round};
@@ -49,6 +50,9 @@ pub(crate) fn play(
     if let Some(pid) = running_copy(if restarted { RESTART_WAIT } else { Duration::ZERO }) {
         return Err(already_running(store, pid, "close it before launching it again"));
     }
+    g.check_start_space()?;
+    // The build's addon helpers would otherwise hold their memory for as long as F1 25 runs.
+    store.helpers().stop_all();
     let session = SessionDir::open(store, game, request, args)?;
     let dir = session.dir.as_path();
     let cmd = parse_steam_command(&args.steam_command);
@@ -69,6 +73,12 @@ pub(crate) fn play(
         env: game_env(store, config, request, g, dir, proton.is_some(), placed_loader)?,
         proton,
     };
+    // The build ran in this process; from here it only waits for the game.
+    if let Some(line) =
+        swofty_core::diagnostics::live_memory::give_back_freed(swofty_core::build::forget_caches)
+    {
+        say("memory", &line);
+    }
     let copies_before: Vec<u32> = game_processes().iter().map(|g| g.pid).collect();
     let launched = SystemTime::now();
     std::fs::write(dir.join("game_start"), format!("{}\n", now_secs()))?;
@@ -85,7 +95,7 @@ pub(crate) fn play(
         game,
         installed.map(|_| profile),
     );
-    let laps = crate::commands::laps::begin(store, config, profile, g);
+    let laps = crate::commands::laps::begin(store, config, request, profile, g);
     let mut watch = LoaderWatch::new(store, g, &session, launched, placed_loader);
     session_env::remove_leftover(game);
     let _session_env = match args.via_ea {
@@ -110,28 +120,37 @@ pub(crate) fn play(
         watch.restart();
     }
     let via_ea = ea.is_some();
+    let memory_off = std::env::var("SWOFTY_PERF_MEMORY").is_ok_and(|v| v == "0")
+        || config
+            .launch
+            .env
+            .get("SWOFTY_PERF_MEMORY")
+            .is_some_and(|v| v == "0");
+    let mut memory_said = Instant::now();
+    let mut tick = || {
+        watch.tick();
+        if !memory_off && memory_said.elapsed() >= Duration::from_secs(60) {
+            memory_said = Instant::now();
+            if let Some(line) = launcher_memory::line(&store.addons_dir()) {
+                say("memory", &line);
+            }
+        }
+    };
     let (code, unread) = match ea {
         Some(started) => {
-            let code = crate::stores::ea::wait(game, dir, &copies_before, started, || watch.tick());
+            let code = crate::stores::ea::wait(game, dir, &copies_before, started, &mut tick);
             (code.map(|c| c as i32), EA_UNREAD.to_owned())
         }
         None => {
-            let status = wait_game(&mut command.spawn(dir, target, "game_stdout.log")?, || {
-                watch.tick()
-            })?;
+            let status = wait_game(&mut command.spawn(dir, target, "game_stdout.log")?, &mut tick)?;
             (status.code(), why_no_code(status))
         }
     };
+    let exited = now_secs();
+    let ran = launched.elapsed().unwrap_or_default();
     watch.ended();
-    if updated.is_none() {
-        wait_relaunched(
-            game,
-            dir,
-            &copies_before,
-            code,
-            launched.elapsed().unwrap_or_default(),
-        );
-    }
+    let second = updated.is_none() && wait_relaunched(game, dir, &copies_before, code, ran);
+    let ended = ended_at(exited, second, now_secs());
     crate::commands::laps::end(laps, game);
     keep_game_logs(&store.root, game, dir, session.before.as_ref(), launched);
     let closed = updated.as_ref().map(|_| crate::stores::ea::CLOSED);
@@ -144,6 +163,8 @@ pub(crate) fn play(
             unread,
             via_ea,
             closed,
+            second,
+            ended,
         },
         launched,
         usage,

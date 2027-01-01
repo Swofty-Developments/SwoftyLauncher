@@ -7,7 +7,7 @@ use swofty_i18n::tr;
 
 use super::Step;
 use crate::ui::logo;
-use crate::ui::scale::px;
+use crate::ui::scale::{font_px, px};
 use crate::ui::theme::Palette;
 
 const INTRO: Duration = Duration::from_millis(1500);
@@ -196,21 +196,23 @@ fn reveal(id: &'static str, start: f32, rise: f32, line: Div) -> impl IntoElemen
 
 pub(super) fn view(p: Palette) -> Div {
     let kicker = div()
-        .text_size(px(15.))
+        .text_size(font_px(15.))
         .text_color(p.text_muted)
         .child(tr("Welcome to"));
     let title = div()
-        .text_size(px(46.))
+        .text_size(font_px(46.))
         .font_weight(FontWeight::BOLD)
         .text_color(p.text)
         .child(PRODUCT);
     let tagline = div()
         .w_full()
-        .max_w(px(460.))
+        .max_w(px(600.))
         .text_center()
-        .text_size(px(15.))
+        .text_size(font_px(15.))
         .text_color(p.text_muted)
-        .child(tr("Addons and mods for F1 25 and Overcooked 2, in one place."));
+        .child(tr(
+            "Addons and mods for F1 25, Overcooked 2 and F1 Manager 2024, in one place.",
+        ));
     v_flex()
         .items_center()
         .gap(px(6.))

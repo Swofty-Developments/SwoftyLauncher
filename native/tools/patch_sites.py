@@ -19,8 +19,8 @@ The sites come from three places in native/src (core with its .inc files, loader
 - the binding sets, which give each binding's site on each build.
 
 --check fails on a line that writes code and is not listed, on an entry whose line is gone, on a target that names
-no signature declaration and no binding (re/bindings), and on a mixin kind used outside an entry it reads. Writing
-patches.json fails on the same.
+no signature declaration and no binding (re/bindings), and on a mixin kind used outside an entry it reads,
+and on a signature two files declare when one of them hooks its bytes. Writing patches.json fails on the same.
 """
 import argparse, glob, json, os, re, struct, subprocess, sys, tempfile
 
@@ -119,7 +119,7 @@ def line_of(text, at):
 
 
 def includes(path):
-    return [i for i in re.findall(r'#include "([^"]+)"', read(path)) if os.path.isfile(os.path.join(SRC, i))]
+    return sigdecl.includes(read(path), SRC)
 
 
 def near(path):
@@ -127,19 +127,11 @@ def near(path):
 
 
 def int_consts(path):
-    out = {}
-    for p in near(path):
-        for n, v in sigdecl.int_consts(read(p)).items():
-            out.setdefault(n, v)
-    return out
+    return sigdecl.near_consts([read(p) for p in near(path)], sigdecl.int_consts)
 
 
 def string_consts(path):
-    out = {}
-    for p in near(path):
-        for n, v in sigdecl.string_consts(read(p)).items():
-            out.setdefault(n, v)
-    return out
+    return sigdecl.near_consts([read(p) for p in near(path)], sigdecl.string_consts)
 
 
 def number(v, consts):
@@ -178,6 +170,8 @@ def signatures(path):
                 raise ValueError('it has no what or no pattern')
             if s['kind'] not in ('addr', 'rel32', 'riprel'):
                 raise ValueError(f'kind {s["kind"]} is not addr, rel32 or riprel')
+            if s['kind'] == 'addr' and (s.get('insn') or s.get('len')):
+                raise ValueError('an addr signature has no insn or len: its offset into the match is the anchor')
         except ValueError as err:
             s = {'error': f'{decl}: {name}: {err}'}
         out[name] = s
@@ -534,6 +528,21 @@ def all_sites(ids, entries):
     return out
 
 
+def hidden_by(sites):
+    """Signatures a second source file declares for bytes the first one hooks. A rel32 or riprel signature's hook lands
+    away from its pattern, so it hides nothing."""
+    hooked = {(s['spec']['section'], s['spec']['pattern']): s['owner'] for s in sites
+              if s['source'] == 'signature' and s['write'] in ('inline', 'mid') and s['spec'].get('kind') == 'addr'}
+    where = {}
+    for path in sources():
+        for name, s in signatures(path).items():
+            if (s.get('section'), s.get('pattern')) in hooked:
+                where.setdefault((s['section'], s['pattern']), {}).setdefault(path, f'{s["decl"]} {name}')
+    return [f'{", ".join(decls.values())}: {hooked[k]} hooks this function, which hides its bytes from the others\n'
+            f'    declare the signature once, in core/runtime/shared_functions.hpp'
+            for k, decls in sorted(where.items()) if len(decls) > 1]
+
+
 def problems(ids):
     helpers, entries = read_list()
     found = install_lines(helpers) + stray_mixin_lines()
@@ -556,6 +565,7 @@ def problems(ids):
                        (f' {len(ns)} times' if have else ''))
     try:
         sites = all_sites(ids, entries)
+        bad += hidden_by(sites)
     except Fail as err:
         bad.append(str(err))
         sites = []

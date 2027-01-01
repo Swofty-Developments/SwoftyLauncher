@@ -76,6 +76,7 @@ install_addon            { path }         the addon it installed
 set_addon_enabled        { id, on }       null, or an error on the vanilla profile
 remove_addon             { id }           null
 move_addon        1.3.0  { id, delta }    null, or an error on the vanilla profile
+friends, invite, …                        friends, presence and invites                         Launcher API
 ```
 
 Send a call with an `id` when you expect a reply. `progress`, `tasks` and `invalidate` go without one; `progress` with an `id` gets the error reply `progress takes no id`.
@@ -236,6 +237,8 @@ match host.call("profile_tracks", Value::Null) {
 
 `profile_tracks` reads the game database in the active profile's last build, or the game's own database before the profile's first build. It is `null` when no game is found.
 
+A build hook that calls it is told the last build's tracks first. When the build it runs in turns out to have others, the launcher calls the hook once more with the new list, so it can run twice in one build. If its reply, or a file its ops name, is different then, the build starts over with the new reply. Reply the same for the same tracks: a line that changes on every call makes players wait for a second build.
+
 - `built` is `false` before the profile's first build: the tracks are the stock ones.
 - `buildhash` is the build the tracks come from, or `null`.
 - `code` is the `tracks.Track` row's label, and `stat_id` its `statId`, the track id the game stores.
@@ -287,7 +290,7 @@ Reply when signed in:
 ```json
 { "id": 13, "result": {
     "id": "123456789012345678",
-    "name": "Griff",
+    "name": "Racer",
     "avatar_url": "https://cdn.discordapp.com/avatars/123456789012345678/abc.png?size=128" } }
 ```
 
@@ -300,6 +303,10 @@ Reply when signed out:
 - Returns read-only public profile details of the account signed in to the launcher: `name`, optional `id` (Discord user id for Discord sign-ins, or server id for email accounts; omitted when an older saved session has not yet refreshed), and optional `avatar_url`.
 - Never includes session tokens, email addresses, or other secrets.
 - A Rust helper on [`run_helper`](./protocol#the-rust-side) reads it with `cx.user()?` (`Option<LauncherUser>`), which returns `Ok(None)` when signed out or on an older launcher that does not list `"user"` in `host_calls`.
+
+## Launcher API {#launcher-api}
+
+`friends`, `player`, `set_activity`, `clear_activity`, `invite`, `invites`, `answer_invite`, `open` and `launcher`. Send them only when `hello.params.host_calls` lists `"launcher_api"`. See [Friends and invites](./friends).
 
 ## Managing addons {#managing-addons}
 

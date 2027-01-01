@@ -1796,6 +1796,9 @@
   "site_Career_ScheduleComponent_TrackListSave": {
    "match": "0x126c3a0"
   },
+  "site_Career_SetupStepRow": {
+   "match": "0x1a261cf"
+  },
   "site_Career_StandingsWeekendTrackDone": {
    "match": "0x1818a2c"
   },
@@ -2007,6 +2010,12 @@
   "site_Game_SaveData_UnclaimedChild": {
    "match": "0x36400eb"
   },
+  "site_Game_Startup_JobsBegin": {
+   "match": "0x43b4a80"
+  },
+  "site_Game_Startup_JobsEnd": {
+   "match": "0x43b501a"
+  },
   "site_Game_TeamSelect_NumberResult": {
    "match": "0x1874242"
   },
@@ -2033,6 +2042,9 @@
   },
   "site_Gdb_DeptCountStore": {
    "match": "0x4598b6f"
+  },
+  "site_Ne_FatalAbort_Entry": {
+   "match": "0x3905330"
   },
   "site_Ne_Format_String_Entry": {
    "match": "0x41572e0"
@@ -2129,6 +2141,12 @@
   },
   "site_Ne_HwXmlWriteCall": {
    "match": "0x4019d6e"
+  },
+  "site_Ne_JobSignal_LateFinish": {
+   "match": "0x3aad718"
+  },
+  "site_Ne_JobSignal_SecondWait": {
+   "match": "0x3aad715"
   },
   "site_Ne_ReplayAfterRecord": {
    "match": "0x45c799f"
@@ -2355,6 +2373,12 @@
   },
   "site_Car_PhysicsPreAdvance_CarsAdvance": {
    "match": "0x463867b"
+  },
+  "site_Game_SeasonDocument_EmptyTrackRow": {
+   "match": "0x3097046"
+  },
+  "site_Game_SeasonDocument_MissingTrack": {
+   "match": "0x3097046"
   }
  },
  "unresolvable": {
@@ -2379,6 +2403,13 @@
   "Ne_CloudUploader_Upload": "Steam cloud upload: no function near its neighbours' place in the earlier EA image matches it (best entry 0.42 alike) and its one reference does not map",
   "Ne_NetTransportCommon_SetLocalConnectivity": "the the earlier EA image functions that use its setLocalConnectivity string are different implementations (best entry 0.20 alike)",
   "Ne_SaveError_NotDirectoryFmtSS": "two near-identical functions in the earlier EA image match it (48 and 47 of its 48 pattern bytes) and its one reference does not map",
-  "Ne_SaveError_Win32FmtSSU": "two near-identical functions in the earlier EA image match it (45 of its 48 pattern bytes each) and its references do not map"
+  "Ne_SaveError_Win32FmtSSU": "two near-identical functions in the earlier EA image match it (45 of its 48 pattern bytes each) and its references do not map",
+  "Ne_Crt_InvalidParameterAbort_Thunk_1412bc4c0": "made on Steam 1.0.145; its pattern holds bytes the protector writes anew on each build and its one match here is not checked",
+  "Ne_Crt_InvalidParameterAbort_Thunk_1424dcbb0": "made on Steam 1.0.145; its pattern holds bytes the protector writes anew on each build and matches nothing here",
+  "Ne_Crt_InvalidParameterAbort_Thunk_44349cf0": "made on Steam 1.0.145; its pattern holds bytes the protector writes anew on each build and matches nothing here",
+  "Ne_Crt_InvalidParameterAbort_Thunk_4625a0": "made on Steam 1.0.145; its pattern holds bytes the protector writes anew on each build and matches nothing here",
+  "Ne_Map_EraseSubtree_NodeAlloc": "made on Steam 1.0.145; its pattern holds bytes the protector writes anew on each build and matches nothing here",
+  "Ne_Vector_Reserve_Elem72_TwoInnerVecs": "made on Steam 1.0.145; its pattern matches nothing here",
+  "Game_CarSetupVm_OnDeactivate_Thunk": "made on Steam 1.0.145; its pattern holds bytes the protector writes anew on each build and matches nothing here"
  }
 }

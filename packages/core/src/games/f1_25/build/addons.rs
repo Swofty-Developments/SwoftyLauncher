@@ -2,14 +2,14 @@ use std::collections::BTreeMap;
 
 use super::Built;
 use super::buildhash::BuildHash;
-use super::hooks::{self, Hooks};
+use super::hooks::Hooks;
 use super::op_files::{
     core_intro, leave_out_other_game, package_ops, refuse_by, refuse_placements, render_file, unbuilt,
 };
 use super::registry::added_tables;
 use super::run::Run;
 use crate::addons::builtin::{CORE_DB, CORE_ID, core_db_ops};
-use crate::addons::registry::{Host, Registry};
+use crate::addons::registry::Registry;
 use crate::addons::settings::when_holds;
 use crate::asset::Features;
 use crate::asset::{AssetOp, FileKind, Op, OpFile, Origin, Root, Source};
@@ -54,14 +54,18 @@ pub(super) struct Gather<'a, 'm, 'p> {
 struct AddonOps {
     out: OutputBuilder,
     files: Vec<(FileKind, OpFile)>,
+    /// The one of `files` the fingerprint counts and the build leaves out.
+    counted_only: Option<usize>,
 }
 
 impl Gather<'_, '_, '_> {
     pub fn gather(mut self) -> Result<Gathered> {
         let mut gathered = Gathered::default();
-        for id in self.run.order {
+        for (at, id) in self.run.order.iter().enumerate() {
+            crate::now_counting("reading the addons", at + 1, self.run.order.len());
             self.addon(id, &mut gathered)?;
         }
+        crate::now_counting("reading the tracks and menus", 0, 0);
         for input in &gathered.hud_inputs {
             if let Some(t) = &input.record.template {
                 let path = input.dir.join(&t.file);
@@ -86,15 +90,15 @@ impl Gather<'_, '_, '_> {
         let mut ops = AddonOps {
             out: OutputBuilder::default(),
             files: Vec::new(),
+            counted_only: None,
         };
         self.package(id, &mut ops, gathered);
         if id == CORE_ID {
             self.hash.update(CORE_DB);
             ops.files.push((FileKind::Database, core_db_ops()));
-            let intro = core_intro(run.store, m, run.settings, run.on, self.hash)?;
-            if !intro.ops.is_empty() {
-                ops.files.push((FileKind::Assets, intro));
-            }
+            let (intro, on) = core_intro(run.store, m, run.settings, run.on, self.hash)?;
+            ops.counted_only = (!on).then_some(ops.files.len());
+            ops.files.push((FileKind::Assets, intro));
         }
         let mut declared: Vec<AssetOp> = m.operations.file_ops().collect();
         self.op_files(m, &mut ops, &mut declared, gathered)?;
@@ -109,11 +113,20 @@ impl Gather<'_, '_, '_> {
             }
         }
         let roots = |root: Root| run.source_dir(id, root);
-        let AddonOps { mut out, files } = ops;
-        for (kind, file) in files {
+        let AddonOps {
+            mut out,
+            files,
+            counted_only,
+        } = ops;
+        for (i, (kind, file)) in files.into_iter().enumerate() {
             out.made(&format!("{kind:?}"), &file);
             for op in &file.ops {
                 op.sources().into_iter().for_each(|src| out.reads(id, src));
+            }
+            if counted_only == Some(i) {
+                continue;
+            }
+            for op in &file.ops {
                 gathered.head_puts.op(id, op, &roots);
             }
             self.planner.push_file(&origin, kind, file);
@@ -225,15 +238,7 @@ impl Gather<'_, '_, '_> {
         let Some(entry) = self.registry.get(id).filter(|e| !e.declared) else {
             return Ok(());
         };
-        let reply = match self.hooks.take(id, self.features) {
-            Some(reply) => reply,
-            None => {
-                let host = Host::new(run.store, id, run.settings, Some(run.game))?.read_only(run.checking);
-                let kept = super::inputs::hook_reply_path(run.store, run.profile, id);
-                hooks::call(entry, &host, &hooks::options(run, id), self.features, &kept, id)
-            }
-        };
-        let (batch, ran) = reply?;
+        let (batch, ran) = self.hooks.reply(run, entry, self.features, id)?;
         if let Some(ran) = ran {
             crate::diagnostics::phases::note(format!("hook {id} {ran}"));
         }
@@ -242,7 +247,8 @@ impl Gather<'_, '_, '_> {
             self.hash.json(&batch.fields);
         }
         let ops: Vec<AssetOp> = batch.ops.iter().map(|op| op.op.clone()).collect();
-        self.hash.sources(run.store, id, &ops)?;
+        let sources = self.hash.sources(run.store, id, &ops)?;
+        self.hooks.keep(id, &batch, sources);
         for line in &batch.lines {
             out.line(line);
         }
@@ -296,7 +302,7 @@ impl Gather<'_, '_, '_> {
                     data: checked,
                     stock: None,
                 };
-                let report = crate::ui::check::ui_edit(&input, &none, cat, engine)?;
+                let report = crate::ui::check::ui_edit(&input, &none, cat, engine)?.shortened();
                 if !report.hard.is_empty() {
                     let lines: Vec<String> = report.hard.iter().map(|h| h.to_string()).collect();
                     return Err(Error::Other(format!(

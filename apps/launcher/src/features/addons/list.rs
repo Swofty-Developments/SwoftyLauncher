@@ -1,9 +1,12 @@
 use super::SPLIT_AT;
 use super::drag::{Dragged, drop_mark};
-use super::model::{AddonListItem, anchor, row_of};
-use crate::services::library::AddonItem;
-use crate::shell::Shell;
-use crate::ui::scale::{Hit, px};
+use super::folders::FOLDER_H;
+use super::model::{AddonListItem, Sort, anchor, folder_above, row_of, sort_key};
+use super::select::Ticks;
+use crate::services::library::{AddonItem, Source};
+use crate::shell::{Page, Shell};
+use crate::ui::motion::{Enter, Motion};
+use crate::ui::scale::{Hit, font_px, line_px, px};
 use crate::ui::theme::{Palette, palette};
 use crate::ui::{badge, label};
 use gpui_kit::assets::IconName;
@@ -12,7 +15,9 @@ use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use std::collections::HashMap;
-use swofty_core::profile::VANILLA;
+use std::time::{Duration, Instant};
+
+const STAGGER_WINDOW: Duration = Duration::from_millis(900);
 use swofty_core::profile::folders::{Entry, Key};
 use swofty_i18n::{tr, trf};
 
@@ -28,6 +33,19 @@ impl Shell {
         if !cx.has_active_drag() {
             self.addons.drop = None;
         }
+        let sig = format!(
+            "{query}|{:?}|{:?}|{}",
+            self.addons.facets,
+            self.addons.sort,
+            self.lib().profile.name
+        );
+        let reopened = self.addons.list_drawn != Some(self.navigation.transition);
+        if reopened || sig != self.addons.list_sig {
+            self.addons.list_sig = sig;
+            self.addons.list_gen += 1;
+            self.addons.list_changed = Some(Instant::now());
+        }
+        self.addons.list_drawn = Some(self.navigation.transition);
         let (children, scroll_to, matched, total) = self.build_list(query, highlight, split);
         self.sync_list(children);
         if let Some(ix) = scroll_to {
@@ -39,27 +57,35 @@ impl Shell {
                 offset_in_item: px(0.),
             });
         }
-        let header = self.list_header(matched, total, p, cx);
+        self.addons.shown = (matched, total);
         let bulk = self.bulk_bar(p, cx);
-        let body = if matched == 0 {
-            no_matches(p, cx)
-        } else {
-            self.list_body(highlight.cloned(), p, cx)
+        let body = match (matched, total) {
+            (0, 0) if !self.addons.list_items.is_empty() => self.list_body(highlight.cloned(), p, cx),
+            (0, _) => no_matches(p, cx),
+            _ => self.list_body(highlight.cloned(), p, cx),
         };
         v_flex()
+            .relative()
             .flex_1()
             .min_w_0()
-            .h_full()
-            .gap(px(6.))
-            .child(header)
-            .children(bulk)
+            .min_h_0()
+            .child(self.list_heading(p, cx))
             .child(body)
+            .children(bulk.map(|bar| {
+                div()
+                    .absolute()
+                    .left(px(16.))
+                    .right(px(16.))
+                    .bottom(px(16.))
+                    .occlude()
+                    .child(bar.enter("bulk-bar", Enter::RISE))
+            }))
             .into_any_element()
     }
 
     /// An installed addon this launcher can't read: its name, why, and Remove.
     pub(super) fn broken_row(&self, i: usize, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let Some(u) = self.library.broken.get(i) else {
+        let Some(u) = self.lib().broken.get(i) else {
             return div().into_any_element();
         };
         let (id, name) = (u.id.clone(), u.name.clone());
@@ -90,7 +116,7 @@ impl Shell {
                             .child(
                                 div()
                                     .min_w_0()
-                                    .text_size(px(14.))
+                                    .text_size(font_px(14.))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(p.text_muted)
                                     .truncate()
@@ -100,7 +126,7 @@ impl Shell {
                                 d.child(
                                     div()
                                         .flex_shrink_0()
-                                        .text_size(px(12.))
+                                        .text_size(font_px(12.))
                                         .text_color(p.text_placeholder)
                                         .child(v),
                                 )
@@ -108,8 +134,8 @@ impl Shell {
                     )
                     .child(
                         div()
-                            .text_size(px(12.))
-                            .line_height(px(17.))
+                            .text_size(font_px(12.))
+                            .line_height(line_px(17.))
                             .text_color(p.warning)
                             .child(reason),
                     ),
@@ -139,17 +165,14 @@ impl Shell {
         let filtering = !query.is_empty() || !self.addons.facets.is_empty();
         let (positions, _) = self.positions();
         let indices: HashMap<&str, usize> = self
-            .library
+            .lib()
             .addons
             .iter()
             .enumerate()
             .map(|(i, a)| (a.manifest.id.as_str(), i))
             .collect();
-        let listed: HashMap<&str, &AddonItem> = self
-            .library
-            .listed()
-            .map(|a| (a.manifest.id.as_str(), a))
-            .collect();
+        let listed: HashMap<&str, &AddonItem> =
+            self.lib().listed().map(|a| (a.manifest.id.as_str(), a)).collect();
         let total = listed.len();
         let passes = |id: &str| listed.get(id).is_some_and(|m| self.passes(m, query, None));
         let matched = listed.keys().filter(|id| passes(id)).count();
@@ -176,7 +199,31 @@ impl Shell {
                     children.push(AddonListItem::Detail(id.to_owned()));
                 }
             };
-        for (at, entry) in self.library.entries.iter().enumerate() {
+        let sort = self.addons.sort;
+        if sort != Sort::LoadOrder {
+            let mut flat: Vec<(&str, usize)> = Vec::new();
+            for (at, entry) in self.lib().entries.iter().enumerate() {
+                match entry {
+                    Entry::Addon(id) => flat.push((id, at)),
+                    Entry::Folder(_, members) => flat.extend(members.iter().map(|id| (id.as_str(), at))),
+                }
+            }
+            flat.retain(|(id, _)| passes(id));
+            flat.sort_by_cached_key(|(id, _)| {
+                let m = listed[id];
+                sort_key(sort, &m.manifest.name, &m.manifest.author, self.addon_on(m))
+            });
+            for (id, at) in flat {
+                push(&mut children, id, at, None);
+            }
+        }
+        let in_order = self
+            .lib()
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|_| sort == Sort::LoadOrder);
+        for (at, entry) in in_order {
             match entry {
                 Entry::Addon(id) if passes(id) => push(&mut children, id, at, None),
                 Entry::Addon(_) => {}
@@ -190,7 +237,7 @@ impl Shell {
                     if matching.is_empty() && (filtering || !matches!(key, Key::Own(_))) {
                         continue;
                     }
-                    let open = filtering || !self.library.folders.is_collapsed(key);
+                    let open = filtering || !self.lib().folders.is_collapsed(key);
                     children.push(AddonListItem::Folder {
                         key: key.clone(),
                         at,
@@ -207,13 +254,17 @@ impl Shell {
                 }
             }
         }
-        if !vanilla {
+        if !vanilla && sort == Sort::LoadOrder {
             children.push(AddonListItem::End);
         }
+        let only_builtin = listed.values().all(|m| m.source == Source::Builtin);
+        if !vanilla && !filtering && only_builtin && self.lib().broken.is_empty() {
+            children.push(AddonListItem::Empty);
+        }
         let needle = query.trim().to_lowercase();
-        let broken: Vec<usize> = (0..self.library.broken.len())
+        let broken: Vec<usize> = (0..self.lib().broken.len())
             .filter(|&i| {
-                let u = &self.library.broken[i];
+                let u = &self.lib().broken[i];
                 needle.is_empty() || u.name.to_lowercase().contains(&needle) || u.id.contains(&needle)
             })
             .collect();
@@ -263,54 +314,19 @@ impl Shell {
         }
     }
 
-    fn list_header(&self, matched: usize, total: usize, p: Palette, cx: &mut Context<Self>) -> Div {
-        let vanilla = self.vanilla();
-        h_flex()
-            .h(px(28.))
-            .gap(px(8.))
-            .flex_shrink_0()
-            .text_size(px(12.))
-            .text_color(p.text_muted)
-            .child(Icon::new(IconName::Layers).size(px(13.)))
-            .child(div().flex_1().min_w_0().truncate().child(if vanilla {
-                trf!("Switch away from {vanilla} to use addons", vanilla = VANILLA)
-            } else {
-                tr("Lower in the list wins when two addons change the same thing").to_owned()
-            }))
-            .when(matched != total, |d| {
-                d.child(div().flex_shrink_0().text_color(p.text_placeholder).child(trf!(
-                    "{matched} of {total}",
-                    matched = matched,
-                    total = total
-                )))
-            })
-            .when(!vanilla, |d| {
-                d.child(
-                    Button::new("new-folder")
-                        .ghost()
-                        .tap_xs()
-                        .icon(IconName::FolderPlus)
-                        .label(tr("New folder"))
-                        .on_click(cx.listener(|this, _, window, cx| this.new_folder(window, cx))),
-                )
-            })
-    }
-
     fn list_body(
         &mut self,
         highlight: Option<(String, f32)>,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let top = self.addons.scroll.logical_scroll_top().item_ix;
         div()
             .relative()
             .flex_1()
             .min_h_0()
             .flex()
             .flex_col()
-            .rounded(px(8.))
-            .border_1()
-            .border_color(p.border)
             .overflow_hidden()
             .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, _, cx| {
                 let held = e.modifiers.secondary(cx);
@@ -360,16 +376,92 @@ impl Shell {
                                     }),
                                 )
                             })
-                            .into_any_element()
+                            .map(|row| {
+                                let fresh = this
+                                    .addons
+                                    .list_changed
+                                    .is_some_and(|t| t.elapsed() < STAGGER_WINDOW);
+                                let opened = match (this.addons.list_items.get(i), &this.addons.folder_opened)
+                                {
+                                    (
+                                        Some(AddonListItem::Addon {
+                                            nested: Some((key, j)),
+                                            ..
+                                        }),
+                                        Some((tag, gen_, at)),
+                                    ) if *tag == key.text() && at.elapsed() < STAGGER_WINDOW => {
+                                        Some((*gen_, *j))
+                                    }
+                                    _ => None,
+                                };
+                                match (fresh, opened) {
+                                    (_, Some((gen_, j))) => row.enter_nth(
+                                        SharedString::from(format!("addon-list-{i}-f{gen_}")),
+                                        j,
+                                        Enter::RISE,
+                                    ),
+                                    (true, None) => row.enter_nth(
+                                        SharedString::from(format!(
+                                            "addon-list-{i}-g{}",
+                                            this.addons.list_gen
+                                        )),
+                                        i.saturating_sub(top),
+                                        Enter::RISE,
+                                    ),
+                                    _ => row.into_any_element(),
+                                }
+                            })
                     }),
                 )
                 .flex_1()
                 .min_h_0()
-                .pb(px(6.)),
+                .pb(px(if self.addons.selection.is_empty() { 6. } else { 76. })),
             )
-            .children(self.inline_back(p, cx))
+            .children(match self.inline_back(p, cx) {
+                Some(back) => Some(back.into_any_element()),
+                None => self.folder_heading(p, cx).map(IntoElement::into_any_element),
+            })
             .child(self.addons.smooth.overlay(&self.addons.scroll, cx))
             .into_any_element()
+    }
+
+    /// The heading of the folder being scrolled through, kept at the top of the list until the next item after its
+    /// rows pushes it away.
+    fn folder_heading(&self, p: Palette, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        if cx.has_active_drag() {
+            return None;
+        }
+        let scroll = &self.addons.scroll;
+        let top = scroll.logical_scroll_top();
+        let items = &self.addons.list_items;
+        let at = folder_above(items, top.item_ix, top.offset_in_item > px(0.))?;
+        let AddonListItem::Folder {
+            key,
+            count,
+            on,
+            open,
+            members,
+            ..
+        } = &items[at]
+        else {
+            return None;
+        };
+        let next = items[at + 1..]
+            .iter()
+            .position(|item| !item.inside())
+            .and_then(|n| scroll.bounds_for_item(at + 1 + n))
+            .map(|b| b.top() - scroll.viewport_bounds().top() - px(FOLDER_H));
+        let row = self.folder_row(key, *count, *on, *open, members, p, cx);
+        Some(
+            div()
+                .id("addon-list-folder-heading")
+                .absolute()
+                .top(next.map_or(px(0.), |y| y.min(px(0.)).max(-px(FOLDER_H))))
+                .left_0()
+                .right_0()
+                .block_mouse_except_scroll()
+                .child(row),
+        )
     }
 
     /// Back and the addon's name over the top of the list, while the panel open inline
@@ -383,7 +475,7 @@ impl Shell {
         if self.addons.scroll.logical_scroll_top().item_ix <= row {
             return None;
         }
-        let m = self.library.addons.iter().find(|a| a.manifest.id == id)?;
+        let m = self.lib().addons.iter().find(|a| a.manifest.id == id)?;
         Some(
             self.panel_back(&m.manifest.name, p, cx)
                 .absolute()
@@ -408,7 +500,7 @@ impl Shell {
     ) -> AnyElement {
         let this = self;
         match this.addons.list_items.get(i).cloned() {
-            Some(AddonListItem::Heading) => this.list_heading(p),
+            Some(AddonListItem::Heading) => div().h(px(0.)).into_any_element(),
             Some(AddonListItem::Folder {
                 key,
                 count,
@@ -423,7 +515,7 @@ impl Shell {
                 nested,
                 ..
             }) => {
-                let m = &this.library.addons[index];
+                let m = &this.lib().addons[index];
                 let fade = highlight
                     .as_ref()
                     .filter(|(id, _)| *id == m.manifest.id)
@@ -443,12 +535,16 @@ impl Shell {
                 .px(px(12.))
                 .flex()
                 .items_center()
-                .text_size(px(12.))
+                .text_size(font_px(12.))
                 .text_color(p.text_placeholder)
                 .when(cx.has_active_drag(), |d| {
                     d.child(tr("Drop here to move to the end"))
                 })
                 .into_any_element(),
+            Some(AddonListItem::Empty) => {
+                let game = this.games.side().map(|s| s.def.info.name);
+                no_addons(game, p, cx)
+            }
             Some(AddonListItem::BrokenHeading) => v_flex()
                 .px(px(12.))
                 .pt(px(14.))
@@ -459,6 +555,53 @@ impl Shell {
             None => div().into_any_element(),
         }
     }
+}
+
+/// What the list says under Built In while no other addon is installed; `game` names a game that keeps its addons
+/// in its own store.
+fn no_addons(game: Option<&str>, p: Palette, cx: &mut Context<Shell>) -> AnyElement {
+    let body = match game {
+        Some(game) => trf!(
+            "Find addons for {game} in Discover, drop an addon's zip or folder on the launcher, or choose one with Install addon. They come on and load with the Swofty Core when you press Play.",
+            game = game
+        ),
+        None => tr(
+            "Find seasons, tracks, cars and tools in Discover, or install an addon you downloaded with Install from computer.",
+        )
+        .to_owned(),
+    };
+    v_flex()
+        .items_center()
+        .gap(px(8.))
+        .py(px(48.))
+        .border_t_1()
+        .border_color(p.border_variant)
+        .child(badge(IconName::Package, 40., p))
+        .child(
+            div()
+                .pt(px(4.))
+                .text_size(font_px(15.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(tr("No addons yet")),
+        )
+        .child(
+            div()
+                .max_w(px(380.))
+                .text_center()
+                .text_size(font_px(13.))
+                .line_height(line_px(19.))
+                .text_color(p.text_muted)
+                .child(body),
+        )
+        .child(
+            Button::new("empty-discover")
+                .primary()
+                .flex_shrink_0()
+                .icon(IconName::Compass)
+                .label(tr("Open Discover"))
+                .on_click(cx.listener(|this, _, _, cx| this.open_page(Page::Browser, cx))),
+        )
+        .into_any_element()
 }
 
 fn no_matches(p: Palette, cx: &mut Context<Shell>) -> AnyElement {
@@ -475,14 +618,21 @@ fn no_matches(p: Palette, cx: &mut Context<Shell>) -> AnyElement {
         .child(
             div()
                 .pt(px(4.))
-                .text_size(px(14.))
+                .text_size(font_px(14.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(tr("No addons match")),
         )
         .child(
+            div()
+                .text_size(font_px(13.))
+                .text_color(p.text_muted)
+                .child(tr("Try another search, or clear the filters to see every addon.")),
+        )
+        .child(
             Button::new("empty-clear")
-                .ghost()
+                .outline()
                 .tap_sm()
+                .mt(px(4.))
                 .label(tr("Clear filters"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.addons.facets.clear();
@@ -491,4 +641,31 @@ fn no_matches(p: Palette, cx: &mut Context<Shell>) -> AnyElement {
                 })),
         )
         .into_any_element()
+}
+
+/// The tick box of a row, a folder or the whole list: 16 px, rounded, filled with the accent
+/// when anything it stands for is ticked.
+pub(super) fn tick_box(ticks: Ticks, p: Palette) -> Div {
+    let mark = match ticks {
+        Ticks::None => None,
+        Ticks::Some => Some(IconName::Minus),
+        Ticks::All => Some(IconName::Check),
+    };
+    div()
+        .size(px(16.))
+        .flex_shrink_0()
+        .rounded(px(4.))
+        .border_1()
+        .flex()
+        .items_center()
+        .justify_center()
+        .map(|d| match mark {
+            Some(icon) => d
+                .bg(p.accent)
+                .border_color(p.accent)
+                .child(Icon::new(icon).size(px(12.)).text_color(p.on_accent)),
+            None => d
+                .border_color(p.text_placeholder)
+                .hover(move |s| s.border_color(p.accent)),
+        })
 }

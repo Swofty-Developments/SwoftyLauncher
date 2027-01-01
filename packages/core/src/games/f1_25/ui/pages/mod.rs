@@ -7,6 +7,7 @@ use crate::Result;
 use crate::addons::settings::{SessionMap, SessionOption};
 use crate::manifest::{CareerSetup, OptionType};
 
+mod dynamic;
 mod home;
 mod listing;
 mod options;
@@ -17,9 +18,10 @@ mod setup;
 mod text;
 mod tiles;
 
+pub(crate) use dynamic::link_option_pages;
 use home::build_home;
-pub use home::{HomePage, home_of, home_plan, home_screen};
-pub use listing::entries;
+pub use home::{HomePage, home_of, home_plan, home_screen, session_home_plan};
+pub use listing::{entries, session_entries};
 pub use options::build_options_page;
 use options::{literal_tooltips, settings_state_matrix};
 pub(super) use page::as_group;
@@ -34,6 +36,7 @@ pub use setup::{
 };
 
 pub const HOME: &str = "swofty_settings";
+pub const SESSION_HOME: &str = "swofty_session_settings";
 pub const STATE: &str = "#ui_menu_data.swofty";
 pub const HOME_LAYOUT: &str = "eaid://ui_package/art/screens/options/options_screen";
 pub const PAGE_LAYOUT: &str = "eaid://ui_package/art/screens/options/options_edit_screen";
@@ -115,6 +118,7 @@ impl Kind {
     }
 }
 
+#[derive(Clone)]
 pub struct Entry<'a> {
     pub kind: Kind,
     pub index: usize,
@@ -137,6 +141,7 @@ pub struct Entry<'a> {
     pub setup_my_team: Option<&'a CareerSetup>,
 }
 
+#[derive(Clone)]
 pub struct Opt<'a> {
     pub k: usize,
     pub local: usize,
@@ -233,9 +238,18 @@ pub struct Screens {
 }
 
 pub fn build_all(src: &Sources, style: &TileStyle, flow: &[Entry]) -> Result<Screens> {
+    build_with_homes(src, style, flow, &home_plan(flow.len()))
+}
+
+pub fn build_with_homes(
+    src: &Sources,
+    style: &TileStyle,
+    flow: &[Entry],
+    homes: &[HomePage],
+) -> Result<Screens> {
     let mut nodes = Vec::new();
-    for page in home_plan(flow.len()) {
-        nodes.push((page.screen.clone(), build_home(src, style, flow, &page)?));
+    for page in homes {
+        nodes.push((page.screen.clone(), build_home(src, style, flow, page)?));
     }
     let mut view_models = Vec::new();
     for e in flow.iter().filter(|e| e.kind == Kind::Addon) {
@@ -275,6 +289,12 @@ pub fn state_entries(flow: &[Entry]) -> Result<Vec<(String, Node)>> {
             uidb_var("online_popup_seen", "bool", boolv(false)),
         ),
     ];
+    if flow.iter().any(|e| e.options.iter().any(|o| o.o.in_session)) {
+        out.push((
+            "session_last".to_owned(),
+            uidb_var("session_last", "uistring", s("")),
+        ));
+    }
     for e in flow.iter().filter(|e| e.kind == Kind::Addon) {
         for opt in &e.options {
             let k = opt.k;

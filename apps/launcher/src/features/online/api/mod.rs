@@ -10,7 +10,7 @@ mod tests;
 
 use dto::{
     BoardDto, MeDto, OverviewDto, ProfileDto, RankingDto, SeasonDto, absolute, overview_of, profile_of, row,
-    season_card, track_card, track_title,
+    season_card, setup_list, track_card, track_title,
 };
 
 pub trait BoardsApi: Send + Sync {
@@ -19,6 +19,7 @@ pub trait BoardsApi: Send + Sync {
     fn board(&self, key: &BoardKey, cat: &Category, offset: u32) -> Result<BoardPage, OnlineError>;
     fn profile(&self, id: &str, cat: &Category) -> Result<Profile, OnlineError>;
     fn rankings(&self, scope: &str, cat: &Category, offset: u32) -> Result<RankingPage, OnlineError>;
+    fn setups(&self, place: &SetupPlace, query: &str, offset: u32) -> Result<SetupList, OnlineError>;
     fn me(&self) -> Result<Option<Me>, OnlineError>;
     fn set_token(&self, token: Option<String>);
 }
@@ -41,9 +42,19 @@ impl HttpBoards {
     }
 
     fn get<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<T, OnlineError> {
+        let result = self.get_once(path);
+        if result.as_ref().is_err_and(|e| retryable(e.status)) {
+            std::thread::sleep(Duration::from_millis(300));
+            self.get_once(path)
+        } else {
+            result
+        }
+    }
+
+    fn get_once<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<T, OnlineError> {
         let url = format!("{}{path}", self.server);
         let token = self.token.lock().ok().and_then(|t| t.clone());
-        let mut request = ureq::get(&url)
+        let mut request = swofty_core::online::server::pool::get(&url)
             .header("User-Agent", "swofty-launcher")
             .header("Accept", "application/json");
         if let Some(token) = token {
@@ -100,6 +111,10 @@ impl Default for HttpBoards {
     }
 }
 
+fn retryable(status: u16) -> bool {
+    matches!(status, 0 | 408 | 500 | 502 | 503 | 504)
+}
+
 fn error_text(status: u16, body: &[u8]) -> String {
     serde_json::from_slice::<serde_json::Value>(body)
         .ok()
@@ -145,6 +160,20 @@ impl BoardsApi for HttpBoards {
             total: dto.total,
             next_offset: dto.next_offset,
         })
+    }
+
+    fn setups(&self, place: &SetupPlace, query: &str, offset: u32) -> Result<SetupList, OnlineError> {
+        let mut path = format!("/v1/tt/setups?limit={PAGE_SIZE}&offset={offset}");
+        if let Some(season) = &place.season {
+            path.push_str(&["&content=", &encode(season)].concat());
+        }
+        if let Some(track) = &place.track {
+            path.push_str(&["&track=", &encode(track)].concat());
+        }
+        if !query.is_empty() {
+            path.push_str(&["&q=", &encode(query)].concat());
+        }
+        Ok(setup_list(&self.server, self.get(&path)?))
     }
 
     fn me(&self) -> Result<Option<Me>, OnlineError> {
@@ -197,14 +226,11 @@ impl BoardsApi for HttpBoards {
 
     fn board(&self, key: &BoardKey, cat: &Category, offset: u32) -> Result<BoardPage, OnlineError> {
         let mut path = format!(
-            "/v1/tt/boards/{}/{}?weather={}&limit={PAGE_SIZE}&offset={offset}",
+            "/v1/tt/boards/{}/{}?weather={}&limit={PAGE_SIZE}&offset={offset}&setup=1",
             encode(&key.content),
             encode(&key.track),
             encode(&key.weather)
         );
-        if SHOW_SETUPS {
-            path.push_str("&setup=1");
-        }
         path.push_str(&cat.query());
         let dto: BoardDto = self.get(&path)?;
         let track = TrackCard {

@@ -22,6 +22,18 @@ use crate::{Error, Result};
 /// The display line of the composer's origin in conflict reports and the runtime layering.
 pub const ORIGIN: &str = "HUD composer";
 
+/// The name a finding in a change of `origin` blames. Every op of a composed HUD carries the first HUD
+/// add-on's origin, so with several of `huds` it is the composed HUD of all of them.
+pub fn blamed(origin: &str, huds: &[&str], name: &dyn Fn(&str) -> String) -> String {
+    let mut names: Vec<String> = huds.iter().map(|id| name(id)).collect();
+    names.sort();
+    names.dedup();
+    match origin.ends_with(&format!(" ({ORIGIN})")) && names.len() > 1 {
+        true => format!("the composed HUD of {}", names.join(", ")),
+        false => name(origin),
+    }
+}
+
 pub struct Context<'a> {
     pub store: &'a Store,
     pub stock: &'a dyn Stock,
@@ -131,7 +143,7 @@ pub fn editor_text(name: &dyn Fn(&str) -> String, e: &walk::EditorOver) -> Strin
         false => or_list(&off),
     };
     format!(
-        "{} {} {} too big for HUD customisation (OSD Customization in the pause menu): about {} of the {} slots one screen can hold, and the game closes when it opens. Races show the list as before. Turn {what} off in this profile before you open HUD customisation (it holds the board {} times, {} host scenes of {} walk slots each time)",
+        "{} {} {} too big for HUD customisation (OSD Customization in the pause menu): about {} of the {} slots one screen can hold, and the game closes when it opens. Races show the list as before. Turn {what} off in this profile before you open HUD customisation (it holds the board, {} host scenes of {} walk slots in all, beside about {} slots of the rest of the HUD)",
         and_list(&ours),
         match ours.len() > 1 {
             true => "together make",
@@ -140,9 +152,9 @@ pub fn editor_text(name: &dyn Fn(&str) -> String, e: &walk::EditorOver) -> Strin
         screens::board_of("standings"),
         e.board.editor(),
         walk::SLOT_LIMIT,
-        walk::EDITOR_BOARDS,
         e.board.instances(),
-        e.board.slots()
+        e.board.slots(),
+        walk::EDITOR_REST
     )
 }
 
@@ -514,9 +526,16 @@ pub fn compose_in_build(
         .collect();
     lines.extend(output.lines.iter().cloned());
     let editor = output.editor.as_ref().map(|e| {
+        let towers = conflict::addons_of(
+            changes
+                .iter()
+                .filter(|ch| [screens::STACKED, screens::CAP].contains(&ch.resource.as_str()))
+                .map(|ch| ch.addon),
+        );
+        let e = e.clone().with_towers(&towers);
         let e = walk::EditorOver {
             off: turn_off(cx, &e.off),
-            ..e.clone()
+            ..e
         };
         editor_text(cx.name, &e)
     });
@@ -558,6 +577,18 @@ mod tests {
             S90 => "F1 1990".into(),
             other => other.into(),
         }
+    }
+
+    #[test]
+    fn a_composed_hud_of_several_addons_is_blamed_on_all_of_them() {
+        let name = |origin: &str| origin.to_uppercase();
+        let composed = format!("a.hud ({ORIGIN})");
+        assert_eq!(blamed(&composed, &["a.hud", "a.hud"], &name), name(&composed));
+        assert_eq!(
+            blamed(&composed, &["b.hud", "a.hud"], &name),
+            "the composed HUD of A.HUD, B.HUD"
+        );
+        assert_eq!(blamed("c.mod", &["b.hud", "a.hud"], &name), "C.MOD");
     }
 
     fn replace(path: &str) -> ErpOp {
@@ -795,17 +826,18 @@ mod tests {
                 cap: 8,
                 hosts,
                 records,
+                tower: 0,
             },
         };
         let five = editor(vec![S10, S11, TOWER], vec![S10, S11, TOWER], 29_000, 5);
         assert_eq!(
             editor_text(&name, &five),
-            "SWOFTY 2010, SWOFTY 2011 and TV Timing Tower together make the Track Position list too big for HUD customisation (OSD Customization in the pause menu): about 87840 of the 65536 slots one screen can hold, and the game closes when it opens. Races show the list as before. Turn SWOFTY 2010, SWOFTY 2011 or TV Timing Tower off in this profile before you open HUD customisation (it holds the board 3 times, 6 host scenes of 29008 walk slots each time)"
+            "SWOFTY 2010, SWOFTY 2011 and TV Timing Tower together make the Track Position list too big for HUD customisation (OSD Customization in the pause menu): about 77508 of the 65536 slots one screen can hold, and the game closes when it opens. Races show the list as before. Turn SWOFTY 2010, SWOFTY 2011 or TV Timing Tower off in this profile before you open HUD customisation (it holds the board, 6 host scenes of 29008 walk slots in all, beside about 48500 slots of the rest of the HUD)"
         );
         let one = editor(vec![TOWER], vec![TOWER], 21_900, 1);
         assert!(
             editor_text(&name, &one).starts_with(
-                "TV Timing Tower makes the Track Position list too big for HUD customisation (OSD Customization in the pause menu): about 66540 of"
+                "TV Timing Tower makes the Track Position list too big for HUD customisation (OSD Customization in the pause menu): about 70408 of"
             ),
             "{}",
             editor_text(&name, &one)

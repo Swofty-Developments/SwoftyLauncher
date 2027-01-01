@@ -19,7 +19,7 @@ This manifest uses every field. Only `schema_version`, `id`, `name`, `version` a
   "name": "My Addon",                                // display name
   "version": "1.0.0",                                // semver
   "author": "Your Name",                             // display author
-  "description": "One line, shown on the Tools page.",
+  "description": "One line, shown on the My tools page.",
   "license": "MIT",                                  // SPDX identifier
   "homepage": "https://example.com/my-addon",
   "repository": "https://github.com/author/my-addon",
@@ -27,6 +27,8 @@ This manifest uses every field. Only `schema_version`, `id`, `name`, `version` a
   "kind": ["database", "erp", "text", "ui", "files", "native"],   // what it touches
   "category": "career",                              // what it is for
   "origin": { "tool": "teamsimplified.mods", "tool_version": "2.0.0", "file": "okayama.zip", "sha256": "9f2c…" },
+
+  // "time_trial": "unranked",                      // unreleased, see time_trial below
 
   // Compatibility and dependencies
   "compat": {
@@ -118,16 +120,16 @@ swofty: invalid manifest: yourname.my-addon: option ai_offset: a slider has at m
 ```
 
 - **`schema_version`** (integer): `1`.
-- **`id`** (string): a lowercase dotted id with at least two parts, each part `[a-z0-9_-]`, such as `author.my-addon`. The first part is the namespace. The `swofty.` prefix is reserved. The `dbedit.` prefix is kept for addons the DB Editor saves, and the launcher refuses to install any other addon with it. The `imported-mod.` prefix is kept for imports ([The addon's id](/reference/mods/tracks#the-addon-s-id)), and the launcher refuses an Addon Browser download with it.
-  - On [publish.f1.swofty.net](./publishing#publish), a new addon's namespace must be yours: your Discord username (lowercase, without `.` and other characters outside `a-z0-9_-`), or a team or brand name you claim by publishing the first addon in it, up to 3 besides your username. Nobody else can publish new addons in a namespace you own. `swofty`, `mod`, `local`, `core`, `std` and `dbedit` take no new addons. Addons published before namespaces keep their ids, and new versions of them publish as before.
+- **`id`** (string): a lowercase dotted id with at least two parts, each part `[a-z0-9_-]`, such as `author.my-addon`. The first part is the namespace. The `swofty.` prefix is reserved. The `dbedit.` prefix is kept for addons the DB Editor saves, and the launcher refuses to install any other addon with it. The `imported-mod.` prefix is kept for imports ([The addon's id](/reference/mods/tracks#the-addon-s-id)), and the launcher refuses a download from Discover with it.
+  - On the [Publish page](./publishing#publish), a new addon's namespace must be yours: your Discord username (lowercase, without `.` and other characters outside `a-z0-9_-`), or a team or brand name you claim by publishing the first addon in it, up to 3 besides your username. Nobody else can publish new addons in a namespace you own. `swofty`, `mod`, `local`, `core`, `std` and `dbedit` take no new addons. Addons published before namespaces keep their ids, and new versions of them publish as before.
 - **`name`** (string): the display name.
 - **`version`** (string): semver, such as `1.0.0`.
 - **`author`** (string): the display author.
-- **`description`** (string, optional): a one-line summary, shown on the Tools page.
+- **`description`** (string, optional): a one-line summary, shown on the My tools page.
 - **`license`** (string, optional): an SPDX identifier, such as `MIT`.
 - **`homepage`** (string, optional): a URL.
 - **`repository`** (string, optional): the `https://` URL of your addon's source code. The **Addons** page links to it under **Source code**, and shows **Not listed** for an installed addon without one. A launcher before 1.8.19 rejects this field; set `"compat": { "launcher": ">=1.8.19" }` when you use it.
-- **`icon`** (string, optional): a path inside your addon, shown on the Tools page and your addon's sidebar pages. Use an `.svg` for a one-colour glyph in the launcher's icon style, or a square `.png`, `.jpg` or `.webp` to show the image as it is.
+- **`icon`** (string, optional): a path inside your addon, shown on the My tools page and your addon's pages. Use an `.svg` for a one-colour glyph in the launcher's icon style, or a square `.png`, `.jpg` or `.webp` to show the image as it is.
 - **`kind`** (string array): what the addon touches.
 
 | `kind` | Launcher |
@@ -163,6 +165,42 @@ An earlier launcher rejects a manifest with a `kind` it doesn't know.
 - Launchers from 1.5.3 read a category they don't know as no category. Earlier launchers refuse the manifest, so an addon that uses one of the 1.5.3 categories sets `compat.launcher` to `>=1.5.3`.
 - Launchers from 1.3.6 read the categories of earlier launchers: `liveries` as `cars`, and `drivers-teams`, `database`, `gameplay`, `ui`, `audio`, `tools` and `other` as no category.
 
+### coop
+
+`coop` (boolean, optional) says whether a Co-op career in F1 25 can use the addon. Both players get the career's addons at the same version, and the host picks the extra ones when starting the career.
+
+```json
+"coop": true
+```
+
+| Addon | Without `coop` |
+|---|---|
+| A track (`"category": "tracks"`) with no `operations.native` and no `launcher.build` | Can be used. Set `"coop": false` to keep it out |
+| Helmets, shaders, performance and other look-only addons | Each player keeps their own |
+| Anything else, and a track with native code | Can't be used until it says `"coop": true` |
+
+A new career keeps the settings the host has for its addons, and both players play with them. Cosmetic, hidden and `keybind` options and the ones on a `career_setup` page aren't taken from the host.
+
+Both games must reach the same result from the same save, so test the addon with two players. An addon that needs `"coop": true` can only be picked for a career once a version with it is published, so the test comes after the upload:
+
+1. Publish a version with `"coop": true` and say in its changelog that Co-op is still being tested. If the addon has code of its own (`operations.native` or `launcher.build`), ask in the Swofty Discord before you upload it.
+2. Start a new Co-op career with a partner, race, and compare what both of you see.
+3. If the two games differ, publish a new version without `"coop": true`. New careers then don't offer the addon.
+
+### time_trial {#time-trial}
+
+Use `"time_trial": "unranked"` when an addon needs Time Trial for practice but its laps should stay off the boards.
+
+```json
+"time_trial": "unranked"
+```
+
+One enabled addon with this field makes the whole launch [unranked](../../std/systems/laps.md#unranked-practice). The launcher and the game name the addons responsible. To count laps again, turn those addons off and launch the game again with Time Trial boards on.
+
+Omit the field for normal behaviour. The only accepted value is `"unranked"`. An addon cannot turn recording on or change the player's preference.
+
+**Unreleased.** Older launchers reject the field. Before publishing, set the minimum `compat.launcher` to the first release that includes it. The launcher does not enforce that minimum for the author.
+
 ### origin
 
 `origin` (object, optional) records the tool that generated an addon and the file it came from. Tools set it; leave it out in an addon you write by hand.
@@ -196,7 +234,7 @@ A launcher before 1.3.0 rejects `category` and `origin`; set `"compat": { "launc
 }
 ```
 
-`compat.platforms` (string array, optional) lists the game copies you tested the addon on: `"steam"` for the Steam copy and `"ea"` for the EA app copy. The [Addon Browser](/using/addon-browser#find-an-addon) tags the addon with each platform listed, and tags an addon with none, or without the field, **Not tested**. Any other value is rejected:
+`compat.platforms` (string array, optional) lists the game copies you tested the addon on: `"steam"` for the Steam copy and `"ea"` for the EA app copy. [Discover](/using/addon-browser#find-an-addon) tags the addon with each platform listed, and tags an addon with none, or without the field, **Not tested**. Any other value is rejected:
 
 ```text
 swofty: invalid manifest: yourname.my-addon: compat.platforms "gog" is not one of "steam", "ea"
@@ -244,7 +282,7 @@ The Addons page marks an addon red when a `requires` entry is off, missing, outs
 
 A profile with your addon enabled builds only when every addon in `requires` is enabled at a matching version, and the build loads your addon after them, as if they were in `load_after`, whatever their places in the player's list. List as many as your addon needs; `swofty.core` and the other built-in addons are always present.
 
-The [Addon Browser](/using/addon-browser#requirements) reads `requires` when a player installs your addon. It installs each required addon the player lacks, and each one's own `requires`, from the Addon Browser. It refuses the install when a required addon isn't published there, or when no published version matches the range and works with the player's launcher. Publish the addons yours requires before you publish yours.
+[Discover](/using/addon-browser#requirements) reads `requires` when a player installs your addon. It installs each required addon the player lacks, and each one's own `requires`, from Discover. It refuses the install when a required addon isn't published there, or when no published version matches the range and works with the player's launcher. Publish the addons yours requires before you publish yours.
 
 ### saves
 
@@ -291,10 +329,13 @@ Careers that use its drivers won't load without it.
 ```
 
 - **`id`** (string): `[a-z][a-z0-9_]*`, at most 40 characters, unique within your addon. `addon` is taken by the `addon` key of an op's `when`.
-- **`type`** (string): `toggle`, `slider` or `choice`.
+- **`type`** supports `toggle`, `slider`, `choice`, [`keybind`](#keybinds) or [`action`](#action-buttons). Only F1 Manager 24 supports `text`.
 - **`label`** (string, optional): shown to players. Defaults to `id`.
+- **`section`** (string, optional) groups related settings under a [shared heading](#option-sections). Requires launcher 1.13.8 or later.
+- **`visible_when`** (object or boolean, optional) controls whether a [setting](#conditional-settings) is shown.
+- **`graph`** (object, optional) requests a [live preview](#live-graphs) for the selected setting in game.
 - **`description`** (string, optional): shown under the label.
-- **`default`**: `true` or `false` for a toggle, a number on the slider's grid, or one of the choice values.
+- **`default`** gives a boolean for a toggle, a number on the slider's grid, a stored choice value or a keybind token. Omit it for an action.
 - **`min`, `max`, `step`** (numbers): a slider's range. Set all three, with `min` below `max` and `step` above 0. `max - min` must be a whole number of steps, at most 100. A toggle and a choice take none of them.
 - **`values`** (array): 1 to 32 values for a choice, each a string, or `{ "value", "label" }` to show a different name. Values are non-empty and each is listed once. A toggle and a slider take no `values`.
 - **`binds`** (string): where the value goes.
@@ -307,6 +348,108 @@ Careers that use its drivers won't load without it.
 | `db` | the build, through <span v-pre>`{{id}}`</span> and `when` in op files and HUD files | after a rebuild |
 
 An op's `when` can also name addons: `"when": { "addon": "track.istanbul_park" }` keeps the op only while that addon is on, and a `when` at the top of an op file applies to the whole file. See [Database operations](/reference/ops/database#settings). A HUD file takes a top-level `when` from launcher 1.10.14: [A HUD file behind a setting](/reference/ops/hud#a-hud-file-behind-a-setting).
+
+#### Compatibility for interactive settings
+
+These features need launcher **1.13.18** or later. Set `compat.launcher` to `>=1.13.18` or later if your addon uses any of them. Older launchers reject unknown fields and option types. The launcher does not check whether you declared this minimum.
+
+In F1 25, enabling an addon with a `keybind` or `graph` asks the core to install its Present hook even if the experimental overlay is off. This lets the settings page capture input or draw a graph. It does not turn on addon paint callbacks. If the hook is unavailable, you can still pick a binding from the list and adjust settings without a graph.
+
+#### Live graphs
+
+Attach a preview to any visible native value on the addon settings pages. Give the same graph to related settings to keep it visible as the player moves between them.
+
+```json
+{ "id": "throttle_rise", "type": "slider", "label": "Throttle rise (ms)",
+  "min": 0, "max": 5000, "step": 50, "default": 1000, "binds": "native", "in_session": true,
+  "graph": { "id": "throttle", "label": "Throttle", "x": "ms", "colour": "green" } }
+```
+
+In ADDON SETTINGS or the pause menu, select a setting and change it with the usual controls. A chart below the description shows the values along the curve. Use a short description, up to five lines on a preview row. The chart takes no focus. The launcher shows **Live preview in game** because only the running plugin has the samples. Custom career screens, hub tabs and the MFD keep their own layout.
+
+An addon needs a plugin under `operations.native` and may have up to eight distinct graphs. Each `id` follows the option ID rules. Reusing an ID requires identical metadata. Supply a single-line `label` of 1 to 24 characters and an `x` axis of `ms` or `percent`. Choose `white` (default), `red` or `green` for `colour`. Y is always a percentage. Action buttons have no value and cannot carry a graph.
+
+See [publishing live previews](./native-plugins#publishing-live-previews) for the native data path and limits.
+
+#### Action buttons
+
+Use an action when the player needs to ask an addon to do something once. Add a native plugin in `operations.native` and subscribe to [addon.action](../std/events#addon-actions) from that plugin.
+
+```json
+{ "id": "calibrate", "type": "action", "label": "Calibrate steering",
+  "description": "Start measuring the distance from centre to full lock.",
+  "binds": "native", "in_session": true }
+```
+
+Select the button in ADDON SETTINGS with the mouse, keyboard or controller. Set `in_session` to show it in the pause menu too. The launcher labels the row **In game only**. The plugin runs inside F1 25. A queued press shows **Queued**, or **Unavailable** if the event could not be queued. Only the plugin knows when the action finishes.
+
+An addon may declare up to 16 actions. Each one needs `binds: "native"`. A button supports `section` and `visible_when`. It has no stored value, default, range, choices, payload, link or command. You cannot use it as a condition, an MFD row, a career setting or a hub field.
+
+#### Keybinds
+
+```json
+{ "id": "shift_up", "label": "Shift up", "type": "keybind",
+  "binds": "native", "in_session": true, "default": "wheel.up" }
+```
+
+Name the action and specify one default. Up to 32 keybinds are allowed per addon. Use `binds: "native"`, without `values`, `needs` or slider fields. A keybind stays outside the MFD, hub tabs and custom career or standalone option screens. The launcher, ADDON SETTINGS and the pause menu honour the normal visibility rules.
+
+| Input | Stored value |
+|---|---|
+| Unassigned | `none` |
+| Mouse | `mouse.left`, `mouse.right`, `mouse.middle`, `mouse.x1`, `mouse.x2` |
+| Scroll | `wheel.up` or `wheel.down`, each a pulse |
+| Keyboard | `key.` and a supported decimal Windows virtual-key code. Examples include `key.49` for 1, `key.65` for A and `key.187` for = on a US keyboard. A mouse that sends keyboard input uses the same codes. |
+| Controller | `pad.` and one of `a`, `b`, `x`, `y`, `lb`, `rb`, `lt`, `rt`, `ls`, `rs`, `up`, `down`, `left`, `right`, `start`, `back`. Triggers switch at half travel. |
+
+Select an action to listen for a fresh input. Escape cancels. Delete or Backspace clears. Capture also stops after ten seconds, when the window loses focus or when the page closes. A conflict names the other action in this addon and requires confirmation to keep both. Check the game's own controls separately.
+
+F1 25 still receives controller input while listening. In game, use the picker for **Pad B** and **Pad Start**. Pressing either during capture cancels the assignment and may leave the menu. Both can also be assigned in the launcher.
+
+The launcher has a **Pick** menu for every supported input. Direct controller capture in the launcher uses Windows XInput. In game use left and right to browse and Select to accept a value, including Unassigned. This works even if the game reserves a button or the overlay input service is off. Use the picker for keys that a keyboard layout translates differently. Combinations and macros are unsupported.
+
+Read and watch the token as a choice with the current plugin API. The optional C++ helper `<swofty/keybind.hpp>` parses it with `swofty::keybind::Binding::parse`. Call `down(input)` for a held input or `pressed(input, was_down)` for a press. Normal overlay focus rules still apply. The input snapshot includes wheel movement only for the focus owner. Capturing a binding never remaps F1's own control scheme.
+
+#### Conditional settings
+
+Use `"visible_when": false` for values maintained by a plugin, such as a measured distance. This keeps the row out of the launcher, ADDON SETTINGS and the pause menu. Other options can still compare the value. Setting it to `true` is equivalent to omitting the field. The data remains readable in the profile.
+
+Use the other option's ID and exactly one of `equals` or `not_equals`. Compare a toggle with a boolean, a choice with a stored value, or a slider with a number on its grid.
+
+```json
+[
+  { "id": "auto_centre", "label": "Auto centre", "type": "toggle", "default": false,
+    "binds": "native", "in_session": true },
+  { "id": "return_speed", "label": "Return speed", "type": "slider",
+    "min": 1, "max": 10, "step": 1, "default": 4, "binds": "native", "in_session": true,
+    "visible_when": { "option": "auto_centre", "equals": true } }
+]
+```
+
+In the launcher, ADDON SETTINGS and the pause menu, switching **Auto centre** off hides **Return speed**. Switching it on restores the player's last speed. The value stays available to the addon. A visibility change alone never writes a setting or calls a watcher.
+
+References may point forward or back within the same addon. Chains may contain up to four comparisons, all of which must match. Cycles, missing options and invalid values are rejected. A toggle locked by `needs` compares as off. The source may be outside the current menu. The existing `hidden` and `in_session` rules still apply. Empty section headings disappear. The MFD, hub tabs and custom career screens keep their own layout.
+
+#### Option sections
+
+Give related options the same `section`. Use a non-empty, single-line title of at most 40 characters.
+
+If you use `section`, set `compat.launcher` to `>=1.13.8` or a stricter minimum. Older launchers reject the field. The launcher does not check whether your declared version range meets this requirement.
+
+```jsonc
+"compat": { "game": "f1_25", "launcher": ">=1.13.8" },
+"options": [
+  { "id": "enabled", "type": "toggle", "default": true, "binds": "native" },
+  { "id": "rain", "type": "toggle", "section": "Weather", "default": true, "binds": "native" },
+  { "id": "wind", "type": "slider", "section": "Weather", "min": 0, "max": 10, "step": 1,
+    "default": 5, "binds": "native" },
+  { "id": "hud", "type": "toggle", "section": "Display", "default": true, "binds": "native" }
+]
+```
+
+Options without a section keep their usual layout above the headings. Sections appear in the order of their first visible option. Options within a section follow manifest order, even when they are listed apart. Titles are case-sensitive and surrounding whitespace is ignored.
+
+The launcher remembers which sections a player closes for each addon. In game, headings are skipped during navigation. A section appears only if it has a visible option in that menu, so a section with no [session settings](#session-settings) stays off the pause menu. Headings have no setting ID or value.
 
 ### career_setup
 
@@ -348,6 +491,10 @@ The page needs your addon on in the profile. An addon has at most one `career_se
 The page template is `swofty_hub_<name>` and its data `view_model_data.hud_swofty_hub_<name>`. `hidden` options may be listed in `options`.
 
 The page needs your addon on in the profile. An addon has at most one `hub_tab`. A launcher before 1.5.13 rejects the field.
+
+## Session settings
+
+Set `"in_session": true` on a visible option with `"binds": "native"` to expose it in the pause menu's **Addon Settings** entry, selected with the usual menu navigation and Select controls. Toggle, choice and slider options use the same states, defaults, profile persistence and native setting watchers as the home menu. Only enabled addons with at least one such available option appear in this menu. Opt in only to values the addon can safely apply while a session is active.
 
 ## hud
 
@@ -459,12 +606,12 @@ Some operation types are still in development. Check [Current status](/design/#c
 
 ## launcher
 
-`launcher` (object, optional) names a [launcher plugin](./launcher-api): a prebuilt program the launcher runs as a subprocess. It adds sidebar pages, an importer, a build hook and commands.
+`launcher` (object, optional) names a [launcher plugin](./launcher-api): a prebuilt program the launcher runs as a subprocess. It adds pages to the launcher's **My tools**, an importer, a build hook and commands.
 
 ```jsonc
 "launcher": {
   "program": { "windows": "bin/example-helper.exe", "linux": "bin/example-helper" },   // keys: linux, windows, macos; at least one
-  "sections": [{ "id": "items", "title": "Example", "icon": "package" }],              // one sidebar page each
+  "sections": [{ "id": "items", "title": "Example", "icon": "package" }],              // one My tools page each
   "imports": ["exmod"],            // extensions without the dot; dropped files with them go to your plugin
   "build": true,                   // your plugin answers the build call; defaults to false
   "commands": [{                   // swofty subcommands
@@ -479,7 +626,7 @@ Some operation types are still in development. Check [Current status](/design/#c
 ```
 
 - **`program`**: the plugin's path inside your addon for each OS.
-- **`sections`**: each `{ id, title, icon }` adds a sidebar page. Choose an `icon` from the launcher's [icon set](./launcher-api#views). To give a page an icon of your own, ship a one-colour `sections/<id>.svg`: the sidebar and the page's rows without art show it. A page with the id `tracks` is listed in the sidebar's ADDONS group, beside Tools and Database, rather than under your addon.
+- **`sections`**: each `{ id, title, icon }` adds a page to the **My tools** page of the **Library**. Choose an `icon` from the launcher's [icon set](./launcher-api#views). To give a page an icon of your own, ship a one-colour `sections/<id>.svg`: the **My tools** page and the page's rows without art show it.
 - **`imports`**: when someone drops a file with one of these extensions, the launcher routes it to your plugin. Each entry is non-empty and has no dot.
 - **`build`**: set to `true` when your plugin answers the `build` call.
 - **`commands`**: `{ name, about, args, subcommands }`. Each arg is `{ name, help, required, many }`.

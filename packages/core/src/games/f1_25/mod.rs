@@ -41,6 +41,11 @@ pub static DEF: GameDef = GameDef {
         Kind::Native,
         Kind::Simplified,
     ],
+    discover: super::Discover {
+        categories: &crate::manifest::Category::ALL,
+        platforms: &crate::manifest::Platform::ALL,
+        code: true,
+    },
     online: true,
     time_trial: true,
     levels: false,
@@ -91,8 +96,22 @@ fn store_of(info: &GameInfo, source: Source) -> Option<StoreId> {
     })
 }
 
+/// The switches in the launcher's environment that keep row counts as the addons left them.
+pub(crate) fn row_count_switches() -> Option<&'static str> {
+    match (planner::list_rows::off(), crate::ops::copy_counts_off()) {
+        (false, false) => None,
+        (true, false) => Some("list rows off"),
+        (false, true) => Some("copy counts off"),
+        (true, true) => Some("list rows off, copy counts off"),
+    }
+}
+
 pub struct Pipeline;
 impl Build for Pipeline {
+    fn link_option_pages(&self, session: &mut crate::addons::settings::SessionSettings) {
+        ui::pages::link_option_pages(&mut session.addons, &session.maps);
+    }
+
     fn lower_manifest(
         &self,
         dir: &std::path::Path,
@@ -100,6 +119,50 @@ impl Build for Pipeline {
     ) -> swofty_addon::Result<()> {
         stdlib::screens::lower(dir, m)?;
         stdlib::routes::lower(dir, m)
+    }
+
+    fn stock_car_summary(&self, root: &std::path::Path) -> String {
+        stdlib::reports::stock_car_summary(root)
+    }
+
+    fn switched(&self) -> Option<&'static str> {
+        row_count_switches()
+    }
+
+    fn short_textures(
+        &self,
+        store: &crate::store::Store,
+        profile: &str,
+        addons: &[String],
+    ) -> Vec<crate::games::ShortTexture> {
+        let scanned = content::texture_scan::short_textures(store, addons);
+        content::texture_scan::with_built(store, profile, addons, scanned)
+    }
+
+    fn known_short_textures(
+        &self,
+        store: &crate::store::Store,
+        profile: &str,
+        addons: &[String],
+    ) -> Vec<crate::games::ShortTexture> {
+        let scanned = content::texture_scan::known_short_textures(store, addons);
+        content::texture_scan::with_built(store, profile, addons, scanned)
+    }
+
+    fn known_car_bindings(
+        &self,
+        store: &crate::store::Store,
+        addons: &[String],
+    ) -> Vec<crate::games::CarBindings> {
+        content::texture_scan::known_car_bindings(store, addons)
+    }
+
+    fn damaged_sound_files(&self, game_dir: &std::path::Path) -> Vec<String> {
+        build::sound_bundles::damaged(game_dir)
+    }
+
+    fn drop_supplied_sound_files(&self, files: &mut Vec<String>, store: &crate::store::Store, profile: &str) {
+        build::sound_bundles::drop_supplied(files, store, profile);
     }
 }
 

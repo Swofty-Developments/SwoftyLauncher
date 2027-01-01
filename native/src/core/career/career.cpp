@@ -3,6 +3,7 @@
 #include "core/career/career_entity.hpp"
 #include "core/career/my_team/my_team.hpp"
 #include "core/career/ops/power_units.hpp"
+#include "core/career/ops/rival.hpp"
 
 #include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
@@ -20,6 +21,7 @@
 #include "core/assets/dbread_logic.hpp"
 #include "core/runtime/layout.hpp"
 #include "core/guards/career/myteam_vehicle_heal_logic.hpp"
+#include "core/diagnostics/boot_route.hpp"
 #include "core/diagnostics/perf.hpp"
 #include "core/frontend/view_state.hpp"
 
@@ -120,6 +122,7 @@ void loaded(const SwoftyCareerState &s, const std::vector<std::string> &aliases,
     if (s.mode == SWOFTY_CAREER_MY_TEAM)
         career::game::heal_my_team();
     career::my_team::career_loaded();
+    career::ops::live::teammate_check_career_loaded();
     if (o.created)
         runtime::snapshots_career_new();
     std::string id = runtime::snapshots_career_loaded(s.key, s.mode, o.room, o.shared);
@@ -139,6 +142,7 @@ void hub_entered(const SwoftyCareerState &s)
     runtime::hub_calendar_team_hq();
     career::my_team::hub_entered();
     career::ops::live::repair_power_units_on_hub();
+    career::ops::live::request_teammate_check("Team HQ");
     fire(SWOFTY_EVENT_CAREER_HUB, 1, s.mode, &s);
 }
 
@@ -160,6 +164,7 @@ void publish(const career::state::Edges &e, const SwoftyCareerState &s, const st
         fire(SWOFTY_EVENT_CAREER_UNLOADED, e.old_mode, 0, &s);
         swofty_core::apply::moments::career_unloaded();
         runtime::era_career_unloaded();
+        runtime::standings_recount_unloaded();
         career::my_team::career_unloaded();
     }
     if (e.loaded) {
@@ -279,16 +284,23 @@ void on_flow(SwoftyContext *c)
     if (perf_on())
         perf_flow(hash, uint32_t(from), to, name);
     runtime::watchdog_flow(hash, to, name.c_str());
+    runtime::crash_flow(hash, to);
     runtime::hub_calendar_flow(hash, to);
+    runtime::time_advance_flow(to, name.c_str());
+    runtime::weekend_exit_flow(to, name.c_str());
     runtime::load_stall_flow(hash, to, name.c_str());
+    runtime::boot_route_flow(hash, to, c->rcx);
+    runtime::team_hq_flow(hash, to, name.c_str(), c->rcx);
     runtime::session_job_probe_flow(to, name.c_str());
     runtime::session_loader_flow(to, name.c_str());
     runtime::part_pool_flow(to, name.c_str());
+    runtime::reflect_delay_flow(to, name.c_str());
+    runtime::ui_root_children_flow(to, name.c_str());
     runtime::physics_ops_flow(to, name.c_str());
     runtime::session_host_flow(hash, to);
     runtime::entitlements_flow(hash, to);
     runtime::testagent_flow(name, to);
-    frontend::view::flow(hash, to);
+    frontend::view::flow(hash, to, c->rcx);
     if (known) {
         runtime::era_session_trace(known, int(to));
         runtime::era_session_unloaded(known, int(to));

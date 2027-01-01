@@ -1,17 +1,33 @@
 use crate::shell::notices::{Notification, Notify};
+use crate::ui::Answers;
 use gpui_kit::component::WindowExt;
 use gpui_kit::*;
 use swofty_core::profile::VANILLA;
 use swofty_core::saves::launcher as launcher_saves;
+use swofty_core::saves::team_check::{self, Verdict};
 use swofty_core::saves::vault::restore::Running;
 use swofty_core::saves::vault::{self, Location, Vault};
 use swofty_i18n::{tr, trf};
 
+use super::ask_restore::{next_question, still_asked};
 use super::labels::{missing_warning, notice_body, notice_title};
 use super::steam::steam_save_in;
 use crate::shell::{Prompt, Shell};
 use crate::ui::format::ago_since as ago;
 use crate::ui::scale::px;
+
+fn copy_warning(verdict: &Verdict) -> Option<String> {
+    match verdict {
+        Verdict::Kept => None,
+        Verdict::Lost(careers) => Some(trf!(
+            "It does not hold the team of {careers}. Restoring only that career later would bring it back without its team. To get it back, restore the whole version the launcher keeps now, under Versions.",
+            careers = careers.join(", ")
+        )),
+        Verdict::Unchecked => {
+            Some(tr("The launcher could not check whether your My Team careers keep their team.").to_owned())
+        }
+    }
+}
 
 impl Shell {
     pub(crate) fn show_saves_notice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -22,9 +38,7 @@ impl Shell {
                 .width(px(480.))
                 .title(notice_title())
                 .description(notice_body())
-                .ok_text(tr("Show me"))
-                .cancel_text(tr("OK"))
-                .show_cancel(true)
+                .footer(Answers::new(tr("Show me")).keep(tr("OK")))
                 .on_ok(move |_, _, cx| {
                     shell.update(cx, |s, cx| s.open_saves(None, cx)).ok();
                     true
@@ -40,8 +54,39 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let question = next_question();
+        let root = self.store.root.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let (from_read, to_read) = (from.clone(), to.clone());
+            let verdict = cx
+                .background_executor()
+                .spawn(async move {
+                    launcher_saves::store_for(&root, &to_read, &from_read)
+                        .map(|store| team_check::copy_check(&from_read, &store))
+                })
+                .await;
+            if !still_asked(question) {
+                return;
+            }
+            this.update_in(cx, |s, window, cx| {
+                s.ask_checked_copy(from, from_name, to, verdict, window, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn ask_checked_copy(
+        &mut self,
+        from: Location,
+        from_name: String,
+        to: String,
+        verdict: Option<Verdict>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let shell = cx.entity().downgrade();
-        let text = trf!(
+        let mut text = trf!(
             "{from} replaces the save of {to}. Its current save is kept as a version.",
             from = match from_name == VANILLA {
                 true => tr("Your Steam save").to_owned(),
@@ -49,6 +94,10 @@ impl Shell {
             },
             to = to
         );
+        if let Some(warning) = verdict.as_ref().and_then(copy_warning) {
+            crate::app::app_log::note(&format!("saves: copy into {to} asked with a team warning"));
+            text = format!("{text} {warning}");
+        }
         let steam = from_name == VANILLA;
         let title = match steam {
             true => trf!("Import from Steam into {profile}?", profile = to),
@@ -60,8 +109,7 @@ impl Shell {
                 .width(px(480.))
                 .title(title.clone())
                 .description(text.clone())
-                .ok_text(if steam { tr("Import") } else { tr("Copy") })
-                .show_cancel(true)
+                .footer(Answers::new(if steam { tr("Import") } else { tr("Copy") }))
                 .on_ok(move |_, window, cx| {
                     shell
                         .update(cx, |s, cx| s.copy_save(&from, &from_name, &to, window, cx))
@@ -115,8 +163,7 @@ impl Shell {
                 .width(px(480.))
                 .title(title.clone())
                 .description(text.clone())
-                .ok_text(tr("Export"))
-                .show_cancel(true)
+                .footer(Answers::new(tr("Export")))
                 .on_ok(move |_, window, cx| {
                     shell.update(cx, |s, cx| s.export_save(&profile, window, cx)).ok();
                     true
@@ -187,7 +234,9 @@ impl Shell {
                         "Restored your save from {when}. The save it replaced is kept as a version.",
                         when = ago(at as f64)
                     ),
-                    (Some(at), None) => trf!("Restored your save from {when}.", when = ago(at as f64)),
+                    (Some(at), None) => {
+                        trf!("Restored your save from {when}.", when = ago(at as f64))
+                    }
                     (None, _) => tr("Restored your save.").to_owned(),
                 };
                 match flagged.is_empty() {
@@ -205,7 +254,7 @@ impl Shell {
         cx.notify();
     }
 
-    pub(crate) fn restore_mode(
+    pub(super) fn restore_mode(
         &mut self,
         source: &str,
         mode: &str,
@@ -214,8 +263,8 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let root = self.store.root.clone();
-        let plain = swofty_core::saves::plain::Plain::of_source(&root, source);
-        let note = match plain.restore_mode(generation, mode, vault::now()) {
+        let asked = swofty_core::saves::plain::ask_restore(&root, source, generation, mode, vault::now());
+        let note = match asked {
             Ok(asked) => {
                 crate::app::app_log::note(&format!(
                     "saves: asked the core to restore {} from generation {generation} at the next Play",
@@ -247,16 +296,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.saves.game_running {
-            return;
-        }
         let root = self.store.root.clone();
         let plain = swofty_core::saves::plain::Plain::of_source(&root, source);
-        let note = match plain
-            .newest()
-            .ok_or_else(|| swofty_core::Error::Other("the plain store has no generation".to_owned()))
-            .and_then(|m| plain.remove_mode(m.generation, mode, vault::now()))
-        {
+        let note = match swofty_core::saves::plain::ask_remove(&root, source, mode, vault::now()) {
             Ok(asked) => {
                 crate::app::app_log::note(&format!(
                     "saves: asked the core to remove {} at the next Play, after a backup in {}",

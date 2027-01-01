@@ -1,7 +1,8 @@
 use crate::shell::notices::Notify;
+use crate::ui::Answers;
 use std::cell::Cell;
 
-use crate::ui::scale::{Hit, px};
+use crate::ui::scale::{Hit, font_px, px};
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
@@ -66,7 +67,7 @@ impl Shell {
                 .child(
                     v_flex()
                         .gap(px(14.))
-                        .child(div().text_size(px(13.)).text_color(p.text_muted).child(
+                        .child(div().text_size(font_px(13.)).text_color(p.text_muted).child(
                             tr("Adds a key the stock database doesn't have. The game only reads keys it knows, so this is for paths you've confirmed."),
                         ))
                         .child(Field::new(tr("PATH"), Input::new(&path).tap_sm()))
@@ -78,8 +79,7 @@ impl Shell {
                                 .child(div().flex_1().child(Field::new(tr("VALUE"), Input::new(&value).tap_sm()))),
                         ),
                 )
-                .ok_text(tr("Add key"))
-                .show_cancel(true)
+                .footer(Answers::new(tr("Add key")))
                 .on_ok(move |_, window, cx| {
                     let p = path.read(cx).value().trim().to_owned();
                     let v = value.read(cx).value().trim().to_owned();

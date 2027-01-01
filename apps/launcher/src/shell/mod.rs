@@ -6,6 +6,8 @@ use std::time::{Instant, SystemTime};
 use swofty_core::store::Store;
 
 pub(crate) mod account;
+pub(crate) mod account_checks;
+mod career_risk;
 mod console_window;
 mod discord_presence;
 pub(crate) mod download_dock;
@@ -23,14 +25,13 @@ mod play_dialogs;
 mod prefs;
 mod probe;
 mod profile_edit;
-pub(crate) mod profile_panel;
 mod prompt;
 mod reload;
 mod render;
 mod seen;
-mod startup;
+pub(crate) mod startup;
 pub(crate) mod tabs;
-mod topbar;
+pub(crate) mod topbar;
 pub(crate) mod ui_mode;
 
 pub(crate) use launch_alerts::{f1_25_terms, usage_note};
@@ -39,7 +40,7 @@ pub(crate) use play::Launching;
 pub(crate) use prompt::Prompt;
 pub(crate) use seen::Seen;
 pub(crate) use startup::Prepared;
-pub(crate) use topbar::{BAR_HEIGHT, SUB_HEIGHT};
+pub(crate) use topbar::{BAR_HEIGHT, SUB_HEIGHT, SUB_HEIGHT_TALL};
 
 pub struct Shell {
     pub(crate) store: Store,
@@ -48,10 +49,13 @@ pub struct Shell {
     pub(crate) online: crate::features::online::Online,
     pub(crate) library: Library,
     pub(crate) rooms: crate::features::multiplayer::Multiplayer,
+    /// F1 Manager 2024's rooms, which play a career their players share.
+    pub(crate) manager: crate::features::multiplayer::ManagerRooms,
     pub(crate) seen: Seen,
     pub(crate) sliders: HashMap<String, SliderSlot>,
     pub(crate) requests: Option<SystemTime>,
     pub(crate) console: Option<AnyWindowHandle>,
+    pub(crate) console_opening: bool,
     /// The check at start for an unanswered ad consent form is running.
     pub(crate) consent_check: bool,
     reload_generation: u64,
@@ -59,6 +63,7 @@ pub struct Shell {
     pub(crate) updates: crate::features::update::Updates,
     pub(crate) blocks: crate::blocks::Blocks,
     painted: Instant,
+    low_memory: Option<swofty_core::diagnostics::start_memory::Shortage>,
     pub(crate) dock: crate::shell::download_dock::Dock,
     pub(crate) addons: crate::features::addons::AddonsPage,
     pub(crate) saves: crate::features::career_saves::SavesPage,
@@ -69,6 +74,7 @@ pub struct Shell {
     pub(crate) news_scroll: crate::features::news::NewsScroll,
     pub(crate) browser: crate::features::browser::Browser,
     pub(crate) levels: crate::features::levels::Levels,
+    pub(crate) save_editor: crate::features::save_editor::SaveEditor,
     pub(crate) modpacks: crate::features::modpacks::Modpacks,
     pub(crate) shaders: Entity<crate::features::shaders::ShadersView>,
     pub(crate) tools: crate::features::tools::ToolsPage,
@@ -90,8 +96,11 @@ pub struct Shell {
     pub(crate) games: crate::shell::games::Games,
     /// The tours, which one is due and where their targets are.
     pub(crate) tours: crate::features::tour::Tours,
+    pub(crate) design: crate::features::design_trial::DesignTrial,
     /// The stacked cards of the game picker in the bottom left.
     pub(crate) picker: crate::shell::play_bar::picker::Stack,
+    /// Friends, messages, presence and social notifications.
+    pub(crate) social: crate::features::social::Social,
 }
 
 pub struct SliderSlot {

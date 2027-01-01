@@ -1,3 +1,4 @@
+use super::super::lines::removal_lines;
 use super::*;
 
 #[test]
@@ -111,4 +112,51 @@ fn writes_what_proton_shows() {
             "pid 7: 3 modules, version.dll from the game folder's (the loader)",
         ]
     );
+}
+
+#[test]
+fn the_manager_layers_line_names_each_setting_and_where_it_is_set() {
+    use crate::games::f1_25::loader_check::lines::layers_line;
+    use crate::platform::run_as_admin::named_in;
+    let listing = concat!(
+        "\r\n",
+        "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers\r\n",
+        "    D:\\PC games\\steamapps\\common\\F1 Manager 2024\\F1Manager24\\Binaries\\Win64\\F1Manager24.exe    REG_SZ    ~ WIN8RTM\r\n",
+        "    C:\\Games\\Other\\other.exe    REG_SZ    ~ RUNASADMIN\r\n",
+        "    D:\\x\\f1manager24.exe    REG_SZ    ~\r\n",
+        "\r\n",
+    );
+    let found = named_in(&[(listing.to_owned(), false)], "F1Manager24.exe");
+    assert_eq!(
+        layers_line(&found),
+        "compatibility layers on F1Manager24.exe: ~ WIN8RTM (for this user, D:\\PC games\\steamapps\\common\\F1 Manager 2024\\F1Manager24\\Binaries\\Win64\\F1Manager24.exe)"
+    );
+    assert_eq!(layers_line(&[]), "compatibility layers on F1Manager24.exe: none");
+}
+
+#[test]
+fn says_who_could_have_removed_a_file() {
+    let av = Ok(vec![
+        "Avast Antivirus (off)".to_owned(),
+        "Windows Defender (on)".to_owned(),
+    ]);
+    let event = |file: &str| Event {
+        id: 1116,
+        at: Some("21:35:59 UTC".into()),
+        file: Some(file.into()),
+        threat: Some("Trojan:Win32/Example".into()),
+        ..Event::default()
+    };
+    let ours = event(r"file:_W:\F1 25\EAAntiCheat.GameServiceLauncher.exe");
+    let other = event(r"file:_W:\F1 25\version.dll");
+    let lines = removal_lines("EAAntiCheat.GameServiceLauncher.exe", &av, &Ok(vec![other, ours]));
+    assert_eq!(
+        lines[..2],
+        [
+            "antivirus registered with Windows: Avast Antivirus (off), Windows Defender (on)",
+            "Defender log: 1 detection event(s) naming EAAntiCheat.GameServiceLauncher.exe",
+        ]
+    );
+    assert_eq!(lines.len(), 3);
+    assert!(lines[2].contains("Defender 1116 at 21:35:59 UTC"), "{}", lines[2]);
 }

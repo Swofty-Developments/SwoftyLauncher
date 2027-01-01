@@ -54,9 +54,9 @@ inline size_t grid_raise_cap(size_t package_seats)
     return package_seats > GRID_RAISE_MAX ? std::min(package_seats, PACKAGE_GRID_MAX) : GRID_RAISE_MAX;
 }
 
-inline int64_t entrant_count(uintptr_t begin, uintptr_t end)
+inline int64_t entrant_count(uintptr_t begin, uintptr_t end, size_t most = MAX_LIST_ENTRANTS)
 {
-    if (!begin || end < begin || (end - begin) % ENTRANT_RECORD || (end - begin) / ENTRANT_RECORD > MAX_LIST_ENTRANTS)
+    if (!begin || end < begin || (end - begin) % ENTRANT_RECORD || (end - begin) / ENTRANT_RECORD > most)
         return -1;
     return int64_t((end - begin) / ENTRANT_RECORD);
 }
@@ -286,10 +286,10 @@ inline std::string time_trial_budget_line(const std::vector<TtList> &lists, cons
             kept++;
     }
     std::string line = "the Time Trial session's list " + selected + " (leaderboard " + leaderboard_text(leaderboard) +
-                       ") draws " + std::to_string(b.cars) + " cars from " + std::to_string(kept) +
+                       ") names " + std::to_string(b.cars) + " distinct cars in " + std::to_string(kept) +
                        " list(s) of its leaderboard" +
                        (pool ? " and the entrants system pools (" + std::to_string(pool) + ")" : std::string()) +
-                       "; with the game's " + std::to_string(TT_OWN_ENTRIES) + " entries " +
+                       "; with the game's " + std::to_string(TT_OWN_ENTRIES) + " entries at least " +
                        std::to_string(b.cars + TT_OWN_ENTRIES) + " of the " + std::to_string(TT_TABLE) + "-slot vehicle table";
     if (!b.dropped.empty()) {
         line += "; left out until the session unloads:";
@@ -427,6 +427,18 @@ inline std::vector<void *> left_out(const ListCut &n)
     for (int64_t i = 0; i < n.count && size_t(i) < ESM_LIST_SLOTS; ++i)
         if (std::find(n.kept_lists, n.kept_lists + kept, n.lists[i]) == n.kept_lists + kept)
             out.push_back(n.lists[i]);
+    return out;
+}
+
+// The lists the entries of `esm` left out of it. They stay out until a press or put_back_cuts.
+inline std::vector<void *> left_out_of(const ListCut *stack, size_t used, const uint8_t *esm)
+{
+    std::vector<void *> out;
+    for (size_t i = 0; i < used; ++i)
+        if (stack[i].setup == esm)
+            for (void *list : left_out(stack[i]))
+                if (std::find(out.begin(), out.end(), list) == out.end())
+                    out.push_back(list);
     return out;
 }
 

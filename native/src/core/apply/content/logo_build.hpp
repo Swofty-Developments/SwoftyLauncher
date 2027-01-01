@@ -3,6 +3,7 @@
 #include "core/apply/content/erp_file.hpp"
 #include "core/apply/content/logo_array.hpp"
 #include "core/apply/content/logo_cache.hpp"
+#include "core/apply/content/par.hpp"
 #include "core/apply/content/png_straight.hpp"
 #include "core/apply/content/uidb.hpp"
 #include "core/runtime/hashing.hpp"
@@ -144,36 +145,7 @@ struct Encoded {
     std::string bytes, why;
 };
 
-inline void run_parallel(size_t n, const std::function<void(size_t)> &fn)
-{
-    unsigned cores = std::thread::hardware_concurrency();
-    size_t workers = std::min<size_t>(n, std::clamp<unsigned>(cores > 1 ? cores - 1 : 1, 1, 8));
-    std::atomic<size_t> next{0};
-    std::vector<std::exception_ptr> failed(n);
-    auto drain = [&] {
-        for (size_t i; (i = next.fetch_add(1)) < n;) {
-            try {
-                fn(i);
-            } catch (...) {
-                failed[i] = std::current_exception();
-            }
-        }
-    };
-    std::vector<std::thread> pool;
-    for (size_t k = 1; k < workers; k++) {
-        try {
-            pool.emplace_back(drain);
-        } catch (...) {
-            break;
-        }
-    }
-    drain();
-    for (auto &t : pool)
-        t.join();
-    for (auto &e : failed)
-        if (e)
-            std::rethrow_exception(e);
-}
+inline void run_parallel(size_t n, const std::function<void(size_t)> &fn) { par::each(n, fn); }
 
 struct EncodeStats {
     size_t cached = 0, encoded = 0, decoded = 0;
@@ -264,8 +236,8 @@ struct Result {
     std::set<std::string> empties;
     std::vector<std::string> lines;
     int built = 0, refused = 0;
-    double encode_ms = 0;
-    size_t encodes = 0;
+    double encode_ms = 0, scan_ms = 0;
+    size_t encodes = 0, scanned = 0;
     EncodeStats slices;
     std::map<const Want *, Planned> planned;
 };
@@ -478,6 +450,7 @@ inline bool build(const Env &env, const std::vector<Want> &wants, Result &out)
     for (auto &rel : files)
         if (!opened.count(rel) && !known_empty(rel))
             unread.push_back(rel);
+    auto scan_start = std::chrono::steady_clock::now();
     std::vector<Open> ahead(unread.size());
     std::vector<char> ahead_ok(unread.size(), 0);
     run_parallel(unread.size(), [&](size_t i) {
@@ -491,6 +464,8 @@ inline bool build(const Env &env, const std::vector<Want> &wants, Result &out)
     for (size_t i = 0; i < unread.size(); i++)
         if (ahead_ok[i] && !opened.count(unread[i]))
             adopt(unread[i], std::move(ahead[i]));
+    out.scanned = unread.size();
+    out.scan_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - scan_start).count();
     std::map<std::string, std::vector<const Want *>> by_array;
     for (auto &w : wants)
         by_array[w.array].push_back(&w);

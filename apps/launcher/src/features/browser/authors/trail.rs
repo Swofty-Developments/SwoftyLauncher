@@ -22,6 +22,8 @@ pub(crate) enum Landing {
     View(View, Point<Pixels>),
     /// The Addons page, with this addon's panel open.
     Addons(String),
+    /// The Mod Packs page.
+    ModPacks,
 }
 
 /// The view the browser shows and the views before it, each with the scroll it was left at.
@@ -36,6 +38,7 @@ impl Trail {
         &self.view
     }
 
+    #[cfg(test)]
     pub(crate) fn steps(&self) -> &[(View, Point<Pixels>)] {
         &self.steps
     }
@@ -66,6 +69,10 @@ impl Trail {
         if let View::Installed(id) = to {
             *self = Self::default();
             return Some(Landing::Addons(id));
+        }
+        if to == View::ModPacks {
+            *self = Self::default();
+            return Some(Landing::ModPacks);
         }
         self.view = to.clone();
         Some(Landing::View(to, scrolled))
@@ -105,6 +112,13 @@ impl Trail {
         Landing::View(to, Point::default())
     }
 
+    /// Opens `to` from the Mod Packs page, to come back to it.
+    pub(crate) fn open_from_packs(&mut self, to: View) -> Landing {
+        self.steps = vec![(View::ModPacks, Point::default())];
+        self.view = to.clone();
+        Landing::View(to, Point::default())
+    }
+
     /// Opens `to` from the Addons page, with `id` open there to come back to.
     pub(crate) fn open_from_addons(&mut self, id: &str, to: View) -> Landing {
         self.steps = vec![(View::Installed(id.to_owned()), Point::default())];
@@ -121,13 +135,15 @@ impl Shell {
         }
     }
 
-    pub(super) fn browse_back_to(&mut self, i: usize, cx: &mut Context<Self>) {
-        if let Some(landing) = self.browser.trail.back_to(i) {
-            self.land(landing, cx);
-        }
+    /// Leaves the trail for the whole list of `tab`, or for Discover's start page.
+    pub(super) fn browse_shelf(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        self.browser.trail = Trail::default();
+        self.browser.activity_open = false;
+        self.clear_filters(cx);
+        self.shelve(tab, cx);
     }
 
-    pub(super) fn browse_creators(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::features::browser) fn browse_creators(&mut self, cx: &mut Context<Self>) {
         let scrolled = self.browser.scroll.offset();
         if let Some(landing) = self.browser.trail.creators(scrolled) {
             self.land(landing, cx);
@@ -142,11 +158,24 @@ impl Shell {
 
     /// Discover on the page of the addon `id`.
     pub(crate) fn discover_addon(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.browser.detail_tab = DetailTab::Overview;
+        self.browser.comments.leave();
+        self.browser.about_open = false;
         let scrolled = self.browser.scroll.offset();
         let landing = self
             .browser
             .trail
             .open_afresh(View::Addon(id.to_owned()), scrolled);
+        self.land(landing, cx);
+        self.go(Page::Browser, cx);
+    }
+
+    /// Discover on the page of the addon `id`, with Back to Mod Packs.
+    pub(crate) fn browse_from_packs(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.browser.detail_tab = DetailTab::Overview;
+        self.browser.comments.leave();
+        self.browser.about_open = false;
+        let landing = self.browser.trail.open_from_packs(View::Addon(id.to_owned()));
         self.land(landing, cx);
         self.go(Page::Browser, cx);
     }
@@ -166,6 +195,10 @@ impl Shell {
                 b.scroll.set_offset(Point::default());
                 self.navigation.open_addon = Some(id);
                 self.go(Page::Addons, cx);
+            }
+            Landing::ModPacks => {
+                b.scroll.set_offset(Point::default());
+                self.go(Page::Modpacks, cx);
             }
             Landing::View(view, scrolled) => {
                 b.scroll.set_offset(scrolled);
@@ -206,6 +239,7 @@ impl Browser {
         let dir = avatar_dir(&needs.store.root);
         let known: BTreeSet<String> = b.avatars.keys().cloned().collect();
         let started = Instant::now();
+        let visit = b.feed.visit();
         cx.spawn(async move |this, cx| {
             let job = id.clone();
             let (result, faces) = cx
@@ -213,7 +247,7 @@ impl Browser {
                 .spawn(async move {
                     let result = publishers::fetch_profile(&job);
                     let faces = match &result {
-                        Ok(pr) => images(&dir, pr.avatar.iter(), &known),
+                        Ok(pr) => images(&dir, pr.pictures(), &known),
                         Err(_) => Vec::new(),
                     };
                     (result, faces)
@@ -221,6 +255,9 @@ impl Browser {
                 .await;
             this.update(cx, |host, cx| {
                 let (b, needs) = host.split();
+                if !b.feed.current(&visit) {
+                    return;
+                }
                 b.take_profile(&needs.store.root, id, result, faces, started.elapsed());
                 cx.notify();
             })
@@ -367,6 +404,16 @@ mod tests {
         assert_eq!(t.back(), Some(Landing::Addons("mine".to_owned())));
         assert_eq!(t.view(), &View::Grid);
         assert!(t.steps().is_empty());
+    }
+
+    #[test]
+    fn back_from_an_addon_opened_on_mod_packs_returns_there() {
+        let mut t = Trail::default();
+        t.open_from_packs(addon("a"));
+        t.open(View::Author("x".to_owned()), down(640.));
+        assert_eq!(t.back(), Some(Landing::View(addon("a"), down(640.))));
+        assert_eq!(t.back(), Some(Landing::ModPacks));
+        assert_eq!(t.view(), &View::Grid);
     }
 
     #[test]

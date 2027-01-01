@@ -310,6 +310,12 @@ float3 srgb_to_linear(float3 c), linear_to_srgb(float3 c), pq_to_linear(float3 c
 - Where the function returns NaN or infinity, the header writes the pixel it was given instead: the picture's pixel in a pass that writes the picture, black in an addon texture.
 - The depth buffer is the game's own where the passes run inside its list. In the HUD's list, which never touches depth (on track and while paused), the passes read a copy the core makes each time the game stops writing depth, so `has_depth()` holds there too: `[postfx] the core copies the game's depth buffer (1920x1080, format 19) where the game stops writing it, for passes that run where it isn't readable`. Without a 3D picture this frame, as in a 2D menu, `has_depth()` is false.
 
+### Scene depth projection
+
+Set `"depth_projection": true` on a manifest pass that needs to compare its own geometry with `scene_depth(uv)`. Use `scene_depth_projection(out float4 coefficients)` to read the depth texture's projection for the current pass. The four coefficients are `zz`, `zw`, `wz` and `ww`. For a signed view-space depth `z`, the projected depth is `(z * zz + wz) / (z * zw + ww)`.
+
+Check the helper's return value before using the coefficients. It returns false when the scene depth or its projection cannot be resolved, including in the launcher preview and on unsupported game builds. The initial implementation supports F1 25 Steam depot 26566308. A valid depth texture can still have unavailable coefficients. The projection request defaults to false, and the bytes returned by `data_size()` and `data_uint()` still describe the addon's own payload.
+
 ## Data from the addon's code
 
 An addon with native code can give its passes bytes every frame: values a manifest option can't carry, such as a camera, positions or lines to draw. `swofty/postfx.hpp` has the call, and the pass reads the bytes with `data_size()` and `data_uint()`:
@@ -440,11 +446,13 @@ A key from `postfx_toggle` logs and shows a toast:
 [postfx] PolyphoniX Native's passes are off (its key F8)
 ```
 
-A pass is turned off when its pipeline cannot be made, or when its average GPU time over 120 frames stays above `budget_ms` three times in a row. The core measures each pass's GPU time.
+While a menu screen holds the passes off, the key changes nothing and the toast says `SHADERS PAUSED IN THIS MENU`.
+
+The core measures each pass over 120 frames. If the average GPU time exceeds `budget_ms` for three consecutive samples, or a pipeline cannot be created, the core disables the entire effect instance. This keeps later passes from reading a frozen frame. Other instances keep running. A standalone legacy pass switches off individually. An effect that went over in the menus is measured again on the track, and pressing the toggle key until the shaders are on runs every effect the budget turned off again.
 
 ```text
 [postfx] Vignette Pass's pass vignette is off: its pipeline could not be made (0x80070057)
-[postfx] Vignette Pass's pass vignette is off: it took 2.410 ms of GPU time a frame, over its 1.50 ms budget
+[postfx] Vignette Pass's pass vignette exceeded its 1.50 ms budget at 2.410 ms per frame, disabling the pass
 ```
 
 Switches:
@@ -482,15 +490,47 @@ SWOFTY_POSTFX_BURST_DUMP=C:\frames
 [postfx] SWOFTY_POSTFX=0; every pass is off
 ```
 
+### Skipping a pass without native data
+
+Set `"requires_data": true` on a pass that only draws when it has bytes from its addon's
+native code. The core skips the pass until `set_data` supplies a non-empty payload.
+The next frame after `clear_data` skips it again. Camera filters, options and the GPU
+budget still apply. Passes without this option still run with an empty payload.
+
+A skipped pass does not update its output texture. Gate any consumer that needs fresh
+output from that pass, or handle the skipped output explicitly.
+
+### Sampling onboard spray exposure
+
+Declare `"spray_exposure": true` on a pass that reads the game's spray near the current onboard
+camera. In HLSL, `spray_exposure()` returns a `float2` with filtered exposure in the 0–1 range and
+lateral bias from −1 on the left to 1 on the right.
+
+`has_spray_exposure()` reports whether the current view has a fresh sample. Both values are zero
+when there is no sample, including in Preview. A valid zero exposure means the camera is in
+clear air. The GPU sample and any native addon data can be used together in the same pass.
+
+On the verified Steam 1.0.145 build, the launcher stages the producer when a compiled manifest pass
+or the starting shader configuration asks for it. Start the game with the requesting configuration
+selected. The producer reads the game's volume density atlas. Unsupported builds leave the sample
+unavailable.
+
+Exposure is an estimate. The producer scans up to 1,024 volume rows in 32 groups and samples up
+to three candidates per group along nine rays from the camera. Overlapping volumes can contribute
+together. If more than three eligible rows land in one group, only the three highest-ranked rows
+contribute, so the estimate can still be low.
+
 ### Replacing stock lens droplets
 
 A native addon can call `swofty::postfx::replace_stock_lens(addon_id, pass, true)` before entering a
-track. Use an owned final picture pass with an explicit `views` filter and publish its data with
-`set_data`. An accepted request starts suppressing the stock screen-waterdrop draw after that pass
-records with data for the same view. The request expires for that view after a missed game frame.
-Each addon and pass can hold its own request. Use `replace_stock_lens(addon_id, pass, false)` to release
-that request. Suppression continues while at least one requested pass is ready and eligible for the
-current view. Stock resumes when no request qualifies.
+track. Use an owned final picture pass with an explicit `views` filter. Each enabled request
+suppresses the stock screen-waterdrop draw in the pass's eligible views. Suppression stays active
+when the replacement pass skips a frame or has no data. Addons should release their request with
+`replace_stock_lens(addon_id, pass, false)` when they want the stock effect back. Stock resumes
+when the last eligible request is released or its pass or addon is disabled. The core also
+releases requests if the loader rejects their native module. After a module is rejected,
+new requests need to come from an initialized module in that addon or its synchronous initializer.
+During initialization, a module can withdraw only its own pending requests.
 
 The initial recognizer covers the verified Steam 1.0.145 stock lens pipeline and the forward onboard
 views: cockpit, T-cam, offset T-cam, wing and both nose views. Unknown pipelines, unrecognized views,
@@ -500,12 +540,101 @@ stock particles while their draw is suppressed.
 ### Replacing stock dry screen splats
 
 Use `swofty::postfx::replace_stock_effect(addon_id, pass, StockEffect::dry_screen_splats, true)`
-with the same owned final pass, explicit view filter and replacement data contract. The target
+with the same owned final pass, explicit view filter and request lifetime. The target
 covers the stock dry foliage and dust screen splats. It is independent of waterdrop suppression.
 For example, a pass with `when.views: ["cockpit"]` takes over only in cockpit, while a pass with
 `when.views: ["tcam_offset"]` can take over only in offset T-cam.
 
-One eligible request for the target is enough. Release a request by calling with `false`. A missing
-or stale pass, camera cut or unrecognized draw leaves the stock effect active. The game continues
-simulating the particles. The default and existing waterdrop API keep their original behavior.
+One eligible request for the target is enough. Release a request by calling with `false`. A view
+without an eligible request or an unrecognized draw leaves the stock effect active. The game
+continues simulating the particles.
 The recognizer covers the verified Steam 1.0.145 pipeline.
+
+### Native scene lighting (Steam)
+
+Set `"scene_lighting": true` on a pass that reads the game's own lighting:
+
+```json
+"experimental_features": ["postfx"],
+"postfx": [{
+  "shader": "fx/sun_tint.hlsl",
+  "name": "sun_tint",
+  "scene_lighting": true
+}]
+```
+
+```hlsl
+#include "swofty/postfx.hlsli"
+
+float4 effect(float2 uv, uint2 pixel)
+{
+    float4 colour = scene(uv);
+    SwoftySun sun;
+    if (!has_scene_exposure() || !scene_sun(sun))
+        return colour;
+    float brightness = saturate(luminance(sun.colour) * scene_exposure());
+    float3 tint = sun.colour / max(luminance(sun.colour), 0.0001);
+    float3 linear_colour = to_linear(colour.rgb) * lerp(1, tint, 0.2 * brightness);
+    return float4(from_linear(linear_colour), colour.a);
+}
+```
+
+| Accessor | Gives |
+| --- | --- |
+| `has_scene_exposure()`, `scene_exposure()` | The multiplier the game's eye adaptation exposes the picture with. The picture a pass reads is already exposed, so don't apply it to the picture again. |
+| `scene_camera_position(out float3 position)` | World-space position of the associated primary camera. |
+| `scene_camera_basis(out float3 right, out float3 up, out float3 forward)` | Normalized world-space camera axes, with forward pointing into the scene. |
+| `scene_sun(out SwoftySun sun)` | The first active sky light (false if no sky light is active), including `direction` toward the source, `colour` (including intensity), `ambient_colour`, `diffuse_scale` and `tan_angular_radius` (the tangent of the configured angular radius). |
+| `scene_diffuse_irradiance(float3 position, float3 normal, out float3 irradiance)` | Incident diffuse lighting at a world-space location and normal. |
+| `scene_diffuse_irradiance_batch(float3 position, float3 normals[6], out float3 irradiance[6])` | The same query for six normals at one location, sharing the irradiance volume or probe lookup. One zero-length or non-finite normal makes the whole batch unavailable. |
+| `scene_baked_illumination(float3 world_position, out float3 illumination)` | Baked track illumination at world X/Z, with no surface normal or light direction. |
+| `scene_specular_radiance(float3 position, float3 reflection_direction, float perceptual_roughness, out float3 radiance)` | Prefiltered static specular IBL in a world-space reflected direction, with perceptual roughness from 0 (sharp) to 1 (broad). |
+| `scene_direct_light_counts(out SwoftyDirectLightCounts counts)` | Active `sky_count`, `point_count` and `spot_count` counts (both shadowed and unshadowed sky lights are included). |
+| `scene_sky_light_at(uint index, float3 position, out SwoftyDirectLightSample light)` | Indexed sky light with near-cascade shadow visibility at the sample position. |
+| `scene_point_light_at(uint index, float3 position, out SwoftyDirectLightSample light)` | Indexed point light with range attenuation. |
+| `scene_spot_light_at(uint index, float3 position, out SwoftyDirectLightSample light)` | Indexed ordinary spotlight with range and cone attenuation. |
+
+The three direct-light queries return a `SwoftyDirectLightSample` with a world-space unit vector
+`direction` toward the source and linear RGB `diffuse` and `specular` contributions before
+the exposure multiplier. Diffuse scale, light group eligibility and supported attenuation are already
+applied. The effect supplies its own material response and normal weighting. A known zero contribution
+returns true with zero RGB. The direction is zero if no direction is needed to evaluate that zero.
+World-space positions and distances use the game's world units, consistent with metres in the verified
+capture. RGB values are unexposed engine lighting values with intensity included.
+
+The diffuse queries evaluate the local spherical-harmonic irradiance volume when covered and readable,
+or accumulate diffuse cubemap probes in index order with a spherical range fade over the outer
+20% of each probe. Coverage must exceed 95%. The sum is kept without normalization, so a sample can be up to 5% below full coverage. This evaluates local diffuse lighting,
+with spherical probe coverage. The specular query uses the static specular cubearray independently of diffuse availability, with the same spherical coverage and fade. It selects a mip using perceptual roughness and the probe minimum mip, and applies the probe RGB specular scale and scene IBL reflection intensity. It returns false when meaningful coverage requires an oriented-box or dynamic probe, or the needed resource is unavailable. The value is unexposed radiance before the material BRDF, Fresnel term, or specular occlusion. It describes the captured static environment; dynamic car cubemaps and screen-space/ray-traced reflections are outside this contract. Sky shadow visibility uses the readable near cascade; a shadowed sky light outside that cascade returns false. Ordinary spotlights include their
+range and cone attenuation. Local spot shadow maps, video-colour lights and IES profiles are outside
+the supported evaluation. Contributing video/IES-driven spotlights return false.
+
+The baked query samples the track's world-space lightmap at mip zero using the
+game's X/Z scale and bias, and multiplies RGB by its illumination and dynamic-object
+illumination factors. Height does not affect the sampled coordinates. The result
+is unexposed linear RGB, with no surface direction or normal weighting. Finite
+positions inside the map's UV coverage [0, 1] can produce a valid black sample.
+The query returns false with zero output when the feature or texture is absent,
+the position is outside that coverage, or shader-readable resource state cannot
+be established. Availability does not require any of the other lighting
+resource groups.
+
+The game's lighting shaders use the baked map as a separate dynamic-object
+illumination term, with their own surface/material response. The map and the
+irradiance volume, probes, sky and local lights can represent overlapping
+physical light sources. This accessor exposes the map's value and does not
+deduplicate those sources. Addons composing a lighting model should account
+for that overlap, particularly when combining baked diffuse lighting with
+ambient irradiance. The map provides no directional specular information.
+
+Each query independently reports availability for the associated scene view. Invalid light indices,
+unavailable resources and unsupported evaluations return false with zero outputs. A scene with zero
+active lights can return true with zero counts. The launcher's preview reports unavailable lighting
+with zero-valued outputs. An effect should handle unavailable inputs. A diffuse query can traverse up to 128 probes. Evaluate it in a small lighting-meter pass or at low resolution when practical. The batch query shares traversal for six normals. The volume and probes can contain different irradiance estimates at the same position. Effects that display continuously changing illumination can apply their own temporal filtering to reduce visible jumps when the available source changes.
+
+The values come from the game's primary view, matched between its forward and tone-map draws. They
+require a qualified primary forward draw with the named exposure view to match the tone map and ambient lighting bindings, the complete direct-light layout, or the named baked-lighting map. Each ambient source is optional within that matched view. Values are unavailable on layouts the core does not recognise, when the cameras don't match, while a
+resource's state is unknown and on builds other than F1 25 Steam 1.0.145 (depot 26566308). The core
+starts tracking at launch when an installed pass or shader-catalog effect asks, even while that
+effect is inactive. Native TAA, DLSS upscaling, FSR 3 upscaling, XeSS upscaling and FSR 3 Frame
+Generation have been verified on this build. Other frame generation backends have not.

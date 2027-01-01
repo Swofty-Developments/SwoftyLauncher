@@ -1,7 +1,10 @@
 mod broken_addons;
 mod bundles;
 mod career;
+mod coop_list;
 mod crash_record;
+mod dll_blocked;
+mod dropped_addons;
 mod game_version;
 mod graphics;
 mod hang;
@@ -12,12 +15,15 @@ mod memory;
 mod overlay_rival;
 mod render_slots;
 mod saves;
+mod season_data;
 mod session_exit;
 mod slow_init;
+mod sound_bundle;
 mod stall;
 mod startup;
 mod stuck;
 mod system;
+mod track_data;
 mod tyres;
 mod withdrawn;
 

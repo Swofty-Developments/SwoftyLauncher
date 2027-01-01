@@ -51,6 +51,7 @@ These ops are trimmed from Classic Seasons, the R&D Tyres addon and the docs' li
 - List the real resource names of an archive with `python3 tools/erp.py <archive> '*'`.
 - `swofty build` applies every operation on this page. A `patch-pkg` edit other than `clone-entry` and `set-value` is not built, and an addon whose ERP files use one has its ERP files and `warn` ops skipped with `warning: <addon id>: ERP operations skipped; <edit> is not built yet`.
 - ERP files take `when` and <span v-pre>`{{id}}`</span> settings like [database operations](/reference/ops/database#settings). Only the archives a build changes are written to the overlay.
+- A changed archive counts in every mode and season, not only in yours. Period advertising of a 1950 season also stood in a 2026 Grand Prix (seen in game). Put such operations behind an option with `when`, so players can turn them off. The change then needs a new build.
 
 The build skips an operation whose `erp` archive isn't in the game folder, no earlier addon adds and no `track.add` track places, and warns `<addon>: archive changes skipped; <path> is not a file in F1 25`. Check each `erp` path against the game folder, such as `2025_asset_groups/environment_package/tracks/...`. An operation on an added track's own archive, `2025_asset_groups/environment_package/tracks/<track_code>/<track_code>.erp`, changes the archive that track places.
 
@@ -353,6 +354,14 @@ A ready `overlay` archive with such a resource goes in resource by resource, and
 erp: example.pack: its overlay archive goes in resource by resource; 3 resource(s) in it need their size headers fixed
 ```
 
+A ready `overlay` archive whose index states a wrong length for a resource goes in resource by resource too, because the in-game loader refuses such an index. The build names the archive, its targets and the first such resource:
+
+```text
+erp: example.pack: its overlay archive goes in resource by resource; the in-game loader can't read common.erp for 2025_asset_groups/t.erp as it is: its index states 140 bytes for eaid://t/a.idf, which takes 137
+```
+
+One byte too many is fine while the file goes on after the entry: some packing tools write that in every entry, and such an archive loads as it is. `SWOFTY_OVERLAY_LONG_ENTRIES=0` in the game's environment turns that off: the in-game loader then skips the archive, writes `[assets] resources: prebuilt overlay ERP ... NOT loaded` to `loader.log`, and its targets keep the stock data. Try it when the game waits forever or crashes on a loading screen with such an archive.
+
 When fragment 0 starts as binary XML but doesn't parse, the build can't write its stats. It stops, and Play doesn't start:
 
 ```text
@@ -400,6 +409,8 @@ python3 tools/gfx_material.py dump <archive> <material name>
 ```
 
 The operation fails when the material has no constant of that name, when the constant is a bindless heap index (`me_*HeapIndex`, which the game fills in at load), or when a list has the wrong number of values. A material's constants depend on its shader; `tools/gfx_material_layouts.json` lists them for every shader in the game.
+
+[Car materials](/reference/data/car-materials) lists the values of paint, carbon, tyres and lights, with what the stock cars use.
 
 ## Removing resources
 

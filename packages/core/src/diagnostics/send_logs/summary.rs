@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use super::collect::{DATA_MOVE_DIR, Sources, files_under};
 use super::crashes::{CrashFound, crash_excerpt};
 use super::files::{file_name, modified, read_ends, read_head};
-use super::system::{hardware, smoothness_lines, system_lines};
+use super::not_found::NotFound;
+use super::system::{game_start_lines, hardware, smoothness_lines, stuck_write_lines, system_lines};
 use super::{
     Bundle, LAUNCH_LOGS, LOADER_HEAD, OVERLAY_READ, PERF_LINES, PERF_READ, Report, has_session, perf,
     readable, size,
@@ -15,7 +16,8 @@ use crate::session::LOADER_LOG;
 
 /// Whether a session's loader.log shows the loader running. One with only the
 /// offline play stub's lines means version.dll never loaded in the game. A
-/// loader the game folder refused logged to the data folder, and says why.
+/// loader the game folder refused logged to the data folder, and says why. Then
+/// what the core did not find in the game.
 pub(super) fn loader_line(label: &str, log: &Path) -> Vec<String> {
     let Ok(head) = read_head(log, LOADER_HEAD) else {
         return Vec::new();
@@ -31,6 +33,10 @@ pub(super) fn loader_line(label: &str, log: &Path) -> Vec<String> {
         crate::diagnostics::quarantine::refused(&head)
             .map(|why| format!("  {:40} logged in the data folder: {why}", "")),
     );
+    if let Ok(text) = read_head(log, OVERLAY_READ) {
+        let not_found = NotFound::read(&String::from_utf8_lossy(&text));
+        out.extend(not_found.lines().iter().map(|l| format!("  {:40} {l}", "")));
+    }
     out
 }
 
@@ -56,10 +62,13 @@ impl Sources<'_> {
             let Ok(text) = read_ends(log, OVERLAY_READ, OVERLAY_READ) else {
                 continue;
             };
-            let state =
-                crate::diagnostics::overlay_guard::SessionOverlay::scan(&String::from_utf8_lossy(&text))
-                    .map_or_else(|| "no [overlay] lines".to_owned(), |o| o.describe());
+            let text = String::from_utf8_lossy(&text);
+            let state = crate::diagnostics::overlay_guard::SessionOverlay::scan(&text)
+                .map_or_else(|| "no [overlay] lines".to_owned(), |o| o.describe());
             out.push(format!("  {label:40} {state}"));
+            if let Some(at) = crate::diagnostics::overlay_guard::device_lost_at(&text) {
+                out.push(format!("  {:40} GPU call trace: {at}", ""));
+            }
         }
         out
     }
@@ -78,6 +87,36 @@ pub(super) fn saves_excerpt(text: &str, cap: usize) -> Vec<String> {
         .take(cap)
         .map(|l| format!("  {}", l.trim_end()))
         .collect()
+}
+
+pub(super) const LOBBY_LINES: usize = 12;
+pub(super) const LOBBY_LINE_CHARS: usize = 1000;
+
+/// The last lines a loader log has about a room lobby's flipping scenario and filling actor pool.
+pub(super) fn lobby_excerpt(text: &str, cap: usize) -> Vec<String> {
+    let lines: Vec<&str> = text.lines().filter(|l| l.contains(" [lobby] ")).collect();
+    lines[lines.len().saturating_sub(cap)..]
+        .iter()
+        .map(|l| {
+            let kept: String = l.trim_end().chars().take(LOBBY_LINE_CHARS).collect();
+            format!("  {kept}")
+        })
+        .collect()
+}
+
+fn lobby_lines(logs: &[(String, PathBuf)]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (label, log) in logs {
+        let Ok(text) = read_ends(log, OVERLAY_READ, OVERLAY_READ) else {
+            continue;
+        };
+        let lines = lobby_excerpt(&String::from_utf8_lossy(&text), LOBBY_LINES);
+        if !lines.is_empty() {
+            out.push(label.clone());
+            out.extend(lines);
+        }
+    }
+    out
 }
 
 pub(super) fn saves_lines(logs: &[(String, PathBuf)]) -> Vec<String> {
@@ -151,6 +190,18 @@ impl Sources<'_> {
                 r.files.join(", ")
             )),
             None => s.push_str("  No stock-check failure on record\n"),
+        }
+        if let Some((dir, depots)) =
+            game.and_then(|g| Some((g, crate::game_folder::stock::Depots::of_folder(g)?)))
+        {
+            let added = crate::game_folder::placed::Placed::load(&store.root)
+                .map(|p| p.added())
+                .unwrap_or_default();
+            let extra = crate::game_folder::stock::extra_archives(dir, &depots, &added);
+            let before = "  extra archive, not one of the game's files: ";
+            for line in crate::game_folder::stock::extra_lines(&extra, before, "") {
+                s.push_str(&format!("{line}\n"));
+            }
         }
         let eac = game.map(eac_files).unwrap_or_default();
         if eac.is_empty() {
@@ -263,10 +314,34 @@ impl Bundle {
         line("F1 25", &self.game);
         if let Some(dir) = &report.game.dir {
             line("Game folder", &dir.display().to_string());
+            if crate::platform::onedrive::holds(dir) {
+                line(
+                    "OneDrive",
+                    "the game folder is inside it; on \"Access is denied\", quit OneDrive, then press Play",
+                );
+            }
+            let sent = self.entries.iter().find(|e| e.path == super::hud::ENTRY);
+            let said = match sent {
+                Some(e) => super::hud::check(&String::from_utf8_lossy(&e.data)),
+                None => Some(
+                    self.skipped
+                        .iter()
+                        .find_map(|s| s.strip_prefix(super::hud::ENTRY))
+                        .map_or_else(
+                            || "not found in the game's Documents folder".to_owned(),
+                            |why| format!("there, but not sent: {}", why.trim_start_matches([':', ' '])),
+                        ),
+                ),
+            };
+            if let Some(said) = said {
+                line("HUD layout file", &said);
+            }
         }
         let overcooked_2 = &from.overcooked_2;
         line("Overcooked 2", &overcooked_2.line());
-        line("Data folder", &store.root.display().to_string());
+        line("F1 Manager 2024", &from.f1_manager_24.line());
+        let data_folder = crate::data::relocate::link::real_folder(&store.root);
+        line("Data folder", &data_folder.display().to_string());
         let moving = |name: &str| {
             self.entries
                 .iter()
@@ -308,6 +383,25 @@ impl Bundle {
             s.push_str(&format!("\n\nCar package ids\n  {}\n", ids.summary(&installed)));
             if let Some(d) = ids.diagnosis(&installed, &std::collections::BTreeMap::new()) {
                 s.push_str(&format!("  found: {}\n", d.text()));
+            }
+        }
+        if let Some(build) = crate::games::def(swofty_addon::game::GameId::F1_25).build {
+            s.push_str(&build.stock_car_summary(&store.root));
+        }
+        let stalls = self.entries.iter().filter(|e| {
+            let name = e.path.rsplit('/').next().unwrap_or_default();
+            crate::diagnostics::crash_report::is_stall_name(name)
+        });
+        let stalls: Vec<_> = stalls.map(|e| String::from_utf8_lossy(&e.data)).collect();
+        let build = self.entries.iter().find(|e| e.path == "state/build-steps.log");
+        let build = build
+            .map(|e| String::from_utf8_lossy(&e.data))
+            .unwrap_or_default();
+        let named = super::decals::lines(stalls.iter().map(AsRef::as_ref), &build);
+        if !named.is_empty() {
+            s.push_str("\n\nDecals in load-stall reports\n");
+            for l in named {
+                s.push_str(&format!("  {l}\n"));
             }
         }
         let overcooked_2_section = || {
@@ -387,6 +481,20 @@ impl Bundle {
             s.push_str(&l);
             s.push('\n');
         }
+        let starts = game_start_lines(&logs);
+        if !starts.is_empty() {
+            s.push('\n');
+            for l in starts {
+                s.push_str(&format!("{l}\n"));
+            }
+        }
+        let stuck = stuck_write_lines(&logs);
+        if !stuck.is_empty() {
+            s.push_str("\nStalled add-on writes\n");
+            for l in stuck {
+                s.push_str(&format!("{l}\n"));
+            }
+        }
         s.push_str("\nCrash\n");
         match crash {
             CrashFound::Report(text) => {
@@ -417,6 +525,14 @@ impl Bundle {
         for l in saves_lines(&sources) {
             s.push_str(&l);
             s.push('\n');
+        }
+        let lobby = lobby_lines(&sources);
+        if !lobby.is_empty() {
+            s.push_str("\nLobby\n");
+            for l in lobby {
+                s.push_str(&l);
+                s.push('\n');
+            }
         }
         s.push_str("\nGame files against Steam\n");
         s.push_str(&from.game_files_section());
@@ -453,6 +569,13 @@ impl Bundle {
         if overcooked_2.used() && !overcooked_2_first {
             s.push('\n');
             s.push_str(&overcooked_2_section());
+        }
+        if from.f1_manager_24.used() {
+            s.push_str("\nF1 Manager 2024\n");
+            for l in from.f1_manager_24.section() {
+                s.push_str(&l);
+                s.push('\n');
+            }
         }
         s.push_str("\nAddons\n");
         s.push_str(&from.addon_lines());

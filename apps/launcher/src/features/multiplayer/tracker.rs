@@ -4,8 +4,9 @@
 use swofty_core::online::multiplayer::types::{Phase, Problem, SessionState, StepState};
 use swofty_i18n::{tr, trf};
 
-use super::career::{career_doing, career_wait_lines, is_career};
-use super::model::{StepCard, StepRow, repeats};
+use super::career::{career_doing, career_wait_lines, is_career, partner_wait};
+use super::model::{OwnFix, StepCard, StepRow, older_line, repeats};
+use crate::services::game::{closed_not_responding, still_loading};
 
 /// What the launcher itself knows about the room's game, beside the session's state.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -25,6 +26,14 @@ pub(crate) struct Here {
     pub(crate) taken: u32,
     /// The room's game has been in the room's session, so on its menus again it came out of it.
     pub(crate) entered: bool,
+    /// The room software is the copy saved on this PC, because the server didn't answer: it may be an older one.
+    pub(crate) saved_copy: bool,
+    /// What gets this player newer room software, when another player has it.
+    pub(crate) own_fix: OwnFix,
+    /// F1 25 still loads and Windows marks its window as not responding.
+    pub(crate) loading_silent: bool,
+    /// The last game was closed while it wasn't responding.
+    pub(crate) not_responding: bool,
 }
 
 impl Here {
@@ -87,6 +96,7 @@ pub(crate) struct Node {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Act {
     RestartGame,
+    SendLogs,
     Retry,
     Leave,
     /// The Library, to add the host's addons the Addon Browser doesn't have.
@@ -225,11 +235,14 @@ fn focus(
     let mut note = None;
     let title = match mark {
         Mark::Failed | Mark::Warning => {
-            let problem = row.problem.clone().unwrap_or_else(|| Problem {
+            let mut problem = row.problem.clone().unwrap_or_else(|| Problem {
                 text: row.title.clone(),
                 retry: false,
                 detail: None,
             });
+            if here.not_responding && !here.running && problem_code(state, &row.id) == Some("game_crashed") {
+                problem.text = closed_not_responding().to_owned();
+            }
             let title = (!same_words(&problem.text, subtitle)).then(|| problem.text.clone());
             let said = [problem.text.as_str(), subtitle];
             push_new(&mut lines, problem.detail.clone(), &said);
@@ -248,19 +261,29 @@ fn focus(
                     );
                     acts.push(Act::Retry);
                 } else {
+                    if row.online_check_failed {
+                        acts.push(Act::SendLogs);
+                    }
                     acts.push(Act::Leave);
                 }
             }
             title
         }
         Mark::Active | Mark::Done | Mark::Pending => {
-            let title = doing(row, state, here);
+            let waits = partner_wait(&row.id, row.detail.as_deref(), state).filter(|_| mark == Mark::Active);
+            let (title, after) = waits.unwrap_or_else(|| (doing(row, state, here), Vec::new()));
             push_new(&mut lines, launcher_line(row, state, here), &[title.as_str()]);
             push_new(
                 &mut lines,
-                row.detail.clone().filter(|d| !restated(d)),
+                loading_line(row, mark, live && here.loading_silent),
+                &[],
+            );
+            push_new(
+                &mut lines,
+                row.detail.clone().filter(|d| after.is_empty() && !restated(d)),
                 &[title.as_str(), subtitle],
             );
+            lines.extend(after.into_iter().map(str::to_owned));
             if is_career(state) {
                 let wait = row.detail.as_deref().filter(|d| !restated(d));
                 let more = career_wait_lines(&row.id, wait, state, here.entered);
@@ -275,6 +298,18 @@ fn focus(
             Some(title)
         }
     };
+    if live && here.saved_copy {
+        push_new(&mut lines, Some(saved_copy_line().to_owned()), &[]);
+    }
+    if live {
+        // Nothing takes the room or a running F1 25 up again after a restart.
+        let older = state.members.iter().filter(|m| m.outdated && m.connected);
+        push_new(
+            &mut lines,
+            older_line(older.map(|m| (m.name.as_str(), m.me)), here.own_fix, true),
+            &[],
+        );
+    }
     let hint = row
         .hint
         .filter(|_| live && (state.host || state.phase != Phase::Racing));
@@ -301,18 +336,31 @@ pub(crate) fn races(state: &SessionState, here: &Here) -> bool {
     state.host && !here.leaving && !is_career(state) && matches!(state.phase, Phase::InLobby | Phase::Racing)
 }
 
+pub(crate) fn saved_copy_line() -> &'static str {
+    tr(
+        "Using the room software saved on this PC, because the server didn't answer. It may be an older version.",
+    )
+}
+
 fn retry_starts() -> &'static str {
     tr("Retry starts F1 25 again for the room.")
 }
 
 /// The failed step's problem says the game is gone, so Retry starts it again.
 fn game_gone(state: &SessionState, id: &str) -> bool {
-    state
-        .steps
-        .iter()
-        .find(|s| s.id == id)
-        .and_then(|s| s.problem.as_ref())
-        .is_some_and(|p| matches!(p.code.as_str(), "game_exited" | "game_crashed"))
+    matches!(problem_code(state, id), Some("game_exited" | "game_crashed"))
+}
+
+/// The code of the problem the session names for the step `id`.
+fn problem_code<'a>(state: &'a SessionState, id: &str) -> Option<&'a str> {
+    let step = state.steps.iter().find(|s| s.id == id)?;
+    step.problem.as_ref().map(|p| p.code.as_str())
+}
+
+/// Beside a step the game loads in: that it still does, while its window doesn't answer.
+fn loading_line(row: &StepRow, mark: Mark, silent: bool) -> Option<String> {
+    let loads = matches!(row.id.as_str(), "build" | "game" | "network" | "lobby");
+    (silent && loads && mark == Mark::Active).then(|| still_loading().to_owned())
 }
 
 /// A warning step's problem, or the session's problem no step carries, beside the step the session is on. The
@@ -369,8 +417,8 @@ fn doing(row: &StepRow, state: &SessionState, here: &Here) -> String {
         "build" => tr("Getting F1 25 ready for the room"),
         "game" => tr("Starting F1 25 for the room"),
         "network" => tr("Connecting to the players"),
-        "lobby" if host => tr("Opening the LAN lobby"),
-        "lobby" => tr("Joining the host's LAN lobby"),
+        "lobby" if host => tr("Opening the lobby"),
+        "lobby" => tr("Joining the host's lobby"),
         "race" if state.phase == Phase::Racing => tr("Racing"),
         "race" if row.state == StepState::Done => tr("Racing"),
         "race" => tr("Waiting for the race to start"),

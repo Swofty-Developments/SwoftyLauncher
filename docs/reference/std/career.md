@@ -211,6 +211,41 @@ After each of these lines the core logs the player's calendar items running that
 
 The launcher reads the `weekend already started, session never ran` line to learn [a save stuck in a started race weekend](/reference/saves#a-save-stuck-in-a-started-race-weekend).
 
+Last at each Team HQ entry the core sets the rounds left against the dates left to race them on:
+
+```text
+[career] race dates: 3 round(s) left (round 7/10, weekend complete), 0 race date(s) left from day 284; season days 0 to 313; 7 race weekend(s) on the calendar: 7 started or done, 0 missed, 0 outside the season, 0 on a day already counted; 0 unknown item(s); calendar season 0, championship season 0
+```
+
+A date counts as left when it is a race weekend of the player's calendar for the season that has not started, begins that day or later, lies between the season's `StartSeason` and `EndSeason` items and is the only one counted for its day. A weekend in progress is neither a round left nor a date left. `calendar season` is the season the calendar runs in and `championship season` the one the championship is in; the line ends `(they differ)` when the two are not the same. The line only reports.
+
+In a career with two human drivers the core finds both their calendars by driver key and compares them. The line then ends with its source and both counts:
+
+```text
+; source: driver calendars, the human drivers' (22 of 22 read, 24 to 24 race weekends each); human drivers: 2, 24 and 24 race weekends, 23 and 23 date(s) left, same days
+```
+
+When the two calendars are not the same, or one of them is not found, the core counts the driver calendar with the most race weekends instead, the line says why, and there is no warning. The season break fix and the overlapping race weekend fix don't run in these careers.
+
+A My Team career has no driver calendars. The core counts the calendar of the player's team there, and the line ends with `; source: team calendars, the player's (...)`. Where the game keeps the team calendars is known from its code only, so in My Team the line gives no warning yet. `SWOFTY_MY_TEAM_CALENDAR=1` turns on, for My Team, the warning, the season break fix and the overlapping race weekend fix on the team calendar. Both fixes then write to the items of that calendar, and only when exactly one team calendar has the player's team key. It is off by default. The warning never advises **Repair the round count** there, because the Career Mode Editor can't change the number of rounds in My Team.
+
+When rounds are left without a date, the core counts again 5 seconds later in the same Team HQ visit, because an add-on may still be writing dates after a load. When both counts say the same, the log gets a second line:
+
+```text
+[career] race dates warning: 2 round(s) without a race date, the season stops after round 20 of 22 (the calendar repair can shorten the season); no popup until a visit on another day or after a restart finds the same
+```
+
+The game's own popup also tells the player what to do, in the clear case only: one player, not My Team, not in a room, the calendar and the championship in the same season, no two race weekends on one day, and the same figures on an earlier Team HQ visit of another game day or game start (kept in `race-dates-seen.txt`). `SWOFTY_RACE_DATES_POPUP=0` turns it off, `=1` shows it for every warning. Every case also says how many rounds have no date and not to change the calendar add-on in the middle of the career:
+
+| Case | What the popup says |
+| --- | --- |
+| The Career Mode Editor's **Repair the round count** can shorten the season to the rounds that have a date | Check Career Editor > Season from Team HQ before that last round is finished: its **Round count** card decides. If the card isn't there, don't advance past that round and press **Send logs**. It needs Career Mode Editor 0.4.25 or newer |
+| The repair can't put it right: a round it would take out has started, the calendar and the championship are in different seasons, or the career has two players | Keep a copy, don't finish the last round with a date, ask for help with **Send logs** |
+| No date is left | Don't advance, load a save from before the weekend of the last round with a date |
+| No round of the season has a date | Don't advance, keep a copy, ask for help with **Send logs** |
+
+The line and the popup come once per state of a career while the game runs, not at every visit: again when the case changes, after an earlier save is loaded that is in another case, and after the next game start. In a room only the host's game does this. The popup shows in German, Spanish, Brazilian Portuguese, Korean, Russian and Simplified Chinese when the game runs in that language, and in English otherwise. When a figure doesn't read, the core says nothing. While a race weekend that has begun still runs after its round is complete, a shortage waits for the first Team HQ visit after those days. `SWOFTY_RACE_DATES_CHECK=0` turns off all of it.
+
 A career session enters `SessionStateCareerHub` (`#42843edb`) right after `StateSession` and leaves it in the same frame. As the hub opens, the core logs the player's calendar items running that day and the item the game's calendar check picks. When `StateSession` ends within 2 seconds of entering after the hub opened, the core logs `session ended <N> ms after start`, with the weekend and the calendar items again, before `session.end`:
 
 ```text
@@ -223,7 +258,7 @@ A career session enters `SessionStateCareerHub` (`#42843edb`) right after `State
 [events] session.end (StateSession exited)
 ```
 
-A calendar can start a race weekend inside the season break. The stock 2026 season's break, `season_break_2026`, runs 15 days from 27 July, and Historical Calendar 1.4.8 has a round on 30 July in 2016, 2017, 2019 to 2022, 2024 and 2025. The break starts first and is item 1: the calendar check sends the session to Team HQ as practice 1 opens, and the game crashes at `F1_25.exe+0x1f8be5c`. As the hub opens, the core sets every started season break listed ahead of a started race weekend running that day to ignored (state 4), the state the game gives a season break inside a dynamic break, and logs the calendar again:
+A calendar can start a race weekend inside the season break. The stock 2026 season's break, `season_break_2026`, runs 15 days from 27 July, and Historical Calendar 1.4.8 has a round on 30 July in 2016, 2017, 2019 to 2022, 2024 and 2025. The break starts first and is item 1: the calendar check sends the session to Team HQ as practice 1 opens, and the game crashes at `F1_25.exe+0x1f8be5c`. The game also places breaks of its own, `DynamicBreak` items, in the long gaps of a calendar. A round added into such a gap, as Career Mode Editor's Add Round does, starts inside one and ends the same way. As the hub opens, the core sets every started season break or dynamic break listed ahead of a started race weekend running that day to ignored (state 4), the state the game gives a season break inside a dynamic break, and logs the calendar again:
 
 ```text
 [career] hub opened: day 170, season 0, 2 of 29 calendar items running today (driver 0x00090000, calendar 0x345517370); the calendar check reads: go to Team HQ (item 1, SeasonBreak, decides)
@@ -237,7 +272,7 @@ A calendar can start a race weekend inside the season break. The stock 2026 seas
 
 The rest of the break doesn't run. A break with any other item the check weighs ahead of the weekend, or with no started weekend running that day, is left as it is. `SWOFTY_HUB_BREAK_FIX=0` turns the fix off, and the line then ends `left as it is (SWOFTY_HUB_BREAK_FIX=0)`.
 
-The ignored break still keeps Team HQ's Advance off on the days after that weekend, and the game's own break flow only starts a break that has not started. At each Team HQ entry, when the only items keeping Advance off are ignored season breaks, the core moves each one back so it ends the day before and logs the calendar again:
+The ignored break still keeps Team HQ's Advance off on the days after that weekend, and the game's own break flow only starts a break that has not started. At each Team HQ entry, when the only items keeping Advance off are ignored season or dynamic breaks, the core moves each one back so it ends the day before and logs the calendar again:
 
 ```text
 [career] Team HQ calendar: day 172, season 0, 1 of 31 calendar items running today (driver 0x00c90000, calendar 0x344755b18); the calendar check reads: go to Team HQ (no running activity decides); Team HQ's Advance is off (item 1, SeasonBreak, keeps it off)
@@ -246,7 +281,7 @@ The ignored break still keeps Team HQ's Advance off on the days after that weeke
 [career] Team HQ calendar after the season break move: day 172, season 0, 0 of 31 calendar items running today (driver 0x00c90000, calendar 0x344755b18); the calendar check reads: go to Team HQ (no running activity decides); Team HQ's Advance is on (nothing running today keeps it off)
 ```
 
-A race weekend, dynamic break, end of season or a break in another state running that day leaves the break as it is, and so does `SWOFTY_HUB_BREAK_FIX=0`.
+A race weekend, end of season or a break in another state running that day leaves the break as it is, and so does `SWOFTY_HUB_BREAK_FIX=0`.
 
 An add-on calendar can also start a second race weekend inside the first (F2 Revamp's 32 rounds). The first weekend finishes, but its calendar item stays started, the check keeps answering that the hub stays, and the session load finds the race already ran on every pass. At the first pass of that load loop, when the weekend that decides is complete in every session and a race weekend that has not started begins inside its days, the core sets the finished item to completed (state 2), the state the game's own finish writes, and logs the calendar again:
 
@@ -279,6 +314,15 @@ void *championship = swofty::career::entity();     // the championship entity, o
 - `component_by_desc(desc)`: the same, by the address of the component's static type descriptor.
 
 `component` resolves `k_Career_<Class>Desc` from the bindings, so it finds every component class the KB has a descriptor for. It calls the registry the game's own components use: `get(registry, &desc, 1)` at vtable slot `+0x10` of the registry embedded in `CareerEntity`.
+
+### Regulation changes, power units and season dates
+
+These are plain reads and writes of a component's fields through `<swofty/game.hpp>`. None has been tried in the game, and a write belongs on the flow thread, inside a career event.
+
+- **The game's own regulation changes:** `UpgradesRegulationChangesComponent::system_status` (`k_Career_UpgradesRegulationChangesComponentDesc`) is 1 while they are on. At 0 no upgrade counts as affected, so the game announces, applies and confirms none. The career's save keeps the value, so set it back to 1 to turn them on again. Turning them back on in the middle of a season has not been tried.
+- **Power unit and gearbox parts:** `EngineManagementComponent` (`k_Career_EngineManagementComponentDesc`) holds one `EnginePartsRecord` per driver from `records_begin` to `records_end`. Each of its seven `parts` points at an `EnginePartHolder` (it may be null) with the units, the fitted unit's index, a pending change and the lowest and highest wear a lap adds; an `EnginePartUnit` holds `wear` (0 to 1) and `laps`. A write changes the career's record, and the next wear step copies the value to the live car. Extra wear on an AI driver can retire the car once that driver is on track, so write wear between sessions. The game also copies a car's wear back over the fitted unit when it swaps the part, so a value written during a session can be overwritten. Leave a part alone while `pending_change` is not 0. Step through records and units with their pointers, but never copy a part entry, a holder or the component by value.
+- **Grid penalties** need nothing more: call the `Game_EngineMgmt_AddGridPenalty` binding with that component, a pointer to the driver key (`&record.driver`), the number of places and a reason (0 engine component change, 1 gearbox change, 2 parc fermé change). It does nothing for a driver who is not in the entrant list.
+- **Season dates:** `CareerTimeComponent` (`k_Career_CareerTimeComponentDesc`) lists each season's `start` and `end` in Unix seconds from `seasons_begin` to `seasons_end`.
 
 ## The message bus
 

@@ -1,10 +1,10 @@
 use crate::services::library::ProfileItem;
 use crate::shell::notices::{Notification, Notify};
 use crate::shell::{Prompt, Shell};
-use crate::ui::scale::px;
+use crate::ui::Answers;
+use crate::ui::scale::{font_px, px};
 use crate::ui::theme::{Palette, palette};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::{Icon, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -24,16 +24,18 @@ pub(crate) fn implicit_profile(profiles: &[ProfileItem], active: &str) -> Option
         .map(|i| i.name.clone())
 }
 
-fn deletion_summary(plan: &ProfileDeletion, p: Palette) -> impl IntoElement {
+fn deletion_summary(plan: &ProfileDeletion, side: bool, p: Palette) -> impl IntoElement {
     let name = &plan.name;
     let removed = if plan.saves {
         tr("Its choice of addons, their settings, its build cache and its saves are deleted.")
+    } else if side {
+        tr("Its choice of addons and their settings are deleted.")
     } else {
         tr("Its choice of addons, their settings and its build cache are deleted.")
     };
     v_flex()
         .gap(px(12.))
-        .child(div().text_size(px(13.)).text_color(p.text).child(trf!(
+        .child(div().text_size(font_px(13.)).text_color(p.text).child(trf!(
             "{removed} Installed addons stay on the Addons page, and other profiles don't change.",
             removed = removed
         )))
@@ -57,12 +59,12 @@ fn deletion_summary(plan: &ProfileDeletion, p: Palette) -> impl IntoElement {
                             .gap(px(2.))
                             .child(
                                 div()
-                                    .text_size(px(13.))
+                                    .text_size(font_px(13.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(p.text)
                                     .child(trf!("{name} is the active profile", name = name)),
                             )
-                            .child(div().text_size(px(13.)).text_color(p.text_muted).child(trf!(
+                            .child(div().text_size(font_px(13.)).text_color(p.text_muted).child(trf!(
                                 "{to} becomes active first, and Play uses it from now on.",
                                 to = to
                             ))),
@@ -71,7 +73,7 @@ fn deletion_summary(plan: &ProfileDeletion, p: Palette) -> impl IntoElement {
         })
         .child(
             div()
-                .text_size(px(13.))
+                .text_size(font_px(13.))
                 .text_color(p.text_muted)
                 .child(tr("This can't be undone.")),
         )
@@ -92,7 +94,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if rename && self.game_busy() {
+        if rename && self.profiles_busy() {
             let name = from.clone().unwrap_or_default();
             window.open_alert_dialog(cx, move |alert, _, _| {
                 alert
@@ -106,16 +108,20 @@ impl Shell {
             (Some(f), false) => (tr("Duplicate profile"), tr("Duplicate"), copy_name(f)),
             (None, _) => (tr("New profile"), tr("Create"), String::new()),
         };
+        let target = self.game_store();
+        let description = match target.is_side() {
+            true => tr("Letters, digits, - and _. Each profile keeps its own addons and their settings."),
+            false => tr("Letters, digits, - and _. Each profile keeps its own addons and saves."),
+        };
         self.prompt(
             Prompt {
                 title,
-                description: tr("Letters, digits, - and _. Each profile keeps its own addons and saves.")
-                    .into(),
+                description: description.into(),
                 initial,
                 placeholder: "my-profile",
                 ok,
                 browse: None,
-                action: Rc::new(move |store, name| {
+                action: Rc::new(move |_, name| {
                     if swofty_core::profile::reads_as_flag(name) {
                         return Err(tr(
                             "A profile name can't start with -. Start it with a letter, a digit or _.",
@@ -123,8 +129,8 @@ impl Shell {
                         .to_owned());
                     }
                     let result = match (&from, rename) {
-                        (Some(f), true) => store.rename_profile(f, name),
-                        (f, _) => store.create_profile(name, f.as_deref()),
+                        (Some(f), true) => target.rename_profile(f, name),
+                        (f, _) => target.create_profile(name, f.as_deref()),
                     };
                     result.map_err(|e| e.to_string())?;
                     Ok(trf!("Saved profile {name}", name = name))
@@ -139,12 +145,19 @@ impl Shell {
         !self.game.processes.is_empty() || self.launching.launch.is_some()
     }
 
+    /// Whether profiles can't be renamed or deleted now: while F1 25 runs or starts. A game the launcher runs
+    /// through its `GameDef` takes the change when it closes.
+    pub(crate) fn profiles_busy(&self) -> bool {
+        self.games.side().is_none() && self.game_busy()
+    }
+
     pub(crate) fn confirm_delete_profile(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let name = name.to_owned();
-        let plan = if self.game_busy() {
+        let store = self.game_store();
+        let plan = if self.profiles_busy() {
             Err(tr("Close F1 25 before deleting a profile.").to_owned())
         } else {
-            self.store.plan_profile_deletion(&name).map_err(|e| e.to_string())
+            store.plan_profile_deletion(&name).map_err(|e| e.to_string())
         };
         let plan = match plan {
             Ok(plan) => plan,
@@ -159,18 +172,15 @@ impl Shell {
         };
         let p = palette(cx);
         let shell = cx.entity().downgrade();
-        let store = self.store.clone();
         window.open_alert_dialog(cx, move |alert, _, _| {
             let (shell, store, name) = (shell.clone(), store.clone(), name.clone());
             alert
                 .width(px(480.))
                 .title(trf!("Delete profile {name}?", name = name))
-                .child(deletion_summary(&plan, p))
-                .ok_text(tr("Delete profile"))
-                .ok_variant(ButtonVariant::Danger)
-                .show_cancel(true)
+                .child(deletion_summary(&plan, store.is_side(), p))
+                .footer(Answers::danger(tr("Delete profile")))
                 .on_ok(move |_, window, cx| {
-                    let busy = shell.upgrade().is_some_and(|s| s.read(cx).game_busy());
+                    let busy = shell.upgrade().is_some_and(|s| s.read(cx).profiles_busy());
                     let result = if busy {
                         Err(tr("Close F1 25 before deleting a profile.").to_owned())
                     } else {
@@ -193,7 +203,7 @@ impl Shell {
                             window.notify(Notification::error(e), cx)
                         }
                     }
-                    shell.update(cx, |s, cx| s.reload(cx)).ok();
+                    shell.update(cx, |s, cx| s.reload_lib(cx)).ok();
                     true
                 })
         });
@@ -218,7 +228,6 @@ mod tests {
     fn item(name: &str) -> ProfileItem {
         ProfileItem {
             name: name.to_owned(),
-            addons: Vec::new(),
         }
     }
 

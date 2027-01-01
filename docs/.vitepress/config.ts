@@ -1,5 +1,6 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfigWithTheme } from "vitepress";
 import { newsFeed } from "../scripts/news.mjs";
 import { gameOf, games, shared } from "./games";
@@ -9,6 +10,7 @@ import type { DocsThemeConfig } from "./theme/types";
 const repo = "https://github.com/Swofty-Developments/SwoftyLauncher";
 const base = process.env.DOCS_BASE ?? "/";
 const site = "https://launcher.swofty.net";
+const homeIcons = fileURLToPath(new URL("./cache/home-icons", import.meta.url));
 
 const fonts =
   "https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&family=Poppins:wght@400;600;700&family=Quicksand:wght@600;700&family=Source+Code+Pro:wght@400;500;600&family=Varela+Round&display=swap";
@@ -47,11 +49,16 @@ const moved: Record<string, string> = {
   "/support/thanks": "/using/donate",
   "/overcooked-2/levels/haunted-larder": "/overcooked-2/levels/rat-run",
   "/overcooked-2/levels/carousel-cafe": "/overcooked-2/levels/rat-run",
+  "/f1-manager-2024/preview/index": "/f1-manager-2024/addons/api",
+  "/f1-manager-2024/preview/native-plugins": "/f1-manager-2024/std/plugins",
+  "/f1-manager-2024/preview/std-native": "/f1-manager-2024/std/native",
+  "/f1-manager-2024/preview/swofty-json": "/f1-manager-2024/addons/manifest",
+  "/f1-manager-2024/preview/tracks": "/f1-manager-2024/registries/track",
 };
 
 export default defineConfigWithTheme<DocsThemeConfig>({
   title: "Swofty Launcher",
-  description: "Mod support for F1 25 and Overcooked 2 on Windows and Linux",
+  description: "Mod support for F1 25, Overcooked 2 and F1 Manager 2024 on Windows and Linux",
   base,
   lang: "en-AU",
   appearance: "force-dark",
@@ -59,6 +66,7 @@ export default defineConfigWithTheme<DocsThemeConfig>({
   sitemap: { hostname: site },
   buildEnd({ outDir }) {
     writeFileSync(join(outDir, "news.json"), `${JSON.stringify(newsFeed())}\n`);
+    if (existsSync(homeIcons)) cpSync(homeIcons, join(outDir, "home-icons"), { recursive: true });
     for (const [from, to] of Object.entries(moved)) {
       const url = to.endsWith("/") ? `${base}${to.slice(1)}` : `${base}${to.slice(1)}.html`;
       const file = join(outDir, `${from}.html`);

@@ -336,12 +336,6 @@ static void season_break_left_alone()
     expect(today.size() == 3 && hc::breaks_before_weekend(today, false).weekend == -1,
            "a break with a secret meeting ahead of the weekend is left: ignoring it would not keep the hub");
 
-    Memory dynamic;
-    calendar(dynamic, {{166, 1}, {169, 1}}, defs, {3, 1});
-    hc::collect(CAL, 170, L, read, &dynamic, today);
-    expect(hc::decide(today, false).verdict == hc::Verdict::team_hq && hc::breaks_before_weekend(today, false).weekend == -1,
-           "a DynamicBreak ahead of the weekend is not a season break and is left");
-
     Memory twice;
     calendar(twice, {{166, 4}, {169, 2}, {176, 1}}, defs, {0, 1, 1});
     hc::collect(CAL, 177, L, read, &twice, today);
@@ -442,6 +436,31 @@ static void season_break_over_team_hq()
         expect(!hc::blocks_advance(t), std::string(hc::type_name(t)) + " does not");
 }
 
+static void dynamic_break_over_added_round()
+{
+    std::vector<Def> defs{{90, hc::DYNAMIC_BREAK, 24}, {6, hc::RACE_WEEKEND, 4}};
+    std::vector<hc::Item> today;
+
+    Memory m;
+    calendar(m, {{96, 1}, {99, 1}}, defs, {0, 1});
+    hc::collect(CAL, 100, L, read, &m, today);
+    expect(hc::describe(hc::decide(today, false), today, false) == "go to Team HQ (item 1, DynamicBreak, decides)",
+           "andreaa_5107's round 8, day 100: the DynamicBreak 96-119 decides");
+    hc::BreakFix f = hc::breaks_before_weekend(today, false);
+    expect(f.breaks.size() == 1 && f.breaks[0] == 0 && f.weekend == 1, "the fix names the DynamicBreak ahead of the weekend");
+
+    m.put<uint8_t>(today[0].at + L.item_state, hc::IGNORED);
+    hc::collect(CAL, 100, L, read, &m, today);
+    expect(hc::decide(today, false).verdict == hc::Verdict::stay, "with the break ignored the weekend keeps the hub");
+
+    hc::collect(CAL, 103, L, read, &m, today);
+    std::vector<hc::BreakMove> mv = hc::ended_breaks(today, 103);
+    expect(mv.size() == 1 && mv[0].first == 79, "after the weekend the ignored DynamicBreak moves to days 79-102");
+    m.put<uint16_t>(today[0].at + L.item_day, mv[0].first);
+    hc::collect(CAL, 103, L, read, &m, today);
+    expect(today.empty() && hc::advance_blocker(today) == -1, "and Team HQ's Advance is on");
+}
+
 static void finished_weekend_over_next()
 {
     std::vector<Def> defs{{12, hc::RACE_WEEKEND, 4}, {14, hc::RACE_WEEKEND, 4}, {36, hc::SEASON_BREAK, 15}, {20, 0x06, 1}};
@@ -503,8 +522,271 @@ static void finished_weekend_over_next()
     expect(hc::finished_overlap(today, false, done).finished == -1, "a season break that decides is left to its own fix");
 }
 
+static void more_weekends_than_rounds()
+{
+    hc::Weekend w;
+    w.round = 11;
+    w.rounds = 11;
+    std::string line = hc::more_weekends_line(24, w, 0, 24, 24, "f1_career_sw_progressive", "swofty.swofty-seasons-progressive");
+    expect(line.find("24 race weekends on the career calendar, 11 championship rounds") != std::string::npos &&
+               line.find("season length 24") != std::string::npos &&
+               line.find("owner swofty.swofty-seasons-progressive") != std::string::npos,
+           "more weekends than rounds is named with both numbers, the length and the owner");
+    expect(hc::more_weekends_line(11, w, 0, 24, 24, "", "").empty(), "matching counts say nothing");
+    w.rounds = 0;
+    expect(hc::more_weekends_line(24, w, 0, 24, 24, "", "").empty(), "a season with no rounds read says nothing");
+}
+
+static void race_dates_left()
+{
+    std::vector<Def> defs{{1, hc::START_SEASON, 1},     {2, hc::RACE_WEEKEND, 4}, {3, hc::RACE_WEEKEND, 4},
+                          {4, hc::RACE_WEEKEND, 4},     {5, hc::END_SEASON, 1},   {6, hc::SEASON_BREAK, 15},
+                          {0xffff, hc::RACE_WEEKEND, 4}};
+    hc::RaceDates d;
+
+    Memory healthy;
+    calendar(healthy, {{0, 2}, {10, 2}, {20, 0}, {25, 0}, {30, 0}, {60, 0}}, defs, {0, 1, 2, 5, 3, 4});
+    expect(hc::race_dates(CAL, 14, L, read, &healthy, d) && d.weekends == 3 && d.left == 2 && d.begun == 1 && !d.past &&
+               !d.outside && !d.same_day && !d.unknown && d.first == 0 && d.last == 60,
+           "a healthy season after round 1: two dates left, a break is none");
+    hc::Weekend w{1, 3, hc::WEEKEND_COMPLETE, 4, 5, 5, "race", "game/melbourne", true};
+    std::string line = hc::race_dates_line(d, w, 14, 0, 0);
+    expect(line == "[career] race dates: 2 round(s) left (round 1/3, weekend complete), 2 race date(s) left from day 14; season "
+                   "days 0 to 60; 3 race weekend(s) on the calendar: 1 started or done, 0 missed, 0 outside the season, 0 on a "
+                   "day already counted; 0 unknown item(s); calendar season 0, championship season 0",
+           "its line: " + line);
+    expect(hc::race_dates(CAL, 20, L, read, &healthy, d) && d.left == 2 && d.waiting_today == 1 && d.later == 1,
+           "a race weekend that begins today still counts");
+    expect(hc::race_dates(CAL, 21, L, read, &healthy, d) && d.left == 1 && d.past == 1,
+           "one whose first day went by without a start is missed, not left");
+    expect(hc::race_dates(CAL, 60, L, read, &healthy, d) && !d.left && d.past == 2, "past dates are never dates left");
+    expect(hc::race_dates(CAL, 22, L, read, &healthy, d) && d.waiting_today == 1 && !d.begun_today && d.later == 1,
+           "a race weekend whose days run without a start is waiting");
+    expect(hc::race_dates(CAL, 24, L, read, &healthy, d) && !d.waiting_today, "and no longer after its last day");
+
+    Memory racing;
+    calendar(racing, {{0, 2}, {10, 2}, {20, 1}, {30, 0}, {60, 0}}, defs, {0, 1, 2, 3, 4});
+    expect(hc::race_dates(CAL, 22, L, read, &racing, d) && d.begun_today == 1 && !d.waiting_today && d.later == 1 && d.begun == 2,
+           "a started race weekend is running on its days");
+    expect(hc::race_dates(CAL, 24, L, read, &racing, d) && !d.begun_today, "and not after them");
+
+    Memory late;
+    calendar(late, {{0, 2}, {10, 2}, {60, 0}, {61, 0}, {400, 0}}, defs, {0, 1, 4, 2, 3});
+    expect(hc::race_dates(CAL, 14, L, read, &late, d) && !d.left && !d.later && d.outside == 2 && d.weekends == 3,
+           "dates after the season's last day are outside it");
+
+    Memory twice;
+    calendar(twice, {{0, 2}, {20, 0}, {20, 0}, {60, 0}}, defs, {0, 1, 2, 4});
+    expect(hc::race_dates(CAL, 14, L, read, &twice, d) && d.left == 1 && d.same_day == 1, "two on one day are one date");
+
+    Memory moved;
+    calendar(moved, {{30, 0}, {5, 4}, {20, 0}, {60, 0}, {0, 2}}, defs, {1, 5, 2, 4, 0});
+    expect(hc::race_dates(CAL, 14, L, read, &moved, d) && d.left == 2, "a list out of day order counts in full");
+
+    Memory odd;
+    calendar(odd, {{0, 2}, {20, 0}, {30, 0}}, defs, {0, 6, 2});
+    odd.put<uint64_t>(LIST + 2 * 16 + 8, 0);
+    expect(hc::race_dates(CAL, 14, L, read, &odd, d) && !d.left && d.unknown == 2 && d.last == -1,
+           "an item without an id and one that does not read are unknown, and a season with no last day says so");
+    line = hc::race_dates_line(d, w, 14, 0, -1);
+    expect(line.find("season days 0 to unknown") != std::string::npos &&
+               line.find("championship season unknown") != std::string::npos && line.find("differ") == std::string::npos,
+           "what does not read is called unknown: " + line);
+
+    Memory none;
+    expect(!hc::race_dates(CAL, 14, L, read, &none, d), "a calendar that does not read is not counted");
+    none.put<uint64_t>(CAL + 0x50, LIST);
+    none.put<uint64_t>(CAL + 0x58, LIST + 16 * (hc::MAX_ITEMS + 1));
+    expect(!hc::race_dates(CAL, 14, L, read, &none, d), "nor is one longer than MAX_ITEMS");
+}
+
+static void whose_calendar()
+{
+    constexpr uint64_t SEASON = 0x1000, LISTED = 0x100000;
+    const uint32_t own = 0x01230001, other = 0x01240001, none = 0x01250001;
+    std::vector<Def> defs{{1, hc::START_SEASON, 1}, {2, hc::RACE_WEEKEND, 4}, {3, hc::RACE_WEEKEND, 4}, {5, hc::END_SEASON, 1}};
+    auto fill = [&](Memory &m, uint64_t size, const std::vector<std::pair<uint32_t, size_t>> &owners) {
+        calendar(m, {{0, 2}, {10, 2}, {20, 0}, {60, 0}}, defs, {0, 1, 2, 3});
+        for (size_t i = 0; i < owners.size(); ++i) {
+            uint64_t at = LISTED + i * size;
+            m.put<uint64_t>(at + 0x50, LIST);
+            m.put<uint64_t>(at + 0x58, LIST + 16 * owners[i].second);
+            m.put<uint32_t>(at + hc::CALENDAR_OWNER, owners[i].first);
+        }
+    };
+    Memory team;
+    fill(team, hc::TEAM_CALENDAR_SIZE, {{other, 2}, {own, 4}, {none, 3}});
+    team.put<uint64_t>(SEASON + hc::TEAM_CALENDARS_BEGIN, LISTED);
+    team.put<uint64_t>(SEASON + hc::TEAM_CALENDARS_END, LISTED + 3 * hc::TEAM_CALENDAR_SIZE);
+    hc::CalendarList l = hc::team_calendars(SEASON, read, &team);
+    hc::CalendarPick p = hc::pick_calendar(l, &own, 14, L, read, &team);
+    expect(hc::list_reads(l) && p.at == LISTED + hc::TEAM_CALENDAR_SIZE && p.calendars == 3 && p.read == 3 && p.least == 1 &&
+               p.most == 2,
+           "My Team: the calendar of the player's team");
+    hc::RaceDates d;
+    expect(hc::race_dates(p.at, 14, L, read, &team, d) && d.weekends == 2 && d.left == 1 && d.first == 0 && d.last == 60,
+           "which holds its race dates");
+    std::string text = hc::source_text("team", p, hc::Source::player);
+    expect(text == "; source: team calendars, the player's (1 with the player's key, 3 of 3 read, 1 to 2 race weekends each)",
+           "named in the line" + text);
+    const uint32_t absent = 0x0fff0001, renumbered = own ^ 0x0500;
+    expect(!hc::pick_calendar(l, &absent, 14, L, read, &team).at, "a team with no calendar gets none, not another team's");
+    expect(hc::pick_calendar(l, &renumbered, 14, L, read, &team).at == p.at, "the key's second byte does not count");
+    team.put<uint32_t>(LISTED + 2 * hc::TEAM_CALENDAR_SIZE + hc::CALENDAR_OWNER, renumbered);
+    p = hc::pick_calendar(l, &own, 14, L, read, &team);
+    expect(p.matches == 2 && p.at == LISTED + hc::TEAM_CALENDAR_SIZE, "two teams that differ only there are counted");
+    p = hc::pick_calendar(l, nullptr, 14, L, read, &team);
+    expect(!p.matches, "with no owner none matches");
+    expect(p.at == LISTED + hc::TEAM_CALENDAR_SIZE, "with no owner the first one with the most race weekends");
+    text = hc::source_text("driver", p, hc::Source::fullest);
+    expect(text.find("driver calendars, the one with the most race weekends (3 of 3") != std::string::npos, "said so" + text);
+
+    Memory drivers;
+    fill(drivers, 0xc8, {{other, 1}, {own, 4}});
+    expect(hc::pick_calendar({LISTED, LISTED + 2 * 0xc8, 0xc8, 0xc0}, nullptr, 14, L, read, &drivers).at == LISTED + 0xc8,
+           "two human drivers: the fullest driver calendar");
+    expect(hc::pick_calendar({LISTED, LISTED + 3 * 0xc8, 0xc8, 0xc0}, nullptr, 14, L, read, &drivers).read == 2,
+           "one that does not read is counted apart");
+
+    Memory empty;
+    expect(!hc::list_reads(hc::team_calendars(SEASON, read, &empty)) && !hc::list_reads(hc::team_calendars(0, read, &team)),
+           "a season that does not read has no list");
+    team.put<uint64_t>(SEASON + hc::TEAM_CALENDARS_END, LISTED);
+    expect(!hc::list_reads(hc::team_calendars(SEASON, read, &team)), "nor has an empty one");
+    team.put<uint64_t>(SEASON + hc::TEAM_CALENDARS_END, LISTED + hc::TEAM_CALENDAR_SIZE + 8);
+    l = hc::team_calendars(SEASON, read, &team);
+    expect(!hc::list_reads(l) && !hc::pick_calendar(l, &own, 14, L, read, &team).calendars, "nor one of another size");
+}
+
+static void two_human_drivers()
+{
+    constexpr uint64_t LISTED = 0x100000, SIZE = 0xc8, SPAN = 0x4000;
+    const uint32_t host = 0x01230001, guest = 0x01240001, ai = 0x01250001;
+    using Items = std::vector<std::pair<uint16_t, uint8_t>>;
+    struct Owner {
+        uint32_t key;
+        Items weekends;
+    };
+    auto look = [&](const std::vector<Owner> &owners, const std::vector<uint32_t> &humans, uint16_t day = 14) {
+        Memory m;
+        const Def defs[] = {{1, hc::START_SEASON, 1}, {2, hc::RACE_WEEKEND, 4}, {3, hc::END_SEASON, 1}};
+        for (size_t d = 0; d < 3; ++d) {
+            m.put<uint16_t>(DEFS + d * 0x100 + 0x08, defs[d].id);
+            m.put<uint8_t>(DEFS + d * 0x100 + 0x10, defs[d].type);
+            m.put<uint16_t>(DEFS + d * 0x100 + 0x12, defs[d].duration);
+        }
+        for (size_t c = 0; c < owners.size(); ++c) {
+            uint64_t list = LIST + c * SPAN, items = list + SPAN / 2, at = LISTED + c * SIZE;
+            size_t n = 0;
+            auto add = [&](uint16_t first, uint8_t state, uint64_t def) {
+                m.put<uint64_t>(items + n * 0x20, 0x1456d10d0ull);
+                m.put<uint16_t>(items + n * 0x20 + 0x0a, first);
+                m.put<uint8_t>(items + n * 0x20 + 0x0c, state);
+                m.put<uint64_t>(items + n * 0x20 + 0x10, DEFS + def * 0x100);
+                m.put<uint64_t>(list + n * 16 + 8, items + n * 0x20);
+                ++n;
+            };
+            add(0, 2, 0);
+            for (auto [first, state] : owners[c].weekends)
+                add(first, state, 1);
+            add(60, 0, 2);
+            m.put<uint64_t>(at + 0x50, list);
+            m.put<uint64_t>(at + 0x58, list + 16 * n);
+            m.put<uint32_t>(at + 0xc0, owners[c].key);
+        }
+        return hc::human_calendars({LISTED, LISTED + owners.size() * SIZE, SIZE, 0xc0}, humans, day, L, read, &m);
+    };
+    const Items season{{10, 2}, {20, 0}, {30, 0}};
+    const Items fuller{{10, 2}, {20, 0}, {30, 0}, {40, 0}};
+
+    hc::HumanCalendars h = look({{ai, fuller}, {guest, season}, {host, {{30, 0}, {10, 2}, {20, 0}}}}, {host, guest});
+    expect(h.found && h.same_days && h.agree && h.dates[0].weekends == 3 && h.dates[0].left == 2,
+           "both humans' calendars are taken, not a fuller one of another driver, in any order of days");
+    expect(hc::humans_text(h) == "; human drivers: 2, 3 and 3 race weekends, 2 and 2 date(s) left, same days",
+           "the line says so" + hc::humans_text(h));
+
+    h = look({{host, season}, {guest, {{10, 2}, {20, 0}, {31, 0}}}}, {host, guest});
+    expect(h.found && !h.same_days && !h.agree && h.dates[0].left == h.dates[1].left, "same numbers on another day don't match");
+    expect(hc::humans_text(h).ends_with("the days differ, no warning"), "said so" + hc::humans_text(h));
+    h = look({{host, season}, {guest, fuller}}, {host, guest});
+    expect(h.found && !h.agree && hc::humans_text(h).find("3 and 4 race weekends, 2 and 3 date(s) left") != std::string::npos,
+           "a race weekend only one of them has doesn't match");
+    h = look({{host, season}, {guest, {{10, 2}, {20, 2}, {30, 0}}}}, {host, guest});
+    expect(h.same_days && !h.agree && hc::humans_text(h).ends_with("not the same otherwise, no warning"),
+           "nor do the same days in another state");
+
+    h = look({{host, season}, {ai, season}}, {host, guest});
+    expect(!h.found && !h.agree && h.matches[0] == 1 && !h.matches[1], "a human without a calendar stops the comparison");
+    expect(hc::humans_text(h) == "; human drivers: 2, 1 and 0 calendar(s) with their keys, not compared, no warning", "said so");
+    h = look({{host, season}, {guest, season}, {guest ^ 0x0500u, season}}, {host, guest});
+    expect(!h.found && !h.agree && h.matches[1] == 2, "so does a key two calendars have");
+    h = look({{host, season}, {guest, season}}, {host, host ^ 0x0500u});
+    expect(!h.found && !h.agree, "and two humans with one key");
+    for (const std::vector<uint32_t> &humans : {std::vector<uint32_t>{}, {host}, {host, guest, ai}}) {
+        h = look({{host, season}, {guest, season}, {ai, season}}, humans);
+        expect(!h.agree && hc::humans_text(h).ends_with("not compared, no warning"),
+               std::to_string(humans.size()) + " human driver(s) are not compared");
+    }
+}
+
+static void fixes_on_a_team_calendar()
+{
+    expect(hc::looks_at_teams(true, true), "My Team without driver calendars is looked up among the teams");
+    expect(!hc::looks_at_teams(false, true) && !hc::looks_at_teams(false, false) && !hc::looks_at_teams(true, false),
+           "a driver career never is, nor is a career whose driver calendars read");
+
+    std::vector<Def> defs{{1, hc::SEASON_BREAK, 15}, {2, hc::RACE_WEEKEND, 4}, {3, hc::RACE_WEEKEND, 4}};
+    const uint32_t own = 0x01230001;
+    auto today = [&](const std::vector<std::pair<uint16_t, uint8_t>> &items, const std::vector<int> &def_of, uint16_t day) {
+        Memory m;
+        calendar(m, items, defs, def_of);
+        m.put<uint32_t>(CAL + hc::CALENDAR_OWNER, own);
+        hc::CalendarPick p = hc::pick_calendar({CAL, CAL + hc::TEAM_CALENDAR_SIZE, hc::TEAM_CALENDAR_SIZE, hc::CALENDAR_OWNER},
+                                               &own, day, L, read, &m);
+        std::vector<hc::Item> out;
+        expect(p.at == CAL && hc::collect(p.at, day, L, read, &m, out), "a team calendar's items read");
+        return out;
+    };
+    std::vector<hc::Item> items = today({{10, 1}, {12, 1}}, {0, 1}, 13);
+    expect(!hc::breaks_before_weekend(items, false).breaks.empty(), "a season break over a race weekend is found on it");
+    items = today({{10, 1}, {13, 0}}, {1, 2}, 13);
+    hc::Weekend done{1, 10, hc::WEEKEND_COMPLETE, 4, 5, 5, "race", "", true};
+    hc::OverlapFix f = hc::finished_overlap(items, false, done);
+    expect(f.finished == 0 && f.next == 1, "and so is a finished weekend over the next one");
+}
+
+static void rounds_against_dates()
+{
+    auto left = [](uint32_t round, uint32_t rounds, uint32_t progress) {
+        hc::Weekend w;
+        w.round = round, w.rounds = rounds, w.progress = progress;
+        return hc::rounds_left(w);
+    };
+    expect(left(1, 10, hc::WEEKEND_NOT_STARTED) == 10, "a career just started has every round left");
+    expect(left(4, 10, hc::WEEKEND_IN_PROGRESS) == 6, "a weekend in progress is not a round left");
+    expect(left(7, 10, hc::WEEKEND_COMPLETE) == 3, "after round 7 of 10 three are left");
+    expect(left(10, 10, hc::WEEKEND_COMPLETE) == 0, "after the last race none is");
+    expect(left(0, 0, 0) == 0 && left(3, 2, 0) == 0, "numbers that make no sense give none");
+
+    hc::RaceDates d;
+    hc::Weekend w{8, 10, hc::WEEKEND_NOT_STARTED, 0, 5, 0, "practice_1", "", false};
+    std::string line = hc::race_dates_line(d, w, 314, 1, 0);
+    expect(line.find("3 round(s) left (round 8/10, weekend not started), 0 race date(s) left from day 314") !=
+                   std::string::npos &&
+               line.find("calendar season 1, championship season 0 (they differ)") != std::string::npos,
+           "rounds without dates and the two season counters: " + line);
+    line = hc::race_dates_line(d, hc::Weekend{}, 314, 1, 1);
+    expect(line.find("rounds left unknown") != std::string::npos, "a weekend that does not read leaves the rounds unknown");
+}
+
 int main()
 {
+    race_dates_left();
+    whose_calendar();
+    two_human_drivers();
+    fixes_on_a_team_calendar();
+    rounds_against_dates();
+    more_weekends_than_rounds();
     secret_meeting_on_p1();
     meeting_inserted_ahead();
     states_and_edges();
@@ -516,6 +798,7 @@ int main()
     season_break_over_weekend();
     season_break_left_alone();
     season_break_over_team_hq();
+    dynamic_break_over_added_round();
     finished_weekend_over_next();
     std::printf("%s\n", failed ? "FAILED" : "all passed");
     return failed ? 1 : 0;

@@ -108,7 +108,12 @@ pub(super) fn builder(
     .timeout_recv_response(Some(Duration::from_secs(30)))
     .http_status_as_error(false);
     let config = if head { builder.max_redirects(0) } else { builder };
-    config.build()
+    let request = config.build();
+    if matches!(url, super::MANIFEST_URL | super::DESIGN_MANIFEST_URL) {
+        request.header("Cache-Control", "no-cache")
+    } else {
+        request
+    }
 }
 
 pub(super) fn answered(
@@ -146,6 +151,14 @@ pub fn request(
 
 pub fn get(url: &str, timeout: Option<Duration>) -> Result<ureq::Body> {
     Ok(request(url, false, timeout)?.into_body())
+}
+
+/// [`get`] in a single try, for a caller that tries again by itself.
+pub fn get_once(url: &str, timeout: Duration) -> Result<ureq::Body> {
+    let response = builder(url, false, Some(timeout))
+        .call()
+        .map_err(|e| Error::Other(format!("{url}: {e}")))?;
+    Ok(answered(url, response)?.into_body())
 }
 
 pub fn get_text(url: &str, timeout: Duration) -> Result<String> {

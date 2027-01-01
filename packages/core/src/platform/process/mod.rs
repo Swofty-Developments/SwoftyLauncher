@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use swofty_addon::launcher::GameStatus;
 
@@ -12,17 +12,19 @@ mod image;
 mod list;
 mod paths;
 mod times;
+mod users;
 
 pub use elevation::{ExitProbe, elevation, own_elevation};
 use image::origin;
-pub(crate) use list::named;
 #[cfg(windows)]
 pub(crate) use list::named_paths;
 pub use list::{descends_from, parent_name};
+pub(crate) use list::{matching, named};
 use paths::exe_folder;
 pub use paths::{host_path, same_folder, same_path};
 #[cfg(any(target_os = "linux", windows))]
 pub(crate) use times::started;
+pub use users::using;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct GameProcess {
@@ -127,6 +129,18 @@ pub fn started_at(pid: u32) -> Option<SystemTime> {
     #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = pid;
+        None
+    }
+}
+
+/// The CPU time this process has used so far on every core together, where the system shows it.
+pub fn own_cpu() -> Option<Duration> {
+    #[cfg(any(target_os = "linux", windows))]
+    {
+        times::own_cpu()
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
         None
     }
 }

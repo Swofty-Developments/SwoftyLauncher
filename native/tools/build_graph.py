@@ -29,6 +29,8 @@ SEH_SOURCES = {
     'src/core/hooks/guard.cpp': ['-I$sdk'],
     'src/core/diagnostics/crash/stall_walk.cpp': [],
     'src/core/diagnostics/perf/pdh.cpp': ['-I$sdk'],
+    'src/core/diagnostics/session_freeze_step.cpp': [],
+    'src/core/render/d3d12/window_wait_leave.cpp': [],
 }
 
 # Core sources whose float results must equal the game's bit for bit: every product and sum rounds on its own (no
@@ -154,7 +156,7 @@ def main():
     missing = (CORE_EXCLUDE | set(SEH_SOURCES) | set(EXACT_FLOAT_SOURCES)) - set(core_sources)
     if missing:
         sys.exit(f'build_graph.py: listed sources that no longer exist: {sorted(missing)}')
-    g.build([f'{a.builddir}/swofty_core.dll'], 'link_cxx', link_order(objects), warn)
+    g.build([f'{a.builddir}/swofty_core.dll'], 'link_cxx', link_order(objects), warn + ['-lgdi32'])
     reports = [f'{o}.init' for o in link_order(objects) if o in core]
     check = ['--out', f'{a.builddir}/static-init.txt', '--obj-root', f'{a.builddir}/obj', '--order-out',
              f'{a.builddir}/init-order.txt', '--link-order', 'tools/core_link_order.txt']

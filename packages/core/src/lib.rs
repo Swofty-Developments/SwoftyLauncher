@@ -1,18 +1,34 @@
+pub use swofty_addon::social as addon_social;
 pub use swofty_addon::{GAME_ID, asset, builder, game, launcher, manifest, ops, view};
+
+// `eprintln!` panics when the stream can't be written, as on a full drive, and the panic takes the place of what was
+// being told. This one drops the line.
+#[cfg(not(test))]
+macro_rules! eprintln {
+    ($($arg:tt)*) => {{
+        let _ = $crate::write_out(std::io::stderr(), format_args!("{}\n", format_args!($($arg)*)));
+    }};
+}
 
 pub mod addons;
 pub mod cache;
 pub mod catalog;
 pub mod data;
 pub mod diagnostics;
+mod durable;
 pub mod game_folder;
 pub mod games;
+pub mod home;
 pub mod install;
+pub mod launcher_api;
 pub mod online;
+mod parallel;
 pub mod platform;
 pub mod profile;
 pub mod session;
+pub mod social;
 pub mod store;
+pub mod time;
 pub mod tls;
 pub mod tools;
 pub mod updates;
@@ -25,6 +41,11 @@ pub use games::f1_25::{
 pub const STEAM_APP_ID: u32 = 3_059_520;
 pub const GAME_EXE: &str = swofty_addon::game::F1_25.exe();
 pub const IMAGE_BASE: u64 = 0x1_4000_0000;
+
+/// Writes to a console or log stream, for code that must go on when the stream can't be written.
+pub fn write_out(mut to: impl std::io::Write, what: std::fmt::Arguments) -> std::io::Result<()> {
+    to.write_fmt(what)
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -50,6 +71,9 @@ pub enum Error {
     Map(String),
     #[error("{0}")]
     Resolve(String),
+    /// Two addons that are on add the same track, or one adds it twice.
+    #[error("{0}")]
+    TrackTwice(String),
     /// Two addons on in a profile where one declares a conflict with the other, by their names.
     #[error("{addon} conflicts with {other}. Turn one of them off on the Addons page")]
     AddonConflict { addon: String, other: String },
@@ -86,6 +110,16 @@ pub enum Error {
     Dependencies(String),
     #[error("{}", no_space(drive, *need, *free))]
     NoSpace { drive: String, need: u64, free: u64 },
+    /// A write of a build found `drive` full; `data` is the data folder when it is on that drive.
+    #[error("{}", disk_full(drive, *free, data.as_deref()))]
+    DiskFull {
+        drive: String,
+        free: u64,
+        data: Option<std::path::PathBuf>,
+    },
+    /// F1 25 would find less free space than it starts with: `left` bytes on `drive`, `short` too few.
+    #[error("{}", no_room_to_start(drive, *left, *short))]
+    NoRoomToStart { drive: String, left: u64, short: u64 },
     #[error("{}", game_folder::busy::CANCELLED)]
     Cancelled,
     /// A part of the HUD that the composed records and another addon's archive changes both claim.
@@ -113,6 +147,33 @@ fn no_space(drive: &str, need: u64, free: u64) -> String {
         "not enough free space on {drive}{colon} this profile needs about {} GB, {} GB free",
         platform::disk::gb(need),
         platform::disk::gb(free)
+    )
+}
+
+fn disk_full(drive: &str, free: u64, data: Option<&std::path::Path>) -> String {
+    let colon = if drive.ends_with(':') { "" } else { ":" };
+    let shown = data.map_or_else(String::new, |d| {
+        format!(
+            "; Settings shows what the launcher's data folder takes there ({})",
+            d.display()
+        )
+    });
+    format!(
+        "not enough free space on {drive}{colon} the build ran out of room there, {} GB free. Free room on that \
+         drive, then press Play again{shown}",
+        platform::disk::gb(free)
+    )
+}
+
+fn no_room_to_start(drive: &str, left: u64, short: u64) -> String {
+    let tenths = |t: u64| format!("{}.{}", t / 10, t % 10);
+    let (left, short) = (
+        tenths(left.saturating_mul(10) >> 30),
+        tenths(short.saturating_mul(10).div_ceil(1 << 30)),
+    );
+    format!(
+        "Free up at least {short} GB on {drive} to start F1 25. It needs {} GB free there and would find {left} GB",
+        platform::disk::gb(data::space::GAME_NEEDS)
     )
 }
 
@@ -159,6 +220,26 @@ pub(crate) fn now_doing(step: impl Into<String>) {
         }
     });
     *DOING.lock().unwrap_or_else(|e| e.into_inner()) = step;
+    counted_all();
+}
+
+static COUNTED: std::sync::Mutex<Option<game_folder::busy::Count>> = std::sync::Mutex::new(None);
+
+/// How far the long part a build is on got, until it ends or the next step starts.
+pub fn counted() -> Option<game_folder::busy::Count> {
+    COUNTED.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+pub(crate) fn counted_all() {
+    *COUNTED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+pub(crate) fn now_counting(what: &str, done: usize, total: usize) {
+    *COUNTED.lock().unwrap_or_else(|e| e.into_inner()) = Some(game_folder::busy::Count {
+        what: what.to_owned(),
+        done: done as u64,
+        total: total as u64,
+    });
 }
 
 type StepStarts = Vec<(String, std::time::Instant)>;
@@ -262,6 +343,23 @@ pub(crate) fn is_locked_file_error(e: &std::io::Error) -> bool {
     e.kind() == std::io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(32)
 }
 
+/// Runs a folder move or delete, waiting out a file that is still briefly in
+/// use (see [`is_locked_file_error`]): one a helper held until it exited, or
+/// one an antivirus is still reading right after the launcher wrote it.
+pub(crate) fn waiting_out_locks(mut op: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
+    const DELAYS_MS: [u64; 5] = [50, 150, 300, 600, 1000];
+    let mut attempt = 0;
+    loop {
+        match op() {
+            Err(e) if is_locked_file_error(&e) && attempt < DELAYS_MS.len() => {
+                std::thread::sleep(std::time::Duration::from_millis(DELAYS_MS[attempt]));
+                attempt += 1;
+            }
+            r => return r,
+        }
+    }
+}
+
 /// Clears a read-only attribute on a file the launcher put in the game
 /// folder, so it can be deleted or replaced: a copy carries the attribute
 /// over from its source, and Windows then refuses both with Access Denied.
@@ -302,6 +400,24 @@ pub(crate) fn remove_placed(path: &std::path::Path) -> std::io::Result<()> {
     }
 }
 
+/// The error for `path` that stayed locked, `retried` when it was waited for.
+pub(crate) fn still_locked(path: &std::path::Path, e: &std::io::Error, retried: bool) -> Error {
+    let shown = path.display().to_string();
+    let game = path.ancestors().find(|a| a.join(GAME_EXE).is_file());
+    let advice = match game {
+        Some(game) if platform::onedrive::holds(game) => platform::onedrive::locked_advice(
+            path.strip_prefix(game)
+                .is_ok_and(|rel| rel.starts_with(install::LOADER_DIR)),
+        ),
+        _ => "Close F1 25 and the EA app if they are open; if Windows Defender or another antivirus is \
+              scanning the game folder it can hold the file. Add an exclusion for the game folder, then run \
+              `swofty restore` again."
+            .to_owned(),
+    };
+    let waited = if retried { " after 5 retries" } else { "" };
+    Error::Other(format!("{shown}: {e} -- still locked{waited}. {advice}"))
+}
+
 /// Run a filesystem mutation, retrying a locked-file error with growing backoff
 /// before giving up. On a lasting lock the returned error names the likely
 /// locker (an antivirus holding the game folder) and what to do about it, so a
@@ -316,16 +432,7 @@ pub(crate) fn with_retry<T>(path: &std::path::Path, mut op: impl FnMut() -> std:
                 std::thread::sleep(std::time::Duration::from_millis(DELAYS_MS[attempt]));
                 attempt += 1;
             }
-            Err(e) if is_locked_file_error(&e) => {
-                return Err(Error::Other(format!(
-                    "{}: {e} -- still locked after {} retries. Close F1 25 and the EA app if \
-                     they are open; if Windows Defender or another antivirus is scanning the game \
-                     folder it can hold the file. Add an exclusion for the game folder, then run \
-                     `swofty restore` again.",
-                    path.display(),
-                    DELAYS_MS.len()
-                )));
-            }
+            Err(e) if is_locked_file_error(&e) => return Err(still_locked(path, &e, true)),
             Err(e) => return Err(io_err(path.to_path_buf())(e)),
         }
     }
@@ -417,6 +524,7 @@ pub fn damaged_state(data: &std::path::Path) -> Vec<std::path::PathBuf> {
         data.to_path_buf(),
         data.join("state"),
         data.join("state/journal"),
+        crate::game_folder::journal::Journal::retired_dir(data),
         data.join("profiles"),
     ];
     if let Ok(rd) = std::fs::read_dir(data.join("baseline")) {

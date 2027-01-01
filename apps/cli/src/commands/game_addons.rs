@@ -5,7 +5,7 @@ use std::path::Path;
 use anyhow::{Result, bail};
 use swofty_core::games::{Addons, GameDef};
 
-use crate::commands::addons::AddonsCommand;
+use crate::commands::addons::{AddonsCommand, print_kept};
 
 pub(crate) fn command(root: &Path, game: &GameDef, shelf: &dyn Addons, cmd: AddonsCommand) -> Result<()> {
     match cmd {
@@ -14,13 +14,19 @@ pub(crate) fn command(root: &Path, game: &GameDef, shelf: &dyn Addons, cmd: Addo
             let mut failed = None;
             for result in shelf.install(root, &path) {
                 match result {
-                    Ok(a) => println!("installed {} {} (on)", a.manifest.id, a.manifest.version),
+                    Ok(a) => {
+                        println!("installed {} {} (on)", a.manifest.id, a.manifest.version);
+                        for note in &a.notes {
+                            println!("  note: {note}");
+                        }
+                    }
                     Err(e) => {
                         eprintln!("swofty: installing {}: {e}", path.display());
                         failed = Some(e);
                     }
                 }
             }
+            print_kept(root);
             if let Some(e) = failed {
                 bail!("{e}");
             }
@@ -39,8 +45,14 @@ pub(crate) fn command(root: &Path, game: &GameDef, shelf: &dyn Addons, cmd: Addo
         AddonsCommand::Remove { id, .. } => {
             shelf.uninstall(root, &id)?;
             println!("removed {id}");
+            print_kept(root);
         }
         AddonsCommand::Verify { .. } => bail!("addons verify is for F1 25 addons"),
+    }
+    if let Some(launch) = game.launch {
+        for line in launch.tidy(root) {
+            println!("{line}");
+        }
     }
     Ok(())
 }

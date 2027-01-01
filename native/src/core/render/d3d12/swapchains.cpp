@@ -2,6 +2,7 @@
 
 #include "core/hud/arm_policy.hpp"
 #include "core/render/d3d12/device_hooks.hpp"
+#include "core/render/d3d12/native_ref_logic.hpp"
 #include "core/render/d3d12/subscribers.hpp"
 
 #include <swofty/mixin.hpp>
@@ -20,6 +21,15 @@ std::string self_module()
 }
 
 using SlGetNativeInterface = int(__cdecl *)(void *proxy, void **native);
+
+constexpr size_t QUEUE_SCAN_BYTES = 0x1000;
+
+bool read_word(const void *object, size_t offset, void *&out)
+{
+    SIZE_T got = 0;
+    return ReadProcessMemory(GetCurrentProcess(), static_cast<const char *>(object) + offset, &out, sizeof out, &got) &&
+           got == sizeof out;
+}
 
 }
 
@@ -41,6 +51,30 @@ void Swapchains::store(Swapchain &c)
         *it = c;
     else
         chains.push_back(c);
+}
+
+void Swapchains::calibrate(IDXGISwapChain3 *probe, ID3D12CommandQueue *q)
+{
+    std::lock_guard<std::mutex> g(lock);
+    void *word = nullptr;
+    for (size_t at = sizeof(void *); at < QUEUE_SCAN_BYTES && read_word(probe, at, word); at += sizeof(void *)) {
+        if (word != q)
+            continue;
+        probe_vtable = *reinterpret_cast<void *const *>(probe);
+        queue_offset = at;
+        swofty::log("[d3d12] a swapchain object holds its present queue at +0x%zx (read on the probe swapchain)", at);
+        return;
+    }
+    swofty::log("[d3d12] the probe swapchain object does not hold its queue; a swapchain made before the creation hooks "
+                "cannot be asked for it");
+}
+
+void *Swapchains::held_queue(IDXGISwapChain3 *sc) const
+{
+    void *word = nullptr;
+    if (!queue_offset || *reinterpret_cast<void *const *>(sc) != probe_vtable || !read_word(sc, queue_offset, word))
+        return nullptr;
+    return word;
 }
 
 void Swapchains::created(const char *how, IUnknown *device, void *sc, UINT w, UINT h, DXGI_FORMAT fmt, UINT buffers, HMODULE impl)
@@ -72,6 +106,10 @@ void Swapchains::created(const char *how, IUnknown *device, void *sc, UINT w, UI
     if (qd.Type != D3D12_COMMAND_LIST_TYPE_DIRECT && (c.fg.empty() || hud::arm_policy::ffx_loader(c.fg)))
         c.fg = "a non-direct present queue";
     store(c);
+    void *held = held_queue(static_cast<IDXGISwapChain3 *>(sc));
+    if (held)
+        swofty::log("[d3d12] swapchain %p object holds %s at the probe's queue offset", sc,
+                    held == q ? "the queue it was created with" : "another pointer than the queue it was created with");
     swofty::log("[d3d12] swapchain %p created through %s on queue %p (type %d, %ux%u, format %d, %u buffer(s)); "
                 "created by %s%s%s",
                 sc, how, static_cast<void *>(q), int(qd.Type), w, h, int(fmt), buffers, by.c_str(),
@@ -99,27 +137,33 @@ bool Swapchains::learn(IDXGISwapChain3 *sc, void *caller, const std::string &pfg
         else if (!get_native)
             native_note = "sl.interposer.dll has no slGetNativeInterface";
         else {
-            void *native = nullptr;
-            int sr = get_native(sc, &native);
-            if (!hud::arm_policy::streamline_result_ok(sr) || !native) {
+            const native_ref::Seen seen = native_ref::with_native(
+                static_cast<IUnknown *>(sc), get_native, hud::arm_policy::streamline_result_ok, [&](void *native) {
+                    HRESULT nhr = static_cast<IDXGISwapChain *>(native)->GetDevice(IID_PPV_ARGS(&q));
+                    if (FAILED(nhr) || !q) {
+                        q = nullptr;
+                        char buf[96];
+                        snprintf(buf, sizeof buf, "native swapchain %p GetDevice failed: 0x%08lx", native,
+                                 static_cast<unsigned long>(nhr));
+                        native_note = buf;
+                    } else
+                        via = "slGetNativeInterface + IDXGISwapChain::GetDevice at Present";
+                });
+            if (!hud::arm_policy::streamline_result_ok(seen.result) || !seen.native) {
                 char buf[64];
-                snprintf(buf, sizeof buf, "slGetNativeInterface returned %d", sr);
+                snprintf(buf, sizeof buf, "slGetNativeInterface returned %d", seen.result);
                 native_note = buf;
-            } else {
-                HRESULT nhr = static_cast<IDXGISwapChain *>(native)->GetDevice(IID_PPV_ARGS(&q));
-                if (FAILED(nhr) || !q) {
-                    q = nullptr;
-                    char buf[96];
-                    snprintf(buf, sizeof buf, "native swapchain %p GetDevice failed: 0x%08lx", native,
-                             static_cast<unsigned long>(nhr));
-                    native_note = buf;
-                } else
-                    via = "slGetNativeInterface + IDXGISwapChain::GetDevice at Present";
             }
+            if (!listed(waiting, sc))
+                swofty::log("[d3d12] slGetNativeInterface on swapchain %p returned %d and %p: %lu reference(s) on the "
+                            "swapchain before, %lu after; %lu on the returned one while held, %lu left, %u released",
+                            static_cast<void *>(sc), seen.result, seen.native, seen.before, seen.after, seen.held, seen.left,
+                            seen.released);
         }
     }
     D3D12_COMMAND_QUEUE_DESC qd{};
     hud::arm_policy::ExecSeen exec{};
+    bool guessed = false;
     if (q) {
         qd = q->GetDesc();
         q->Release();
@@ -153,10 +197,15 @@ bool Swapchains::learn(IDXGISwapChain3 *sc, void *caller, const std::string &pfg
                             static_cast<void *>(sc), static_cast<unsigned long>(hr), native_note.c_str());
             return false;
         }
-        q = static_cast<ID3D12CommandQueue *>(exec.queue);
+        void *held = held_queue(sc);
+        guessed = !held || !queue_watch.direct(held);
+        q = static_cast<ID3D12CommandQueue *>(guessed ? exec.queue : held);
         qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-        via = exec.tid == tid ? "ID3D12CommandQueue::ExecuteCommandLists on the presenting thread"
-                              : "ID3D12CommandQueue::ExecuteCommandLists, most recent direct queue";
+        if (!guessed)
+            via = "the swapchain object's own queue field";
+        else
+            via = exec.tid == tid ? "ID3D12CommandQueue::ExecuteCommandLists on the presenting thread"
+                                  : "ID3D12CommandQueue::ExecuteCommandLists, most recent direct queue";
     }
     std::string by = module_of(caller);
     out = Swapchain();
@@ -166,10 +215,16 @@ bool Swapchains::learn(IDXGISwapChain3 *sc, void *caller, const std::string &pfg
     out.by = by;
     out.fg = hud::arm_policy::learned_fg(qd.Type == D3D12_COMMAND_LIST_TYPE_DIRECT, pfg);
     out.streamline = hud::arm_policy::streamline_caller(by);
+    out.asked = !guessed;
+    out.guessed = guessed;
     out.armed_late = exec.queue && unread_arm_asked;
     store(out);
-    if (exec.queue)
-        swofty::log("[d3d12] swapchain %p was made before the creation hooks; its present queue %p is the direct queue "
+    if (exec.queue && !guessed)
+        swofty::log("[d3d12] swapchain %p was made before the creation hooks; its present queue %p was asked of the "
+                    "swapchain object and has executed command lists; presented from %s%s",
+                    static_cast<void *>(sc), static_cast<void *>(q), by.c_str(), out.streamline ? "; through Streamline" : "");
+    else if (exec.queue)
+        swofty::log("[d3d12] swapchain %p was made before the creation hooks; its present queue %p is guessed: the direct queue "
                     "that executed command lists on thread %lu %llu ms before Present on thread %lu; presented from "
                     "%s%s%s",
                     static_cast<void *>(sc), static_cast<void *>(q), static_cast<unsigned long>(exec.tid),

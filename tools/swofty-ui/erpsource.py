@@ -76,12 +76,22 @@ class ErpCatalog:
 
     @staticmethod
     def _erps_in(folder):
-        return [os.path.join(folder, n) for n in sorted(os.listdir(folder))
+        try:
+            names = sorted(os.listdir(folder))
+        except OSError as ex:
+            print(f'swofty-ui: skipped folder {folder}: {ex}', file=sys.stderr)
+            return []
+        return [os.path.join(folder, n) for n in names
                 if n.lower().endswith('.erp') and os.path.isfile(os.path.join(folder, n))]
 
     def build(self):
         files = self._erps_in(self.ui_dir)
-        for sub in sorted(os.listdir(self.ui_dir)):
+        try:
+            subs = sorted(os.listdir(self.ui_dir))
+        except OSError as ex:
+            print(f'swofty-ui: skipped folder {self.ui_dir}: {ex}', file=sys.stderr)
+            subs = []
+        for sub in subs:
             full = os.path.join(self.ui_dir, sub)
             if os.path.isdir(full) and not sub.startswith('texture'):
                 files += self._erps_in(full)
@@ -114,7 +124,7 @@ class ErpCatalog:
         names = self.material_names.get(base) or []
         if prefer:
             for n in names:
-                if prefer in self.locate(n)[1:]:
+                if prefer in self.locate(n):
                     return n
         return names[0] if names else None
 
@@ -134,7 +144,7 @@ class ErpCatalog:
             self._toc[rel] = (meta, res, by_name)
             while len(self._toc) > 6:
                 self._toc.popitem(last=False)
-        return self._toc[rel]
+            return self._toc[rel]
 
     def read_fragment(self, rel, name, frag=0):
         meta, _res, by_name = self.toc(rel)
@@ -142,7 +152,7 @@ class ErpCatalog:
         if r is None:
             raise KeyError(f'{name} not in {rel}')
         frags = r[3]
-        if frag >= len(frags):
+        if frag < 0 or frag >= len(frags):
             raise KeyError(f'{name} has {len(frags)} fragment(s), asked for {frag}')
         _fn, off, _size, _flags, comp, packed = frags[frag]
         with open(self.erp_path(rel), 'rb') as f:

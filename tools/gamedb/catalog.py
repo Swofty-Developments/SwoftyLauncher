@@ -19,7 +19,7 @@ BASIS = gamedb.FNV_BASIS
 DB_REL = os.path.join('game_package', 'gamedatabases', 'gamedatabases.2025.bin')
 TYPES = gamedb.TYPE_NAMES
 ROW_INDEX = re.compile(r'_\d+$')
-NESTED = re.compile(r'_\d+\.')
+NESTED = re.compile(r'_(?!20\d\d\.)\d+\.')  # a row number; a year (upgrades.myteam_2025.trees) is part of the name
 NAME_OK = re.compile(r'^[A-Za-z0-9_][A-Za-z0-9_ .\-/\[\]&()+:]*$')
 
 
@@ -244,6 +244,9 @@ class Catalog:
         self.probe_new()
         self.attach_orphans(single)
         self.probe_new()
+        # The second probe finds rows below an object, and an object can hang on such a row.
+        while self.link_objects():
+            self.probe_new()
         self.claim_metadata()
 
     def probe_new(self):
@@ -269,6 +272,9 @@ class Catalog:
         bogus = np.zeros(len(bases), dtype=bool)
         for d in b'0123456789':
             bogus |= np.isin(back(bases, bytes([d])), bases)
+        # Rows 10 to 17 of a table also look like rows 0 to 7 of `base` + '1', and like them again under each base that
+        # differs in the low 4 bits. When one of those bases is bogus, all of them are.
+        bogus = np.isin(bases >> np.uint64(4), bases[bogus] >> np.uint64(4))
         groups = {}
         for base in bases[~bogus].tolist():
             n = 0
@@ -351,17 +357,22 @@ class Catalog:
             for b, n in keep:
                 self.fill_rows(self.table_id(None, None, b), n)
         self.orphan_bases.clear()
+        self.link_objects()
+
+    def link_objects(self):
+        n = 0
         objects = [i for i, (k, v) in enumerate(self.node_info) if k == 'object' and v is None]
         if objects:
             arr = np.array([self.node_hash[i] for i in objects], dtype=np.uint64)
-            known = np.array(sorted(h for h, i in self.by_hash.items() if self.node_info[i][0] != 'object'),
-                             dtype=np.uint64)
+            known = KeySet(h for h, i in self.by_hash.items() if self.node_info[i][0] != 'object')
             for s in self.field_probes:
                 up = back(arr, s.encode())
-                for j in np.nonzero(np.isin(up, known))[0]:
+                for j in np.nonzero(known.has(up))[0]:
                     o = objects[j]
                     if self.node_info[o][1] is None:
                         self.node_info[o] = ('object', (self.by_hash[int(up[j])], s[1:]))
+                        n += 1
+        return n
 
     def claim_metadata(self):
         for t in self.tables.values():

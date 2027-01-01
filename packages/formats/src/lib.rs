@@ -16,6 +16,7 @@ pub mod surface;
 pub mod texarray;
 pub mod texture;
 pub mod uipre;
+pub mod unreal;
 
 mod bytes;
 
@@ -34,6 +35,12 @@ pub enum Error {
         path: std::path::PathBuf,
         #[source]
         source: std::io::Error,
+    },
+    /// A file whose contents are not what its kind holds.
+    #[error("{}: {reason}", path.display())]
+    File {
+        path: std::path::PathBuf,
+        reason: Box<Error>,
     },
     /// A fragment marked as zstd whose bytes do not decode, with the archive file and the resource it was read
     /// from when it came from one.

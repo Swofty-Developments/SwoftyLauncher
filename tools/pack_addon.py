@@ -14,8 +14,17 @@ file an operation file names in a "source" or "sources" field (texture fragments
 sorted with a fixed timestamp and mode, so the same inputs give the same bytes. A string in a registry/*.json
 data file that names a file or folder inside the addon (a Path field such as an engine sound's bundle or a
 garage's textures folder) goes in too, a folder with every file under it.
+
+A large .erp that compressing would hardly make smaller goes in as it is: the launcher can then update it by the
+parts that changed, where it downloads a compressed one whole.
 """
-import json, os, sys, zipfile
+import json, os, shutil, sys, zipfile, zlib
+
+from contextlib import contextmanager
+from tempfile import TemporaryDirectory
+
+# The launcher fetches a smaller archive whole (MIN_SIZE in packages/core/src/catalog/delta/parts.rs).
+IN_PARTS_MIN = 4 << 20
 
 OPTIONAL = ('LICENSE', 'README.md', 'registry.json', 'registry.lock.json', 'registry')
 
@@ -42,11 +51,11 @@ def shader_files(addon, m):
     shader pack's look, whose name can come from an option."""
     dirs = {os.path.dirname(p['shader']) for p in m.get('postfx', []) if p.get('shader')}
     lut = (m.get('shader') or {}).get('lut')
+    dirs.update(os.path.dirname(rel) for rel in m.get('effects', []))
     exts = {d: ('.hlsl', '.hlsli') for d in dirs}
     if lut:
-        exts[os.path.dirname(lut)] = ('.cube',)
-    for rel in m.get('effects', []):
-        exts[os.path.dirname(rel)] = ('.hlsl', '.hlsli')
+        folder = os.path.dirname(lut)
+        exts[folder] = exts.get(folder, ()) + ('.cube',)
     out = []
     for d, ext in exts.items():
         full = os.path.join(addon, d)
@@ -72,7 +81,7 @@ def sources(addon, rel):
                 if refs is None:
                     walk(v)
                     continue
-                out.extend(r for r in refs if isinstance(r, str) and os.path.exists(os.path.join(addon, r)))
+                out.extend(r for r in refs if inside(addon, r, folders=True))
         elif isinstance(o, list):
             for v in o:
                 walk(v)
@@ -109,10 +118,14 @@ def data_paths(addon):
         elif inside(addon, o, folders=True):
             out.append(o.replace('\\', '/').rstrip('/'))
 
-    for name in sorted(os.listdir(folder)):
-        if name.endswith('.json'):
+    for parent, dirs, files in os.walk(folder):
+        dirs[:] = sorted(d for d in dirs if not d.startswith('.'))
+        for name in sorted(files):
+            if name.startswith('.') or not name.endswith('.json'):
+                continue
             try:
-                walk(json.load(open(os.path.join(folder, name))))
+                with open(os.path.join(parent, name), encoding='utf-8') as f:
+                    walk(json.load(f))
             except ValueError:
                 pass
     return out
@@ -144,6 +157,7 @@ def named_files(addon, rel):
 def collect(addon, rels):
     names = set()
     for rel in rels:
+        rel = os.path.normpath(rel.replace('\\', '/')).replace(os.sep, '/')
         path = os.path.join(addon, rel)
         if os.path.isdir(path):
             for d, dirs, files in os.walk(path):
@@ -155,6 +169,24 @@ def collect(addon, rels):
         elif rel not in OPTIONAL:
             sys.exit(f'pack_addon.py: {addon}: {rel} is missing')
     return sorted(names)
+
+
+def method(name, data):
+    """How the zip holds the file `name`: an .erp the launcher can update in parts is stored, unless compressing it
+    saves a tenth or more. Its pieces are compressed already, so that is rare."""
+    if name.lower().endswith('.erp') and len(data) >= IN_PARTS_MIN and len(zlib.compress(data)) * 10 > len(data) * 9:
+        return zipfile.ZIP_STORED
+    return zipfile.ZIP_DEFLATED
+
+
+@contextmanager
+def staged_zip(pkg):
+    """Publish a finished ZIP only after all entries and the central directory are written."""
+    with TemporaryDirectory(dir=os.path.dirname(pkg)) as stage:
+        pending = os.path.join(stage, 'package.zip')
+        with zipfile.ZipFile(pending, 'w') as archive:
+            yield archive
+        os.replace(pending, pkg)
 
 
 def main():
@@ -188,13 +220,21 @@ def main():
     names = collect(addon, rels)
     os.makedirs(out, exist_ok=True)
     pkg = os.path.join(out, f"{m['id']}.{ext}")
-    with zipfile.ZipFile(pkg, 'w') as z:
+    with staged_zip(pkg) as z:
         for name in names:
             info = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
-            info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16
             with open(os.path.join(addon, name), 'rb') as f:
-                z.writestr(info, f.read())
+                info.file_size = os.fstat(f.fileno()).st_size
+                if name.lower().endswith('.erp') and info.file_size >= IN_PARTS_MIN:
+                    data = f.read()
+                    info.compress_type = method(name, data)
+                    z.writestr(info, data)
+                    del data
+                else:
+                    info.compress_type = zipfile.ZIP_DEFLATED
+                    with z.open(info, 'w') as target:
+                        shutil.copyfileobj(f, target, length=1 << 20)
     print(f"packaged {pkg}: {', '.join(names)}")
 
 

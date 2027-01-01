@@ -4,21 +4,19 @@
 
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
-use super::{Addon, CACHE_DIR, CATALOG_LIMIT, Publisher, TIMEOUT, Trouble, base_url, get};
+use super::{
+    Addon, CACHE_DIR, CATALOG_LIMIT, Publisher, PublisherKind, TIMEOUT, Trouble, base_url, get, or_default,
+};
 
 pub const CREATORS_FILE: &str = "publishers.json";
 
-fn text<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    Ok(Option::<String>::deserialize(d)?.unwrap_or_default())
-}
-
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Link {
-    #[serde(default, deserialize_with = "text")]
+    #[serde(default, deserialize_with = "or_default")]
     pub label: String,
-    #[serde(default, deserialize_with = "text")]
+    #[serde(default, deserialize_with = "or_default")]
     pub url: String,
 }
 
@@ -38,13 +36,13 @@ pub struct Totals {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Creator {
     pub id: String,
-    #[serde(default, deserialize_with = "text")]
+    #[serde(default, deserialize_with = "or_default")]
     pub name: String,
     #[serde(default)]
     pub avatar: Option<String>,
-    #[serde(default, deserialize_with = "text")]
+    #[serde(default, deserialize_with = "or_default")]
     pub bio: String,
-    #[serde(default, deserialize_with = "text")]
+    #[serde(default, deserialize_with = "or_default")]
     pub joined: String,
     #[serde(default)]
     pub addons: u64,
@@ -54,9 +52,23 @@ pub struct Creator {
     pub downloads_30d: u64,
     #[serde(default)]
     pub stars: u64,
+    #[serde(default, deserialize_with = "or_default")]
+    pub kind: PublisherKind,
+    /// Who is in a group, its owner first.
+    #[serde(default, deserialize_with = "or_default")]
+    pub members: Vec<Publisher>,
+}
+
+fn avatars_of(people: &[Publisher]) -> impl Iterator<Item = &String> {
+    people.iter().filter_map(|p| p.avatar.as_ref())
 }
 
 impl Creator {
+    /// Every picture the entry names.
+    pub fn pictures(&self) -> impl Iterator<Item = &String> {
+        self.avatar.iter().chain(avatars_of(&self.members))
+    }
+
     pub fn totals(&self) -> Totals {
         Totals {
             addons: self.addons,
@@ -71,20 +83,38 @@ impl Creator {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Profile {
     pub id: String,
-    #[serde(default, deserialize_with = "text")]
+    #[serde(default, deserialize_with = "or_default")]
     pub name: String,
     #[serde(default)]
     pub avatar: Option<String>,
-    #[serde(default, deserialize_with = "text")]
+    #[serde(default, deserialize_with = "or_default")]
     pub bio: String,
     #[serde(default)]
     pub links: Vec<Link>,
-    #[serde(default, deserialize_with = "text")]
+    #[serde(default, deserialize_with = "or_default")]
     pub joined: String,
     #[serde(default)]
     pub totals: Totals,
     #[serde(default)]
     pub addons: Vec<Addon>,
+    #[serde(default, deserialize_with = "or_default")]
+    pub kind: PublisherKind,
+    /// Who is in a group, its owner first.
+    #[serde(default, deserialize_with = "or_default")]
+    pub members: Vec<Publisher>,
+    /// The groups a person is in.
+    #[serde(default, deserialize_with = "or_default")]
+    pub groups: Vec<Publisher>,
+}
+
+impl Profile {
+    /// Every picture the profile names.
+    pub fn pictures(&self) -> impl Iterator<Item = &String> {
+        self.avatar
+            .iter()
+            .chain(avatars_of(&self.members))
+            .chain(avatars_of(&self.groups))
+    }
 }
 
 impl Addon {
@@ -93,25 +123,63 @@ impl Addon {
         self.publisher.as_ref().or(self.publishers.first())
     }
 
+    /// Everyone who publishes it, the owner first, then in the registry's order.
+    pub fn everyone(&self) -> Vec<&Publisher> {
+        let mut out: Vec<&Publisher> = Vec::new();
+        for p in self.owner().into_iter().chain(&self.publishers) {
+            if out.iter().all(|seen| seen.id != p.id) {
+                out.push(p);
+            }
+        }
+        out
+    }
+
+    /// Whether more than one person publishes it, without collecting them.
+    pub fn shared(&self) -> bool {
+        self.owner()
+            .is_some_and(|o| self.publishers.iter().any(|p| p.id != o.id))
+    }
+
     pub fn published_by(&self, id: &str) -> bool {
         self.owner().is_some_and(|o| o.id == id) || self.publishers.iter().any(|p| p.id == id)
     }
 
-    /// The manifest's author when it names someone other than the owner.
+    /// Whether `account` publishes it, as themself or as a member of a group that does; `creators` says who is
+    /// in a group.
+    pub fn published_by_account(&self, account: &str, creators: &[Creator]) -> bool {
+        self.published_by(account)
+            || creators.iter().any(|c| {
+                c.kind == PublisherKind::Group
+                    && self.published_by(&c.id)
+                    && c.members.iter().any(|m| m.id == account)
+            })
+    }
+
+    /// The manifest's author when it names none of the publishers.
     pub fn credit(&self) -> Option<&str> {
         let author = self.author.trim();
-        let owner = self.owner().map_or("", |o| o.name.trim());
-        (!author.is_empty() && !owner.is_empty() && !author.eq_ignore_ascii_case(owner)).then_some(author)
+        if author.is_empty() {
+            return None;
+        }
+        let mut named = false;
+        for p in self.owner().into_iter().chain(&self.publishers) {
+            let name = p.name.trim();
+            if author.eq_ignore_ascii_case(name) {
+                return None;
+            }
+            named |= !name.is_empty();
+        }
+        named.then_some(author)
     }
 }
 
-/// The owners of `addons` with how many each owns, most first.
+/// The publishers of `addons` with how many each publishes, most first.
 pub fn by_publisher(addons: &[Addon]) -> Vec<(Publisher, usize)> {
     let mut out: Vec<(Publisher, usize)> = Vec::new();
-    for owner in addons.iter().filter_map(Addon::owner) {
-        match out.iter_mut().find(|(p, _)| p.id == owner.id) {
+    for publisher in addons.iter().flat_map(Addon::everyone) {
+        match out.iter_mut().find(|(p, _)| p.id == publisher.id) {
             Some((_, n)) => *n += 1,
-            None => out.push((owner.clone(), 1)),
+            None => out.push((publisher.clone(), 1)),
         }
     }
     out.sort_by(|a, b| {
@@ -121,14 +189,12 @@ pub fn by_publisher(addons: &[Addon]) -> Vec<(Publisher, usize)> {
     out
 }
 
-/// Up to `limit` of the other listed addons `a`'s owner publishes, most starred first.
+/// Up to `limit` of the other listed addons any of `a`'s publishers publishes, most starred first.
 pub fn more_from<'a>(addons: &'a [Addon], a: &Addon, limit: usize) -> Vec<&'a Addon> {
-    let Some(owner) = a.owner() else {
-        return Vec::new();
-    };
+    let theirs = a.everyone();
     let mut out: Vec<&Addon> = addons
         .iter()
-        .filter(|x| x.id != a.id && x.published_by(&owner.id))
+        .filter(|x| x.id != a.id && theirs.iter().any(|p| x.published_by(&p.id)))
         .collect();
     out.sort_by(|x, y| {
         y.stars
@@ -145,12 +211,7 @@ pub fn more_from<'a>(addons: &'a [Addon], a: &Addon, limit: usize) -> Vec<&'a Ad
 pub fn from_catalog(addons: &[Addon]) -> Vec<Creator> {
     let mut out: Vec<Creator> = Vec::new();
     for a in addons {
-        let mut seen: Vec<&str> = Vec::new();
-        for p in a.owner().into_iter().chain(&a.publishers) {
-            if seen.contains(&p.id.as_str()) {
-                continue;
-            }
-            seen.push(&p.id);
+        for p in a.everyone() {
             let i = match out.iter().position(|c| c.id == p.id) {
                 Some(i) => i,
                 None => {
@@ -158,6 +219,7 @@ pub fn from_catalog(addons: &[Addon]) -> Vec<Creator> {
                         id: p.id.clone(),
                         name: p.name.clone(),
                         avatar: p.avatar.clone(),
+                        kind: p.kind,
                         ..Creator::default()
                     });
                     out.len() - 1
@@ -239,7 +301,7 @@ mod tests {
         Publisher {
             id: id.into(),
             name: name.into(),
-            avatar: None,
+            ..Publisher::default()
         }
     }
 
@@ -279,7 +341,7 @@ mod tests {
             .iter()
             .map(|(p, n)| (p.id.as_str(), p.name.as_str(), *n))
             .collect();
-        assert_eq!(named, [("1", "Retro Grid", 4), ("2", "Jane", 2)]);
+        assert_eq!(named, [("1", "Retro Grid", 5), ("2", "Jane", 2)]);
     }
 
     #[test]
@@ -287,7 +349,7 @@ mod tests {
         let c = catalog();
         assert_eq!(c[0].credit(), None);
         assert_eq!(c[1].credit(), Some("Jane D."));
-        assert_eq!(c[5].credit(), Some("Retro Grid"));
+        assert_eq!(c[5].credit(), None, "a co-publisher is not credited apart");
         assert_eq!(c[6].credit(), None);
         let mut lower = c[0].clone();
         lower.author = "retro grid".into();
@@ -309,10 +371,80 @@ mod tests {
         assert_eq!(ids(&c[0], 4), ["helmets", "season", "shared", "grids"]);
         assert_eq!(ids(&c[0], 2), ["helmets", "season"]);
         assert_eq!(ids(&c[4], 4), ["shared"]);
-        assert_eq!(ids(&c[5], 4), ["tracks"]);
+        assert_eq!(
+            ids(&c[5], 9),
+            ["liveries", "helmets", "season", "tracks", "grids"],
+            "from every publisher, each addon once"
+        );
         assert!(ids(&c[6], 4).is_empty());
         let alone = vec![c[4].clone()];
         assert!(more_from(&alone, &c[4], 4).is_empty());
+    }
+
+    #[test]
+    fn lists_every_publisher_once_with_the_first_in_front() {
+        let mut a: Addon = serde_json::from_value(serde_json::json!({
+            "id": "x", "name": "X", "later": true,
+            "publisher": {"id": "2", "name": "B", "later": 1},
+            "publishers": [{"id": "2", "name": "B"}, {"id": "3", "name": "C"}, {"id": "1", "name": "A"},
+                {"id": "3", "name": "C"}],
+        }))
+        .unwrap();
+        let ids = |a: &Addon| a.everyone().iter().map(|p| p.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&a), ["2", "3", "1"]);
+        assert!(a.shared());
+        assert!(!catalog()[0].shared() && !catalog()[6].shared());
+        assert!(["1", "2", "3"].iter().all(|id| a.published_by(id)));
+        assert_eq!(by_publisher(std::slice::from_ref(&a)).len(), 3);
+        assert!(
+            from_catalog(std::slice::from_ref(&a))
+                .iter()
+                .all(|c| c.addons == 1)
+        );
+        a.publisher = None;
+        assert_eq!(ids(&a), ["2", "3", "1"], "a server that only lists them");
+    }
+
+    #[test]
+    fn a_group_and_a_person_publish_one_addon_together() {
+        let a: Addon = serde_json::from_value(serde_json::json!({
+            "id": "x", "name": "X",
+            "publisher": {"id": "group:1", "name": "Venturi Studios", "kind": "group"},
+            "publishers": [{"id": "group:1", "name": "Venturi Studios", "kind": "group"},
+                {"id": "2", "name": "Swofty"}],
+        }))
+        .unwrap();
+        let named: Vec<(&str, PublisherKind)> =
+            a.everyone().iter().map(|p| (p.id.as_str(), p.kind)).collect();
+        assert_eq!(
+            named,
+            [("group:1", PublisherKind::Group), ("2", PublisherKind::Person)]
+        );
+        assert!(a.shared() && a.published_by("group:1") && a.published_by("2"));
+        let kinds: Vec<PublisherKind> = from_catalog(std::slice::from_ref(&a))
+            .iter()
+            .map(|c| c.kind)
+            .collect();
+        assert!(kinds.contains(&PublisherKind::Group) && kinds.contains(&PublisherKind::Person));
+    }
+
+    #[test]
+    fn a_member_publishes_what_their_group_does() {
+        let creators = parse(
+            r#"{"publishers":[{"id":"group:1","kind":"group","members":[{"id":"7"}]},
+            {"id":"group:2","kind":"group","members":[{"id":"8"}]}]}"#,
+        )
+        .unwrap();
+        let mut a = addon("x", "X", Some(publisher("2", "Jane")), 0);
+        a.publishers.push(publisher("group:1", "Venturi"));
+        assert!(a.published_by_account("2", &creators), "as themself");
+        assert!(a.published_by_account("group:1", &creators));
+        assert!(a.published_by_account("7", &creators), "as a member");
+        assert!(!a.published_by_account("8", &creators), "another group's member");
+        assert!(
+            !a.published_by_account("7", &[]),
+            "the list doesn't say who is in it"
+        );
     }
 
     #[test]
@@ -345,5 +477,35 @@ mod tests {
         assert_eq!(profile.totals.stars, 16);
         assert!(profile.addons[0].published_by("9"));
         assert!(parse("{}").is_none());
+    }
+
+    #[test]
+    fn reads_groups_and_their_members_from_new_and_old_servers() {
+        let creators = parse(
+            r#"{"publishers":[{"id":"group:1","name":"Venturi","kind":"group",
+            "members":[{"id":"9","name":"Lumen","avatar":"http://x/9"},{"id":"8","name":null}]},
+            {"id":"9","kind":null,"members":null},{"id":"8","kind":"later_kind"},{"id":"7"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(creators[0].kind, PublisherKind::Group);
+        assert_eq!(creators[0].members[0].kind, PublisherKind::Person);
+        assert_eq!(creators[0].members[1].name, "");
+        assert_eq!(creators[0].pictures().collect::<Vec<_>>(), ["http://x/9"]);
+        assert!(
+            creators[1..]
+                .iter()
+                .all(|c| c.kind == PublisherKind::Person && c.members.is_empty())
+        );
+        let person: Profile = serde_json::from_str(
+            r#"{"id":"9","joined":null,"members":null,
+            "groups":[{"id":"group:1","name":"Venturi","avatar":"http://x/g","kind":"group"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(person.groups[0].kind, PublisherKind::Group);
+        assert_eq!(person.pictures().collect::<Vec<_>>(), ["http://x/g"]);
+        let old: Profile = serde_json::from_str(r#"{"id":"9","groups":null}"#).unwrap();
+        assert!(old.groups.is_empty() && old.members.is_empty());
+        let saved = serde_json::to_string(&creators[0]).unwrap();
+        assert_eq!(serde_json::from_str::<Creator>(&saved).unwrap(), creators[0]);
     }
 }

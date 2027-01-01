@@ -15,7 +15,8 @@ use swofty_i18n::{tr, trf};
 use super::{author_links, author_totals, joined, text_link};
 use crate::features::browser::*;
 use crate::shell::Shell;
-use crate::ui::scale::{Hit, px};
+use crate::ui::kit::DisplayText;
+use crate::ui::scale::{font_px, line_px, px};
 use crate::ui::theme::Palette;
 use crate::ui::tokens::space::GUTTER;
 
@@ -25,7 +26,10 @@ impl Shell {
         let sort = self.browser.author_sort;
         Button::new("browser-author-sort")
             .outline()
-            .tap_sm()
+            .h(px(40.))
+            .px(px(14.))
+            .rounded(px(8.))
+            .border_color(transparent_black())
             .icon(IconName::ArrowUpDown)
             .label(sort.label())
             .dropdown_caret(true)
@@ -52,9 +56,7 @@ impl Shell {
         let profile = b.profiles.get(id);
         let creator = b.creator(id);
         let name = b.publisher_name(id);
-        let avatar = profile
-            .and_then(|pr| pr.avatar.clone())
-            .or_else(|| creator.as_ref().and_then(|c| c.avatar.clone()));
+        let avatar = b.publisher_picture(id);
         let bio = profile
             .map(|pr| pr.bio.clone())
             .or_else(|| creator.as_ref().map(|c| c.bio.clone()))
@@ -77,28 +79,22 @@ impl Shell {
             .flex_1()
             .min_w_0()
             .gap(px(8.))
-            .child(
-                div()
-                    .text_size(px(24.))
-                    .line_height(px(30.))
-                    .font_weight(FontWeight::BOLD)
-                    .child(name.clone()),
-            )
+            .child(div().display(54.).line_height(line_px(52.)).child(name.clone()))
             .when_some(since, |d, since| {
                 d.child(
                     h_flex()
                         .gap(px(6.))
-                        .text_size(px(13.))
-                        .text_color(p.text_placeholder)
-                        .child(Icon::new(IconName::CalendarDays).size(px(13.)))
+                        .text_size(font_px(15.))
+                        .text_color(p.text_muted)
+                        .child(Icon::new(IconName::CalendarDays).size(px(15.)))
                         .child(since),
                 )
             })
             .child(
                 v_flex()
                     .max_w(px(720.))
-                    .text_size(px(14.))
-                    .line_height(px(22.))
+                    .text_size(font_px(16.))
+                    .line_height(line_px(25.))
                     .text_color(if paragraphs.is_empty() {
                         p.text_placeholder
                     } else {
@@ -113,16 +109,15 @@ impl Shell {
             .children(self.author_status(id, p, cx));
         v_flex()
             .flex_shrink_0()
-            .rounded(px(10.))
-            .border_1()
-            .border_color(p.border)
-            .bg(p.surface)
+            .rounded(px(14.))
+            .overflow_hidden()
+            .bg(p.surface.blend(p.tab_discover.opacity(0.08)))
             .child(
                 h_flex()
-                    .p(px(24.))
-                    .gap(px(20.))
+                    .p(px(30.))
+                    .gap(px(26.))
                     .items_start()
-                    .child(self.publisher_avatar(id, &name, avatar.as_deref(), 84., p))
+                    .child(self.publisher_avatar(id, &name, avatar.as_deref(), 124., p))
                     .child(about),
             )
             .child(author_totals(totals, p))
@@ -138,7 +133,7 @@ impl Shell {
             return Some(
                 h_flex()
                     .gap(px(6.))
-                    .text_size(px(12.))
+                    .text_size(font_px(12.))
                     .text_color(p.text_placeholder)
                     .child(Spinner::new().icon(IconName::LoaderCircle).with_size(px(12.)))
                     .child(tr("Loading the profile…"))
@@ -150,7 +145,7 @@ impl Shell {
             h_flex()
                 .id("browser-author-failed")
                 .gap(px(8.))
-                .text_size(px(12.))
+                .text_size(font_px(12.))
                 .text_color(p.warning)
                 .child(Icon::new(IconName::CircleAlert).size(px(13.)))
                 .child(tr("Couldn't load the full profile"))
@@ -188,7 +183,7 @@ impl Shell {
         let rows = self.card_rows(&addons, &Query::default(), self.layout.content_width, p, cx);
         let empty = (count == 0).then(|| {
             div()
-                .text_size(px(13.))
+                .text_size(font_px(13.))
                 .text_color(p.text_placeholder)
                 .child(if loading {
                     tr("Loading their addons…")
@@ -199,10 +194,11 @@ impl Shell {
         let body = v_flex()
             .id("browser-author")
             .px(px(GUTTER))
-            .pt(px(18.))
+            .pt(px(4.))
             .pb(px(24.))
             .gap(px(GAP))
             .child(head)
+            .children(self.author_connections(id, p, cx))
             .child(
                 h_flex()
                     .pt(px(6.))
@@ -211,13 +207,12 @@ impl Shell {
                     .flex_shrink_0()
                     .child(
                         div()
-                            .text_size(px(16.))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .display_bold(34.)
                             .child(trf!("Addons by {name}", name = name)),
                     )
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(font_px(14.))
                             .text_color(p.text_placeholder)
                             .child(count.to_string()),
                     )

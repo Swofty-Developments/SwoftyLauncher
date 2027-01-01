@@ -2,7 +2,7 @@ use std::sync::Mutex;
 
 use semver::{Version, VersionReq};
 
-use super::apply::*;
+use super::apply::{Games, held_by};
 use super::catalog::*;
 use super::plan::*;
 use super::probe::*;
@@ -98,6 +98,24 @@ fn reads_the_tag_from_the_latest_redirect() {
 }
 
 #[test]
+fn an_update_that_need_not_come_first_leaves_play_but_a_running_one_shows() {
+    let all = [
+        Gate::Play,
+        Gate::Update,
+        Gate::Installing,
+        Gate::Retry,
+        Gate::Restarting,
+    ];
+    for gate in all {
+        assert_eq!(play_gate(gate, true), gate);
+    }
+    let beside: Vec<Gate> = all.into_iter().filter(|g| play_gate(*g, false) != *g).collect();
+    assert_eq!(beside, [Gate::Update, Gate::Retry]);
+    assert_eq!(play_gate(Gate::Update, false), Gate::Play);
+    assert_eq!(play_gate(Gate::Retry, false), Gate::Play);
+}
+
+#[test]
 fn checks_every_minute_and_backs_off_when_limited() {
     let mut t = Track::default();
     assert!(t.probe_due(0));
@@ -145,6 +163,14 @@ fn asks_the_api_once_per_new_release() {
         "a stale release is not offered"
     );
     assert!(t.fetch_due(Some(&current), 2000));
+}
+
+#[test]
+fn a_second_tag_can_be_verified_on_the_next_probe() {
+    let mut t = Track::default();
+    t.on_fetch(Part::Launcher, Ok(launcher_release("v1.0.9")), 1000);
+    t.on_probe(Probe::Tag("v1.0.10".into()), 1060);
+    assert!(t.fetch_due(Some(&v("1.0.9")), 1060));
 }
 
 #[test]
@@ -606,6 +632,37 @@ fn a_failed_launcher_still_updates_a_compatible_importer() {
 }
 
 #[test]
+fn an_antivirus_refusal_says_how_to_let_the_update_through() {
+    let c = catalog(&[("v0.7.0", Some(">=1.3.0"))]);
+    let p = plan(
+        &c,
+        Some(&v("0.7.0")),
+        Some(&launcher_release("v1.3.1")),
+        &v("1.3.0"),
+        None,
+    );
+    let ran = run(
+        &p,
+        &v("1.3.0"),
+        &Log(Mutex::default()),
+        |part, release, _, _| match part {
+            Part::Launcher => Err(Error::Io {
+                path: std::path::PathBuf::from(r"R:\SwoftyLauncher\loader\version.dll"),
+                source: std::io::Error::from_raw_os_error(225),
+            }),
+            Part::Addon => Ok(release.version().unwrap()),
+        },
+    );
+    let error = ran.error().unwrap();
+    assert!(error.contains("version.dll"), "{error}");
+    assert_eq!(
+        error.contains(super::apply::ANTIVIRUS),
+        cfg!(windows),
+        "only Windows reads 225 as an antivirus refusal: {error}"
+    );
+}
+
+#[test]
 fn the_log_says_whether_the_running_copy_can_update_itself() {
     let exe = Ok(std::path::PathBuf::from(r"C:\Swofty\bin\swofty-launcher.exe"));
     let ok = Install {
@@ -671,4 +728,97 @@ fn notices_an_update_that_did_not_take() {
     assert!(did_not_take(Some("garbage"), &v("1.0.8")).is_none());
     let text = did_not_take(Some("v1.0.9"), &v("1.0.8")).unwrap();
     assert!(text.contains("1.0.9") && text.contains("1.0.8"), "{text}");
+}
+
+#[test]
+fn a_line_takes_newer_builds_of_its_own_and_never_the_other_lines() {
+    use release::Channel::{Design, Stable};
+    assert!(Stable.takes(Some(&v("1.12.55")), &v("1.12.56")));
+    assert!(!Stable.takes(Some(&v("1.12.55")), &v("1.12.55")));
+    assert!(!Stable.takes(Some(&v("1.12.55")), &v("1.12.56-design.1")));
+    assert!(Design.takes(Some(&v("1.12.55-design.1")), &v("1.12.55-design.2")));
+    assert!(Design.takes(Some(&v("1.12.55-design.2")), &v("1.12.56-design.1")));
+    assert!(!Design.takes(Some(&v("1.12.55-design.2")), &v("1.12.55-design.2")));
+    assert!(!Design.takes(Some(&v("1.12.55-design.1")), &v("1.12.56")));
+}
+
+#[test]
+fn moving_onto_the_design_never_goes_back_to_older_fixes_and_going_back_takes_any_release() {
+    use release::Channel::{Design, Stable};
+    assert!(Design.takes(Some(&v("1.12.55")), &v("1.12.55-design.1")));
+    assert!(Design.takes(Some(&v("1.12.55")), &v("1.12.56-design.1")));
+    assert!(!Design.takes(Some(&v("1.12.56")), &v("1.12.55-design.3")));
+    assert!(Stable.takes(Some(&v("1.12.55-design.1")), &v("1.12.55")));
+    assert!(Stable.takes(Some(&v("1.12.56-design.1")), &v("1.12.55")));
+    assert_eq!(release::Channel::of(&v("1.12.55-design.1")), Design);
+    assert_eq!(release::Channel::of(&v("1.12.55-beta.1")), Stable);
+    assert_eq!(release::Channel::of(&v("1.12.55")), Stable);
+}
+
+#[test]
+fn a_track_on_a_line_offers_the_switch_and_a_plain_track_only_newer_releases() {
+    let mut design = Track {
+        channel: Some(release::Channel::Design),
+        ..Track::default()
+    };
+    design.on_manifest(Part::Launcher, launcher_release("v1.12.55-design.1"), 100);
+    assert_eq!(
+        design.offer(Some(&v("1.12.55"))).map(|r| r.tag_name.as_str()),
+        Some("v1.12.55-design.1")
+    );
+    assert!(design.offer(Some(&v("1.12.55-design.1"))).is_none());
+    assert!(design.offer(Some(&v("1.12.56"))).is_none());
+
+    let mut back = Track {
+        channel: Some(release::Channel::Stable),
+        ..Track::default()
+    };
+    back.on_manifest(Part::Launcher, launcher_release("v1.12.55"), 100);
+    assert_eq!(
+        back.offer(Some(&v("1.12.55-design.1")))
+            .map(|r| r.tag_name.as_str()),
+        Some("v1.12.55")
+    );
+    assert!(back.offer(Some(&v("1.12.55"))).is_none());
+
+    let mut plain = Track::default();
+    plain.on_manifest(Part::Launcher, launcher_release("v1.12.55"), 100);
+    assert!(plain.offer(Some(&v("1.12.55-design.1"))).is_some());
+    assert!(plain.offer(Some(&v("1.12.55"))).is_none());
+    assert!(plain.offer(Some(&v("1.12.54"))).is_some());
+}
+
+#[test]
+fn a_switch_that_did_not_take_is_noticed() {
+    let text = did_not_take(Some("v1.12.55-design.1"), &v("1.12.55")).unwrap();
+    assert!(text.contains("1.12.55-design.1"), "{text}");
+    assert!(did_not_take(Some("v1.12.55-design.1"), &v("1.12.55-design.1")).is_none());
+}
+
+#[test]
+fn a_launcher_update_waits_for_an_open_f1_manager() {
+    let held = |part, windows, f1_25: bool, f1_manager_24: bool, overcooked_2: bool| {
+        let games = Games {
+            f1_25: &|| f1_25,
+            f1_manager_24: &|| f1_manager_24,
+            overcooked_2: &|| overcooked_2,
+        };
+        held_by(part, windows, &games)
+    };
+    for windows in [true, false] {
+        assert_eq!(
+            held(Part::Launcher, windows, false, true, false),
+            Some("close F1 Manager 2024 before updating")
+        );
+        assert_eq!(held(Part::Addon, windows, false, true, true), None);
+        assert_eq!(held(Part::Launcher, windows, false, false, false), None);
+        assert_eq!(
+            held(Part::Addon, windows, true, false, false),
+            Some("close F1 25 before updating")
+        );
+        assert_eq!(
+            held(Part::Launcher, windows, false, false, true).is_some(),
+            windows
+        );
+    }
 }

@@ -25,15 +25,23 @@ put() {
     --cache-control "$3" ${4:+--content-type "$4"}
 }
 
+# The CDN can answer 404 for minutes after an upload, so a failed download is tried again for up to 10 minutes.
 fetch_sha() {
-  local url=$1 sha
-  for attempt in 1 2 3 4 5 6 7 8 9 10; do
-    if sha=$(curl -fsSL --retry 3 "$url" | sha256sum | cut -d' ' -f1) && [ -n "$sha" ]; then
+  local url=$1 sha waited=0 step=5
+  while true; do
+    # A stalled download fails too: no connection in 30 s, or under 10 kB/s for 60 s.
+    if sha=$(curl -fsSL --connect-timeout 30 --speed-limit 10240 --speed-time 60 "$url" | sha256sum | cut -d' ' -f1) && [ -n "$sha" ]; then
       echo "$sha"
       return 0
     fi
-    sleep $((attempt * 3))
+    [ "$waited" -lt 600 ] || break
+    [ "$step" -le $((600 - waited)) ] || step=$((600 - waited))
+    echo "$url is not there yet, trying again in $step s ($waited s waited)" >&2
+    sleep "$step"
+    waited=$((waited + step))
+    step=$((step * 2 < 60 ? step * 2 : 60))
   done
+  echo "::error::$url still could not be downloaded after $((waited / 60)) minutes of trying; it was uploaded, so re-run the publish once the CDN serves it" >&2
   return 1
 }
 
@@ -56,7 +64,36 @@ for f in "${files[@]}"; do
 done
 
 cd - >/dev/null
-if [ -n "$installers" ] && [ -d "$installers" ]; then
+
+current=$(curl -fsSL --retry 3 "$cdn/launcher/latest.json" 2>/dev/null | jq -r '.version // empty' 2>/dev/null || true)
+older=false
+if [ -n "$current" ] && [ "$current" != "$version" ] && [ "$(printf '%s\n%s\n' "$current" "$version" | sort -V | tail -n1)" = "$current" ]; then
+  older=true
+fi
+
+case "$version" in
+  *-design.*)
+    design=$(curl -fsSL --retry 3 "$cdn/launcher/design/latest.json" 2>/dev/null | jq -r '.version // empty' 2>/dev/null || true)
+    if [ -n "$design" ] && [ "$design" != "$version" ] && [ "$(printf '%s\n%s\n' "$design" "$version" | sort -V | tail -n1)" = "$design" ]; then
+      echo "launcher/design/latest.json stays at $design, $tag is older"
+      exit 0
+    fi
+    manifest=$(mktemp)
+    jq -n --arg version "$version" --arg tag "$tag" --arg published "$published" --arg notes "$notes" \
+      --argjson assets "$assets" \
+      '{schema: 1, version: $version, tag: $tag, published_at: $published, notes_url: $notes, assets: $assets}' >"$manifest"
+    put "$manifest" "launcher/design/latest.json" "public, max-age=60" "application/json"
+    echo "wrote launcher/design/latest.json for $tag"
+    cat "$manifest"
+    exit 0
+    ;;
+  *-*)
+    echo "$tag is a pre-release; launcher/latest.json and the installers are left as they are"
+    exit 0
+    ;;
+esac
+
+if [ "$older" = false ] && [ -n "$installers" ] && [ -d "$installers" ]; then
   for f in "$installers"/SwoftyLauncherInstaller*; do
     [ -f "$f" ] || continue
     put "$f" "launcher/latest/$(basename "$f")" "public, max-age=300"
@@ -64,12 +101,10 @@ if [ -n "$installers" ] && [ -d "$installers" ]; then
   done
 fi
 
-case "$version" in
-  *-*)
-    echo "$tag is a pre-release; launcher/latest.json is left as it is"
-    exit 0
-    ;;
-esac
+if [ "$older" = true ]; then
+  echo "launcher/latest.json stays at $current, $tag is older"
+  exit 0
+fi
 
 manifest=$(mktemp)
 jq -n --arg version "$version" --arg tag "$tag" --arg published "$published" --arg notes "$notes" \

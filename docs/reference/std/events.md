@@ -219,6 +219,8 @@ Choose the event with a `SWOFTY_EVENT_*` constant from `swofty_api.h`:
 | `SWOFTY_EVENT_PAUSE` | `pause` |
 | `SWOFTY_EVENT_RESUME` | `resume` |
 | `SWOFTY_EVENT_RESULTS` | `results` |
+| `SWOFTY_EVENT_GARAGE_PARKED_CAR` | `garage.parked_car.evaluated` ([garage](/std/systems/garage#parked-cars-and-central-mechanics)) |
+| `SWOFTY_EVENT_ADDON_ACTION` | `addon.action` |
 | `SWOFTY_EVENT_FLOW_STATE` | `flow.state` |
 | `SWOFTY_EVENT_CAREER_LOADED` | `career.loaded` |
 | `SWOFTY_EVENT_CAREER_UNLOADED` | `career.unloaded` |
@@ -230,6 +232,8 @@ Choose the event with a `SWOFTY_EVENT_*` constant from `swofty_api.h`:
 | `SWOFTY_EVENT_TELEMETRY_RETIREMENT` | `telemetry.retirement` ([telemetry](./telemetry#events)) |
 
 `session.start` fires when the game enters a session (`Game_GameModule_OnSessionEnter`), `race.start` when the formation lap component reports the race started. Both pass `a = b = 0` and no `data`.
+
+`lap` fires when a car crosses the line and its lap counter changes, once per crossing for each car of the session. `e->a` is the car's index in the session, `e->b` is 0 and `data` is null (see [Sessions](/std/systems/sessions#a-car-s-lap)). `SWOFTY_ERS_GUARD=0` turns it off.
 
 `session.end` fires once when the session ends: when `StateSession` exits, or, if the game goes straight to unloading, when `StateUnloadSession` begins, or when a new `session.start` arrives while one is still open (a restart). `session.unload` fires once when `StateUnloadSession` begins, after `session.end`. The order for one session is `session.start`, `session.end`, `session.unload`; a restart gives `session.end` then `session.start` again, and a quit mid-session gives `session.end` then `session.unload`. Neither carries `data`. `e->a` on `session.end` says why it fired: `0` the session state exited, `1` a restart, `2` the session was still open when unloading began. `session.unload` passes `a = b = 0`.
 
@@ -257,6 +261,23 @@ ev::subscribe(SWOFTY_EVENT_SESSION_UNLOAD, on_session_unload);
 ```
 
 `state`, `session.grid` and `session.formation_lap` are not fired: the flow hook sees front-end states, not the race's own states, and `race.start` is the only formation lap moment the core hooks.
+
+## Addon actions
+
+Subscribe once during plugin setup to handle [action buttons](../addons/manifest#action-buttons) on your own addon's settings page. The core identifies the calling module. An action never goes to another addon, even if it uses the same ID.
+
+```cpp
+void on_action(const SwoftyEvent *event, void *) {
+    auto action = static_cast<const SwoftyAddonAction *>(event->data);
+    if (action && action->size >= sizeof(*action) && std::string_view(action->action_id) == "calibrate")
+        start_measurement(action->in_session != 0);
+}
+
+// During initialisation
+auto result = swofty::events::subscribe(SWOFTY_EVENT_ADDON_ACTION, on_action);
+```
+
+The flow thread delivers up to 16 queued button presses per tick. The queue holds at most 16 presses across all addons. A full queue or a missing subscriber makes the action unavailable. Unsubscribing drops undelivered presses for that registration. The structure and its `addon_id` and `action_id` strings are borrowed for the callback. `in_session` is 1 in the pause menu and 0 in ADDON SETTINGS.
 
 ## Flow and career events
 
@@ -358,7 +379,7 @@ This mask is the game's pause call. The `paused` view flag that [post-processing
 
 ## Availability
 
-The core implements `on_frame`, `session.start`, `race.start` and, from core 0.2.11 (API version 6), the four flow and career events above, and from core 0.2.12 (API version 7) `career.starting`. `career.content.pressed` fires on cores with [career contents](./career-content). `telemetry.overtake`, `telemetry.collision` and `telemetry.retirement` fire on cores with the [telemetry](./telemetry#events) feature on. `pause` and `resume` fire on cores that export `SwoftyCorePauseReasons` ([pause and resume](#pause-and-resume)). `flag` fires on cores with [race control](./race-control#the-flag) while the `telemetry` feature is on, with `e->a` the flag (`SWOFTY_FLAG_*`, 5 for the chequered flag) and `e->b` the yellow sectors. The other names (`session.end`, `lap`, `state`, `screen`, `results`) are accepted but do not fire yet.
+The core implements `on_frame`, `session.start`, `race.start` and, from core 0.2.11 (API version 6), the four flow and career events above, and from core 0.2.12 (API version 7) `career.starting`. `career.content.pressed` fires on cores with [career contents](./career-content). `telemetry.overtake`, `telemetry.collision` and `telemetry.retirement` fire on cores with the [telemetry](./telemetry#events) feature on. `pause` and `resume` fire on cores that export `SwoftyCorePauseReasons` ([pause and resume](#pause-and-resume)). `flag` fires on cores with [race control](./race-control#the-flag) while the `telemetry` feature is on, with `e->a` the flag (`SWOFTY_FLAG_*`, 5 for the chequered flag) and `e->b` the yellow sectors. `lap` fires on cores whose ERS new-lap site resolves, and `garage.parked_car.evaluated` on cores that support [parked cars](/std/systems/garage#parked-cars-and-central-mechanics). `state`, `screen` and `results` are accepted but do not fire yet.
 
 A build where a hook does not resolve leaves only that event silent. The `[events] setup:` and `[career] setup:` lines say which:
 

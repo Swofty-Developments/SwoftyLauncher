@@ -9,7 +9,6 @@ use semver::VersionReq;
 use super::downloads::*;
 use super::install::*;
 use super::manifest::*;
-use super::walk::*;
 use super::*;
 use crate::addons::builtin::CORE_ID;
 use crate::catalog::{Addon, Stage, Version};
@@ -59,7 +58,9 @@ fn addon(id: &str, versions: Vec<Version>) -> Addon {
         publishers: Vec::new(),
         downloads: 0,
         downloads_30d: 0,
+        comments: 0,
         coop_only: false,
+        subcategories: Vec::new(),
         stars: 0,
         level_content: false,
         trend: None,
@@ -294,15 +295,15 @@ fn refuses_requirements_the_browser_does_not_have() {
     assert_eq!(r.missing(), ["gone", "b", "deep"]);
     let text = r.to_string();
     assert!(
-        text.contains("a name needs gone >=1.0.0, which isn't on the Addon Browser"),
+        text.contains("a name needs gone >=1.0.0, which isn't on Discover"),
         "{text}"
     );
     assert!(
-        text.contains("a name needs b name (b) >=3; the Addon Browser has 2.0.0 and 1.0.0"),
+        text.contains("a name needs b name (b) >=3; Discover has 2.0.0 and 1.0.0"),
         "{text}"
     );
     assert!(
-        text.contains("c name needs deep ^2, which isn't on the Addon Browser"),
+        text.contains("c name needs deep ^2, which isn't on Discover"),
         "{text}"
     );
     assert!(text.ends_with("Nothing was installed."), "{text}");
@@ -318,7 +319,7 @@ fn refuses_an_installed_requirement_the_browser_cannot_replace() {
     ));
     assert!(
         r.to_string()
-            .contains("local name (local) ^2, which isn't on the Addon Browser; you have 1.0.0"),
+            .contains("local name (local) ^2, which isn't on Discover; you have 1.0.0"),
         "{r}"
     );
     let b = addon("b", vec![version("1.0.0", &[(CORE_ID, ">=9.0.0")])]);
@@ -331,7 +332,7 @@ fn refuses_an_installed_requirement_the_browser_cannot_replace() {
     let r = refusal(resolve(&c, &[c.clone(), simplified], &installed));
     assert!(
         r.to_string()
-            .contains("you have 2.0.0, which the Addon Browser doesn't replace"),
+            .contains("you have 2.0.0, which Discover doesn't replace"),
         "{r}"
     );
 }
@@ -548,6 +549,68 @@ fn updates_a_shader_only_addon_whose_download_nests_its_older_package() {
             .unwrap()
             .is_empty()
     );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_room_keeps_an_edited_addon_whatever_later_rooms_install() {
+    let root = std::env::temp_dir().join(format!("swofty-requires-room-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let store = Store::new(&root);
+    let zip = |v: &str| {
+        let manifest = shader_only(v, None);
+        zip_of(&[(MANIFEST_FILE, manifest.as_bytes()), ("look.swfx", v.as_bytes())])
+    };
+    let zips = ["1.0.0", "1.1.0", "1.2.0"].map(|v| (v, zip(v)));
+    let base = serve(zips.iter().map(|(v, z)| (format!("/{v}"), z.clone())).collect());
+    let versions = zips.iter().map(|(v, z)| Version {
+        version: v.parse().unwrap(),
+        ..hosted(&base, &format!("/{v}"), z, Some(&[]))
+    });
+    let listed = addon("t.look", versions.collect());
+    let catalog = vec![listed.clone()];
+    let look = |dir: &Path| std::fs::read_to_string(dir.join("look.swfx")).unwrap();
+    let here = store.addons_dir().join("t.look");
+    let find = |v: &str| {
+        listed
+            .versions
+            .iter()
+            .find(|l| l.version.to_string() == v)
+            .unwrap()
+    };
+    let room = |v: &str| {
+        let kept = std::cell::RefCell::new(Vec::new());
+        let tell = |name: &str, at| kept.borrow_mut().push((name.to_owned(), at));
+        install_for_room(&store, &catalog, &listed, find(v), &tell, &|_| {}).unwrap();
+        assert_eq!(look(&here), v, "the room's");
+        kept.into_inner()
+    };
+
+    install(&store, &catalog, &listed, find("1.1.0"), &|_| {}).unwrap();
+    std::fs::write(here.join("look.swfx"), "mine").unwrap();
+    let kept = room("1.0.0");
+    let [(name, first)] = kept.as_slice() else {
+        panic!("the player hears where it is: {kept:?}");
+    };
+    assert_eq!(name, "Look");
+    assert!(first.starts_with(crate::store::replaced::dir(&root, "f1_25")));
+    assert!(room("1.2.0").is_empty(), "the host updated: the room's own went");
+    std::fs::write(here.join("look.swfx"), "mine again").unwrap();
+    let again = room("1.1.0");
+    assert!(room("1.0.0").is_empty());
+    assert_eq!(
+        (look(first), look(&again[0].1)),
+        ("mine".into(), "mine again".into())
+    );
+
+    store.migrate().unwrap();
+    assert_eq!(store.addons().unwrap()["t.look"].version.to_string(), "1.0.0");
+    assert_eq!(
+        (look(first), look(&again[0].1)),
+        ("mine".into(), "mine again".into())
+    );
+    store.install_addon(first).unwrap();
+    assert_eq!(look(&here), "mine");
     std::fs::remove_dir_all(&root).ok();
 }
 

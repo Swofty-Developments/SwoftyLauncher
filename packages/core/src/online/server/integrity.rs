@@ -31,7 +31,6 @@ pub(crate) const PUBLIC_KEY: &str = "Y79gick8AdEJDzKoMDuiVdEV5UYuc2xgxJ+V7VGgZxg
 pub(crate) const ML_DSA_PUBLIC_KEY: &str = include_str!("ml_dsa_65.pub");
 const SIGNED_PREFIX: &str = "swofty-tt-integrity-v1";
 const MAX_SIZE: u64 = 16 * 1024 * 1024;
-const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60);
 /// A cached copy stands in for the server's while the server offered it at most this long ago: the boards
 /// stop taking a version's seals some time after a newer one is published.
 pub const CACHE_MAX_AGE: Duration = Duration::from_secs(14 * 24 * 60 * 60);
@@ -101,6 +100,7 @@ pub(crate) fn ensure_with(data: &Path, api: &Api, keys: &Keys) -> Result<Module,
         backoff: vec![Duration::from_millis(20), Duration::from_millis(20)],
         budget: Duration::from_secs(6),
         min_try: Duration::from_millis(500),
+        ..Retry::none()
     };
     ensure_retrying(data, api, keys, &quick, &|_| {})
 }
@@ -178,12 +178,8 @@ impl fetch::Source for Integrity {
         )
     }
 
-    fn download(&self, api: &Api, offer: &Offer, timeout: Duration) -> Result<Vec<u8>, ApiError> {
-        api.integrity_file(&offer.version, offer.size, timeout)
-    }
-
-    fn download_timeout(&self) -> Duration {
-        DOWNLOAD_TIMEOUT
+    fn file(&self, offer: &Offer) -> String {
+        Api::integrity_file(&offer.version)
     }
 
     fn max_age(&self) -> Option<Duration> {
@@ -1280,6 +1276,8 @@ pub(crate) mod tests {
             why: "couldn't reach the server".into(),
             kind: Kind::Unreachable,
             status: 0,
+            broke_off: false,
+            fault: None,
         };
         write_session(&game, None).unwrap();
         assert!(!file.exists());
@@ -1298,6 +1296,8 @@ pub(crate) mod tests {
             why: "no module".into(),
             kind: Kind::Refused,
             status: 404,
+            broke_off: false,
+            fault: None,
         };
         let state = State::of(&Err(refused), false);
         assert_eq!(state.blocked(), Some("no module"));

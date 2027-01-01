@@ -1,10 +1,11 @@
 use std::path::Path;
 
 use swofty_core::profile::VANILLA;
-use swofty_core::saves::vault::{self, Vault};
-use swofty_core::saves::{stall, stuck};
+use swofty_core::saves::stuck;
+use swofty_core::saves::vault::Vault;
 use swofty_i18n::{fill, tr, trf, trn};
 
+use super::ask_restore::copy_time;
 use super::labels::row_name;
 
 pub(crate) struct Missing {
@@ -39,15 +40,6 @@ impl Missing {
     }
 }
 
-pub(crate) struct Stalled {
-    pub(super) profile: String,
-    pub(super) source: String,
-    pub(super) sha256: String,
-    pub(super) snapshot: Option<String>,
-    pub(super) snapshot_at: Option<i64>,
-    pub(super) sessions: usize,
-}
-
 pub(crate) struct Stuck {
     pub(super) profile: String,
     pub(super) source: String,
@@ -55,12 +47,12 @@ pub(crate) struct Stuck {
     pub(super) weekend: stuck::Weekend,
     pub(super) snapshot: Option<String>,
     pub(super) snapshot_at: Option<i64>,
+    pub(super) snapshot_round: Option<i64>,
 }
 
 pub(crate) enum Banner {
     Dropped(Missing),
     Lost(Missing),
-    Stalled(Stalled),
     Stuck(Stuck),
 }
 
@@ -79,16 +71,27 @@ pub(super) struct Shown {
 pub(super) enum Kind {
     Dropped,
     Lost,
-    Stalled,
     Stuck,
 }
 
 impl Banner {
+    pub(super) fn source(&self) -> &str {
+        match self {
+            Self::Dropped(m) | Self::Lost(m) => &m.source,
+            Self::Stuck(s) => &s.source,
+        }
+    }
+
     pub(crate) fn lost(&self) -> Option<&Missing> {
         match self {
             Self::Lost(m) => Some(m),
             _ => None,
         }
+    }
+
+    /// Whether the banner leads to a restore. A season with no race dates left may hold no version to go back to.
+    pub(super) fn reviewable(&self) -> bool {
+        !matches!(self, Self::Stuck(s) if s.weekend.dates_gone() && s.snapshot.is_none())
     }
 
     pub(super) fn shown(&self) -> Shown {
@@ -103,7 +106,7 @@ impl Banner {
                     &[
                         ("whose", whose(&m.profile)),
                         ("names", m.names.join("; ")),
-                        ("when", vault::human(m.kept_at)),
+                        ("when", copy_time(m.kept_at)),
                     ],
                 ),
                 source: m.source.clone(),
@@ -121,7 +124,7 @@ impl Banner {
                         "{count} career is in the last save a launcher session wrote but not in the save the game read since: {names}. The launcher's saved copy from {when} still has it. Restore puts it back the next time you press Play.",
                         "{count} careers are in the last save a launcher session wrote but not in the save the game read since: {names}. The launcher's saved copy from {when} still has them. Restore puts them back the next time you press Play.",
                     ),
-                    &[("names", m.names.join("; ")), ("when", vault::human(m.kept_at))],
+                    &[("names", m.names.join("; ")), ("when", copy_time(m.kept_at))],
                 ),
                 source: m.source.clone(),
                 snapshot: m.snapshot.clone(),
@@ -131,38 +134,33 @@ impl Banner {
                 sha256: String::new(),
                 restorable: true,
             },
-            Self::Stalled(s) => Shown {
-                text: match s.snapshot_at {
-                    Some(at) => fill(
-                        tr(
-                            "{whose} kept F1 25 on Loading... after Press any button in {count} session(s). The launcher left it as it is and kept a copy. The version from {when} loaded before; Restore puts it back, and the save as it is stays in Versions.",
-                        ),
-                        &[
-                            ("whose", whose_cap(&s.profile)),
-                            ("count", s.sessions.to_string()),
-                            ("when", vault::human(at)),
-                        ],
-                    ),
-                    None => fill(
-                        tr(
-                            "{whose} kept F1 25 on Loading... after Press any button in {count} session(s). The launcher left it as it is and kept a copy, and holds no earlier version to restore.",
-                        ),
-                        &[
-                            ("whose", whose_cap(&s.profile)),
-                            ("count", s.sessions.to_string()),
-                        ],
-                    ),
-                },
-                source: s.source.clone(),
-                snapshot: s.snapshot.clone().unwrap_or_default(),
-                kind: Kind::Stalled,
-                generation: 0,
-                modes: Vec::new(),
-                sha256: s.sha256.clone(),
-                restorable: s.snapshot.is_some(),
-            },
             Self::Stuck(s) => Shown {
                 text: match s.snapshot_at {
+                    Some(at) if s.weekend.dates_gone() => fill(
+                        tr(
+                            "{whose} holds a career stuck at {weekend}. Rounds of this season without a race date: {without}, so by the calendar the season stops after round {last}. Restore puts back the version from {when}, which the launcher's career list puts at about round {about}, and the save as it is stays in Versions. Restoring replaces the whole profile, so every career in it goes back: Review the restore shows the season and round of each career in that version first. Then, at Team HQ and before round {last} is over, open Career Editor > Season. Its Round count card decides: use \"Repair the round count\" there. If the card isn't there, don't advance past round {last} and press Send logs in the launcher. This needs the Career Mode Editor add-on: install it first if you don't have it. Don't change your calendar add-on in the middle of a career.",
+                        ),
+                        &[
+                            ("whose", whose_cap(&s.profile)),
+                            ("weekend", weekend_text(&s.weekend)),
+                            (
+                                "without",
+                                (s.weekend.rounds + 1).saturating_sub(s.weekend.round).to_string(),
+                            ),
+                            ("last", s.weekend.round.saturating_sub(1).to_string()),
+                            ("when", copy_time(at)),
+                            ("about", s.snapshot_round.unwrap_or_default().to_string()),
+                        ],
+                    ),
+                    None if s.weekend.dates_gone() => fill(
+                        tr(
+                            "{whose} holds a career stuck at {weekend}. The game has no race dates left for this season. The launcher can't pick a version to go back to for this career. Versions on the Career Saves page may hold earlier ones: Review the restore shows the season and round of each career in a version first. Keep your save and ask in the support forum.",
+                        ),
+                        &[
+                            ("whose", whose_cap(&s.profile)),
+                            ("weekend", weekend_text(&s.weekend)),
+                        ],
+                    ),
                     Some(at) => fill(
                         tr(
                             "{whose} holds a career saved inside its {weekend} weekend before any session of it ran: Team HQ has no Advance in that save. Restore puts back the version from {when}, and the save as it is stays in Versions. Review the restore shows the season and round of each career in that version first.",
@@ -170,7 +168,7 @@ impl Banner {
                         &[
                             ("whose", whose_cap(&s.profile)),
                             ("weekend", weekend_text(&s.weekend)),
-                            ("when", vault::human(at)),
+                            ("when", copy_time(at)),
                         ],
                     ),
                     None => fill(
@@ -245,16 +243,6 @@ pub(super) fn banner_from(root: &Path, source: String, profile: String) -> Optio
             modes: loss.plain.modes(),
         }));
     }
-    if let Some(o) = stall::offers(root).into_iter().find(|o| o.source == source) {
-        return Some(Banner::Stalled(Stalled {
-            profile,
-            source,
-            sha256: o.sha256,
-            snapshot: o.snapshot,
-            snapshot_at: o.snapshot_at,
-            sessions: o.sessions,
-        }));
-    }
     stuck::offers(root)
         .into_iter()
         .find(|o| o.source == source)
@@ -266,6 +254,7 @@ pub(super) fn banner_from(root: &Path, source: String, profile: String) -> Optio
                 weekend: o.weekend,
                 snapshot: o.snapshot,
                 snapshot_at: o.snapshot_at,
+                snapshot_round: o.snapshot_round,
             })
         })
 }

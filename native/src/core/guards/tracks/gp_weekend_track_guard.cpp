@@ -1,5 +1,6 @@
 #include "core/apply/moments.hpp"
-#include "core/guards/tracks/gp_weekend_track_logic.hpp"
+#include "core/guards/session/tyre_allocation_sets.hpp"
+#include "core/guards/tracks/weekend_track_items.hpp"
 #include "core/guards/guard.hpp"
 #include "core/guards/lines.hpp"
 #include "core/guards/skips.hpp"
@@ -13,6 +14,7 @@
 #include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -46,8 +48,8 @@
 //
 // The sites are the movzx of the track byte (tyre allocation: r9 = the weekend, r14 = the component; session settings:
 // rdi = the weekend, rdx = the TrackDataSystem just loaded). When the item for the weekend's track is missing, the
-// guard writes the stat id of the melbourne record (else the first record) into the weekend, the same repair
-// apply/moments.cpp makes for a Grand Prix at the session load, so the game's own code reads a track it has. The repair
+// guard writes the stat id of the track the weekend is named for (rw_<code>), else of the melbourne record (else the
+// first record), into the weekend, so the game's own code reads a track it has. The repair
 // is in every championship mode: the game cannot load the weekend's session on a track without a record, and the save
 // keeps the replacement. Each weekend and track is logged once.
 //
@@ -56,7 +58,16 @@
 // session settings pattern matches once on Steam 1.0.141 (0x1407b7dd6) and 1.0.145 (0x1407b7e16) and on the EA 1.0.141
 // (0x1407b6ee6) and 1.0.145 (0x1407b6f26) dumps.
 //
-// SWOFTY_GP_WEEKEND_TRACK_GUARD=0 turns both off.
+// The same function aborts a third way: the track has a record, but the track data's layer lookup (0x142e63390 on Steam
+// 1.0.145) finds no resource for the session's filter, and it calls the abort the other two checks share. Reports 10157
+// and 10158 (2026-12-20, one room, F1 1990 Adelaide chosen in an f1-2026 room): the host aborted at the start of the race
+// (F1_25.exe+0xbcc860 on Steam 1.0.145, 0xbcb1d0 on EA 1.0.145; rax = 0 from the lookup, rdx = the record), and the
+// guest, which had taken the host's role when the host's connection timed out, ran the same launch step and aborted at
+// the same site. The guard acts only when the lookup returned 0 (rax 0, rdx = r12 = a record); the index, null-record
+// and shift-range aborts of the other checks go on as before. It ends the function at its epilogue (the bytes in front
+// of the abort call) instead, so the weekend keeps the tyre preset it had.
+//
+// SWOFTY_GP_WEEKEND_TRACK_GUARD=0 turns all three off.
 
 namespace {
 
@@ -81,59 +92,34 @@ const runtime::Sig S_SESSION_TRACK_READ{
     7,
     0};
 
-constexpr uintptr_t COMPONENT_CAREER = 0x278;
-constexpr uintptr_t CAREER_TRACK_DATA = 0xf58;
-constexpr uintptr_t TRACK_DATA_ITEMS_BEGIN = 0x28;
-constexpr uintptr_t TRACK_DATA_ITEMS_END = 0x30;
-constexpr uintptr_t ITEM_STRIDE = 0x10;
-constexpr uintptr_t ITEM_RECORD = 0x8;
-constexpr uintptr_t RECORD_NAME = 0xd0;
+const runtime::Sig S_PRESET_ABORT{
+    "site_Game_TyreAllocationComponent_PresetChoice_Abort",
+    "48 81 C4 A8 00 00 00 5B 5D 5F 5E 41 5C 41 5D 41 5E 41 5F C3 31 C0 EB A2 E8 ?? ?? ?? ?? E8 ?? ?? "
+    "?? ?? E8 ?? ?? ?? ?? CC",
+    0xbcbdb0,
+    runtime::Sig::addr,
+    0,
+    29,
+    0};
 
 constexpr const char *NAME = "[gp] weekend track guard";
 constexpr const char *ENV = "SWOFTY_GP_WEEKEND_TRACK_GUARD";
 
 uintptr_t weekend_vtable = 0;
-safetyhook::MidHook h_track, h_session;
+safetyhook::MidHook h_track, h_session, h_abort;
+uintptr_t abort_exit = 0;
+std::atomic<uint64_t> aborts{0};
 guards::FirstKeys<std::pair<uintptr_t, int>, size_t(wt::LOG_CAP)> seen;
 
-bool item_vector(uintptr_t data, uintptr_t &begin, size_t &count)
-{
-    uintptr_t end = 0;
-    if (!mem::object_like(data) || !mem::read(data + TRACK_DATA_ITEMS_BEGIN, begin) ||
-        !mem::read(data + TRACK_DATA_ITEMS_END, end) || end < begin || (end - begin) % ITEM_STRIDE ||
-        (end - begin) / ITEM_STRIDE > wt::MAX_ITEMS)
-        return false;
-    count = (end - begin) / ITEM_STRIDE;
-    return true;
-}
+constexpr uintptr_t COMPONENT_CAREER = 0x278;
 
 uintptr_t career_track_data(uintptr_t component)
 {
     uintptr_t career = 0, data = 0;
     if (!mem::read(component + COMPONENT_CAREER, career) || !mem::object_like(career) ||
-        !mem::read(career + CAREER_TRACK_DATA, data))
+        !mem::read(career + wt::CAREER_TRACK_DATA, data))
         return 0;
     return data;
-}
-
-bool has_record(uintptr_t begin, size_t count, size_t i)
-{
-    uintptr_t record = 0;
-    return i < count && mem::read(begin + i * ITEM_STRIDE + ITEM_RECORD, record) && record;
-}
-
-std::vector<wt::Item> read_items(uintptr_t begin, size_t count)
-{
-    std::vector<wt::Item> out(count);
-    for (size_t i = 0; i < count; ++i) {
-        uintptr_t record = 0, name = 0;
-        if (!mem::read(begin + i * ITEM_STRIDE + ITEM_RECORD, record) || !record)
-            continue;
-        out[i].present = true;
-        if (mem::read(record + RECORD_NAME, name) && name)
-            mem::c_string(name, out[i].name, 64);
-    }
-    return out;
 }
 
 void guard(uintptr_t weekend, uintptr_t data, wt::Site site)
@@ -142,13 +128,13 @@ void guard(uintptr_t weekend, uintptr_t data, wt::Site site)
     size_t count = 0;
     uint8_t track = 0;
     if (!weekend_vtable || !mem::read(weekend, vt) || vt != weekend_vtable ||
-        !mem::read(weekend + offsetof(g::Weekend, track_stat_id), track) || !item_vector(data, begin, count) ||
-        has_record(begin, count, track))
+        !mem::read(weekend + offsetof(g::Weekend, track_stat_id), track) || !wt::item_vector(data, begin, count) ||
+        wt::item_record(begin, count, track))
         return;
-    std::vector<wt::Item> items = read_items(begin, count);
+    std::vector<wt::Item> items = wt::read_items(begin, count);
     if (wt::present(track, items))
         return;
-    wt::Decision d = wt::decide(track, items);
+    wt::Decision d = wt::decide(track, items, wt::weekend_name(weekend));
     if (d.repair)
         *reinterpret_cast<uint8_t *>(weekend + offsetof(g::Weekend, track_stat_id)) = uint8_t(d.to);
     if (!seen.note({weekend, int(track)}))
@@ -162,13 +148,26 @@ void track_read(safetyhook::Context &c) { guard(c.r9, career_track_data(c.r14), 
 
 void session_track_read(safetyhook::Context &c) { guard(c.rdi, c.rdx, wt::Site::session_settings); }
 
-bool arm(const runtime::Sig &sig, safetyhook::MidHook &into, safetyhook::MidHookFn fn)
+void preset_abort(safetyhook::Context &c)
+{
+    if (c.rax != 0 || !c.r12 || c.rdx != c.r12 || !mem::object_like(uintptr_t(c.r12)))
+        return;
+    uint64_t n = ++aborts;
+    if (n <= uint64_t(wt::LOG_CAP) || n % 600 == 0)
+        swofty::log("[gp] %s", wt::abort_line(n).c_str());
+    c.rip = abort_exit;
+}
+
+bool arm(const runtime::Sig &sig, safetyhook::MidHook &into, safetyhook::MidHookFn fn, uintptr_t *exit_to = nullptr,
+         uintptr_t before = 0)
 {
     uintptr_t at = runtime::find(sig, "gp", "gp");
     if (!at) {
         swofty::log("[gp] weekend track guard: %s is not found on this build", sig.what);
         return false;
     }
+    if (exit_to)
+        *exit_to = at - before;
     runtime::loader::Installed r = runtime::loader::install(into, at, sig.what, fn);
     if (!r)
         swofty::log("[gp] weekend track guard: %s: the hook failed: %s", sig.what, r.error.c_str());
@@ -182,6 +181,9 @@ void setup()
         swofty::log("%s", guards::lines::off(NAME, ENV, v).c_str());
         return;
     }
+    if (arm(S_PRESET_ABORT, h_abort, preset_abort, &abort_exit, wt::ABORT_EXIT_BEFORE))
+        swofty::log("[gp] weekend track guard armed at the tyre allocation's abort: a track with a record and no resource "
+                    "for the session ends the tyre preset instead of the game");
     weekend_vtable = swofty::api ? swofty::api->resolve("vt_Career_Weekend") : 0;
     if (!weekend_vtable) {
         swofty::log("[gp] weekend track guard off: vt_Career_Weekend does not resolve on this build");
@@ -194,7 +196,7 @@ void setup()
         return;
     }
     swofty::log("[gp] weekend track guard armed%s: a Grand Prix, Driver Career or My Team weekend whose track has no "
-                "track data record races melbourne instead of %s",
+                "track data record races the track the weekend is named for, else melbourne, instead of %s",
                 tyres && session ? ""
                 : tyres          ? " at the tyre allocation only"
                                  : " at the session settings only",
@@ -202,6 +204,12 @@ void setup()
                 : tyres          ? "aborting in its tyre allocation"
                                  : "faulting in its session settings");
 }
+
+}
+
+namespace runtime {
+
+bool preset_choice_guarded() { return h_track && h_abort; }
 
 }
 

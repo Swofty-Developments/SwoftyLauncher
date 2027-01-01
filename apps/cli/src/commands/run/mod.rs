@@ -2,9 +2,10 @@ mod failure;
 mod follow;
 mod game_wrap;
 mod launch;
+mod render;
 mod wrapper;
 mod wrapper_log;
-mod wrapper_process;
+pub(crate) mod wrapper_process;
 
 #[cfg(all(test, unix))]
 mod tests;
@@ -53,6 +54,8 @@ pub struct RunArgs {
         help = "Play this one session on Steam's saves, though the profile uses launcher saves"
     )]
     steam_saves_once: bool,
+    #[arg(long, hide = true, requires = "apply")]
+    ask_missing_entrants: bool,
     #[arg(
         long,
         help = "Start F1 25 in VR, like Steam's VR launch option (passes -vr; on Linux, starts SteamVR first)"

@@ -65,6 +65,8 @@ Added in 1.10.0:
 - **[Weather setup](/reference/std/weather)** `swofty/systems/weather.hpp`: the `session.weather.setup` payload, `weather::set_seed` and `weather::script`.
 - **[Standings](/reference/std/standings)** `swofty/systems/career.hpp`: the loaded career's drivers' championship, `career::standings`, `Standings::find` and `StandingsDriver::points_in`.
 
+**[Pit stops](/reference/std/pit-stops)** uses `swofty/systems/sessions.hpp` to read a car's time penalty and arm an extra hold at its next pit stop.
+
 Experimental, not yet available:
 
 - **[Contacts and impulses](./contacts)** `swofty/systems/contacts.hpp`: car-vs-world contacts, `contacts::on_world_contact` and `contacts::add_impulse`.
@@ -166,7 +168,7 @@ The game reserves its value map for the records in the database file before it l
 
 ### The grid
 
-The game has 32 vehicle slots, a 27-car clamp at session enter, an AI table of 30, and a per-vehicle map that rehashes at the 26th car. The real caps are lower on some tracks and code paths:
+The game has 32 vehicle slots, a 27-car clamp at session enter, an AI table of 30 (the core names the cars past it), and a per-vehicle map that rehashes at the 26th car. The real caps are lower on some tracks and code paths:
 
 - 28 cars crashed a Grand Prix at session enter on a community track.
 - Replay holders are sized for 22 to 24 cars (`PitStopMG` 0x1800, `CannedEventsSystem` 1024 with an unchecked memcpy at 0x1445d1741).
@@ -191,7 +193,7 @@ sessions::grids.layer(sessions::grids["game/f1_2026"], [](sessions::Grid &g) { g
 - **Side data.** Rows are found by label too: setup presets by package folder, track data by mode mask, AI data by `ai_package_folder/asset_filename`. The core writes the side data with the row.
 - **Save heap.** Profile saves live in a 3 MB `SAVE_DATA` heap. A career's snapshots and id map live in its `swofty_registry` entry, which the core keeps outside that heap and writes into the save stream (see [Scopes and snapshots](/std/scopes)).
 - **Read once.** The game reads driver statistics once at boot, and AI handling and setup presets once at session enter. Edits on them apply at those moments, or through an event.
-- **Both builds.** Every event and operation resolves on the Steam and the EA build, or reports `unavailable`. Database values changed after boot are written in place on the Steam build only. On the EA build and after a game update, those changes report `unavailable`. When a box can't apply its changes for that reason, Grand Prix and Time Trial offer "Play anyway", and careers stop.
+- **Both builds.** Every event and operation resolves on the Steam and the EA build, or reports `unavailable`. Database values changed after boot are written in place on the Steam build only. On the EA build and after a game update, those changes report `unavailable`.
 
 ## The order
 

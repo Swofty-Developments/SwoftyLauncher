@@ -121,7 +121,7 @@ impl Fragment {
             packed: raw.len(),
             reason,
         };
-        let made = frame_len(raw).map_err(|e| wrong(e.to_string()))?;
+        let made = super::decoders::frame_len(raw).map_err(|e| wrong(e.to_string()))?;
         match made == self.size {
             true => Ok(()),
             false => Err(wrong(format!(
@@ -141,6 +141,30 @@ impl Fragment {
         self.data_cow().map(std::borrow::Cow::into_owned)
     }
 
+    /// [`Fragment::data`] for a fragment from a file no one vouches for: refused where it is stored or
+    /// declared larger than `max`, and decompressed no further than that.
+    pub fn data_within(&self, max: u64) -> Result<Vec<u8>> {
+        let over = || Error::Format(format!("a fragment is over {max} bytes"));
+        if self.size > max || self.packed().is_some_and(|packed| packed > max) {
+            return Err(over());
+        }
+        let data = match &self.payload {
+            Payload::Stored { raw, .. } if self.is_zstd() => {
+                let mut out = Vec::new();
+                zstd::stream::read::Decoder::new(raw.as_slice())
+                    .and_then(|d| std::io::Read::read_to_end(&mut std::io::Read::take(d, max + 1), &mut out))
+                    .map_err(|e| Error::Format(format!("a fragment does not decompress: {e}")))?;
+                out
+            }
+            Payload::Stored { raw, .. } => raw.clone(),
+            Payload::Pending { data, .. } => data.clone(),
+        };
+        if data.len() as u64 > max {
+            return Err(over());
+        }
+        Ok(data)
+    }
+
     pub(crate) fn data_cow(&self) -> Result<std::borrow::Cow<'_, [u8]>> {
         match &self.payload {
             Payload::Pending { data, .. } => Ok(std::borrow::Cow::Borrowed(data)),
@@ -154,20 +178,6 @@ impl Fragment {
                     reason: e.to_string(),
                 }),
             Payload::Stored { raw, .. } => Ok(std::borrow::Cow::Borrowed(raw)),
-        }
-    }
-}
-
-/// How many bytes `raw` decodes to, read through the end of its frame, without keeping them.
-pub(super) fn frame_len(raw: &[u8]) -> std::io::Result<u64> {
-    use std::io::Read;
-    let mut decoder = zstd::stream::read::Decoder::new(raw)?;
-    let mut buf = vec![0u8; 1 << 16];
-    let mut total = 0u64;
-    loop {
-        match decoder.read(&mut buf)? {
-            0 => return Ok(total),
-            n => total += n as u64,
         }
     }
 }

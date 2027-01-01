@@ -1,6 +1,7 @@
 #include "core/render/postfx/depth_copy.hpp"
 
 #include "core/render/d3d12_hooks.hpp"
+#include "core/render/d3d12/depth_writer_probe.hpp"
 
 #include <swofty/mixin.hpp>
 
@@ -29,6 +30,7 @@ ID3D12Resource *DepthCopy::for_source(ID3D12Resource *src, const D3D12_RESOURCE_
                     static_cast<unsigned long long>(d.Width), d.Height, int(d.Format));
         return nullptr;
     }
+    d3d12::depth_writer_invalidate_copy(r);
     retired.retire({copy.exchange(r, std::memory_order_acq_rel)}, frame_count);
     copy_of = src;
     copy_desc = d;
@@ -42,8 +44,7 @@ ID3D12Resource *DepthCopy::for_source(ID3D12Resource *src, const D3D12_RESOURCE_
 }
 
 void DepthCopy::record(ID3D12GraphicsCommandList *list, UINT n, const D3D12_RESOURCE_BARRIER *barriers, const GpuContext &gpu,
-                       const ResourceWatch &watched, std::recursive_mutex &lock, RetireQueue &retired,
-                       const unsigned &frame_count)
+                       const ResourceWatch &watched, PipelineLock &lock, RetireQueue &retired, const unsigned &frame_count)
 {
     for (UINT i = 0; i < n; i++) {
         const D3D12_RESOURCE_BARRIER &b = barriers[i];
@@ -61,7 +62,7 @@ void DepthCopy::record(ID3D12GraphicsCommandList *list, UINT n, const D3D12_RESO
             return;
         ID3D12Resource *dst;
         {
-            std::lock_guard<std::recursive_mutex> g(lock);
+            std::lock_guard<PipelineLock> g(lock);
             dst = for_source(src, d, gpu, retired, frame_count);
         }
         if (!dst)
@@ -81,6 +82,7 @@ void DepthCopy::record(ID3D12GraphicsCommandList *list, UINT n, const D3D12_RESO
         d3d12::barrier_original(list, 2u, to);
         list->CopyResource(dst, src);
         d3d12::barrier_original(list, 2u, back);
+        d3d12::depth_writer_copy(list, src, dst);
         copied_at.store(frame_count, std::memory_order_relaxed);
         return;
     }

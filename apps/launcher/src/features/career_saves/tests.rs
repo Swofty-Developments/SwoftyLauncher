@@ -178,7 +178,7 @@ fn a_missed_steam_save_is_told_apart_from_an_empty_one() {
 #[test]
 fn a_picked_folder_may_be_remote_the_app_folder_or_the_steam_root() {
     let base = std::env::temp_dir().join(format!("swofty-pick-{}", std::process::id()));
-    let remote = base.join("Steam Ünï/userdata/843502855/3059520/remote");
+    let remote = base.join("Steam Ünï/userdata/123456789/3059520/remote");
     std::fs::create_dir_all(&remote).unwrap();
     assert!(steam_save_in(&remote).is_none());
     std::fs::write(remote.join("savegame@profile#X"), b"x").unwrap();
@@ -274,7 +274,7 @@ fn steam_source(d: &std::path::Path) -> vault::Location {
     let remote = d
         .join("steam")
         .join("userdata")
-        .join("843502855")
+        .join("123456789")
         .join("3059520")
         .join("remote");
     std::fs::create_dir_all(&remote).unwrap();
@@ -568,7 +568,17 @@ fn the_banner_names_the_missing_careers_and_the_version_to_restore() {
         }
         _ => panic!("expected a drop banner"),
     }
-    Vault::open(&d, "steam-1").unwrap().dismiss_drop().unwrap();
+    let mut page = SavesPage {
+        banner: banner_from(&d, "steam-1".into(), "vanilla".into()),
+        ..Default::default()
+    };
+    page.dismissing.insert("launcher-other".into());
+    assert!(page.visible_banner().is_some());
+    page.dismissing.insert("steam-1".into());
+    assert!(page.visible_banner().is_none());
+    page.banner = banner_from(&d, "steam-1".into(), "vanilla".into());
+    assert!(page.visible_banner().is_none(), "a probe while the write waits");
+    super::banner::dismiss(&d, super::banner_data::Kind::Dropped, "steam-1", "").unwrap();
     assert!(banner_from(&d, "steam-1".into(), "vanilla".into()).is_none());
 }
 
@@ -922,6 +932,83 @@ fn a_saves_refresh_overtaken_by_a_newer_one_is_dropped() {
 }
 
 #[test]
+fn a_recorded_start_page_stall_raises_no_banner_and_hides_no_other() {
+    use swofty_core::saves::{stall, stuck};
+    let d = data("stalled");
+    let loc = vault::Location::launcher(&d, "p");
+    std::fs::create_dir_all(&loc.dir).unwrap();
+    let file = loc.dir.join("savegame@profile#NXDSMWW.BWW");
+    let v = Vault::of(&d, &loc).unwrap();
+    std::fs::write(&file, vec![3u8; 64]).unwrap();
+    let good = v
+        .snapshot(&loc, vault::Meta::new(vault::Reason::AfterSession), 1_000)
+        .unwrap()
+        .snapshot()
+        .unwrap()
+        .id
+        .clone();
+    std::fs::write(&file, vec![9u8; 65]).unwrap();
+    let kept = v
+        .snapshot(
+            &loc,
+            vault::Meta::new(vault::Reason::Manual).pin(stall::PIN),
+            2_000,
+        )
+        .unwrap()
+        .snapshot()
+        .unwrap()
+        .id
+        .clone();
+    let sha = swofty_core::game_folder::baseline::sha256_file(&file).unwrap();
+    let recorded = serde_json::json!({
+        "saves": [{
+            "sha256": sha, "size": 65, "sessions": ["20261208-015230", "20261208-021013"], "secs": 176,
+            "profile": "p", "found_at": 3_000
+        }],
+        "moved": [{
+            "source": loc.source, "sha256": sha, "kept": kept, "offer": good, "dismissed": false, "at": 3_000
+        }]
+    });
+    let ledger = stall::Ledger::path(&d);
+    std::fs::create_dir_all(ledger.parent().unwrap()).unwrap();
+    std::fs::write(&ledger, recorded.to_string()).unwrap();
+    assert_eq!(stall::Ledger::read(&d).moved.len(), 1, "the old entry is read");
+    assert!(banner_from(&d, loc.source.clone(), "p".into()).is_none());
+    assert_eq!(std::fs::read(&file).unwrap(), vec![9u8; 65]);
+    assert!(v.find(&good).is_ok(), "the earlier version stays in Versions");
+    assert!(v.find(&kept).unwrap().pinned.iter().any(|p| p == stall::PIN));
+
+    let weekend = stuck::Weekend {
+        round: 12,
+        rounds: 22,
+        session: Some("practice_1".into()),
+        track: Some("game/hungaroring".into()),
+        no_race_dates: Some(false),
+    };
+    stuck::Ledger {
+        saves: vec![stuck::Stuck {
+            source: loc.source.clone(),
+            sha256: sha,
+            size: 65,
+            weekend,
+            sessions: vec!["20261120-104632".into()],
+            profile: Some("p".into()),
+            found_at: 3_000,
+            dismissed: false,
+            rejudged: false,
+        }],
+        read: Vec::new(),
+    }
+    .write(&d)
+    .unwrap();
+    match banner_from(&d, loc.source.clone(), "p".into()) {
+        Some(Banner::Stuck(_)) => {}
+        _ => panic!("the same save's stuck weekend is still shown"),
+    }
+    std::fs::remove_dir_all(&d).ok();
+}
+
+#[test]
 fn a_save_stuck_in_a_started_weekend_offers_the_version_before_it() {
     use swofty_core::saves::stuck::{self, Ledger, Stuck, Weekend};
     let d = data("stuck");
@@ -947,11 +1034,13 @@ fn a_save_stuck_in_a_started_weekend_offers_the_version_before_it() {
                 rounds: 22,
                 session: Some("practice_1".into()),
                 track: Some("game/hungaroring".into()),
+                no_race_dates: Some(false),
             },
             sessions: vec!["20261120-104632".into()],
             profile: Some("p".into()),
             found_at: 3_000,
             dismissed: false,
+            rejudged: false,
         }],
         read: Vec::new(),
     }
@@ -968,7 +1057,132 @@ fn a_save_stuck_in_a_started_weekend_offers_the_version_before_it() {
     );
     assert_eq!(shown.snapshot, good.snapshot().unwrap().id);
     assert!(shown.restorable);
+    assert!(banner.reviewable());
+    let mut ledger = Ledger::read(&d);
+    ledger.saves[0].weekend.no_race_dates = Some(true);
+    ledger.write(&d).unwrap();
+    let banner = banner_from(&d, loc.source.clone(), "p".into()).expect("still a banner");
+    assert!(!banner.reviewable());
+    let shown = banner.shown();
+    assert!(
+        shown.text.contains(
+            "stuck at round 12 of 22 (hungaroring). The game has no race dates left for this season."
+        ),
+        "{}",
+        shown.text
+    );
+    assert!(
+        !shown.restorable && shown.snapshot.is_empty(),
+        "no restore as the way out"
+    );
     stuck::dismiss(&d, &loc.source, &sha).unwrap();
     assert!(banner_from(&d, loc.source.clone(), "p".into()).is_none());
+    std::fs::remove_dir_all(&d).ok();
+}
+
+#[test]
+fn restore_lists_distinct_copies_beyond_six_and_identifies_same_second_saves() {
+    let d = std::env::temp_dir().join(format!("swofty-restore-history-{}", std::process::id()));
+    std::fs::remove_dir_all(&d).ok();
+    let root = d.join("saves").join("p").join("plain");
+    for n in 1..=10 {
+        let name = n.min(9).to_string();
+        write_generation(
+            &root,
+            n,
+            "save",
+            Some("s1"),
+            &[
+                ("gm_driver_career", "game", &[("0x01", name.as_str())]),
+                ("driver_career_SaveSlotGameModeComponent", "game", &[]),
+            ],
+        );
+    }
+    let view = super::plain::build_plain(&d, "launcher-p", &[]).unwrap();
+    let copies = &view.modes[0].older;
+    assert_eq!(
+        copies.iter().map(|o| o.generation).collect::<Vec<_>>(),
+        [8, 7, 6, 5, 4, 3, 2, 1]
+    );
+    let a = super::plain::Older {
+        generation: 731,
+        at: 1_700_000_014,
+    };
+    let b = super::plain::Older {
+        generation: 732,
+        ..a.clone()
+    };
+    assert!(a.stamp().ends_with(":34 · #731"));
+    assert_ne!(a.stamp(), b.stamp());
+    std::fs::remove_dir_all(&d).ok();
+}
+
+/// The files of the launcher that call `Shell::<action>` on a shell.
+pub(super) fn callers_of(action: &str) -> Vec<String> {
+    fn callers(dir: &std::path::Path, action: &str, found: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                callers(&path, action, found);
+            } else if path.extension().is_some_and(|e| e == "rs")
+                && std::fs::read_to_string(&path).unwrap().lines().any(|l| {
+                    ["s", "this", "self"]
+                        .iter()
+                        .any(|s| l.contains(&format!("{s}.{action}(")))
+                })
+            {
+                found.push(path.file_name().unwrap().to_string_lossy().into_owned());
+            }
+        }
+    }
+    let mut found = Vec::new();
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    callers(&src, action, &mut found);
+    found
+}
+
+/// On the EA build the store holds only the careers of modes no addon gives, so the game's own come from the index.
+#[test]
+fn a_store_with_only_kept_careers_does_not_hide_the_games_own() {
+    let d = data("ea-kept");
+    let root = d.join("saves").join("p").join("plain");
+    let index = swofty_core::stdlib::careers::data_path(&d);
+    std::fs::create_dir_all(index.parent().unwrap()).unwrap();
+    let rec = |career: &str, status: &str| serde_json::json!({ "career": career, "slot": career, "status": status });
+    let careers = [
+        rec("driver_career:667c9aad208c7d9c", "present"),
+        rec("driver_career_progressive:6507954a314cde85", "missing"),
+    ];
+    std::fs::write(&index, serde_json::json!({ "careers": careers }).to_string()).unwrap();
+    let entries: Vec<_> = vault::careers::read_listing(&d, None)
+        .into_iter()
+        .map(|l| super::state::Entry { l, place: None })
+        .collect();
+    assert_eq!(entries.len(), 2);
+    let kept: (&str, &str, Slots) = (
+        "gm_driver_career_progressive",
+        "kept",
+        &[("0x6507954a314cde85", "Old")],
+    );
+    write_generation(&root, 1, "save", Some("s1"), &[kept]);
+    let view = super::plain::build_plain(&d, "launcher-p", &[]).unwrap();
+    assert_eq!(view.careers.len(), 1);
+    assert!(!view.lists_the_game());
+    let beside: Vec<&str> = view
+        .beside(&entries)
+        .iter()
+        .map(|e| e.l.career.as_str())
+        .collect();
+    assert_eq!(
+        beside,
+        ["driver_career:667c9aad208c7d9c"],
+        "the normal career stays and the kept one shows once"
+    );
+    assert_eq!(view.names_of("driver_career_progressive").len(), 1);
+
+    let own: (&str, &str, Slots) = ("gm_driver_career", "game", &[("0x667c9aad208c7d9c", "Stock")]);
+    write_generation(&root, 2, "save", Some("s1"), &[kept, own]);
+    let view = super::plain::build_plain(&d, "launcher-p", &[]).unwrap();
+    assert!(view.lists_the_game() && view.beside(&entries).is_empty());
     std::fs::remove_dir_all(&d).ok();
 }

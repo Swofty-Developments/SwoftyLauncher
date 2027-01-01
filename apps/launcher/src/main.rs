@@ -16,6 +16,14 @@ use gpui_kit::component::{TitleBar, v_flex};
 use gpui_kit::*;
 
 fn main() {
+    // The render service's webview process: no UI, no logs, nothing else of the launcher.
+    #[cfg(windows)]
+    {
+        let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+        if args.first().is_some_and(|a| a == "render-host") {
+            std::process::exit(swofty_render_host::main(&args[1..]));
+        }
+    }
     swofty_core::tls::install();
     if std::env::args().any(|a| a == "--selection-demo") {
         app::selection_demo::run();
@@ -25,11 +33,31 @@ fn main() {
         chart_demo::run();
         return;
     }
+    let unguarded = match app::one_launcher::take() {
+        app::one_launcher::Taken::Open(why) => why,
+        app::one_launcher::Taken::Elsewhere => return,
+    };
     swofty_core::data::relocate::recover_at_start();
+    let data = swofty_core::data::paths::data_dir();
+    if let Some(target) = swofty_core::data::relocate::dead::find(&data) {
+        dialogs::dead_link::run(data, target);
+        return;
+    }
     app_log::start();
+    if let Ok(line) = std::env::var(dialogs::dead_link::LOG_LINE) {
+        app_log::note(&line);
+    }
+    if let Some(why) = unguarded {
+        app_log::note(&format!("a second launcher can't be kept from opening: {why}"));
+    }
     for line in swofty_core::data::relocate::take_log() {
         app_log::note(&line);
     }
+    std::thread::spawn(|| match swofty_core::platform::links::register_current() {
+        Ok(Some(done)) => app_log::note(&done),
+        Ok(None) => {}
+        Err(e) => app_log::note(&format!("couldn't register swofty:// links: {e}")),
+    });
     app_log::step("starting the app runtime");
     let app = gpui_kit::application().with_assets(gpui_kit::assets::AllAssets);
     let prepared = app.background_executor().spawn(async { shell::Prepared::load() });
@@ -38,11 +66,22 @@ fn main() {
     app_log::step("app runtime ready, entering the event loop");
     app.run(move |cx| {
         app_log::step("event loop running");
+        features::multiplayer::closing::follow_the_system(cx);
+        cx.spawn(async move |cx| {
+            loop {
+                app_log::beat();
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(1))
+                    .await;
+            }
+        })
+        .detach();
         fonts::install(cx);
         gpui_kit::init(cx);
         app_log::step("ui kit ready");
         theme::init(cx);
         dialog_keys::init(cx);
+        ui::scroll::init(cx);
         app_log::step("theme ready, opening the window");
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
@@ -61,20 +100,13 @@ fn main() {
             }),
             ..TitleBar::window_options()
         };
-        let (main, _) = gpui_kit::open_window(options, cx, |window, cx| {
+        app::open_primary_window(options, cx, move |window, cx| {
             cx.new(|cx| Launcher::new(prepared, discord_presence, window, cx))
-        })
-        .expect("failed to open window");
-        app_log::step("window opened");
-        cx.on_window_closed(move |cx, id| {
-            if id == main.window_id() {
-                cx.quit();
-            }
-        })
-        .detach();
-        cx.activate(true);
+        });
     });
+    app_log::note("closed");
     presence.shutdown(discord_worker);
+    features::multiplayer::closing::finish();
 }
 
 struct Launcher {
@@ -88,13 +120,24 @@ impl Launcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        app::one_launcher::answer(window, cx, |this, page, window, cx| {
+            this.shell.as_ref().is_some_and(|shell| {
+                shell.update(cx, |s, cx| {
+                    let free = !s.data_move_locked();
+                    if free {
+                        s.open_asked(page, window, cx);
+                    }
+                    free
+                })
+            })
+        });
         cx.spawn_in(window, async move |this, cx| {
             let prepared = prepared.await;
             app_log::step("store and library loaded");
             this.update_in(cx, |this, window, cx| {
                 let shell = cx.new(|cx| shell::Shell::new(prepared, discord_presence, window, cx));
                 shell.update(cx, |s, cx| {
-                    s.restore_console(cx);
+                    s.restore_console(window, cx);
                     s.run_startup(window, cx);
                     s.show_data_move_result(window, cx);
                     s.finish_data_move_delete(window, cx);

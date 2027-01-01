@@ -5,7 +5,7 @@
   "version": "0.2.15",
   "author": "Swofty",
   "description": "Adds core functionality for addon loading and customisation in Swofty Launcher",
-  "license": "PolyForm-Noncommercial-1.0.0",
+  "license": "LicenseRef-Swofty-Noncommercial-Attribution-1.0",
   "kind": ["ui", "native"],
   "compat": { "game": "f1_25", "game_builds": [">=25251167"], "seasons": [] },
   "options": [
@@ -42,6 +42,15 @@
       "label": "Shorter loading waits",
       "description": "Skip the 3 second waits the game adds to loading screens and between sessions. Applies the next time you press Play.",
       "default": true,
+      "binds": "native",
+      "multiplayer": "cosmetic"
+    },
+    {
+      "id": "career_gp_year",
+      "type": "toggle",
+      "label": "Career year in Grand Prix titles",
+      "description": "Show the season year in the race intro and grid in F1 2025 and 2026 Driver Career, My Team and Progressive Career. Uses the season package's year and dates custom Grand Prix titles. Applies the next time you press Play.",
+      "default": false,
       "binds": "native",
       "multiplayer": "cosmetic"
     },

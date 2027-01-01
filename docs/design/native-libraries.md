@@ -68,8 +68,7 @@ a session or the flow machine is running.
 
 Hooks: the per-frame tick is `Vm_Update_FlowStateMachine` 0x144423ce0. Lifecycle events come from
 `Game_GameModule_OnSessionEnter` 0x14080c300 (`session.start`), `Sess_Weekend_Start` 0x140af0460,
-`Game_ChampionshipFormationLapComponent_OnRaceStarted` 0x140b808a0 (`race.start`),
-`Game_SessionStateFinaliseResultsSync_OnResultsFinalised` 0x1409d2b20 (`results`), and the
+`Game_ChampionshipFormationLapComponent_OnRaceStarted` 0x140b808a0 (`race.start`), and the
 `*_OnStateUpdate` functions (`Game_StateCareerDataSync_OnStateUpdate` 0x1436b0700,
 `Game_SessionStateFinaliseResultsSync_OnStateUpdate` 0x142d5c9b0) for `state`, `screen` and
 `session.end`. The `lap`, `flag`, `pause` and `resume` sources are found in the events lane.
@@ -127,8 +126,8 @@ The overlay records each swapchain's creation queue and the modules on the creat
 swapchains it saw created, on their creation queue. A swapchain a frame generation module created or presents, or whose
 creation passed through Streamline's frame generation hook (`sl.dlss_g.dll`) while the game's hardware settings do not have
 `frame_gen mode="0"`, is not drawn on at `Present`: `Present` only builds the frame, and an `on_exec` step renders it into
-the game's `BackBuffer` resource after the list that moves it from `RENDER_TARGET` to `PRESENT`. Submissions use a ring of three command lists behind one fence and never wait in
-`Present`. A device removal stops the overlay for the rest of the session.
+the game's `BackBuffer` resource after the list that moves it from `RENDER_TARGET` to `PRESENT`. Submissions use a ring of command lists behind one fence, three at first and up to
+eight while the GPU holds them all, and never wait in `Present`. A device removal stops the overlay for the rest of the session.
 
 Paint callbacks tessellate into one vertex list (`hud_drawlist.hpp`) split into batches that share a
 texture and a clip rect. Text is Titillium Web SemiBold from a signed distance field atlas generated

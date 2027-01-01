@@ -1,4 +1,4 @@
-use crate::ui::scale::{Hit, px};
+use crate::ui::scale::{Hit, font_px, line_px, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
@@ -8,12 +8,14 @@ use gpui_kit::component::{Disableable, Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::online::multiplayer::types::RoomSummary;
+use swofty_core::profile::VANILLA;
 use swofty_i18n::{tr, trf, trn};
 
 use super::career::career_code_hint;
 use super::model::*;
 use super::state::*;
 use crate::shell::{Page, Shell};
+use crate::ui::format::size;
 use crate::ui::theme::Palette;
 use crate::ui::tokens::Tone;
 use crate::ui::{Callout, Field, Overlay, Pill, badge, label, monogram, side_scroll_on};
@@ -77,7 +79,7 @@ impl Shell {
             .h(px(38.))
             .px(px(18.))
             .icon(IconName::LogIn)
-            .label(tr("Join room"))
+            .label(self.start_label(joining, tr("Join room")))
             .loading(joining)
             .disabled(stop.is_some() || self.rooms.busy())
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -102,7 +104,7 @@ impl Shell {
                 h_flex()
                     .gap(px(6.))
                     .child(Pill::new(tr("Public room")).tone(Tone::Info))
-                    .child(Pill::new(tr("Addon Browser addons only"))),
+                    .child(Pill::new(tr("Discover addons only"))),
             )
             .child(
                 v_flex()
@@ -127,6 +129,7 @@ impl Shell {
                     .children(steps.iter().enumerate().map(|(i, s)| join_step(i + 1, s, p))),
             )
             .children(stop)
+            .children(self.room_software_line().map(Callout::info))
             .children(self.rooms.error.clone().map(Callout::error))
             .child(self.dialog_foot(join, cx))
     }
@@ -163,7 +166,7 @@ impl Shell {
             .h(px(38.))
             .px(px(18.))
             .icon(IconName::LogIn)
-            .label(tr("Join room"))
+            .label(self.start_label(joining, tr("Join room")))
             .loading(joining)
             .disabled(!typed || self.rooms.busy())
             .on_click(cx.listener(|this, _, window, cx| this.room_join_code(window, cx)));
@@ -173,12 +176,10 @@ impl Shell {
             tr("Private rooms aren't listed. Ask the host for the invite code.")
         };
         let addons = if coop {
-            tr(
-                "The room can use addons that aren't on the Addon Browser. The ones in your Library turn on for it by themselves, and if any are missing you'll see which to get from your partner.",
-            )
+            tr("The career's addons come from Discover. Any you don't have are installed automatically.")
         } else {
             tr(
-                "A private room can use addons that aren't on the Addon Browser. The ones in your Library turn on for the room by themselves, and if any are missing you'll see which to get from the host.",
+                "A private room can use addons that aren't on Discover. The ones in your Library turn on for the room by themselves, and if any are missing you'll see which to get from the host.",
             )
         };
         dialog_card(480., p)
@@ -195,6 +196,7 @@ impl Shell {
             ))
             .children(coop.then(|| Callout::info(career_code_hint()).icon(IconName::Trophy)))
             .child(Callout::info(addons).icon(IconName::Lock))
+            .children(self.room_software_line().map(Callout::info))
             .children(self.rooms.error.clone().map(Callout::error))
             .child(self.dialog_foot(join, cx))
     }
@@ -202,23 +204,24 @@ impl Shell {
     fn create_dialog(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let m = &self.rooms;
         let creating = m.starting.as_deref() == Some("create");
-        let blocked = m.public && m.unlisted.as_ref().is_none_or(|u| !u.is_empty());
+        let blocked = create_check(m.public, m.check.as_ref()) != CreateCheck::Ready;
         let create = Button::new("mp-create")
             .primary()
             .h(px(38.))
             .px(px(18.))
             .icon(IconName::Plus)
-            .label(tr("Create room"))
+            .label(self.start_label(creating, tr("Create room")))
             .loading(creating)
             .disabled(blocked || m.busy())
             .on_click(cx.listener(|this, _, window, cx| this.room_create(window, cx)));
         let who = h_flex()
+            .items_stretch()
             .gap(px(10.))
             .child(self.visibility_choice(
                 true,
                 IconName::Globe,
                 tr("Public"),
-                tr("Listed for everyone. Addon Browser addons only."),
+                tr("Listed for everyone. Discover addons only."),
                 p,
                 cx,
             ))
@@ -234,7 +237,7 @@ impl Shell {
             .child(self.dialog_head(
                 badge(IconName::Users, 44., p).into_any_element(),
                 tr("Create a room").to_owned(),
-                Some(tr("F1 25 opens its LAN lobby, where you pick the tracks and settings.").to_owned()),
+                Some(tr("F1 25 opens its lobby, where you pick the tracks and settings.").to_owned()),
                 p,
                 cx,
             ))
@@ -242,6 +245,8 @@ impl Shell {
             .child(Field::new(tr("Who can join"), who))
             .child(Field::new(tr("Players"), self.players_menu(cx)))
             .child(self.addons_check(p, cx))
+            .children((self.library.profile.name == VANILLA).then(|| Callout::info(vanilla_room_text())))
+            .children(self.room_software_line().map(Callout::info))
             .children(m.error.clone().map(Callout::error))
             .child(self.dialog_foot(create, cx))
     }
@@ -279,7 +284,7 @@ impl Shell {
                     )
                     .child(
                         div()
-                            .text_size(px(14.))
+                            .text_size(font_px(14.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(title),
                     )
@@ -294,8 +299,8 @@ impl Shell {
             )
             .child(
                 div()
-                    .text_size(px(12.))
-                    .line_height(px(17.))
+                    .text_size(font_px(12.))
+                    .line_height(line_px(17.))
                     .text_color(p.text_muted)
                     .child(body),
             )
@@ -335,42 +340,67 @@ impl Shell {
     }
 
     /// Whether this profile's addons can go in the room being created: a public room takes only the Addon
-    /// Browser's.
+    /// Browser's, as installed. A private room takes any.
     fn addons_check(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let m = &self.rooms;
-        if !m.public {
-            return Callout::info(tr(
-                "Only people with the invite code can join. They need any addon that isn't on the Addon Browser in their Library.",
-            ))
-            .icon(IconName::Lock)
-            .into_any_element();
-        }
-        let Some(names) = m.unlisted.as_ref() else {
-            return h_flex()
-                .gap(px(8.))
-                .items_center()
-                .text_size(px(13.))
-                .text_color(p.text_muted)
-                .child(Spinner::new().with_size(px(14.)))
-                .child(tr("Checking your addons\u{2026}"))
-                .into_any_element();
-        };
-        if names.is_empty() {
-            return h_flex()
-                .gap(px(8.))
-                .items_center()
-                .text_size(px(13.))
-                .text_color(p.text_muted)
-                .child(
-                    Icon::new(IconName::CircleCheck)
-                        .size(px(15.))
-                        .text_color(p.success),
-                )
-                .child(tr(
-                    "Every addon in this profile is on the Addon Browser, so anyone can join.",
+        let names = match create_check(m.public, m.check.as_ref()) {
+            CreateCheck::Checking => {
+                return h_flex()
+                    .gap(px(8.))
+                    .items_center()
+                    .text_size(font_px(13.))
+                    .text_color(p.text_muted)
+                    .child(Spinner::new().with_size(px(14.)))
+                    .child(tr("Checking your addons\u{2026}"))
+                    .into_any_element();
+            }
+            CreateCheck::Barred(barred) => {
+                let lines = barred_lines(barred).join("\n");
+                return Callout::warning(format!(
+                    "{lines}\n{}",
+                    tr("Turn these off in your profile to create the room. Outside rooms they still work.")
+                ))
+                .title(trn(
+                    barred.len(),
+                    "{count} cosmetic addon in this profile can't go in a room",
+                    "{count} cosmetic addons in this profile can't go in a room",
                 ))
                 .into_any_element();
-        }
+            }
+            CreateCheck::Unreachable(names) => {
+                return Callout::warning(trf!(
+                    "These addons can't be checked: {names}. Try again later, or turn them off in your profile.",
+                    names = names.join(", ")
+                ))
+                .title(tr("Discover can't be reached"))
+                .into_any_element();
+            }
+            CreateCheck::Ready if !m.public => {
+                return Callout::info(tr(
+                    "Only people with the invite code can join. They need any addon that isn't on Discover in their Library.",
+                ))
+                .icon(IconName::Lock)
+                .into_any_element();
+            }
+            CreateCheck::Ready => {
+                return h_flex()
+                    .gap(px(8.))
+                    .items_center()
+                    .text_size(font_px(13.))
+                    .text_color(p.text_muted)
+                    .child(
+                        Icon::new(IconName::CircleCheck)
+                            .size(px(15.))
+                            .flex_shrink_0()
+                            .text_color(p.success),
+                    )
+                    .child(div().flex_1().min_w_0().child(tr(
+                        "Every addon in this profile is on Discover, so anyone can join.",
+                    )))
+                    .into_any_element();
+            }
+            CreateCheck::Unlisted(names) => names,
+        };
         v_flex()
             .gap(px(10.))
             .p(px(14.))
@@ -382,12 +412,24 @@ impl Shell {
                 h_flex()
                     .gap(px(8.))
                     .items_center()
-                    .child(Icon::new(IconName::TriangleAlert).size(px(15.)).text_color(p.warning))
-                    .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(trn(
-                        names.len(),
-                        "{count} addon in this profile isn't on the Addon Browser",
-                        "{count} addons in this profile aren't on the Addon Browser",
-                    ))),
+                    .child(
+                        Icon::new(IconName::TriangleAlert)
+                            .size(px(15.))
+                            .flex_shrink_0()
+                            .text_color(p.warning),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(font_px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(trn(
+                                names.len(),
+                                "{count} addon in this profile isn't on Discover",
+                                "{count} addons in this profile aren't on Discover",
+                            )),
+                    ),
             )
             .child(
                 h_flex()
@@ -395,8 +437,8 @@ impl Shell {
                     .gap(px(6.))
                     .children(names.iter().map(|n| Pill::new(n.clone()))),
             )
-            .child(div().text_size(px(12.)).line_height(px(17.)).text_color(p.text_muted).child(tr(
-                "A public room only uses Addon Browser addons, so anyone can download them. Make the room private, or turn these off in your profile.",
+            .child(div().text_size(font_px(12.)).line_height(line_px(17.)).text_color(p.text_muted).child(tr(
+                "A public room only uses Discover addons, so anyone can download them. Make the room private, or turn these off in your profile.",
             )))
             .child(
                 h_flex().child(
@@ -426,7 +468,7 @@ impl Shell {
     ) -> AnyElement {
         if tiles.is_empty() {
             return div()
-                .text_size(px(13.))
+                .text_size(font_px(13.))
                 .text_color(p.text_muted)
                 .child(tr("No addons: the host plays plain F1 25."))
                 .into_any_element();
@@ -460,17 +502,33 @@ impl Shell {
                     .gap(px(2.))
                     .child(
                         div()
-                            .text_size(px(18.))
+                            .text_size(font_px(18.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .truncate()
                             .child(title),
                     )
-                    .children(subtitle.map(|s| div().text_size(px(13.)).text_color(p.text_muted).child(s))),
+                    .children(
+                        subtitle.map(|s| div().text_size(font_px(13.)).text_color(p.text_muted).child(s)),
+                    ),
             )
             .child(dialog_close(cx))
     }
 
-    fn dialog_foot(&self, primary: Button, cx: &mut Context<Self>) -> Div {
+    /// The label of a popup's button that opens a room: `idle`, or how far the read it waits for is while it is
+    /// `starting` one.
+    pub(super) fn start_label(&self, starting: bool, idle: &'static str) -> SharedString {
+        match self.rooms.read_shown.filter(|_| starting) {
+            Some(r) => trf!(
+                "Checking addons: {read} of {whole}",
+                read = size(r.bytes),
+                whole = size(r.total_bytes)
+            )
+            .into(),
+            None => idle.into(),
+        }
+    }
+
+    pub(super) fn dialog_foot(&self, primary: Button, cx: &mut Context<Self>) -> Div {
         h_flex()
             .gap(px(8.))
             .pt(px(4.))
@@ -522,7 +580,7 @@ pub(super) fn join_step(n: usize, step: &JoinStep, p: Palette) -> Div {
                 .justify_center()
                 .rounded_full()
                 .bg(p.selected)
-                .text_size(px(12.))
+                .text_size(font_px(12.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.accent)
                 .child(n.to_string()),
@@ -534,14 +592,14 @@ pub(super) fn join_step(n: usize, step: &JoinStep, p: Palette) -> Div {
                 .gap(px(2.))
                 .child(
                     div()
-                        .text_size(px(14.))
+                        .text_size(font_px(14.))
                         .font_weight(FontWeight::MEDIUM)
                         .child(step.title.clone()),
                 )
                 .child(
                     div()
-                        .text_size(px(13.))
-                        .line_height(px(18.))
+                        .text_size(font_px(13.))
+                        .line_height(line_px(18.))
                         .text_color(p.text_muted)
                         .child(step.detail.clone()),
                 ),
@@ -552,7 +610,7 @@ fn addon_tile(t: &Tile, p: Palette) -> Div {
     let (icon, tone, word) = match t.mark {
         Some(Mark::Have) => (Some(IconName::Check), p.success, Some(tr("In your Library"))),
         Some(Mark::Installs) => (Some(IconName::Download), p.accent, Some(tr("Downloads"))),
-        Some(Mark::Lacks) => (Some(IconName::X), p.error, Some(tr("Not on the Addon Browser"))),
+        Some(Mark::Lacks) => (Some(IconName::X), p.error, Some(tr("Not on Discover"))),
         None => (None, p.text_muted, None),
     };
     h_flex()
@@ -572,7 +630,7 @@ fn addon_tile(t: &Tile, p: Palette) -> Div {
                 .gap(px(2.))
                 .child(
                     div()
-                        .text_size(px(13.))
+                        .text_size(font_px(13.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .truncate()
                         .child(t.name.clone()),
@@ -581,7 +639,7 @@ fn addon_tile(t: &Tile, p: Palette) -> Div {
                     h_flex()
                         .gap(px(5.))
                         .items_center()
-                        .text_size(px(12.))
+                        .text_size(font_px(12.))
                         .children(
                             t.version
                                 .clone()

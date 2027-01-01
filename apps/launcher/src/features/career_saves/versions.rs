@@ -13,8 +13,9 @@ use super::list::{list_box, placeholder};
 use super::state::{SavesView, Version};
 use crate::shell::Shell;
 use crate::ui::format::{ago_since as ago, size};
-use crate::ui::label;
-use crate::ui::scale::{Hit, px};
+use crate::ui::kit::heading;
+use crate::ui::motion::{Enter, Motion};
+use crate::ui::scale::{Hit, font_px, px};
 use crate::ui::theme::Palette;
 use crate::ui::tokens::space::GUTTER;
 
@@ -52,8 +53,8 @@ impl Shell {
         }
         v_flex()
             .gap(px(8.))
-            .child(label(tr("VERSIONS"), p))
-            .child(list_box(rows, p))
+            .child(heading(tr("Versions"), 26.))
+            .child(list_box(rows, "saves-versions", p))
     }
 
     pub(super) fn version_row(
@@ -80,7 +81,7 @@ impl Shell {
         let (restore_id, restore_source) = (id.clone(), source.clone());
         let (pin_id, pin_source) = (id.clone(), source);
         let ask_id = id.clone();
-        let full = vault::human(s.at);
+        let full = super::ask_restore::copy_time(s.at);
         let held = v
             .held
             .as_ref()
@@ -103,14 +104,14 @@ impl Shell {
                             .child(
                                 div()
                                     .truncate()
-                                    .text_size(px(14.))
+                                    .text_size(font_px(14.))
                                     .font_weight(FontWeight::MEDIUM)
                                     .child(version_label(s)),
                             )
                             .children(held.map(|h| {
                                 div()
                                     .truncate()
-                                    .text_size(px(12.))
+                                    .text_size(font_px(12.))
                                     .text_color(p.text_placeholder)
                                     .child(h)
                             })),
@@ -121,7 +122,7 @@ impl Shell {
                             .w(px(WHEN_W))
                             .flex_shrink_0()
                             .truncate()
-                            .text_size(px(13.))
+                            .text_size(font_px(13.))
                             .text_color(p.text_muted)
                             .child(ago(s.at as f64))
                             .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx)),
@@ -131,7 +132,7 @@ impl Shell {
                             .w(px(SIZE_W))
                             .flex_shrink_0()
                             .text_right()
-                            .text_size(px(13.))
+                            .text_size(font_px(13.))
                             .text_color(p.text_muted)
                             .child(size(s.total())),
                     )
@@ -155,6 +156,7 @@ impl Shell {
                                 Button::new(SharedString::from(format!("restore-{id}")))
                                     .outline()
                                     .tap_sm()
+                                    .h(px(38.))
                                     .icon(IconName::Undo2)
                                     .label(tr("Restore"))
                                     .disabled(why.is_some())
@@ -171,14 +173,14 @@ impl Shell {
                     ),
             )
             .when(confirming, |d| {
-                d.child(div().px(px(12.)).pb(px(12.)).child(self.restore_panel(
-                    v,
-                    layout,
-                    blocker,
-                    (restore_id, restore_source),
-                    p,
-                    cx,
-                )))
+                let key = SharedString::from(format!("restore-panel-{restore_id}"));
+                d.child(
+                    div()
+                        .px(px(12.))
+                        .pb(px(12.))
+                        .child(self.restore_panel(v, layout, blocker, (restore_id, restore_source), p, cx))
+                        .enter(key, Enter::RISE),
+                )
             })
             .into_any_element()
     }
@@ -193,7 +195,7 @@ impl Shell {
             .items_center()
             .border_t_1()
             .border_color(p.border_variant)
-            .text_size(px(13.))
+            .text_size(font_px(13.))
             .text_color(p.text_muted)
             .child(trf!(
                 "Versions use {used} of {cap}",

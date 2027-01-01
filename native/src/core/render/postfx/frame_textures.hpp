@@ -5,6 +5,7 @@
 
 #include <d3d12.h>
 
+#include <array>
 #include <vector>
 
 namespace render::postfx {
@@ -30,6 +31,7 @@ struct PictureTextures {
     ID3D12DescriptorHeap *heap = nullptr, *cpu = nullptr;
     UINT stride = 0;
     bool prev_valid = false;
+    uint32_t persistent_view_serial = 0; // View whose persistent textures have been reset.
     uint32_t prev_serial = 0;
     unsigned prev_frame = 0;
 };
@@ -63,6 +65,8 @@ private:
     UINT mip_base();
     bool make_heaps();
 
+    // Each mip table has permanent null lighting views for its heap lifetime.
+    std::array<UINT, FRAMES> initialized_mip_tables{};
     Pipeline &pipeline;
 };
 

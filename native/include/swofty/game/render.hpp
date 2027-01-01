@@ -27,8 +27,12 @@ inline constexpr address<"Render_SceneView_SubmitCamera"> Render_SceneView_Submi
 inline constexpr address<"Render_Screenshot_CaptureAndSave"> Render_Screenshot_CaptureAndSave{}; // L2 experimental
 inline constexpr address<"Render_TerrainPlugin_Render"> Render_TerrainPlugin_Render{}; // L2 experimental
 inline constexpr address<"Render_Texture_CreateFromResource"> Render_Texture_CreateFromResource{}; // L2 experimental
+using Render_VfxJob_RunParallelForEach_t = void(void *ctx, void *jobs, const uint32_t *groups, uint32_t nGroups, float arg5, float arg6);
+inline constexpr fn<"Render_VfxJob_RunParallelForEach", Render_VfxJob_RunParallelForEach_t> Render_VfxJob_RunParallelForEach{}; // L2 experimental
 inline constexpr address<"Render_Write_PngFile"> Render_Write_PngFile{}; // L2 experimental
 inline constexpr address<"Render_XeSS_Evaluate"> Render_XeSS_Evaluate{}; // L2 experimental
 inline constexpr address<"Render_XeSS_PrepareInputs"> Render_XeSS_PrepareInputs{}; // L2 experimental
+inline constexpr data<"g_Render_CommandContextTlsIndex", uint32_t> g_Render_CommandContextTlsIndex{}; // L2 experimental
+inline constexpr data<"g_Render_GfxDevice", void *> g_Render_GfxDevice{}; // L2 experimental
 
 }

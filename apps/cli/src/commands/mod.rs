@@ -1,5 +1,6 @@
 pub(crate) mod addons;
 pub(crate) mod build;
+pub(crate) mod career;
 pub(crate) mod cli;
 pub(crate) mod db;
 pub(crate) mod dev;
@@ -24,6 +25,7 @@ pub(crate) mod shaders;
 pub(crate) mod steam;
 pub(crate) mod testing;
 pub(crate) mod tools;
+pub(crate) mod uninstall;
 pub(crate) mod update;
 pub(crate) mod usage;
 

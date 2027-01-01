@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 
 pub(super) const FILE: &str = "swofty-data-history.json";
 const KEEP: usize = 24;
+/// Why a place is recorded that holds what is left of a folder moved away, which is never offered as one to use.
+pub(super) const OLD_COPY: &str = "old copy of a moved folder";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Entry {
@@ -35,6 +37,11 @@ pub fn entries(default: &Path) -> Vec<Entry> {
 }
 
 pub fn record(default: &Path, place: &Path, why: &str) {
+    try_record(default, place, why).ok();
+}
+
+/// [`record`], for a caller that may only go on once the place is written down.
+pub(super) fn try_record(default: &Path, place: &Path, why: &str) -> crate::Result<()> {
     let at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
@@ -51,6 +58,16 @@ pub fn record(default: &Path, place: &Path, why: &str) {
     });
     let extra = history.locations.len().saturating_sub(KEEP);
     history.locations.drain(..extra);
+    crate::write_json(&path(default), &history)
+}
+
+pub(super) fn forget(default: &Path, place: &Path) {
+    let mut history = History {
+        locations: entries(default),
+    };
+    history
+        .locations
+        .retain(|e| !crate::platform::process::same_path(&e.path, place));
     crate::write_json(&path(default), &history).ok();
 }
 

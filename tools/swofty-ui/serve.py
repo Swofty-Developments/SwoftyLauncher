@@ -50,6 +50,9 @@ class Forbidden(Exception):
 
 
 class Docs:
+    MAX_COUNT = 8
+    MAX_BYTES = 128 * 1024 * 1024
+
     def __init__(self):
         self.items = {}
         self.lock = threading.Lock()
@@ -57,12 +60,20 @@ class Docs:
     def add(self, data, origin):
         doc_id = hashlib.sha1(data).hexdigest()[:16]
         with self.lock:
+            self.items.pop(doc_id, None)
             self.items[doc_id] = {'data': data, 'origin': origin}
+            while len(self.items) > self.MAX_COUNT or (
+                    len(self.items) > 1 and sum(len(d['data']) for d in self.items.values()) > self.MAX_BYTES):
+                self.items.pop(next(iter(self.items)))
         return doc_id
 
     def get(self, doc_id):
         with self.lock:
-            return self.items.get(doc_id)
+            item = self.items.get(doc_id)
+            if item is not None:
+                self.items.pop(doc_id)
+                self.items[doc_id] = item
+            return item
 
 
 class App:
@@ -94,14 +105,20 @@ class App:
     def open_bytes(self, data, origin):
         if data[:4] != b'!pkg':
             raise ValueError('not an .idf (!pkg) file')
-        doc = I.Idf(data)
+        try:
+            doc = I.Idf(data)
+        except Exception as ex:
+            raise ValueError(f'not a readable .idf: {ex}')
         origin = self.identify(data, origin)
         doc_id = self.docs.add(data, origin)
-        return self.model(doc_id, doc, origin)
+        return self.model(doc_id, doc, origin, size=len(data))
 
-    def model(self, doc_id, doc, origin, results=None):
+    def model(self, doc_id, doc, origin, results=None, size=None):
         m = S.build_model(doc, self.xrefs, origin.get('erp'), origin.get('eaid'))
-        m.update(doc=doc_id, origin=origin, size=len(self.docs.get(doc_id)['data']))
+        if size is None:
+            d = self.docs.get(doc_id)
+            size = len(d['data']) if d else None
+        m.update(doc=doc_id, origin=origin, size=size)
         if results is not None:
             m['results'] = results
         return m
@@ -122,6 +139,9 @@ class RefusedExport(Exception):
 
 
 def refusal(checks):
+    if not checks.get('reparse'):
+        why = checks.get('error')
+        return 'Not exported: the written file could not be read back.' + (f' {why}' if why else '')
     bad = checks['xrefMismatches']
     lines = [f'Not exported: {len(bad)} reference(s) name one scene in fileRef and another in their xref id. '
              f'The game finds a referenced scene by the id, so in game they show the scene their id names. '
@@ -171,7 +191,7 @@ def open_folder(path):
 
 
 def is_loopback(host):
-    if host == 'localhost':
+    if host.lower() == 'localhost':
         return True
     try:
         return ipaddress.ip_address(host).is_loopback
@@ -210,6 +230,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def body(self):
         n = int(self.headers.get('Content-Length') or 0)
+        if n < 0:
+            raise ValueError('bad request body size')
         if n > MAX_BODY:
             raise ValueError('request body too large')
         return self.rfile.read(n) if n else b''
@@ -296,8 +318,11 @@ class Handler(BaseHTTPRequestHandler):
         path = os.path.abspath(os.path.expanduser(q.get('path', '')))
         if not os.path.isfile(path):
             raise ValueError(f'no such file: {path}')
-        with open(path, 'rb') as f:
-            data = f.read(MAX_BODY + 1)
+        try:
+            with open(path, 'rb') as f:
+                data = f.read(MAX_BODY + 1)
+        except OSError as ex:
+            raise ValueError(f'cannot read {path}: {ex.strerror or ex}')
         if len(data) > MAX_BODY:
             raise ValueError('file too large for an .idf')
         origin = {'kind': 'file', 'file': path, 'label': os.path.basename(path)}
@@ -316,18 +341,29 @@ class Handler(BaseHTTPRequestHandler):
     def api_apply(self, method, q):
         self.require_post(method)
         req = json.loads(self.body() or b'{}')
+        if not isinstance(req, dict):
+            raise ValueError('request must be a JSON object')
+        if not isinstance(req.get('doc'), str) or not req.get('doc'):
+            raise ValueError('need doc')
         d, doc, results = self.app.replay(req.get('doc'), req.get('ops'))
-        self.send(200, self.app.model(req['doc'], doc, d['origin'], results))
+        self.send(200, self.app.model(req['doc'], doc, d['origin'], results, size=len(d['data'])))
 
     def api_export(self, method, q):
         self.require_post(method)
         req = json.loads(self.body() or b'{}')
+        if not isinstance(req, dict):
+            raise ValueError('request must be a JSON object')
+        if not isinstance(req.get('doc'), str) or not req.get('doc'):
+            raise ValueError('need doc')
+        name = req.get('name')
+        if name is not None and not isinstance(name, str):
+            raise ValueError('name must be text')
         d, doc, _results = self.app.replay(req.get('doc'), req.get('ops'))
         source = d['data']
         component_ids = [sc.name for sc in I.Idf(source).scenes]
         data = doc.to_bytes()
         checks = S.verify_bytes(data, source, component_ids, self.app.xrefs.scene_for_id)
-        if not checks['xrefIdsOk']:
+        if not checks.get('reparse') or checks.get('xrefIdsOk') is False:
             raise RefusedExport(refusal(checks), checks)
         origin = d['origin']
         stem = safe_stem(req.get('name') or os.path.basename(origin.get('eaid') or origin.get('label') or 'scene'))
@@ -369,17 +405,37 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, {'ok': True, 'path': self.app.export_dir})
 
     def api_xref(self, method, q):
-        self.send(200, S.jsonable(self.app.xrefs.ghosts(q.get('eaid', ''), q.get('erp'), q.get('reveal') == '1')))
+        eaid = q.get('eaid', '')
+        if not eaid.startswith('eaid://'):
+            eaid = erpsource.EAID_PREFIX + eaid.lstrip('/')
+        self.send(200, S.jsonable(self.app.xrefs.ghosts(eaid, q.get('erp'), q.get('reveal') == '1')))
 
     def api_visuals(self, method, q):
         self.require_post(method)
         req = json.loads(self.body() or b'{}')
+        if not isinstance(req, dict):
+            raise ValueError('request must be a JSON object')
+        items = req.get('items', [])
+        if not isinstance(items, list) or not all(isinstance(it, dict) for it in items):
+            raise ValueError('items must be a list of objects')
         out = {}
-        if self.app.assets is not None:
-            for it in req.get('items', [])[:4000]:
-                res, mat, erp = it.get('res'), it.get('mat'), it.get('erp')
-                if res:
-                    out[f'{res}|{mat}'] = self.app.assets.geom(res, mat, erp)
+        # One answer per requested key, also when there is no game folder to read from or the request has
+        # more items than are resolved here: the editor keeps what it is given and asks again for keys that
+        # got no answer.
+        for i, it in enumerate(items):
+            res, mat, erp = it.get('res'), it.get('mat'), it.get('erp')
+            if not res:
+                continue
+            # The editor spells a missing material as "null" in its key; JSON gives None here.
+            key = f"{res}|{'null' if mat is None else mat}"
+            if erp:
+                key = f"{erp}|{key}"
+            if self.app.assets is None:
+                out[key] = {'error': 'no game folder loaded'}
+            elif i >= 4000:
+                out[key] = {'error': 'too many visuals in one request'}
+            else:
+                out[key] = self.app.assets.geom(res, mat, erp)
         self.send(200, {'visuals': out})
 
     def api_texture(self, method, q):
@@ -409,7 +465,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def free_port(host, port):
-    for p in [port] + list(range(port + 1, port + 40)):
+    for p in [port] + list(range(port + 1, min(port + 40, 65536))):
+        if not 0 <= p <= 65535:
+            continue
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             if sys.platform == 'win32':
                 s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
@@ -433,7 +491,7 @@ def make_server(app, host, port):
     httpd = Server((host, free_port(host, port)), Handler)
     bound = httpd.server_address[1]
     if is_loopback(host):
-        Handler.allowed_hosts = {f'{h}:{bound}' for h in ('127.0.0.1', 'localhost', '[::1]', host)}
+        Handler.allowed_hosts = {f'{h}:{bound}'.lower() for h in ('127.0.0.1', 'localhost', '[::1]', host)}
     else:
         Handler.allowed_hosts = None
     return httpd

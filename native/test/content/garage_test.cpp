@@ -1,7 +1,10 @@
 #define ZSTD_STATIC_LINKING_ONLY
+#include "core/apply/content/cached_archives.hpp"
 #include "core/apply/content/garage_build.hpp"
 
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 
 namespace content = swofty_core::apply::content;
@@ -64,8 +67,48 @@ struct Parsed {
     }
 };
 
+// Noise, flat colours and clear areas, so blocks repeat and some rows are all alike.
+static std::string pixels(int w, int h)
+{
+    std::string rgba(size_t(w) * size_t(h) * 4, '\0');
+    uint32_t seed = 1;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            char *p = &rgba[(size_t(y) * w + x) * 4];
+            seed = seed * 1103515245u + 12345u;
+            const int area = (x / 32 + y / 32) % 4;
+            if (area == 0)
+                for (int c = 0; c < 4; c++)
+                    p[c] = char(seed >> (8 + c * 4));
+            else if (area == 1)
+                p[0] = char(200), p[1] = 30, p[2] = 40, p[3] = char(255);
+            else if (area == 2)
+                p[0] = char(x * 7), p[1] = char(y * 5), p[2] = 9, p[3] = char(x + y);
+        }
+    return rgba;
+}
+
+static void encoding()
+{
+    constexpr int W = 256, H = 196;
+    const std::string rgba = pixels(W, H);
+    const auto *src = reinterpret_cast<const uint8_t *>(rgba.data());
+    // Each block as an image of its own: nothing to keep from an earlier block, and no thread but this one.
+    std::string alone;
+    for (int by = 0; by < H / 4; by++)
+        for (int bx = 0; bx < W / 4; bx++) {
+            uint8_t block[64];
+            for (int y = 0; y < 4; y++)
+                std::memcpy(block + y * 16, src + (size_t(by * 4 + y) * W + bx * 4) * 4, 16);
+            alone += content::bc7::encode_rgba(block, 4, 4);
+        }
+    check(content::bc7::encode_rgba(src, W, H) == alone, "keeping the words of repeated blocks changes no byte");
+    check(g::encode_level(src, W, H) == alone, "an image encoded on several threads has the bytes of one thread's");
+}
+
 int main()
 {
+    encoding();
     const std::string root = "eaid://environment_package/core_assets/objects/textures/";
     g::Image img = bc1(16, 8, 5, 3);
     std::string dds = g::write_dds(img);
@@ -96,6 +139,13 @@ int main()
     g::Built built = g::build(files, root, true);
     check(built.refused == 1 && built.names.size() == 2 && !built.erp.empty(),
           "two textures pack and the broken file is refused");
+    {
+        const std::filesystem::path cached = std::filesystem::temp_directory_path() / "swofty_garage_test.erp";
+        std::ofstream(cached, std::ios::binary | std::ios::trunc) << built.erp;
+        std::string bad = swofty_core::apply::content::cached_archives::fault(cached, nullptr);
+        check(bad.empty(), "a built garage archive passes the check it is reused by: " + bad);
+        std::filesystem::remove(cached);
+    }
     Parsed p(built.erp);
     check(p.ok && p.arc.entries.size() == 4, "the archive parses with a surface and a view per texture: " + p.why);
     const std::string surface = root + "garage_liveries/garage_livery_renault_a_01_da.tif.image",

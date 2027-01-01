@@ -1,8 +1,13 @@
-use crate::diagnostics::overlay_guard::{Removal, SessionOverlay};
+use std::io::{Read, Seek, SeekFrom};
+use std::path::Path;
 
-use super::crash_record::{crash_holds, crash_line, stamp, thread};
+use crate::diagnostics::memory_end::MemoryEnd;
+use crate::diagnostics::overlay_guard::{Removal, SessionOverlay};
+use crate::games::TextureFault;
+
+use super::crash_record::{NEAR_FRAMES, crash_holds, crash_line, stamp, thread};
 use super::evidence::Evidence;
-use super::memory::{KEEP_YEARS, needs_all_years};
+use super::memory::{KEEP_YEARS, NOT_RESPONDING, needs_all_years};
 use super::wording::{VERIFY, list, name};
 use super::{Crash, Diagnosis};
 
@@ -23,6 +28,48 @@ pub(super) fn gpu_removed(e: &Evidence) -> bool {
 pub(super) fn out_of_memory(e: &Evidence) -> bool {
     crash_holds(e, &["8007000e", "e_outofmemory"])
 }
+
+/// The most of the end of a session's Proton log that is searched.
+const PROTON_LOG_TAIL: u64 = 1 << 20;
+
+/// How close to the end of the Proton log, in lines and in seconds of its own clock, a failure has to be for it to
+/// explain how the session ended. An earlier one was survived.
+const PROTON_LAST_LINES: usize = 200;
+const PROTON_LAST_SECS: f64 = 60.0;
+
+/// The time a Wine log line starts with, as in `365.255:0178:02f0:warn:`.
+fn wine_time(line: &str) -> Option<f64> {
+    line.split_once(':')?.0.parse().ok()
+}
+
+/// Whether vkd3d-proton, which runs the game's D3D12 under Proton, ran out of device memory for a command buffer
+/// at the end of the Proton log at `path`. The game is not given the error: it carries on and crashes. A missing
+/// log is not one.
+pub(super) fn vkd3d_out_of_memory(path: &Path) -> bool {
+    let tail = || -> std::io::Result<Vec<u8>> {
+        let mut file = std::fs::File::open(path)?;
+        let len = file.metadata()?.len();
+        file.seek(SeekFrom::Start(len.saturating_sub(PROTON_LOG_TAIL)))?;
+        let mut bytes = Vec::new();
+        file.take(PROTON_LOG_TAIL).read_to_end(&mut bytes)?;
+        Ok(bytes)
+    };
+    tail().is_ok_and(|bytes| {
+        let text = String::from_utf8_lossy(&bytes);
+        let end = text.lines().rev().find_map(wine_time);
+        text.lines().rev().take(PROTON_LAST_LINES).any(|l| {
+            l.contains("vkd3d-proton:")
+                && l.contains("Failed to ")
+                && l.contains("command buffer")
+                && l.trim_end().trim_end_matches('.').ends_with("vr -2")
+                && end
+                    .zip(wine_time(l))
+                    .is_none_or(|(end, at)| end - at <= PROTON_LAST_SECS)
+        })
+    })
+}
+
+const NO_GRAPHICS_MEMORY: &str = "F1 25 couldn't allocate memory for graphics";
 
 /// The names of the addons that drew with Swofty's overlay in the session.
 pub(super) fn painters(e: &Evidence, overlay: &SessionOverlay) -> Vec<String> {
@@ -175,12 +222,13 @@ pub(super) fn driver_steps() -> Vec<String> {
 pub(super) const CAR_PACK_RESOURCES: usize = 1000;
 
 /// Whether the game's graphics settings had frame generation on, as Swofty's
-/// overlay last read them.
+/// overlay last read them. A crash as the graphics start leaves only the line
+/// from "at start".
 pub(super) fn frame_gen_on(loader: &str) -> bool {
     loader
         .lines()
         .rev()
-        .find(|l| l.contains("[overlay] the game's hardware settings"))
+        .find(|l| l.contains("[overlay] ") && l.contains("the game's hardware settings"))
         .is_some_and(|l| l.contains("have frame generation on"))
 }
 
@@ -227,10 +275,79 @@ pub(super) fn graphics_causes(e: &Evidence) -> (String, Vec<String>) {
 pub(super) const FRAME_GEN_OFF: &str =
     "Turn off frame generation (DLSS, FSR or XeSS frame generation) in F1 25's graphics settings.";
 
+fn invalid_call(e: &Evidence) -> bool {
+    crash_holds(e, &["887a0001", "dxgi_error_invalid_call"])
+}
+
+/// The game's texture upload, which copies every mip level a header declares.
+const TEXTURE_UPLOAD: &[&str] = &["fn base+0x39bd2c0+", "fn base+0x39bc600+"];
+
+/// The diagnosis naming a texture of the addons that does not match its header: one the game cannot create
+/// first, as only that one is very likely what failed.
+fn short_texture(e: &Evidence, id: &'static str, title: &str, happened: &str) -> Option<Diagnosis> {
+    let first = e
+        .short_textures
+        .iter()
+        .find(|t| t.fault == TextureFault::Short)
+        .or_else(|| e.short_textures.first())?;
+    let who = name(e, &first.addon);
+    let others = e.short_textures.iter().filter(|t| t.fault == first.fault).count() - 1;
+    let more = match others {
+        0 => String::new(),
+        n => format!(" {n} more texture(s) in your addons are like it."),
+    };
+    let found = match first.fault {
+        TextureFault::Short => format!(
+            "The addon {who} has an incomplete texture, {}: it holds {} bytes where its header needs {}.{more} \
+             This is very likely the cause, and not a fault of your graphics card.",
+            first.place(),
+            first.have,
+            first.need
+        ),
+        TextureFault::StaleStream => format!(
+            "The addon {who} has a texture, {}, whose stream information does not match its header.{more} It is \
+             a possible cause.",
+            first.place()
+        ),
+    };
+    Some(Diagnosis {
+        id,
+        title: title.to_owned(),
+        what: format!("{happened} {found}"),
+        steps: vec![
+            format!("Turn off {who} in your profile, or update it, then play again."),
+            format!("Tell the author of {who} about the texture above."),
+        ],
+    })
+}
+
+pub(super) fn texture_upload_crash(c: &Crash) -> Option<Diagnosis> {
+    if !crash_holds(c.evidence, TEXTURE_UPLOAD) {
+        return None;
+    }
+    short_texture(
+        c.evidence,
+        "short_texture",
+        "F1 25 crashed loading a texture",
+        "F1 25 crashed while it copied a texture to the graphics card.",
+    )
+}
+
 pub(super) fn device_removed(c: &Crash) -> Option<Diagnosis> {
     let (e, mods) = (c.evidence, &c.mods);
-    if !c.on_windows || !gpu_removed(e) {
+    let invalid = invalid_call(e);
+    if !c.on_windows || !(invalid || gpu_removed(e)) {
         return None;
+    }
+    if invalid
+        && let Some(found) = short_texture(
+            e,
+            "gpu_invalid_call",
+            "F1 25 made a graphics call Windows rejected",
+            "Windows stopped F1 25's graphics after an invalid call (DXGI_ERROR_INVALID_CALL).",
+        )
+    {
+        return Some(found);
     }
     let overlay = SessionOverlay::scan(&e.loader).unwrap_or_default();
     let addons = match overlay.removal {
@@ -254,6 +371,9 @@ pub(super) fn device_removed(c: &Crash) -> Option<Diagnosis> {
             ),
             steps,
         });
+    }
+    if invalid {
+        return Some(invalid_graphics_call(e, mods));
     }
     let (causes, mut steps) = graphics_causes(e);
     if !mods.is_empty() {
@@ -295,20 +415,62 @@ pub(super) fn device_removed(c: &Crash) -> Option<Diagnosis> {
     })
 }
 
+fn invalid_graphics_call(e: &Evidence, mods: &[(&'static str, Vec<String>)]) -> Diagnosis {
+    let mut steps = vec![
+        "Turn off the addons you added or updated last, then play again, to find the one that causes it."
+            .to_owned(),
+        VERIFY.to_owned(),
+    ];
+    let mut also = String::new();
+    if !mods.is_empty() {
+        steps.insert(0, move_out(mods));
+        also = format!(
+            " Your game folder also has {} installed, which hooks F1 25's graphics.",
+            tools(mods)
+        );
+    }
+    if frame_gen_on(&e.loader) {
+        steps.push(FRAME_GEN_OFF.to_owned());
+    }
+    Diagnosis {
+        id: "gpu_invalid_call",
+        title: "F1 25 made a graphics call Windows rejected".to_owned(),
+        what: format!(
+            "Windows stopped F1 25's graphics after an invalid call (DXGI_ERROR_INVALID_CALL). The game or an \
+             addon asked for something that can't be done, so this is not a sign of a failing graphics card. \
+             A broken file in an addon is a likely cause.{also}"
+        ),
+        steps,
+    }
+}
+
 pub(super) fn out_of_graphics_memory(c: &Crash) -> Option<Diagnosis> {
     let e = c.evidence;
-    if !c.on_windows || !out_of_memory(e) {
+    // A game that froze after it was refused graphics memory leaves no crash record.
+    let refused = MemoryEnd::read(&e.loader).refused();
+    let proton = !c.on_windows && e.vulkan_out_of_memory;
+    let froze = (refused || proton) && e.code == Some(NOT_RESPONDING);
+    if !(proton || (c.on_windows && (froze || out_of_memory(e)))) {
         return None;
     }
     // A D3D allocation also needs Windows commit. Don't infer a full graphics card from
     // E_OUTOFMEMORY alone when the last system sample shows very little headroom.
-    if let Some(percent) = super::memory::commit_percent(e).filter(|p| *p >= 90) {
+    if let Some(percent) = super::memory::commit_percent(e).filter(|p| c.on_windows && *p >= 90) {
         let mut d = super::memory::windows_memory(e);
-        d.title = "F1 25 couldn't allocate memory for graphics".to_owned();
-        d.what = format!(
-            "Windows had already committed {percent}% of its memory limit at the last check. \
-             F1 25 then failed to allocate a graphics resource. Close memory-heavy apps before trying again."
-        );
+        if !super::memory::commit_used_up(e) && (!refused || super::memory::graphics_memory_over(e)) {
+            d.title = NO_GRAPHICS_MEMORY.to_owned();
+        }
+        d.what = if froze {
+            format!(
+                "Windows had {percent}% of its memory limit in use at the last check. F1 25 couldn't get memory for \
+                 its graphics, then stopped responding. That is probably why it froze."
+            )
+        } else {
+            format!(
+                "Windows had already committed {percent}% of its memory limit at the last check. \
+                 F1 25 then failed to allocate a graphics resource. Close memory-heavy apps before trying again."
+            )
+        };
         return Some(d);
     }
     let (causes, mut steps) = graphics_causes(e);
@@ -333,10 +495,32 @@ pub(super) fn out_of_graphics_memory(c: &Crash) -> Option<Diagnosis> {
     } else {
         causes.as_str()
     };
+    let (title, ended) = if proton {
+        (
+            if froze {
+                NO_GRAPHICS_MEMORY
+            } else {
+                "F1 25 ran out of graphics memory"
+            },
+            "F1 25 ran out of graphics memory. On a Steam Deck, and other PCs without a separate graphics card, \
+             graphics memory is shared with the computer's normal memory.",
+        )
+    } else if froze {
+        (
+            NO_GRAPHICS_MEMORY,
+            "F1 25 couldn't get memory for its graphics (E_OUTOFMEMORY), then stopped responding. That is probably \
+             why it froze.",
+        )
+    } else {
+        (
+            "F1 25 ran out of graphics memory",
+            "The game couldn't get the memory it asked for (E_OUTOFMEMORY), so it closed.",
+        )
+    };
     Some(Diagnosis {
         id: "out_of_memory",
-        title: "F1 25 ran out of graphics memory".to_owned(),
-        what: format!("The game couldn't get the memory it asked for (E_OUTOFMEMORY), so it closed.{what}"),
+        title: title.to_owned(),
+        what: format!("{ended}{what}"),
         steps,
     })
 }
@@ -375,31 +559,128 @@ fn made_graphics(line: &str, crashed_on: Option<u32>) -> bool {
     made && (!core || (crashed_on.is_some() && thread(line) == crashed_on))
 }
 
-pub(super) fn graphics_mod_crash(c: &Crash) -> Option<Diagnosis> {
-    let mods = &c.mods;
+/// The files the crash's nearest frames are in that were loaded from the game folder, lower case and relative to
+/// it, by the crash report's stack addresses and loaded modules. A module's name alone does not tell: Windows,
+/// DXVK and the game ship DLLs named like the mods'.
+fn game_folder_frames(report: &str) -> Vec<String> {
+    let mut section = "";
+    let mut frames = Vec::new();
+    let mut modules: Vec<(u64, u64, String)> = Vec::new();
+    for line in report.lines() {
+        if let Some(name) = line.strip_prefix("== ") {
+            section = name;
+        } else if section.starts_with("Stack (") {
+            let mut words = line.split_whitespace();
+            if words.next().is_some_and(|w| w.starts_with('#'))
+                && let Some(address) = words.next().and_then(|w| u64::from_str_radix(w, 16).ok())
+            {
+                frames.push(address);
+            }
+        } else if section.starts_with("Loaded modules")
+            && let Some((range, rest)) = line.split_once("  stamp ")
+            && let Some((_, path)) = rest.split_once("  ")
+        {
+            let mut words = range.split_whitespace().map(|w| u64::from_str_radix(w, 16).ok());
+            if let (Some(Some(base)), Some(Some(size))) = (words.next(), words.next()) {
+                modules.push((base, base.saturating_add(size), path.trim().to_ascii_lowercase()));
+            }
+        }
+    }
+    let exe = format!("\\{}", crate::GAME_EXE.to_ascii_lowercase());
+    let Some(game) = modules.iter().find_map(|(_, _, path)| path.strip_suffix(&exe)) else {
+        return Vec::new();
+    };
+    frames
+        .iter()
+        .take(NEAR_FRAMES)
+        .filter_map(|at| modules.iter().find(|(base, end, _)| (*base..*end).contains(at)))
+        .filter_map(|(_, _, path)| path.strip_prefix(game)?.strip_prefix('\\'))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The graphics mods of the game folder whose own modules are at or near the fault: loaded from the mod's files in
+/// the game folder, or named like nothing else is.
+fn faulting_mods(c: &Crash) -> Vec<(&'static str, Vec<String>)> {
+    let in_game = c
+        .evidence
+        .report
+        .as_deref()
+        .map(game_folder_frames)
+        .unwrap_or_default();
+    let at_fault = |file: &String| {
+        let file = file.to_ascii_lowercase();
+        in_game.iter().any(|path| {
+            path.split('\\').next() == Some(file.as_str()) || path.rsplit('\\').next() == Some(file.as_str())
+        }) || (distinctive(&file) && c.fatal.near().any(|m| m == file))
+    };
+    c.mods
+        .iter()
+        .filter(|(_, files)| files.iter().any(at_fault))
+        .cloned()
+        .collect()
+}
+
+/// Whether the crash is one a graphics mod could have a part in: in graphics code, or before the window opened
+/// with the graphics already started. The first value is whether the window had opened.
+fn during_graphics(c: &Crash) -> Option<bool> {
     let started = crate::diagnostics::launch::LoaderSeen::scan(&c.evidence.loader).window;
     let in_graphics = c.fatal.near().any(graphics);
-    if mods.is_empty() || (!in_graphics && (started || !graphics_started(c))) {
+    (in_graphics || (!started && graphics_started(c))).then_some(started)
+}
+
+pub(super) fn graphics_mod_crash(c: &Crash) -> Option<Diagnosis> {
+    let mods = faulting_mods(c);
+    if mods.is_empty() {
         return None;
     }
-    let when = if started {
+    let when = if crate::diagnostics::launch::LoaderSeen::scan(&c.evidence.loader).window {
         "in its graphics code"
     } else {
         "while it was setting up its graphics, before its window opened"
     };
     Some(Diagnosis {
         id: "graphics_mods",
-        title: format!("{} in your game folder crashed F1 25", tools(mods)),
+        title: format!("{} in your game folder crashed F1 25", tools(&mods)),
         what: format!(
             "Your F1 25 folder has {} installed. It changes how F1 25 draws, and F1 25 crashed {when}.",
-            tools(mods)
+            tools(&mods)
         ),
         steps: vec![
-            move_out(mods),
+            move_out(&mods),
             VERIFY.to_owned(),
             "Press Play. If F1 25 starts, you can put the files back one at a time to find the one that breaks \
              it."
                 .to_owned(),
+        ],
+    })
+}
+
+/// For a graphics crash nothing else explains, with graphics mods installed that are not at the fault.
+pub(super) fn graphics_mods_installed(c: &Crash) -> Option<Diagnosis> {
+    let mods = &c.mods;
+    if mods.is_empty() {
+        return None;
+    }
+    let doing = if during_graphics(c)? {
+        "drawing"
+    } else {
+        "setting up its graphics"
+    };
+    Some(Diagnosis {
+        id: "graphics_mods_installed",
+        title: format!("F1 25 crashed while {doing}, with {} installed", tools(mods)),
+        what: format!(
+            "Your F1 25 folder has {} installed, which changes how F1 25 draws. Nothing in this crash shows that \
+             it caused it.",
+            tools(mods)
+        ),
+        steps: vec![
+            format!(
+                "If it keeps happening, try without these files. {}",
+                move_out(mods)
+            ),
+            VERIFY.to_owned(),
         ],
     })
 }
@@ -412,6 +693,33 @@ pub(super) fn driver_crash(c: &Crash) -> Option<Diagnosis> {
         title: format!("F1 25 crashed inside your {vendor} graphics driver"),
         what: format!("The crash happened in {module}, part of the {vendor} graphics driver."),
         steps: driver_steps(),
+    })
+}
+
+/// The start of the name of the library behind NVIDIA Smooth Motion.
+pub(super) const SMOOTH_MOTION: &str = "nvpresent";
+
+/// The crash in Streamline as the game starts its graphics with NVIDIA Smooth Motion and its own frame generation
+/// both on: Smooth Motion's library and DLSS Frame Generation's are both on the stack.
+pub(super) fn two_frame_generations(c: &Crash) -> Option<Diagnosis> {
+    let f = &c.fatal;
+    let on_stack = |prefix: &str| f.stack.iter().any(|m| m.starts_with(prefix));
+    let streamline = f.module.as_deref().is_some_and(|m| m.starts_with("sl."));
+    if !(streamline && on_stack(SMOOTH_MOTION) && on_stack("sl.dlss_g") && frame_gen_on(&c.evidence.loader)) {
+        return None;
+    }
+    Some(Diagnosis {
+        id: "two_frame_generations",
+        title: "F1 25 probably crashed because two kinds of frame generation were on".to_owned(),
+        what: "NVIDIA Smooth Motion and F1 25's own Frame Generation were both on, and F1 25 crashed in their code. \
+               In the crashes like this that we have seen, F1 25 closed each time it started."
+            .to_owned(),
+        steps: vec![
+            "Turn off one of the two: Smooth Motion for F1 25 in the NVIDIA app, or Frame Generation in F1 25's \
+             graphics settings. F1 25 may close before you reach its settings, so try Smooth Motion first."
+                .to_owned(),
+            "Press Play again.".to_owned(),
+        ],
     })
 }
 

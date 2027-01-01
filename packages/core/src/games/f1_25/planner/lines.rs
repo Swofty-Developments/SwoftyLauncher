@@ -11,6 +11,22 @@ pub fn stock_removals_line(name: &str, n: usize) -> String {
     )
 }
 
+/// The build warning for `n` lowered row counts of the imported mod `name`.
+pub fn kept_counts_line(name: &str, n: usize) -> String {
+    format!(
+        "{name}: made for an older version of the game: {n} lower row count(s) in its database left out; rows above a \
+         lower count are hidden, and the game doesn't start or crashes without them"
+    )
+}
+
+/// The build warning for `n` changes of the imported mod `name` into rows the addon `other` added.
+pub fn kept_rows_line(name: &str, other: &str, n: usize) -> String {
+    format!(
+        "{name}: {n} change(s) in its database left out: they would overwrite a row {other} added, so what {name} \
+         puts in that place is missing. Turn {name} or {other} off"
+    )
+}
+
 /// The build warning for `n` removals of records the tracks add that addon `name` asked for.
 pub fn track_removals_line(name: &str, n: usize) -> String {
     format!(
@@ -61,15 +77,63 @@ pub fn moved_stat_id_line(addon: &str, holder: Option<&str>, m: &MovedStatId) ->
     )
 }
 
+/// The build warning for the `rows` rows of `table` that addon `adder` added and the `count` that `by` set hides.
+/// `label` is the label of the row that holds the table. `movable` is whether the player can turn both off and move them.
+pub(super) fn hidden_rows_line(
+    by: &str,
+    adder: &str,
+    table: &str,
+    label: Option<&str>,
+    count: &str,
+    rows: usize,
+    movable: bool,
+) -> String {
+    let label = label.map_or_else(String::new, |l| format!(" ({l})"));
+    let advice = match movable {
+        true => format!(". Turn one of the two off, or move {by} above {adder}"),
+        false => String::new(),
+    };
+    format!(
+        "{by}: its row count hides {rows} row(s) that {adder} added to {table}{label}: the count is {count}, and the game reads no row past it{advice}"
+    )
+}
+
 /// The build warning for the entrant `lists` addon `name` renames or removes.
 pub fn kept_lists_line(name: &str, lists: &[String]) -> String {
+    format!(
+        "{name}: renames or removes the entrant list(s) {}; F2 menus may crash with it",
+        shown_lists(lists)
+    )
+}
+
+// The first lists by name, and how many more there are.
+fn shown_lists(lists: &[String]) -> String {
     let shown: Vec<&str> = lists.iter().take(8).map(String::as_str).collect();
     let more = match lists.len() > shown.len() {
         true => format!(" and {} more", lists.len() - shown.len()),
         false => String::new(),
     };
+    format!("{}{more}", shown.join(", "))
+}
+
+/// The build warning for the changes to the entrant `lists` left out of the imported mod `name`.
+pub fn left_lists_line(name: &str, lists: &[String]) -> String {
     format!(
-        "{name}: renames or removes the entrant list(s) {}{more}; F2 menus may crash with it",
+        "{name}: made for an older version of the game: its changes to the entrant list(s) {} in its database left \
+         out; the game looks each list up by name, and doesn't start or crashes without it",
+        shown_lists(lists)
+    )
+}
+
+/// The build warning for an imported mod whose database changes would leave line-ups without `lost` entrants.
+pub fn lost_entrants_line(name: &str, lost: &[String]) -> String {
+    let shown: Vec<&str> = lost.iter().take(8).map(String::as_str).collect();
+    let more = match lost.len() > shown.len() {
+        true => format!(" and {} more", lost.len() - shown.len()),
+        false => String::new(),
+    };
+    format!(
+        "{name}: its database changes are left out: with them the line-ups name {}{more}, which no row has, and the game would crash before the main menu. Its other files are still used",
         shown.join(", ")
     )
 }

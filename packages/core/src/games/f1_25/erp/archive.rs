@@ -3,7 +3,7 @@ use std::path::Path;
 
 use swofty_formats::erp::{Entry, ErpFile, Resource};
 
-use super::fail;
+use super::{fail, unread};
 use crate::cache::archive_entry::ArchiveEntry;
 use crate::{Error, Result};
 
@@ -104,7 +104,7 @@ impl Archive {
 
     /// The archive at `path`, every slot the game's own; `rel` names it in errors.
     pub(super) fn open(rel: &str, path: &Path) -> Result<Self> {
-        let file = ErpFile::open(path).map_err(|e| fail(format!("{rel}: {e}")))?;
+        let file = ErpFile::open(path).map_err(unread(rel))?;
         let slots = (0..file.erp.resources.len()).map(Slot::Stock).collect();
         Ok(Self { file, slots })
     }
@@ -149,9 +149,24 @@ impl Archive {
 
     /// The resource in slot `i`, read from the game's archive while it is the stock one.
     pub(super) fn loaded(&self, i: usize) -> Result<Cow<'_, Resource>> {
+        self.loaded_with(i, &mut None)
+    }
+
+    /// [`Archive::loaded`] for many of its resources: `reader` keeps the game's archive open from one to the next.
+    pub(super) fn loaded_with(
+        &self,
+        i: usize,
+        reader: &mut Option<std::fs::File>,
+    ) -> Result<Cow<'_, Resource>> {
         Ok(match &self.slots[i] {
             Slot::Owned(r) => Cow::Borrowed(r),
-            Slot::Stock(j) => Cow::Owned(self.file.load(&self.file.erp.resources[*j])?),
+            Slot::Stock(j) => {
+                let from = match reader {
+                    Some(from) => from,
+                    None => reader.insert(self.file.reader()?),
+                };
+                Cow::Owned(self.file.load_with(from, &self.file.erp.resources[*j])?)
+            }
         })
     }
 

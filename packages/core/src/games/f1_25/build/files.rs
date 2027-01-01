@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use super::archives::Archives;
+use super::archives::{Archives, Shaders};
 use super::inputs::Inputs;
 use super::run::Run;
 use super::tracks::left_over;
@@ -11,6 +11,7 @@ use crate::activation::handling::{self, HandlingMap};
 use crate::asset::{AssetOp, FileOp, Op, Origin};
 use crate::cache::archive_entry::ArchiveEntry;
 use crate::game_folder::baseline::Baseline;
+use crate::install::in_loader_dir;
 use crate::manifest::relative_inside;
 use crate::{Error, Result};
 
@@ -23,6 +24,7 @@ pub(super) fn put_files(
     ops: Vec<Op>,
     built_over: &BTreeSet<String>,
     car_maps: (&[ErsMap], &[HandlingMap]),
+    shaders: &Shaders,
 ) -> Result<BTreeSet<String>> {
     let (store, game) = (run.store, run.game);
     let packer = &run.eager_packer();
@@ -65,6 +67,10 @@ pub(super) fn put_files(
                 op.origin, op.origin
             ));
         }
+        let src = shaders
+            .get(&key)
+            .filter(|m| m.origin == op.origin)
+            .map_or(src, |m| m.path.clone());
         put.insert(key, (real, src, Some(op.origin)));
     }
     if put.is_empty() {
@@ -72,8 +78,9 @@ pub(super) fn put_files(
     }
     let over: BTreeSet<String> = built_over.iter().map(|r| r.to_ascii_lowercase()).collect();
     let stock = |rel: &str| {
-        baseline.as_ref().is_some_and(|b| b.files.contains_key(rel))
-            || (game.dir.join(rel).is_file() && !left_over(store, game, rel))
+        !in_loader_dir(rel)
+            && (baseline.as_ref().is_some_and(|b| b.files.contains_key(rel))
+                || (game.dir.join(rel).is_file() && !left_over(store, game, rel)))
     };
     let (mut replaced, mut added, mut handling) = (0, 0, 0);
     let addon_dir = |id: &str| store.addon_dir(id);
@@ -190,6 +197,7 @@ impl Pipeline<'_, '_> {
             file_ops,
             mipmaps,
             built_over,
+            shaders,
         } = archives;
         let put = put_files(
             &mut self.built,
@@ -198,6 +206,7 @@ impl Pipeline<'_, '_> {
             file_ops,
             &built_over,
             (ers_maps, &inputs.handling_maps),
+            &shaders,
         )?;
         self.built
             .warnings
@@ -207,7 +216,7 @@ impl Pipeline<'_, '_> {
 }
 
 /// What the caches take as a file's contents: its path, length and modified time.
-fn identity(path: &Path) -> Option<String> {
+pub(super) fn identity(path: &Path) -> Option<String> {
     let meta = std::fs::metadata(path).ok()?;
     Some(format!(
         "{}|{}|{:?}",
@@ -219,9 +228,12 @@ fn identity(path: &Path) -> Option<String> {
 
 const EDIT_KEY_VERSION: u32 = 1;
 
-/// The archive cache key of a put file's `stage` edit, from `text`, which names its source and settings.
-fn edit_key(stage: &str, text: &str) -> String {
-    let digest = <sha2::Sha256 as sha2::Digest>::digest(format!("put {stage} {EDIT_KEY_VERSION}|{text}"));
+/// The archive cache key of a put file's `stage` edit, from the build pipeline and `text`, which names its source and
+/// settings.
+pub(super) fn edit_key(stage: &str, text: &str) -> String {
+    let pipeline = env!("SWOFTY_PIPELINE");
+    let digest =
+        <sha2::Sha256 as sha2::Digest>::digest(format!("put {stage} {EDIT_KEY_VERSION} {pipeline}|{text}"));
     crate::game_folder::baseline::hex(&digest)
 }
 
@@ -229,12 +241,24 @@ fn edit_key(stage: &str, text: &str) -> String {
 /// `edit` gave from the archive cache in `cache`, where an earlier build kept them under `key`. A record
 /// beside the archive keeps the count and the lines; an edit that changed nothing keeps only the record.
 /// Without a key, or without hard links, nothing is cached.
-fn cached_edit(
+pub(super) fn cached_edit(
     cache: &Path,
     key: Option<&str>,
     out: &Path,
     lines: &mut Vec<String>,
     edit: impl FnOnce(&mut Vec<String>) -> Result<usize>,
+) -> Result<usize> {
+    cached_edit_linked(cache, key, out, lines, edit, link)
+}
+
+/// [`cached_edit`] with `link` to link `out` to the archive an entry keeps.
+pub(super) fn cached_edit_linked(
+    cache: &Path,
+    key: Option<&str>,
+    out: &Path,
+    lines: &mut Vec<String>,
+    edit: impl FnOnce(&mut Vec<String>) -> Result<usize>,
+    link: impl FnOnce(&ArchiveEntry, &Path) -> bool,
 ) -> Result<usize> {
     let Some(key) = key else {
         return edit(lines);

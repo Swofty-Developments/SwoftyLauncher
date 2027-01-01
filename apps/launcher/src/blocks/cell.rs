@@ -1,10 +1,9 @@
 use crate::shell::notices::{Notification, Notify};
-use crate::ui::scale::{Hit, px};
+use crate::ui::scale::{Hit, font_px, px};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable, h_flex};
 use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
 use serde_json::{Map, Value};
 use swofty_core::view::{Align, Cell, Field, Fit, Pill, Table, Tone, colour_hex, parse_colour};
 use swofty_i18n::trf;
@@ -98,7 +97,7 @@ impl Shell {
         }
         .min_w_0()
         .truncate()
-        .text_size(px(size))
+        .text_size(font_px(size))
         .text_color(if pending { p.text_muted } else { color });
         let mut content = h_flex().gap(px(8.)).min_w_0();
         if spec.align == Align::Right {
@@ -108,7 +107,7 @@ impl Shell {
             self.blocks
                 .image_data
                 .borrow_mut()
-                .get(&data.png)
+                .get_for_table(&data.png, p.background.l > 0.5)
                 .map(|image| (data, image))
         });
         if let Some((data, image)) = memory_image {

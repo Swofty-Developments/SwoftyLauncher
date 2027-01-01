@@ -1,6 +1,7 @@
 #include "core/diagnostics/crash/fatal_paths.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 
@@ -9,10 +10,12 @@
 #include "core/diagnostics/crash/crash_log.hpp"
 #include "core/diagnostics/crash/fast_fail_logic.hpp"
 #include "core/diagnostics/crash/constants.hpp"
+#include "core/diagnostics/crash/heap_storm_logic.hpp"
 #include "core/diagnostics/crash/process.hpp"
 #include "core/diagnostics/crash/prologue_cache_logic.hpp"
 #include "core/diagnostics/crash/symbolizer.hpp"
 #include "core/diagnostics/perf.hpp"
+#include "core/diagnostics/small_pool_logic.hpp"
 #include "core/runtime/loader/scanner.hpp"
 #include "core/runtime/pages.hpp"
 
@@ -50,15 +53,91 @@ void clean(char *s)
             *s = ' ';
 }
 
+static std::atomic_flag small_block_logged{};
+
+static bool read_pool(uint64_t at, void *out, size_t n)
+{
+    if (!readable(uintptr_t(at), n))
+        return false;
+    memcpy(out, reinterpret_cast<const void *>(at), n);
+    return true;
+}
+
+static void log_small_block_pool(uintptr_t pool)
+{
+    if (pool - process.exe_base >= process.exe_size) {
+        cl("[crash] GLOBAL_SMALL_ALLOCS pool %p is not in the game image, layout not read", reinterpret_cast<void *>(pool));
+        return;
+    }
+    namespace sp = runtime::small_pool;
+    sp::Reading r = sp::capture(read_pool, pool);
+    char text[192];
+    sp::line(r, "the first exhaustion", text, sizeof text);
+    cl("[crash] %s; pool at exe+0x%llx, base 0x%llx (fields read with the Steam 1.0.145 layout, unchecked elsewhere)", text,
+       (unsigned long long)(pool - process.exe_base), (unsigned long long)r.base);
+    char pages[320];
+    sp::census_line(sp::census(read_pool, r), "the first exhaustion", pages, sizeof pages);
+    cl("[crash] %s", pages);
+}
+
+// Paired room logs show this warning seconds before an exit with no fatal stack.
+static void log_first_small_block_exhaustion(void *heap)
+{
+    if (small_block_logged.test_and_set(std::memory_order_relaxed))
+        return;
+
+    log_small_block_pool(reinterpret_cast<uintptr_t>(heap));
+    void *frames[16]{};
+    const USHORT count = RtlCaptureStackBackTrace(1, 16, frames, nullptr);
+    cl("[crash] first GLOBAL_SMALL_ALLOCS exhaustion: allocation stack (%u frames), the first request that found the pool full, "
+       "not what filled it",
+       unsigned(count));
+    for (USHORT i = 0; i < count; ++i) {
+        char frame[192];
+        where_into(frame, sizeof frame, reinterpret_cast<uintptr_t>(frames[i]), false);
+        cl("[crash]   allocation #%u %s", unsigned(i), frame);
+    }
+}
+
+static bool small_block_exhaustion(int code, const char *msg)
+{
+    return code == 0xe && msg && readable(reinterpret_cast<uintptr_t>(msg), 1) && strstr(msg, "pool=GLOBAL_SMALL_ALLOCS");
+}
+
+// heap_storm_logic.hpp: true when this non-fatal error is only counted or summed up, not written in full.
+static bool heap_error_left_out(int code, const char *msg, void *heap)
+{
+    static std::atomic<uint64_t> seen{0}, left_out{0}, last_line_ms{0};
+    const uint64_t nth = seen.fetch_add(1, std::memory_order_relaxed) + 1;
+    const uint64_t now = GetTickCount64();
+    uint64_t last = last_line_ms.load(std::memory_order_relaxed);
+    const heap_storm::Line line = heap_storm::line_for(nth, now, last);
+    if (line == heap_storm::Line::full) {
+        last_line_ms.store(now, std::memory_order_relaxed);
+        return false;
+    }
+    if (!small_block_logged.test(std::memory_order_relaxed) && small_block_exhaustion(code, msg))
+        log_first_small_block_exhaustion(heap);
+    if (line == heap_storm::Line::summary && last_line_ms.compare_exchange_strong(last, now, std::memory_order_relaxed)) {
+        char text[192] = {};
+        if (msg && readable(reinterpret_cast<uintptr_t>(msg), 1)) {
+            memcpy(text, msg, strnlen(msg, sizeof text - 1));
+            clean(text);
+        }
+        cl("[crash] Ne heap error 0x%x (not fatal) on thread %lu: %llu non-fatal heap error(s) since the last line, %llu "
+           "in all; only the first %llu are written in full; the latest: %s",
+           code, GetCurrentThreadId(), (unsigned long long)(left_out.exchange(0, std::memory_order_relaxed) + 1),
+           (unsigned long long)nth, (unsigned long long)heap_storm::kFullLines, text);
+        return true;
+    }
+    left_out.fetch_add(1, std::memory_order_relaxed);
+    return true;
+}
+
 void on_heap_error(int code, const char *msg, bool is_fatal, void *heap)
 {
-    constexpr LONG64 MAX_NON_FATAL_LOGS = 32;
-    LONG64 non_fatal_n = 0;
-    if (!is_fatal) {
-        non_fatal_n = InterlockedIncrement64(&game_paths.non_fatal_heap_errors);
-        if (non_fatal_n > MAX_NON_FATAL_LOGS)
-            return;
-    }
+    if (!is_fatal && heap_error_left_out(code, msg, heap))
+        return;
     HeapError &h = game_paths.heap_error;
     h = {};
     h.code = code;
@@ -83,9 +162,8 @@ void on_heap_error(int code, const char *msg, bool is_fatal, void *heap)
         h.used = reinterpret_cast<Stat>(vt[0x70 / 8])(heap);
         h.largest = reinterpret_cast<Largest>(vt[0x80 / 8])(heap, 1);
         h.stats = true;
-    } else if (heap && readable(h.heap, career::save_heap::kPoolFlags + 8) && !(h.heap & 7) &&
-               *reinterpret_cast<uintptr_t *>(h.heap) ==
-                   process.exe_base + (career::save_heap::kPoolVtable - career::save_heap::kImageBase)) {
+    } else if (heap && readable(h.heap, career::save_heap::kPoolCursor + 8) && !(h.heap & 7) &&
+               career::save_heap::is_pool(reinterpret_cast<const uint8_t *>(h.heap))) {
         const uint8_t *p = reinterpret_cast<const uint8_t *>(h.heap);
         auto &pi = h.pool_info;
         memcpy(&pi.start, p + career::save_heap::kPoolStart, 8);
@@ -123,9 +201,8 @@ void on_heap_error(int code, const char *msg, bool is_fatal, void *heap)
                        : "stats unavailable");
     }
     if (!is_fatal) {
-        if (non_fatal_n == MAX_NON_FATAL_LOGS)
-            cl("[crash] %lld non-fatal Ne heap errors logged; further non-fatal heap errors are suppressed",
-               (long long)MAX_NON_FATAL_LOGS);
+        if (code == 0xe && strstr(h.msg, "pool=GLOBAL_SMALL_ALLOCS"))
+            log_first_small_block_exhaustion(heap);
         return;
     }
     alignas(16) CONTEXT ctx;

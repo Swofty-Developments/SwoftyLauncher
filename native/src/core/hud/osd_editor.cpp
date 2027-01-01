@@ -8,6 +8,7 @@
 #include "core/runtime/files.hpp"
 #include "core/runtime/runtime.hpp"
 #include "core/runtime/settings.hpp"
+#include "core/runtime/shared_functions.hpp"
 
 #include <windows.h>
 
@@ -31,8 +32,17 @@ namespace {
 
 namespace sl = hud::slots;
 
+constexpr const char *UNKNOWN_SOURCE = "?";
+
 constexpr uint32_t CMD_DISCARD = 0xbc8ddf10u, CMD_SAVE = 0x28166c05u;
 constexpr uintptr_t VM_DATA = 0x290;
+// The view model's root node (the parent of its bindings; the handle is at +8) and the customisation data's custom flag.
+// The editor's Back asks to save only when the root's editing_changes_made is true (the screen's
+// back_confirm_changes_check reads it; the game's own controls set it), and Save writes hud_customisation.xml only when
+// the flag is set, else it deletes the file (Reset to defaults clears it). Both checked on Steam 26566308: the
+// OnScreenActivated bindings take the parent from [vm+0x5b8]+8, and LeaveScreen's save tests byte [data+0x698].
+constexpr uintptr_t VM_ROOT = 0x5b8, DATA_CUSTOM = 0x698;
+constexpr const char *CHANGES_MADE = "editing_changes_made";
 constexpr uintptr_t DEFAULTS_MAP = 0x538;
 constexpr uintptr_t ELEMENT = 0xf0, ELEMENT_NAME = 0x8, ELEMENTS_BEGIN = 0x8, ELEMENTS_END = 0x10;
 constexpr uintptr_t NESTR_CHARS = 9;
@@ -62,8 +72,6 @@ const runtime::Sig S_SET_INT{
     "CE 48 8B 49 58 48 8B 01 FF 50 38 84 DB 75 0D 8B 08 B0",
     0x972de0};
 
-const runtime::Sig S_DISPATCH{"Vm_Dispatch_BindingMessage", "41 57 41 56 41 55 41 54 56 57 55 53 48 83 EC 28 8B 42 14 48 85 C0",
-                              0x42c00e0};
 const runtime::Sig S_BROADCAST{"Vm_BindingMsg_BroadcastItems",
                                "41 57 41 56 56 57 53 48 83 EC 50 48 8B 99 C8 06 00 00 4C 8B B1 D0 06 00 00 4C 39 F3 74 ?? 48 89 "
                                "CE 4C 8D 3D",
@@ -122,10 +130,15 @@ struct Flow {
     bool hooked = false, ticking = false;
 
     bool was_open = false, loaded = false, dirty = false;
+    bool placed = false, changed = false, told_placed = false, placed_why_logged = false;
+    std::atomic<bool> activated_again{false};
+    std::atomic<int> custom_at_open{-1};
     ULONGLONG save_after = 0;
     Library lib, at_open;
     uint64_t lib_serial = 1;
     std::vector<Elem> elems;
+    Links links;
+    std::unordered_map<std::string, Source> sources;
     uintptr_t elems_from = 0, elems_to = 0;
     std::vector<Pending> pending;
     std::string note;
@@ -135,7 +148,7 @@ struct Flow {
     SessionComponents sessions;
     std::atomic<int> sessions_state{0};
     History history;
-    std::array<Places, PROFILES> base;
+    std::array<Places, PROFILES> base, opened;
     std::array<size_t, PROFILES> saved{};
 
     safetyhook::InlineHook dynamic;
@@ -255,7 +268,9 @@ void activated_hook(void *vm)
     Flow &fl = flow();
     fl.vm.store(vm, std::memory_order_release);
     want_sessions(fl);
+    runtime::ui_slots_menu_opened();
     fl.activated.call<void>(vm);
+    fl.activated_again.store(true, std::memory_order_release);
 }
 
 void *command_hook(void *vm, void *msg)
@@ -275,6 +290,9 @@ void *command_hook(void *vm, void *msg)
         if (vm && swofty::mem::readable(reinterpret_cast<uintptr_t>(vm) + VM_DATA, sizeof(uintptr_t)))
             data = *reinterpret_cast<uintptr_t *>(reinterpret_cast<uintptr_t>(vm) + VM_DATA);
         unmask(fl, data, hash == CMD_SAVE ? "the editor saves" : "the editor discards");
+        int custom = fl.custom_at_open.load(std::memory_order_acquire);
+        if (hash == CMD_DISCARD && custom >= 0 && data && swofty::mem::readable(data + DATA_CUSTOM, 1))
+            *reinterpret_cast<uint8_t *>(data + DATA_CUSTOM) = uint8_t(custom);
     }
     return fl.command.call<void *>(vm, msg);
 }
@@ -331,7 +349,40 @@ void refresh_elements(Flow &fl, const sl::Reader<Mem> &r, uintptr_t data)
     }
     fl.elems_from = b;
     fl.elems_to = e;
-    swofty::log("[osd-editor] %zu HUD editor elements across %d session layouts", fl.elems.size(), PROFILES);
+    fl.sources.clear();
+    const std::vector<SettingsAddonName> addons = settings_addon_names();
+    for (const Elem &el : fl.elems) {
+        if (!addon_slot(el.comp))
+            continue;
+        int at = sl::owner_of(el.comp, addons);
+        fl.sources[el.comp] =
+            at < 0 ? Source{UNKNOWN_SOURCE, "Another add-on"} : Source{addons[size_t(at)].id, addons[size_t(at)].name};
+    }
+    swofty::log("[osd-editor] %zu HUD editor elements across %d session layouts, %zu of them from addons", fl.elems.size(),
+                PROFILES, fl.sources.size());
+}
+
+void refresh_links(Flow &fl, const sl::Reader<Mem> &r, uintptr_t data)
+{
+    Links now = links_of(r.linked(data), fl.elems);
+    if (now == fl.links)
+        return;
+    fl.links = std::move(now);
+    std::unordered_map<uint32_t, const Elem *> named;
+    for (const Elem &e : fl.elems)
+        named[e.key] = &e;
+    for (const Elem &e : fl.elems) {
+        auto it = fl.links.of.find(e.key);
+        if (it == fl.links.of.end())
+            continue;
+        std::string with;
+        for (uint32_t k : it->second) {
+            auto f = named.find(k);
+            with += (with.empty() ? "" : ", ") + (f != named.end() ? f->second->comp : std::to_string(k));
+        }
+        swofty::log("[osd-editor] %s in %s is placed together with %s", e.comp.c_str(), kProfiles[e.profile].layout,
+                    with.c_str());
+    }
 }
 
 void read_map(const sl::Reader<Mem> &r, uintptr_t data, uintptr_t map, std::unordered_map<uint32_t, uintptr_t> &out)
@@ -360,10 +411,15 @@ bool read_place(const sl::Reader<Mem> &r, uintptr_t at, Place &p)
     return true;
 }
 
-bool write_place(uintptr_t at, const Place &p)
+// Writes a place into the live map; true when written. One that changes what was there marks the flow placed.
+bool write_place(Flow &fl, uintptr_t at, const Place &p)
 {
     if (!at || !swofty::mem::readable(at, sl::ENTRY))
         return false;
+    Mem m;
+    Place was;
+    if (!read_place(sl::Reader<Mem>{m}, at, was) || !same(was, p))
+        fl.placed = true;
     *reinterpret_cast<float *>(at + sl::E_X) = p.x;
     *reinterpret_cast<float *>(at + sl::E_Y) = p.y;
     *reinterpret_cast<uint8_t *>(at + sl::E_ENABLED) = p.enabled ? 1 : 0;
@@ -402,6 +458,46 @@ size_t apply_everywhere(Flow &fl, uintptr_t data)
     for (uintptr_t ctrl : ctrls)
         fl.apply(reinterpret_cast<void *>(ctrl), APPLY_ALL);
     return ctrls.size();
+}
+
+// Tells the game its HUD changed after the editor moved, resized, showed or removed an element, as the game's own
+// controls do, so Back asks to save and Save writes hud_customisation.xml. Without it a mouse edit lasted only until
+// the HUD reloaded the file. The custom flag goes up on every change (Reset to defaults lowers it; Discard puts back
+// the value from the editor's opening). editing_changes_made goes up once a visit, and again when the screen activates
+// anew after a change, which lowers it.
+void tell_placed(Flow &fl, uintptr_t data, bool placed_now)
+{
+    namespace g = swofty::game;
+    if (placed_now && swofty::mem::readable(data + DATA_CUSTOM, 1))
+        *reinterpret_cast<uint8_t *>(data + DATA_CUSTOM) = 1;
+    if (fl.told_placed)
+        return;
+    auto vm = reinterpret_cast<uintptr_t>(fl.vm.load(std::memory_order_acquire));
+    Mem m;
+    sl::Reader<Mem> r{m};
+    uintptr_t root = vm ? r.ptr(vm + VM_ROOT) : 0;
+    const char *why = !vm                                                        ? "no view model"
+                      : r.ptr(vm + VM_DATA) != data                              ? "the view model is stale"
+                      : !root                                                    ? "the view model has no root node"
+                      : !g::Vm_Set_Bool.address() || !g::g_Vm_Registry.address() ? "Vm_Set_Bool did not resolve"
+                                                                                 : nullptr;
+    if (!why) {
+        uint8_t yes = 1;
+        auto *handle =
+            static_cast<void **>(g::Vm_Set_Bool(*g::g_Vm_Registry, reinterpret_cast<void *>(root + 8), CHANGES_MADE, &yes, 1));
+        auto *empty = reinterpret_cast<void **>(swofty::api->resolve("k_Vm_EmptyNodeHandle"));
+        void *node = handle && handle != empty && swofty::mem::readable(handle, sizeof(void *)) ? *handle : nullptr;
+        if (!node || !swofty::mem::readable(node, NODE_FLAGS + 1) || (static_cast<uint8_t *>(node)[NODE_FLAGS] & 1))
+            why = "the game refused the write";
+    }
+    if (why) {
+        if (!fl.placed_why_logged)
+            swofty::log("[osd-editor] can't tell the game the HUD changed (%s); Back leaves without asking to save", why);
+        fl.placed_why_logged = true;
+        return;
+    }
+    fl.told_placed = true;
+    swofty::log("[osd-editor] told the game the HUD changed (%s): Back asks to save it", CHANGES_MADE);
 }
 
 void unmask(Flow &fl, uintptr_t data, const char *why)
@@ -502,9 +598,16 @@ void want_sessions(Flow &fl)
         fl.sessions_state.store(2, std::memory_order_release);
 }
 
-bool in_session(const Flow &fl, int profile, const std::string &comp)
+bool in_session(const Flow &fl, const Elem &e)
 {
-    return fl.sessions_state.load(std::memory_order_acquire) != 2 || fl.sessions.has(profile, comp);
+    if (fl.links.follows(e.key))
+        return false;
+    if (fl.sessions_state.load(std::memory_order_acquire) != 2 || fl.sessions.has(e.profile, e.comp))
+        return true;
+    auto it = fl.links.of.find(e.key);
+    return it != fl.links.of.end() && std::any_of(fl.elems.begin(), fl.elems.end(), [&](const Elem &f) {
+               return std::count(it->second.begin(), it->second.end(), f.key) && fl.sessions.has(f.profile, f.comp);
+           });
 }
 
 void read_view(Flow &fl, const sl::Reader<Mem> &r, uintptr_t data, View &v)
@@ -512,7 +615,7 @@ void read_view(Flow &fl, const sl::Reader<Mem> &r, uintptr_t data, View &v)
     read_map(r, data, sl::MAP, v.live);
     read_map(r, data, DEFAULTS_MAP, v.defs);
     for (const Elem &e : fl.elems) {
-        if (!in_session(fl, e.profile, e.comp))
+        if (!in_session(fl, e))
             continue;
         auto l = v.live.find(e.key);
         if (l == v.live.end())
@@ -532,6 +635,47 @@ void read_view(Flow &fl, const sl::Reader<Mem> &r, uintptr_t data, View &v)
     }
 }
 
+// The game's entry for each of `reads`' slots in every session layout that has one, as slots::pick reads them.
+std::array<Places, PROFILES> slot_entries(const sl::Reader<Mem> &r, const View &v,
+                                          const std::map<std::string, sl::Default> &reads)
+{
+    std::array<Places, PROFILES> out;
+    for (const auto &[comp, def] : reads)
+        for (int p = 0; p < PROFILES; p++) {
+            auto at = v.live.find(element_key(kProfiles[p].layout, comp));
+            Place place;
+            if (at != v.live.end() && read_place(r, at->second, place))
+                out[size_t(p)][comp] = place;
+        }
+    return out;
+}
+
+// Places an element and the ones the game links to it; true when written.
+bool place_element(Flow &fl, const View &v, int profile, const std::string &comp, const Place &p)
+{
+    auto at = v.at[size_t(profile)].find(comp);
+    if (at == v.at[size_t(profile)].end())
+        return false;
+    Mem m;
+    sl::Reader<Mem> r{m};
+    Place was;
+    bool read = read_place(r, at->second, was);
+    if (!write_place(fl, at->second, p))
+        return false;
+    if (!read)
+        return true;
+    auto in = [&](const std::unordered_map<uint32_t, uintptr_t> &map) {
+        return [&](uint32_t k, Place &out) {
+            auto it = map.find(k);
+            return it != map.end() && read_place(r, it->second, out);
+        };
+    };
+    for (const auto &[k, place] :
+         linked_places(fl.links, element_key(kProfiles[profile].layout, comp), was, p, in(v.live), in(v.defs)))
+        write_place(fl, v.live.at(k), place);
+    return true;
+}
+
 // Writes the places a profile composes to wherever they differ from the live map; true when one was written.
 bool recompose(Flow &fl, View &v, int p)
 {
@@ -541,7 +685,7 @@ bool recompose(Flow &fl, View &v, int p)
         auto &live = v.live_places[size_t(p)][comp];
         if (same(live, place))
             continue;
-        if (write_place(v.at[size_t(p)][comp], clamped(place))) {
+        if (place_element(fl, v, p, comp, clamped(place))) {
             live = clamped(place);
             wrote = true;
         }
@@ -572,7 +716,7 @@ bool run(Flow &fl, View &v, const Cmd &c, int profile, uintptr_t ctrl, bool &wro
             apply(p, c.patch);
         }
         p = clamped(p);
-        if (!write_place(it->second, p))
+        if (!place_element(fl, v, profile, c.comp, p))
             return false;
         v.live_places[size_t(profile)][c.comp] = p;
         wrote = true;
@@ -780,7 +924,7 @@ void steer_live(Flow &fl, const sl::Reader<Mem> &r, uintptr_t data, bool open, c
 
 bool update_masks(Flow &fl)
 {
-    HiddenKeys want = fl.leave.load(std::memory_order_acquire) ? HiddenKeys{} : hidden_keys(fl.lib, fl.elems);
+    HiddenKeys want = fl.leave.load(std::memory_order_acquire) ? HiddenKeys{} : hidden_keys(fl.lib, fl.elems, fl.links);
     std::lock_guard<std::mutex> g(fl.mask_lock);
     bool was = fl.masking;
     fl.masking = !want.empty();
@@ -857,9 +1001,7 @@ void frame(double, void *)
             fl.open.store(false, std::memory_order_release);
             uint32_t how = fl.leave.exchange(0);
             if (how == CMD_DISCARD) {
-                Hidden hidden = fl.lib.hidden;
-                fl.lib = fl.at_open;
-                fl.lib.hidden = std::move(hidden);
+                discard(fl.lib, fl.at_open);
                 fl.lib_serial++;
                 swofty::log("[osd-editor] the HUD editor closed discarding its changes; the preset layers are back as they were");
             } else {
@@ -868,6 +1010,10 @@ void frame(double, void *)
                 for (int p = 0; p < PROFILES; p++)
                     reconcile(fl.lib, p, v.base_places[size_t(p)], v.live_places[size_t(p)]);
                 swofty::log("[osd-editor] the HUD editor closed%s", how == CMD_SAVE ? " saving its changes" : "");
+                const std::map<std::string, sl::Default> reads = sl::read_defaults();
+                const std::string what = close_summary(fl.opened, v.live_places, slot_entries(r, v, reads), reads);
+                if (!what.empty())
+                    swofty::log("[osd-editor] as it closed: %s", what.c_str());
             }
             fl.base = {};
             fl.saved = {};
@@ -883,6 +1029,7 @@ void frame(double, void *)
     }
     fl.ctrl_vt.store(r.ptr(ctrl), std::memory_order_release);
     refresh_elements(fl, r, data);
+    refresh_links(fl, r, data);
     int32_t layout = -1;
     r.get(ctrl + sl::C_LAYOUT, layout);
     std::array<int, PROFILES> layout_of{-1, -1, -1, -1, -1};
@@ -930,7 +1077,11 @@ void frame(double, void *)
             saved += fl.saved[i];
         }
         fl.at_open = fl.lib;
+        fl.opened = {};
         fl.lib_serial++;
+        fl.placed = fl.changed = fl.told_placed = fl.placed_why_logged = false;
+        uint8_t custom = 0;
+        fl.custom_at_open.store(r.get(data + DATA_CUSTOM, custom) ? int(custom) : -1, std::memory_order_release);
         fl.pending.clear();
         fl.history.clear();
         size_t defaults = v.defs.size(), live = v.live.size();
@@ -939,6 +1090,8 @@ void frame(double, void *)
                     layout, profile >= 0 ? kProfiles[profile].layout : "?", live, defaults, saved, edits,
                     fl.vm.load() ? "known" : "not seen yet");
     }
+    for (int p = 0; p < PROFILES; p++)
+        fl.opened[size_t(p)].insert(v.live_places[size_t(p)].begin(), v.live_places[size_t(p)].end());
     std::vector<Cmd> cmds;
     {
         std::lock_guard<std::mutex> g(fl.lock);
@@ -1007,7 +1160,7 @@ void frame(double, void *)
                 Place p = v.live_places[size_t(profile)][pd.comp];
                 p.x += pd.ux - (b.x0 + b.x1) * 0.5f;
                 p.y += pd.uy - (b.y0 + b.y1) * 0.5f;
-                if (write_place(it->second, p)) {
+                if (place_element(fl, v, profile, pd.comp, p)) {
                     v.live_places[size_t(profile)][pd.comp] = p;
                     wrote = true;
                 }
@@ -1029,6 +1182,14 @@ void frame(double, void *)
     }
     if (wrote && fl.apply)
         fl.apply(reinterpret_cast<void *>(ctrl), APPLY_ALL);
+    bool again = fl.activated_again.exchange(false, std::memory_order_acq_rel);
+    if (again && fl.changed)
+        fl.told_placed = false;
+    if (fl.placed || (again && fl.changed)) {
+        fl.changed = fl.changed || fl.placed;
+        tell_placed(fl, data, fl.placed);
+        fl.placed = false;
+    }
     if (profile >= 0) {
         settle();
         if (!same(edits_before, fl.lib.profiles[size_t(profile)].edits))
@@ -1049,7 +1210,7 @@ void frame(double, void *)
     next.saved = fl.saved;
     if (profile >= 0)
         for (const Elem &e : fl.elems) {
-            if (e.profile != profile || !in_session(fl, profile, e.comp))
+            if (e.profile != profile || !in_session(fl, e))
                 continue;
             auto lp = v.live_places[size_t(profile)].find(e.comp);
             if (lp == v.live_places[size_t(profile)].end())
@@ -1057,6 +1218,11 @@ void frame(double, void *)
             Item it;
             it.comp = e.comp;
             it.label = pretty(e.comp);
+            if (auto src = fl.sources.find(e.comp); src != fl.sources.end()) {
+                it.source = src->second;
+                if (it.source.id != UNKNOWN_SOURCE)
+                    it.label = pretty(sl::slot_of(e.comp, it.source.id));
+            }
             it.key = e.key;
             it.place = lp->second;
             it.editable = r.layout_has(data, ctrl, e.key);
@@ -1114,7 +1280,7 @@ void hook_live(Flow &fl)
                     "only the boxes follow the tabs");
         return;
     }
-    uintptr_t dispatch = runtime::find(S_DISPATCH, "HUD editor", "osd-editor");
+    uintptr_t dispatch = runtime::find(runtime::S_DISPATCH, "HUD editor", "osd-editor");
     uintptr_t broadcast = runtime::find(S_BROADCAST, "HUD editor", "osd-editor");
     uintptr_t msg_vt = 0;
     if (broadcast && swofty::mem::in_image(broadcast) && swofty::mem::readable(broadcast + BROADCAST_LEA, 7)) {

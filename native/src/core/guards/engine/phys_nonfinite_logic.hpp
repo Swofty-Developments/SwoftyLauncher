@@ -30,8 +30,12 @@ constexpr uintptr_t BODY_POSITION = 0x1c0, BODY_ANGULAR = 0x210, BODY_LINEAR = 0
 constexpr uintptr_t BODY_INV_MASS = 0x438, BODY_HANDLE = 0x458, HANDLE_BODY = 0x18;
 
 constexpr uint32_t MAX_BODIES = 1u << 16;
+// Body lines per session, and per launch.
 constexpr int LOG_BODIES = 16;
+constexpr int LOG_BODIES_TOTAL = 128;
 constexpr int LOG_WORLDS = 8;
+constexpr uint32_t MAX_CARS = 64;
+constexpr int LOG_CARS = 32;
 constexpr uint64_t REPORT_CHECK_STEPS = 256;
 constexpr double REPORT_SECONDS = 60;
 
@@ -231,6 +235,69 @@ inline std::string perf_line(const Window &w, double seconds, double ns_per_tick
     return buf;
 }
 
+// Each car's chassis body by table slot, 0 for none.
+struct Chassis {
+    uintptr_t body[MAX_CARS] = {};
+};
+
+// Whether a car's velocity was already not finite when a step began (written between steps) or became so in it (a force,
+// impulse or constraint). Each chassis is logged once.
+class StepStart {
+public:
+    using Log = void (*)(const std::string &line);
+    using OwnerOf = Owner (*)(uintptr_t body);
+
+    constexpr StepStart(Log log, OwnerOf owner) : log_(log), owner_(owner) {}
+
+    void began(uintptr_t world, uint64_t step, const Chassis &cars)
+    {
+        world_.store(world, std::memory_order_relaxed);
+        check(step, cars, "already not finite when the step began");
+    }
+
+    void finished(uintptr_t world, uint64_t step, const Chassis &cars)
+    {
+        if (world_.load(std::memory_order_relaxed) == world)
+            check(step, cars, "finite when the step began and not finite after it");
+    }
+
+private:
+    bool logged(uintptr_t body) const
+    {
+        for (const auto &slot : logged_)
+            if (slot.load(std::memory_order_relaxed) == body)
+                return true;
+        return false;
+    }
+
+    void check(uint64_t step, const Chassis &cars, const char *when)
+    {
+        for (uintptr_t body : cars.body) {
+            if (!body)
+                continue;
+            uint8_t bad = fields(body) & (linear | angular);
+            if (!bad || logged(body))
+                continue;
+            auto line = first_.note(body);
+            if (!line)
+                continue;
+            logged_[line.n - 1].store(body, std::memory_order_relaxed);
+            Body b = read_body(body, 0);
+            char head[64];
+            std::snprintf(head, sizeof head, "[phys] step %llu: ", (unsigned long long)step);
+            log_(head + field_names(bad) + ((bad & (bad - 1)) ? " were " : " was ") + when + "; position " + vec(b.position) +
+                 ", linear velocity " + vec(b.linear) + ", angular velocity " + vec(b.angular) + "; " + owner_text(owner_(body)) +
+                 line.tail);
+        }
+    }
+
+    Log log_;
+    OwnerOf owner_;
+    swofty_core::guards::FirstKeys<uintptr_t, LOG_CARS> first_{"non-finite cars"};
+    std::atomic<uintptr_t> world_{0};
+    std::atomic<uintptr_t> logged_[LOG_CARS] = {};
+};
+
 // What the log keeps between steps: the bodies and worlds it logged, the step count and the report window. A world's
 // steps run on one thread; the counters take relaxed loads and stores (no read-modify-write), as the profiler's do.
 class Checker {
@@ -264,6 +331,18 @@ public:
             nonfinite(world, n, w);
         }
         return w;
+    }
+
+    // A new session logs its bodies anew, within the launch's total.
+    void session(uint64_t serial)
+    {
+        if (session_.load(rlx) == serial)
+            return;
+        session_.store(serial, rlx);
+        bodies_.clear();
+        for (auto &slot : logged_bodies_)
+            slot.store(0, rlx);
+        logged_.store(0, rlx);
     }
 
     uint64_t steps() const { return steps_.load(rlx); }
@@ -338,7 +417,7 @@ private:
     // of the logged set and logs. A body logged before costs a compare per logged body on each later step.
     void nonfinite(uintptr_t world, uint64_t n, const Walk &w)
     {
-        if (logged_.load(rlx) >= LOG_BODIES) {
+        if (logged_.load(rlx) >= LOG_BODIES || total_.load(rlx) >= LOG_BODIES_TOTAL) {
             unlogged_.store(unlogged_.load(rlx) + 1, rlx);
             return;
         }
@@ -361,9 +440,12 @@ private:
         float step_time = 0;
         std::memcpy(&step_time, reinterpret_cast<const void *>(world + WORLD_STEP_TIME), sizeof step_time);
         for (int j = 0; j < k; j++) {
+            if (total_.load(rlx) >= LOG_BODIES_TOTAL)
+                return;
             auto line = bodies_.note(fresh[j]);
             if (!line)
                 continue;
+            total_.store(total_.load(rlx) + 1, rlx);
             logged_bodies_[line.n - 1].store(fresh[j], rlx);
             if (line.n > logged_.load(rlx))
                 logged_.store(line.n, rlx);
@@ -376,7 +458,8 @@ private:
     OwnerOf owner_;
     swofty_core::guards::FirstKeys<uintptr_t, LOG_BODIES> bodies_{"non-finite bodies"};
     swofty_core::guards::FirstKeys<uintptr_t, LOG_WORLDS> worlds_{"worlds"};
-    std::atomic<uint64_t> steps_{0}, unlogged_{0};
+    std::atomic<uint64_t> steps_{0}, unlogged_{0}, session_{0};
+    std::atomic<int> total_{0};
     std::atomic<uintptr_t> last_world_{0};
     std::atomic<uintptr_t> worlds_seen_[LOG_WORLDS] = {};
     std::atomic<uintptr_t> logged_bodies_[LOG_BODIES] = {};

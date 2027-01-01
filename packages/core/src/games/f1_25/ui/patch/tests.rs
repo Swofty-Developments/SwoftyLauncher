@@ -237,8 +237,8 @@ fn by_id(data: &[u8]) -> Vec<(String, Node)> {
 fn online_messages_show_language_strings_and_others_stay_stock() {
     let stock = by_id(&messages_file());
     let ours = by_id(&messages(&messages_file(), true).unwrap());
-    assert_eq!(ours.len(), stock.len() + 2);
-    assert_eq!(ours.last().unwrap().0, CONFIRM_ID);
+    assert_eq!(ours.len(), stock.len() + 3);
+    assert_eq!(ours.last().unwrap().0, TEXT_ENTRY_ID);
     for ((id, m), (_, before)) in ours.iter().zip(&stock) {
         let o = m.o().unwrap();
         if !ONLINE_MESSAGES.contains(&id.as_str()) {
@@ -251,7 +251,7 @@ fn online_messages_show_language_strings_and_others_stay_stock() {
         assert_eq!(o.at("options").unwrap().a().unwrap().len(), 1);
     }
     let plain = by_id(&messages(&messages_file(), false).unwrap());
-    assert_eq!(plain.len(), stock.len() + 2);
+    assert_eq!(plain.len(), stock.len() + 3);
     for ((id, m), (_, before)) in plain.iter().zip(&stock) {
         let (o, b) = (m.o().unwrap(), before.o().unwrap());
         assert_eq!(o.str_at("title").unwrap(), b.str_at("title").unwrap(), "{id}");
@@ -322,6 +322,39 @@ fn the_confirm_message_offers_load_anyway_and_back() {
     assert_eq!(responses, ["load_anyway", "back"]);
     let twice = by_id(&messages(&messages(&messages_file(), false).unwrap(), false).unwrap());
     assert_eq!(twice.iter().filter(|(id, _)| id == CONFIRM_ID).count(), 1);
+}
+
+#[test]
+fn the_text_entry_message_is_the_games_text_box_bound_to_our_nodes() {
+    let ours = by_id(&messages(&messages_file(), false).unwrap());
+    let (_, m) = ours.iter().find(|(id, _)| id == TEXT_ENTRY_ID).unwrap();
+    let o = m.o().unwrap();
+    assert_eq!(o.str_at("type").unwrap(), "text_entry_box");
+    assert_eq!(o.str_at("queue").unwrap(), "default_queue");
+    assert!(o.at("options").unwrap().a().unwrap().is_empty());
+    let bound: Vec<(&str, &str)> = o
+        .at("attributes")
+        .unwrap()
+        .a()
+        .unwrap()
+        .iter()
+        .map(|a| {
+            let a = a.o().unwrap();
+            (a.str_at("name").unwrap(), a.str_at("dbEntry").unwrap())
+        })
+        .collect();
+    assert_eq!(
+        bound,
+        [
+            ("title", ""),
+            ("message", ""),
+            ("output", TEXT_ENTRY_OUTPUT),
+            ("default_val", TEXT_ENTRY_OUTPUT),
+            ("max_characters", TEXT_ENTRY_MAX),
+        ]
+    );
+    let twice = by_id(&messages(&messages(&messages_file(), false).unwrap(), false).unwrap());
+    assert_eq!(twice.iter().filter(|(id, _)| id == TEXT_ENTRY_ID).count(), 1);
 }
 
 fn hud_message(id: &str) -> Node {
@@ -1908,6 +1941,10 @@ fn stock_tooltips() -> Vec<u8> {
             "change_driver",
             tooltip("change_driver", "#a.driver", "Change Driver"),
         ),
+        (
+            "toggle_equal_car_performance",
+            tooltip("toggle_equal_car_performance", "#a.ecp", "Equal"),
+        ),
     ]);
     Pkg {
         name: *b"UIDB",
@@ -1940,6 +1977,7 @@ fn the_launcher_tooltips_go_in_once_and_a_second_build_on_its_own_output_writes_
     assert_eq!(tooltip_text(&once, MOD_MENU), PROMPT_LABEL);
     assert_eq!(tooltip_text(&once, MOD_MENU_OFFLINE), OFFLINE_PROMPT);
     assert_eq!(tooltip_text(&once, "swofty_adjust"), "Adjust");
+    assert_eq!(tooltip_text(&once, "swofty_share_setup"), "Share Car Setup");
     assert_eq!(tooltip_text(&once, "delete"), "Delete");
     assert_eq!(tooltips(&once, "swofty_adjust").unwrap(), once);
 }
@@ -2039,4 +2077,120 @@ fn the_team_picker_leaves_route_files_without_its_groups_alone() {
     assert_eq!(team_picker_wizard_routes(&other, &mut placed).unwrap(), other);
     assert_eq!(team_picker_select_routes(&other, &mut placed).unwrap(), other);
     assert!(placed.picker.is_empty());
+}
+
+#[test]
+fn a_cloned_route_opens_its_screen_from_the_main_menu_and_back_returns_there() {
+    // A ui.tile on the home screen fires its route in fe_home's group, so the route must be one of fe_home's
+    // routes (as mod_menu is for ADDON SETTINGS), and Back from the screen goes back to the main menu.
+    let homes = crate::ui::pages::home_plan(1);
+    let pages = vec![(
+        "open_addon_0".to_owned(),
+        "swofty_addon_0".to_owned(),
+        crate::ui::pages::home_of(0),
+    )];
+    let screens = [("mine".to_owned(), "settings_container".to_owned())];
+    let d = routes(
+        &routes_file(),
+        route_groups(&homes, &pages),
+        screen_route_groups(&screens),
+        &[],
+    )
+    .unwrap();
+    let clone = RouteClone {
+        id: "open_mine".into(),
+        clone_of: "mine".into(),
+        opens: "mine".into(),
+    };
+    let d = clone_route_groups(&d, &[clone], &["mine".to_owned()]).unwrap();
+    let p = Pkg::parse(&d).unwrap();
+    let home_ids = route_ids_of(&p, "fe_home");
+    assert!(home_ids.contains(&"open_mine".to_owned()), "{home_ids:?}");
+    let home = group(&p, "fe_home")
+        .unwrap()
+        .o()
+        .unwrap()
+        .at("Routes")
+        .unwrap()
+        .a()
+        .unwrap();
+    let open = canonical(home.iter().find(|r| id_of(r) == Some("open_mine")).unwrap());
+    let menu = canonical(home.iter().find(|r| id_of(r) == Some(MOD_MENU)).unwrap());
+    assert_eq!(
+        open,
+        menu.replace(HOME, "mine").replace(MOD_MENU, "open_mine"),
+        "{open}"
+    );
+    let back = canonical(
+        group(&p, "mine")
+            .unwrap()
+            .o()
+            .unwrap()
+            .at("Routes")
+            .unwrap()
+            .a()
+            .unwrap()
+            .iter()
+            .find(|r| id_of(r) == Some("back"))
+            .unwrap(),
+    );
+    let home_back = canonical(
+        group(&p, HOME)
+            .unwrap()
+            .o()
+            .unwrap()
+            .at("Routes")
+            .unwrap()
+            .a()
+            .unwrap()
+            .iter()
+            .find(|r| id_of(r) == Some("back"))
+            .unwrap(),
+    );
+    assert_eq!(back, home_back.replace(HOME, "mine"), "{back}");
+    assert!(back.contains("fe_home"), "{back}");
+}
+
+#[test]
+fn pause_routes_return_to_pause_and_preserve_existing_routes() {
+    let stock = pkg_of(vec![route_group(
+        "pause",
+        vec![route("open", vec![], "", 0, None)],
+    )]);
+    let patched = session_menu_route(&stock).unwrap();
+    assert!(has_route(&patched, "pause", "open"));
+    assert!(has_route(&patched, "pause", SESSION_MENU));
+    let homes = crate::ui::pages::session_home_plan(1);
+    let pages = [(
+        "open_addon_0".to_owned(),
+        "swofty_addon_session_0".to_owned(),
+        homes[0].screen.clone(),
+    )];
+    let groups = session_route_groups(&homes, &pages);
+    let p = Pkg::parse(&pkg_of(groups)).unwrap();
+    let root = group(&p, crate::ui::pages::SESSION_HOME).unwrap();
+    let back = root
+        .o()
+        .unwrap()
+        .at("Routes")
+        .unwrap()
+        .a()
+        .unwrap()
+        .iter()
+        .find(|r| r.o().unwrap().str_at("Id").unwrap() == "back")
+        .unwrap();
+    assert_eq!(
+        canonical(back),
+        canonical(&migrate_route(
+            "back",
+            crate::ui::pages::SESSION_HOME,
+            "pause_flow",
+            "pause"
+        ))
+    );
+    assert!(has_route(
+        &p.to_bytes().unwrap(),
+        "swofty_addon_session_0",
+        "back"
+    ));
 }

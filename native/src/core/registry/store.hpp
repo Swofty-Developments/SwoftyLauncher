@@ -149,6 +149,8 @@ public:
 
     int add(const std::string &addon, const std::string &registry, const std::string &key, const Value &value, std::string *id,
             const std::string &source = {});
+    // Whether a record was last provided by an add-on's data file rather than by code.
+    bool from_data_file(const std::string &registry, const std::string &id);
     int put_older(const std::string &addon, const std::string &registry, const std::string &key, const Value *value,
                   const std::string &source);
     std::vector<std::string> layer_targets(const std::string &registry);
@@ -184,6 +186,8 @@ public:
     // Both read without the store's lock: generation() moves on every change to the store, would_wait() says a
     // get on this thread would wait for a career load to finish.
     uint64_t generation() const;
+    // Moves when this registry's records can read differently: a write to it, or an option its layers read changing.
+    uint64_t written(const std::string &registry) const;
     bool would_wait() const;
     std::size_t layer_count(const std::string &addon, const std::string &registry) const;
     void set_op_index(const std::string &addon, int op);
@@ -199,6 +203,9 @@ public:
     // snapshot and no career layers), and a registry's declaration.
     void set_snapshot_source(SnapshotSource fn);
     Record get_live(const std::string &registry, const std::string &id, const Context &ctx);
+    // Whether get_live could give id every field of `fields` (an object), without computing the record: false only when
+    // its base value differs in one that no variant edit or active layer of it touches.
+    bool may_hold(const std::string &registry, const std::string &id, const Context &ctx, const Value &fields);
     std::optional<Def> def(const std::string &registry) const;
 
     struct Impl;

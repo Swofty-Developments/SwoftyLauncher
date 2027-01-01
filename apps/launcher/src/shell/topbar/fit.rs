@@ -1,195 +1,336 @@
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+//! What the top bar keeps as the window narrows: the account's name goes first, then the launch status's word,
+//! the wordmark, the game's name and the tabs' labels, and last the tabs fold into one menu.
+//! Widths are in layout units.
+
+use crate::features::update::{BESIDE_ICON_WIDTH, BESIDE_WIDTH};
+use crate::shell::play_bar::LAUNCH_GAP;
+use crate::ui::scale::text_scale;
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(super) enum Step {
     Full,
-    TightTabs,
-    SmallAccount,
-    AccountIconOnly,
+    AccountFace,
+    StatusDot,
     LogoOnly,
-    Collapsed,
+    GameArt,
+    NavIcons,
+    NavMenu,
+}
+
+/// Where the launch status shows beside Play.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum StatusSpot {
+    /// A dot and its word, left of the game.
+    Word,
+    /// Just the dot.
+    Dot,
+    /// A dot on the corner of the game's picture, which takes no room.
+    Art,
 }
 
 impl Step {
-    pub(super) fn tight(self) -> bool {
-        self != Self::Full
+    const ALL: [Step; 7] = [
+        Step::Full,
+        Step::AccountFace,
+        Step::StatusDot,
+        Step::LogoOnly,
+        Step::GameArt,
+        Step::NavIcons,
+        Step::NavMenu,
+    ];
+
+    pub(super) fn account_name(self) -> bool {
+        self < Self::AccountFace
     }
 
-    pub(super) fn account(self) -> Account {
+    pub(super) fn status(self) -> StatusSpot {
         match self {
-            Self::Full | Self::TightTabs => Account::Full,
-            Self::SmallAccount => Account::Small,
-            _ => Account::IconOnly,
+            s if s < Self::StatusDot => StatusSpot::Word,
+            Self::StatusDot | Self::LogoOnly => StatusSpot::Dot,
+            _ => StatusSpot::Art,
         }
+    }
+
+    pub(super) fn game_name(self) -> bool {
+        self < Self::GameArt
     }
 
     pub(super) fn wordmark(self) -> bool {
-        !matches!(self, Self::LogoOnly | Self::Collapsed)
+        self < Self::LogoOnly
     }
 
-    pub(super) fn collapsed(self) -> bool {
-        self == Self::Collapsed
+    pub(super) fn nav_labels(self) -> bool {
+        self < Self::NavIcons
     }
-}
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Account {
-    Full,
-    Small,
-    IconOnly,
-}
-
-pub(super) const GAP: f32 = 16.;
-pub(super) const INSET: f32 = 14.;
-const LOGO: f32 = INSET + 42.;
-const WORDMARK: f32 = 10. + 84.;
-const ACTIONS: f32 = 44. + 4. + 44. + 6. + 10.;
-const TAB_ICON_PAD: f32 = 44.;
-const TAB_ICON_PAD_TIGHT: f32 = 20.;
-const CHAR: f32 = 7.4;
-
-pub(super) fn bar_width(window: f32, window_buttons: usize) -> f32 {
-    window - window_buttons as f32 * f32::from(gpui_kit::component::TITLE_BAR_HEIGHT)
-}
-
-pub(super) fn tabs_width(labels: &[&str], tight: bool) -> f32 {
-    let pad = if tight { TAB_ICON_PAD_TIGHT } else { TAB_ICON_PAD };
-    labels
-        .iter()
-        .map(|l| (l.chars().count() as f32 * CHAR).max(26.) + pad)
-        .sum::<f32>()
-        + 2. * labels.len().saturating_sub(1) as f32
-}
-
-const EMAIL_SLIVER: f32 = 43.;
-const EMAIL_SLIVER_FULL: f32 = 1. + 24. + 16. + 6. + 5. * CHAR;
-
-fn account_width(account: Account, signed_in: Option<usize>, bar: f32) -> f32 {
-    match (account, signed_in) {
-        (Account::Full, None) => 40. + 28. + 19. * CHAR + EMAIL_SLIVER_FULL,
-        (Account::Small, None) => 40. + 28. + 6. * CHAR + EMAIL_SLIVER,
-        (Account::IconOnly, None) => 40. + 18. + EMAIL_SLIVER,
-        (Account::Full, Some(n)) => bar + 16. + 16. + 18. + 24. + (n as f32 * 8.).min(190.),
-        (Account::Small, Some(n)) => bar + 16. + 16. + 18. + 24. + (n as f32 * 8.).min(110.),
-        (Account::IconOnly, Some(_)) => bar + 8.,
+    pub(super) fn nav_menu(self) -> bool {
+        self == Self::NavMenu
     }
 }
 
-pub(super) fn choose(width: f32, labels: &[&str], signed_in: Option<usize>, bar: f32) -> Step {
-    for step in [
-        Step::Full,
-        Step::TightTabs,
-        Step::SmallAccount,
-        Step::AccountIconOnly,
-        Step::LogoOnly,
-    ] {
-        let left = LOGO + if step.wordmark() { WORDMARK } else { 0. };
-        let right = ACTIONS + account_width(step.account(), signed_in, bar);
-        let tabs = tabs_width(labels, step.tight());
-        if width >= tabs + 2. * left.max(right) + 2. * GAP {
-            return step;
+pub(super) const PAD_LEFT: f32 = 28.;
+pub(super) const PAD_RIGHT: f32 = 16.;
+pub(super) const GAP: f32 = 8.;
+const LOGO: f32 = 44.;
+const WORDMARK: f32 = 6. + 80.;
+const LOGO_MARGIN: f32 = 22.;
+const TAB_PAD: f32 = 26.;
+const TAB_ICON: f32 = 20. + 9.;
+const TAB_GAP: f32 = 4.;
+const TAB_CHAR: f32 = 7.9;
+const LOCK: f32 = 6. + 13.;
+const MENU: f32 = 150.;
+const GAME_ART: f32 = 6. + 36. + 8. + 14. + 12. + 6.;
+const GAME_CHAR: f32 = 10.5;
+const GAME_TEXT_MIN: f32 = 54.;
+const STATUS_DOT: f32 = 8. + 10.;
+const STATUS_CHAR: f32 = 6.6;
+const ICON: f32 = super::ACTION_HEIGHT;
+const FACE: f32 = 6. + 36. + 8.;
+const NAME_CHAR: f32 = 7.6;
+const CHEVRON: f32 = 10. + 14. + 12.;
+const LOG_IN: f32 = 110.;
+
+/// How many Latin letters `text` is as wide as: a Cyrillic letter is about a tenth wider, and a Chinese or Korean
+/// character takes two.
+pub(crate) fn letters(text: &str) -> f32 {
+    text.chars()
+        .map(|c| match c {
+            '\u{400}'..='\u{52f}' => 1.1,
+            '\u{2e80}'.. => 2.,
+            _ => 1.,
+        })
+        .sum()
+}
+
+/// What the bar has to hold. Lengths are in [`letters`].
+pub(super) struct Parts {
+    /// Each tab's label length, and how many tabs at the end are locked.
+    pub labels: Vec<f32>,
+    pub locked: usize,
+    /// The game's name length and the width of the Play control beside it.
+    pub game: f32,
+    pub play: f32,
+    /// Whether an Update stands beside Play: its icon, and its word where [`update_word`] says so.
+    pub update: bool,
+    /// The length of the longest launch status.
+    pub status: f32,
+    /// Signed in: the lengths of the name and of the status line.
+    pub who: Option<(f32, f32)>,
+}
+
+/// Only grow the progress line into spare room. Its contents must not move the other controls.
+pub(super) fn game_text_width(bar: f32, parts: &Parts, step: Step, update_word: bool) -> Option<f32> {
+    step.game_name().then(|| {
+        let spare = (bar - width(parts, step, update_word)).max(0.);
+        ((parts.game * GAME_CHAR).max(GAME_TEXT_MIN) + spare).min(170.)
+    })
+}
+
+fn width(parts: &Parts, step: Step, update_word: bool) -> f32 {
+    let logo = LOGO + if step.wordmark() { WORDMARK } else { 0. } + LOGO_MARGIN;
+    let tabs = if step.nav_menu() {
+        MENU
+    } else {
+        let label = |letters: f32| {
+            if step.nav_labels() {
+                TAB_ICON + letters * TAB_CHAR * text_scale()
+            } else {
+                20.
+            }
+        };
+        let locks = if step.nav_labels() {
+            parts.locked as f32 * LOCK
+        } else {
+            0.
+        };
+        parts.labels.iter().map(|c| TAB_PAD + label(*c)).sum::<f32>()
+            + TAB_GAP * parts.labels.len().saturating_sub(1) as f32
+            + locks
+    };
+    let game = GAME_ART
+        + if step.game_name() {
+            (parts.game * GAME_CHAR).max(GAME_TEXT_MIN)
+        } else {
+            0.
+        };
+    let update = match (parts.update, update_word) {
+        (false, _) => 0.,
+        (true, true) => LAUNCH_GAP + BESIDE_WIDTH,
+        (true, false) => LAUNCH_GAP + BESIDE_ICON_WIDTH,
+    };
+    let status = match step.status() {
+        StatusSpot::Word => STATUS_DOT + 6. + parts.status * STATUS_CHAR * text_scale(),
+        StatusSpot::Dot => STATUS_DOT,
+        StatusSpot::Art => 0.,
+    };
+    let account = match parts.who {
+        None => LOG_IN,
+        Some((name, status)) if step.account_name() => {
+            FACE + (name.max(status) * NAME_CHAR * text_scale()).min(150.) + CHEVRON
         }
-    }
-    Step::Collapsed
+        Some(_) => FACE + CHEVRON - 10.,
+    };
+    PAD_LEFT
+        + logo
+        + tabs
+        + 24.
+        + status
+        + game
+        + parts.play
+        + update
+        + 3. * ICON
+        + account
+        + 6. * GAP
+        + PAD_RIGHT
+}
+
+/// The fullest bar that fits in `bar` layout units.
+pub(super) fn choose(bar: f32, parts: &Parts) -> Step {
+    fullest(bar, parts, update_word(bar, parts))
+}
+
+fn fullest(bar: f32, parts: &Parts, update_word: bool) -> Step {
+    Step::ALL
+        .into_iter()
+        .find(|s| width(parts, *s, update_word) <= bar)
+        .unwrap_or(Step::NavMenu)
+}
+
+/// Whether the Update beside Play shows its word. The tabs' labels come before it, everything else gives way to it.
+pub(super) fn update_word(bar: f32, parts: &Parts) -> bool {
+    let (with, without) = (fullest(bar, parts, true), fullest(bar, parts, false));
+    parts.update && (with.nav_labels() || (with == without && with != Step::NavMenu))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shell::tabs::Tab;
 
-    const MIN_WINDOW: u32 = crate::ui::scale::MIN_WINDOW_WIDTH as u32;
-    const WINDOWS_BUTTONS: usize = 3;
-    const ACCOUNTS: [Option<usize>; 4] = [None, Some(5), Some(14), Some(32)];
+    const ENGLISH: [&str; 7] = [
+        "Home",
+        "Library",
+        "Discover",
+        "Donate",
+        "Time Trial",
+        "Multiplayer",
+        "Co-op",
+    ];
 
-    fn labels() -> Vec<&'static str> {
-        Tab::ALL.iter().map(|t| t.label()).collect()
+    fn f1(who: Option<(f32, f32)>) -> Parts {
+        f1_in(ENGLISH, who)
     }
 
-    fn clearances(bar: f32, signed_in: Option<usize>) -> (Step, f32, f32) {
-        let labels = labels();
-        let step = choose(bar, &labels, signed_in, 68.);
-        let left = LOGO + if step.wordmark() { WORDMARK } else { 0. };
-        let right = ACTIONS + account_width(step.account(), signed_in, 68.);
-        let tabs = tabs_width(&labels, step.tight());
-        let half = bar / 2.;
-        (step, half - tabs / 2. - left, bar - right - (half + tabs / 2.))
+    fn f1_in(labels: [&str; 7], who: Option<(f32, f32)>) -> Parts {
+        Parts {
+            labels: labels.iter().map(|l| letters(l)).collect(),
+            locked: if who.is_some() { 0 } else { 2 },
+            game: letters("F1 25"),
+            play: 184.,
+            update: false,
+            status: letters("Will rebuild"),
+            who,
+        }
+    }
+
+    #[test]
+    fn wider_scripts_count_for_more_than_their_characters() {
+        assert_eq!(letters("Co-op"), 5.);
+        assert_eq!(letters("Contrarrel\u{f3}gio"), 14.);
+        assert_eq!(letters("\u{5408}\u{4f5c}\u{6a21}\u{5f0f}"), 8.);
+        assert_eq!(letters("\u{d611}\u{b3d9}"), 4.);
+        assert!((letters("\u{41a}\u{43e}\u{43e}\u{43f}") - 4.4).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_first_window_names_the_tabs_in_russian_and_chinese() {
+        let first = 1440. / 0.85;
+        let russian = [
+            "Главная",
+            "Библиотека",
+            "Обзор",
+            "Пожертвовать",
+            "Заезд на время",
+            "Мультиплеер",
+            "Кооп",
+        ];
+        assert_eq!(choose(first, &f1_in(russian, Some((4., 14.)))), Step::GameArt);
+        let chinese = ["主页", "库", "发现", "捐赠", "计时赛", "多人游戏", "合作模式"];
+        let step = choose(first, &f1_in(chinese, Some((4., 4.))));
+        assert!(step.nav_labels(), "{step:?}");
+    }
+
+    #[test]
+    fn progress_uses_only_the_room_left_by_navigation() {
+        let parts = f1(Some((6., 14.)));
+        let base = width(&parts, Step::Full, false);
+        assert_eq!(
+            game_text_width(base + 10., &parts, Step::Full, false),
+            Some(GAME_TEXT_MIN + 10.)
+        );
+        assert_eq!(
+            game_text_width(base + 300., &parts, Step::Full, false),
+            Some(170.)
+        );
+        assert_eq!(game_text_width(base, &parts, Step::GameArt, false), None);
     }
 
     #[test]
     fn a_wide_window_keeps_everything() {
-        let labels = labels();
-        assert_eq!(choose(1440., &labels, None, 68.), Step::Full);
-        assert_eq!(choose(1440., &labels, Some(7), 68.), Step::Full);
+        assert_eq!(choose(1976., &f1(Some((6., 14.)))), Step::Full);
+        assert_eq!(choose(1976., &f1(None)), Step::Full);
     }
 
     #[test]
-    fn it_degrades_one_step_at_a_time_as_the_window_narrows() {
-        let labels = labels();
-        let mut last = 0;
-        let order = [
-            Step::Full,
-            Step::TightTabs,
-            Step::SmallAccount,
-            Step::AccountIconOnly,
-            Step::LogoOnly,
-            Step::Collapsed,
-        ];
-        for width in (300..1500).rev().step_by(10) {
-            let at = order
-                .iter()
-                .position(|s| *s == choose(width as f32, &labels, None, 68.))
-                .unwrap();
-            assert!(at >= last, "{width}");
-            last = at;
+    fn the_first_window_keeps_the_wordmark_and_marks_the_launch_status() {
+        let step = choose(1440. / 0.85, &f1(Some((6., 14.))));
+        assert!(step.wordmark(), "{step:?}");
+        assert_eq!(step.status(), StatusSpot::Dot, "{step:?}");
+    }
+
+    #[test]
+    fn it_gives_things_up_in_order_as_the_window_narrows() {
+        let parts = f1(Some((6., 14.)));
+        let mut last = Step::Full;
+        for bar in (600..2000).rev().step_by(10) {
+            let step = choose(bar as f32, &parts);
+            assert!(step >= last, "{bar}: {step:?} after {last:?}");
+            last = step;
         }
-        assert_eq!(last, order.len() - 1);
+        assert_eq!(last, Step::NavMenu);
     }
 
     #[test]
-    fn the_tabs_never_overlap_what_is_beside_them_unless_collapsed() {
-        for signed_in in ACCOUNTS {
-            for width in (320..1500).step_by(5) {
-                let (step, left, right) = clearances(width as f32, signed_in);
-                if step.collapsed() {
-                    continue;
-                }
-                assert!(left >= GAP - 0.01, "{width} {signed_in:?}");
-                assert!(right >= GAP - 0.01, "{width} {signed_in:?}");
-            }
+    fn every_step_it_picks_fits_unless_it_is_the_menu() {
+        let parts = f1(Some((12., 22.)));
+        for bar in (900..2000).step_by(10) {
+            let step = choose(bar as f32, &parts);
+            assert!(step == Step::NavMenu || width(&parts, step, false) <= bar as f32);
         }
     }
 
     #[test]
-    fn the_window_buttons_come_off_the_width_the_bar_has() {
-        assert_eq!(bar_width(1024., 0), 1024.);
-        assert_eq!(bar_width(1024., WINDOWS_BUTTONS), 1024. - 3. * 34.);
+    fn the_smallest_window_still_shows_the_tabs_as_icons() {
+        let at_min = 1024. / 0.85;
+        assert!(choose(at_min, &f1(Some((6., 14.)))) <= Step::NavIcons);
     }
 
     #[test]
-    fn the_bell_clears_the_donate_tab_beside_the_window_buttons_at_every_window_width() {
-        for buttons in [0, 1, WINDOWS_BUTTONS] {
-            for signed_in in ACCOUNTS {
-                for width in MIN_WINDOW..=2560 {
-                    let bar = bar_width(width as f32, buttons);
-                    let (step, left, right) = clearances(bar, signed_in);
-                    assert!(!step.collapsed(), "{width} {buttons} {signed_in:?}");
-                    assert!(left >= GAP - 0.01, "{width} {buttons} {signed_in:?}");
-                    assert!(right >= GAP - 0.01, "{width} {buttons} {signed_in:?}");
-                }
-            }
+    fn an_update_beside_play_keeps_the_tabs_names_and_fits_the_smallest_window() {
+        let mut parts = f1(Some((6., 14.)));
+        parts.update = true;
+        for bar in [1650., 1800., 1976.] {
+            assert!(
+                update_word(bar, &parts) && choose(bar, &parts).nav_labels(),
+                "{bar}"
+            );
         }
-    }
-
-    #[test]
-    fn a_window_at_its_minimum_width_with_a_short_name_no_longer_keeps_the_wide_tabs() {
-        let (step, _, right) = clearances(bar_width(MIN_WINDOW as f32, WINDOWS_BUTTONS), Some(5));
-        assert_ne!(step, Step::Full);
-        assert!(right >= GAP);
-    }
-
-    #[test]
-    fn a_window_that_took_the_dropdown_before_now_keeps_its_tabs() {
-        let labels = labels();
-        assert_ne!(choose(1000., &labels, None, 68.), Step::Collapsed);
-        assert!(choose(560., &labels, None, 68.) == Step::Collapsed);
+        // The first window, less its three window buttons.
+        let first = (1440. - 3. * 34.) / 0.85;
+        assert!(choose(first, &parts).nav_labels());
+        assert!(!update_word(first, &parts));
+        let at_min = 1024. / 0.85;
+        let word = update_word(at_min, &parts);
+        assert!(width(&parts, choose(at_min, &parts), word) <= at_min);
     }
 }

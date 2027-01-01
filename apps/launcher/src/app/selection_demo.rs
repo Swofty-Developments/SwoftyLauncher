@@ -8,7 +8,7 @@ use swofty_core::view::{SelectionDialog, SelectionOption};
 use swofty_i18n::{tr, trf};
 
 use crate::dialogs::selection;
-use crate::ui::scale::px;
+use crate::ui::scale::{font_px, px};
 use crate::ui::theme::{self, palette};
 
 pub(crate) fn run() {
@@ -32,19 +32,11 @@ pub(crate) fn run() {
                 }),
                 ..TitleBar::window_options()
             };
-            let (main, _) = gpui_kit::open_window(options, cx, |_, cx| {
+            super::open_primary_window(options, cx, |_, cx| {
                 cx.new(|_| Demo {
                     result: tr("No selection submitted").into(),
                 })
-            })
-            .expect("open selection preview");
-            cx.on_window_closed(move |cx, id| {
-                if id == main.window_id() {
-                    cx.quit();
-                }
-            })
-            .detach();
-            cx.activate(true);
+            });
         });
 }
 
@@ -106,7 +98,7 @@ impl Render for Demo {
                 v_flex()
                     .p(px(32.))
                     .gap(px(18.))
-                    .child(div().text_size(px(24.)).child(tr("Addon selection dialogs")))
+                    .child(div().text_size(font_px(24.)).child(tr("Addon selection dialogs")))
                     .child(tr(
                         "This isolated preview opens no game, profile or application store.",
                     ))

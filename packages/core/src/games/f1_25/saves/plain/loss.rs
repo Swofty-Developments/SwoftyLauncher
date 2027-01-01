@@ -1,3 +1,4 @@
+use super::manifest::is_coop_mode;
 use super::{Container, Event, Manifest, Plain, Source};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -141,24 +142,24 @@ impl Plain {
     /// wrote. Only a load generation newer than it can show a loss; a career gone from a later save was
     /// deleted in a session with the core, and deletions stick. A container the core put back is in the
     /// newest generation with source `injected`, and one named in its put-back log lines is not lost.
-    /// Only modes with careers count. A load generation that lists no registered container judges only the
-    /// kept ones, and a container the load kept unclaimed (its addon off) still holds its careers.
+    /// Only modes with careers count, and co-op ones never do: the game loads those from the server. A load
+    /// generation that lists no registered container judges only the kept ones, and a container the load kept
+    /// unclaimed (its addon off) still holds its careers.
     pub fn loss(&self, put_back: &[PutBack]) -> Option<Loss> {
-        let gens = self.generations();
-        let newest = gens.first()?;
+        let mut gens = self.newest_first();
+        let newest = gens.next()?;
         if newest.event != Event::Load {
             return None;
         }
-        let good = gens
-            .iter()
-            .find(|m| m.is_session_save() && m.generation < newest.generation)?;
-        self.loss_between(good, newest, put_back)
+        let good = gens.find(|m| m.is_session_save() && m.generation < newest.generation)?;
+        self.loss_between(&good, &newest, put_back)
     }
 
     pub fn loss_between(&self, good: &Manifest, newest: &Manifest, put_back: &[PutBack]) -> Option<Loss> {
         let items: Vec<Lost> = good
             .modes()
             .into_iter()
+            .filter(|mode| !is_coop_mode(mode))
             .filter(|mode| {
                 !good
                     .halves(mode)

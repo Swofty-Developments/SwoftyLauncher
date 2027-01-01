@@ -1,15 +1,18 @@
 #pragma once
 
 #include "core/apply/content/erp_file.hpp"
+#include "core/apply/content/par.hpp"
 #include "core/apply/content/uidb.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -32,8 +35,10 @@
 // slice. A URI's package (eaid://<package>/...) names the folder 2025_asset_groups/<package>/; the first read of a
 // package opens the index of every ERP archive in that folder, as the badge and logo readers do, and keeps which
 // archive carries each URI (by a 64-bit hash of the URI, so a package of 118,000 resources keeps about 2 MB). An
-// overlay archive the launcher layers on a game archive wins over it. The file reads come
-// from Env, so the same code runs in the core and in host tests.
+// overlay archive the launcher layers on a game archive wins over it. ui_package has over 3,000 archives, and on a slow
+// disk opening them one by one held the game's start up past its own 15 s limit: the archives open on several threads,
+// and a font read before the index is there opens the fonts_*.erp archives alone. The file reads come from Env, which
+// is called from several threads at once, so the same code runs in the core and in host tests.
 
 namespace swofty_core::assets::game_files {
 
@@ -44,11 +49,34 @@ inline constexpr size_t MAX_RESOURCE = size_t(256) << 20, MAX_URI = 1023, MAX_AR
 inline constexpr uint32_t HEAD_FORMAT = 8, HEAD_WIDTH = 12, HEAD_HEIGHT = 16, HEAD_LEVELS = 24, HEAD_LAYERS = 28, HEAD_SIZE = 32,
                           MAX_SIDE = 16384;
 
+// Whether the file rel names is an archive: .erp in either case, and not the ._ AppleDouble file macOS leaves beside
+// a file it copies.
+inline bool archive_name(std::string_view rel)
+{
+    std::string_view name = rel.substr(rel.rfind('/') + 1);
+    if (name.size() <= 4 || name.starts_with("._"))
+        return false;
+    std::string_view ext = name.substr(name.size() - 4);
+    return ext[0] == '.' && (ext[1] | 32) == 'e' && (ext[2] | 32) == 'r' && (ext[3] | 32) == 'p';
+}
+
+// The asset group an auto rule makes of the loose file rel ("2025_asset_groups/.../x.erp"); empty when rel is no
+// archive, as a ._ AppleDouble file isn't.
+inline std::string auto_group(std::string_view rel)
+{
+    if (!archive_name(rel) || !rel.starts_with("2025_"))
+        return {};
+    rel.remove_prefix(5);
+    return std::string(rel.substr(0, rel.size() - 4)) + ".assetgroup";
+}
+
 struct Env {
     std::string root_folder = "2025_asset_groups/";
     std::function<std::vector<std::string>(const std::string &folder)> list;
     std::function<std::shared_ptr<erp::Source>(const std::string &rel)> open;
     std::function<std::vector<std::string>(const std::string &rel)> overlays;
+    // The game archives in folder that have overlays.
+    std::function<std::vector<std::string>(const std::string &folder)> overlaid;
     std::function<void(const std::string &folder, size_t archives, size_t uris)> indexed;
 };
 
@@ -183,22 +211,32 @@ public:
     {
         std::lock_guard g(lock_);
         std::vector<std::string> frags;
-        if (!fragments(uri, fragment, frags, why))
+        return fragments(uri, fragment, frags, why) && join(uri, frags, out, why);
+    }
+
+    // The whole resource from the game archive that is known to carry it, without opening the package's other archives:
+    // that archive with its overlays, the last one that carries the URI winning as in the index. It leaves the choice to
+    // read() (false, with the reason) when the archive or the resource in it does not read, or when an overlay of another
+    // archive in the package carries the URI too. The one case it cannot see is a second game archive with the URI. It
+    // takes no lock, so a running index does not hold it up.
+    bool read_from(const std::string &archive, const std::string &uri, std::string &out, std::string &why)
+    {
+        std::string package;
+        if (!package_of(uri, package))
+            return why = "'" + uri + "' is not an eaid://<package>/... URI", false;
+        Where pick;
+        if (!look(archive, uri, pick))
+            return why = archive + " does not open", false;
+        if (env_.overlays)
+            for (auto &o : env_.overlays(archive))
+                if (Where w; look(o, uri, w) && w.entry)
+                    pick = std::move(w);
+        if (!pick.entry)
+            return why = archive + " does not carry " + uri, false;
+        if (!only_in({archive}, pick.rel, env_.root_folder + package + "/", uri, why))
             return false;
-        if (frags.size() == 1) {
-            out = std::move(frags[0]);
-            return true;
-        }
-        size_t total = 0;
-        for (auto &f : frags)
-            total += f.size();
-        if (total > MAX_RESOURCE)
-            return why = uri + " is " + std::to_string(total) + " byte(s), more than the 256 MiB a read returns", false;
-        out.clear();
-        out.reserve(total);
-        for (auto &f : frags)
-            out += f;
-        return true;
+        std::vector<std::string> frags;
+        return load(pick, uri, ~0u, frags, why) && join(uri, frags, out, why);
     }
 
     // The fragment count and sizes without reading the data.
@@ -292,6 +330,77 @@ private:
         std::vector<std::pair<uint64_t, uint32_t>> at;
     };
 
+    static bool join(const std::string &uri, std::vector<std::string> &frags, std::string &out, std::string &why)
+    {
+        if (frags.size() == 1) {
+            out = std::move(frags[0]);
+            return true;
+        }
+        size_t total = 0;
+        for (auto &f : frags)
+            total += f.size();
+        if (total > MAX_RESOURCE)
+            return why = uri + " is " + std::to_string(total) + " byte(s), more than the 256 MiB a read returns", false;
+        out.clear();
+        out.reserve(total);
+        for (auto &f : frags)
+            out += f;
+        return true;
+    }
+
+    bool look(const std::string &rel, const std::string &uri, Where &w)
+    {
+        std::string why;
+        opened_++;
+        w.rel = rel;
+        w.src = env_.open(rel);
+        if (!w.src || !erp::open(*w.src, w.arc, why))
+            return false;
+        w.entry = w.arc.find(uri);
+        return true;
+    }
+
+    // No overlay of an archive outside archives carries the URI.
+    bool only_in(const std::vector<std::string> &archives, const std::string &picked, const std::string &folder,
+                 const std::string &uri, std::string &why)
+    {
+        if (!env_.overlaid || !env_.overlays)
+            return true;
+        std::set<std::string> seen{picked};
+        for (auto &other : env_.overlaid(folder)) {
+            if (std::find(archives.begin(), archives.end(), other) != archives.end())
+                continue;
+            for (auto &o : env_.overlays(other))
+                if (Where w; seen.insert(o).second && look(o, uri, w) && w.entry)
+                    return why = "the overlay " + o + " of " + other + " carries it too", false;
+        }
+        return true;
+    }
+
+    // A font from its package's fonts_*.erp archives, picked among them as the index picks. False leaves it to the index.
+    bool locate_font(const std::string &package, const std::string &uri, Where &pick)
+    {
+        if (!uri.ends_with(".font") || !env_.list)
+            return false;
+        std::string folder = env_.root_folder + package + "/", why;
+        std::vector<std::string> archives;
+        for (auto &rel : env_.list(folder))
+            if (rel.compare(rel.rfind('/') + 1, 6, "fonts_") == 0)
+                archives.push_back(rel);
+        for (auto &rel : archives) {
+            Where w;
+            if (!look(rel, uri, w))
+                continue;
+            if (w.entry && !pick.entry)
+                pick = std::move(w);
+            if (env_.overlays)
+                for (auto &o : env_.overlays(rel))
+                    if (Where v; look(o, uri, v) && v.entry)
+                        pick = std::move(v);
+        }
+        return pick.entry && only_in(archives, pick.rel, folder, uri, why);
+    }
+
     bool index(const std::string &package, Package *&out, std::string &why)
     {
         auto it = packages_.find(package);
@@ -307,24 +416,39 @@ private:
             uint32_t id;
             bool overlay;
         };
-        std::vector<Seen> seen;
-        auto open_into = [&](const std::string &rel, bool overlay) {
-            auto src = env_.open(rel);
-            erp::Archive arc;
-            std::string w;
-            opened_++;
-            if (!src || !erp::open(*src, arc, w))
-                return false;
-            uint32_t id = uint32_t(p.archives.size());
-            p.archives.push_back(rel);
-            for (auto &e : arc.entries)
-                seen.push_back({runtime::fnv64(e.name), id, overlay});
-            return true;
+        struct Opened {
+            std::string rel;
+            std::vector<uint64_t> hashes;
+            bool overlay;
         };
-        for (auto &rel : stock)
-            if (open_into(rel, false) && env_.overlays)
-                for (auto &o : env_.overlays(rel))
+        std::vector<std::vector<Opened>> opened(stock.size());
+        apply::content::par::each(stock.size(), [&](size_t i) {
+            auto open_into = [&](const std::string &rel, bool overlay) {
+                auto src = env_.open(rel);
+                erp::Archive arc;
+                std::string w;
+                opened_++;
+                if (!src || !erp::open(*src, arc, w))
+                    return false;
+                Opened o{rel, {}, overlay};
+                o.hashes.reserve(arc.entries.size());
+                for (auto &e : arc.entries)
+                    o.hashes.push_back(runtime::fnv64(e.name));
+                opened[i].push_back(std::move(o));
+                return true;
+            };
+            if (open_into(stock[i], false) && env_.overlays)
+                for (auto &o : env_.overlays(stock[i]))
                     open_into(o, true);
+        });
+        std::vector<Seen> seen;
+        for (auto &list : opened)
+            for (auto &o : list) {
+                uint32_t id = uint32_t(p.archives.size());
+                p.archives.push_back(std::move(o.rel));
+                for (uint64_t hash : o.hashes)
+                    seen.push_back({hash, id, o.overlay});
+            }
         std::stable_sort(seen.begin(), seen.end(), [](const Seen &a, const Seen &b) { return a.hash < b.hash; });
         for (size_t i = 0; i < seen.size();) {
             size_t j = i;
@@ -351,6 +475,11 @@ private:
         std::string package;
         if (!package_of(uri, package))
             return why = "'" + uri + "' is not an eaid://<package>/... URI", false;
+        if (!packages_.contains(package)) {
+            if (locate_font(package, uri, w))
+                return true;
+            w = {};
+        }
         Package *p = nullptr;
         if (!index(package, p, why))
             return false;
@@ -371,8 +500,11 @@ private:
     bool fragments(const std::string &uri, uint32_t fragment, std::vector<std::string> &out, std::string &why)
     {
         Where w;
-        if (!locate(uri, w, why))
-            return false;
+        return locate(uri, w, why) && load(w, uri, fragment, out, why);
+    }
+
+    static bool load(const Where &w, const std::string &uri, uint32_t fragment, std::vector<std::string> &out, std::string &why)
+    {
         auto &frags = w.entry->frags;
         if (fragment != ~0u && fragment >= frags.size())
             return why =
@@ -397,7 +529,7 @@ private:
     std::mutex lock_;
     std::map<std::string, Package> packages_;
     std::map<std::string, Catalogue> catalogues_;
-    size_t opened_ = 0;
+    std::atomic<size_t> opened_{0};
 };
 
 } // namespace swofty_core::assets::game_files

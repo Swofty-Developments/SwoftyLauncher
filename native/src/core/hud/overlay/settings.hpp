@@ -18,6 +18,11 @@ public:
     std::vector<std::string> off;
     int before_fg_forced = -1, rival_forced = -1;
     float paper_white = 350;
+    // Loaded fonts' letters are drawn on a worker instead of the thread that loads the font.
+    bool fonts_apart = false;
+    bool shaders_shipped = false;
+    // Addons may play videos (overlay v8 sequences): on unless overlay_kill names "sequences".
+    bool sequences = false;
 
     static Settings read();
     bool killed(const char *what) const;
@@ -39,11 +44,10 @@ std::vector<std::string> loaded_modules();
 // The game's HDR mode from its hardware settings, read again when the file changes; -1 until it is read.
 class HdrWatch {
 public:
-    int mode(ULONGLONG now);
+    int mode();
 
 private:
-    hud::hardware_settings::Poll poll;
-    FILETIME at{};
+    hud::hardware_settings::Watch file;
     int value = -1;
 };
 
@@ -61,12 +65,11 @@ private:
 // The game's frame generation setting, read again when its hardware settings change. Once it is seen on, it stays
 // on for the session.
 struct FgWatch {
-    hud::hardware_settings::Poll poll;
-    FILETIME at{};
+    hud::hardware_settings::Watch file;
     hud::arm_policy::FgSetting setting;
     bool tripped = false, told = false;
 
-    bool frame_gen_off(ULONGLONG now);
+    bool frame_gen_off();
 };
 
 }

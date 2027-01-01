@@ -50,6 +50,34 @@ fn a_startup_abort_with_local_documents_is_not_this_rule() {
 }
 
 #[test]
+fn a_startup_abort_with_no_documents_folder_is_named_in_both_frame_forms() {
+    let line = "[hwsettings] (no Documents folder): onedrive=no exists=no";
+    let named = init_abort(line);
+    let unnamed = ev(
+        &named.loader.replace(
+            "43c07f1 .xtls Game_Startup_InitSequence+0x291",
+            "43c2dc1 .tls$ fn base+0x43c2b30+0x291",
+        ),
+        &[],
+    );
+    for e in [named, unnamed] {
+        let d = diagnose(&e).expect("a diagnosis");
+        assert_eq!(d.id, "no_documents_folder");
+        assert!(d.what.contains("couldn't find Windows' Documents folder"));
+        assert_eq!(d.steps.len(), 3);
+    }
+}
+
+#[test]
+fn a_startup_abort_with_an_existing_local_file_is_not_the_no_documents_rule() {
+    let unnamed = init_abort("[hwsettings] C:\\Users\\v\\Documents\\x.xml: onedrive=no exists=yes size=1 attributes=0x00000020 cloud-only=no read test: ok (1 bytes)")
+        .loader
+        .replace("43c07f1 .xtls Game_Startup_InitSequence+0x291", "43c2dc1 .tls$ fn base+0x43c2b30+0x291");
+    let d = diagnose(&ev(&unnamed, &[]));
+    assert!(d.is_none_or(|d| d.id != "no_documents_folder" && d.id != "hardware_settings_unreadable"));
+}
+
+#[test]
 fn another_abort_with_a_cloud_file_is_not_this_rule() {
     let other = init_abort("[hwsettings] p: onedrive=yes exists=yes size=1 attributes=0x00400020 cloud-only=yes (recall_on_data_access)")
             .loader
@@ -179,5 +207,34 @@ fn storage_attach_requires_the_early_abort_stack() {
         log.replace("before the game's window", "after the game's window"),
     ] {
         assert_ne!(diagnose(&ev(&other, &[])).map(|d| d.id), Some("storage_startup"));
+    }
+}
+
+#[test]
+fn slow_load_needs_the_timeout_and_the_module_abort_stack() {
+    let log = format!(
+        "2026-12-22 23:23:41.761 [3604] [game] WARN (warn): The signal timed out, this is unexpected\n{INIT_ABORT}"
+    )
+    .replace("39182a4", "391a834")
+    .replace(
+        "43c07f1 .xtls Game_Startup_InitSequence+0x291",
+        "43c2e23 .tls$ fn base+0x43c2b30+0x2f3",
+    )
+    .replace("43e0af1", "43e30c1");
+    let found = diagnose(&ev(&log, &[])).unwrap();
+    assert_eq!(found.id, "slow_load");
+    assert_eq!(found.what, "F1 25 took too long to load and closed itself.");
+    let connect = log.replace("43c2e23", "43c2ea2");
+    assert_eq!(diagnose(&ev(&connect, &[])).unwrap().id, "slow_load");
+    let gave_up = format!(
+        "2026-12-22 23:29:41.000 [3604] [boot] slow load guard: the startup job waited on at F1_25.exe+0x3ae35ef had not finished after 360000 ms\n{INIT_ABORT}"
+    );
+    assert_eq!(diagnose(&ev(&gave_up, &[])).unwrap().id, "slow_load");
+    for other in [
+        log.replace("43c2e23", "43c2e24"),
+        log.replace("signal timed out", "signal arrived"),
+        log.replace("before the game's window", "after the game's window"),
+    ] {
+        assert_ne!(diagnose(&ev(&other, &[])).map(|d| d.id), Some("slow_load"));
     }
 }

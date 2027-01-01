@@ -346,6 +346,24 @@ fn a_restore_pressed_while_play_checks_the_game_files_waits_for_it_then_restores
 }
 
 #[test]
+fn a_restore_gets_a_lock_let_go_between_its_try_and_its_look_at_what_holds_it() {
+    let f = Fixture::new("restore-last-try");
+    let held = std::cell::RefCell::new(SessionLock::try_acquire(&f.data).unwrap());
+    assert!(held.borrow().is_some());
+    // The wait asks for the game right after it found the lock held and no build at work.
+    let let_go = || {
+        held.borrow_mut().take();
+        false
+    };
+    recovery::wait_for_lock(&f.data, recovery::Wait::NONE, &let_go).unwrap();
+    assert!(held.borrow().is_none());
+
+    let _held = SessionLock::try_acquire(&f.data).unwrap().unwrap();
+    let err = recovery::wait_for_lock(&f.data, recovery::Wait::NONE, &|| false).unwrap_err();
+    assert_eq!(err.to_string(), recovery::SESSION_HELD);
+}
+
+#[test]
 fn a_restore_that_outwaits_its_limit_names_the_build_still_running() {
     let f = Fixture::new("restore-names-build");
     let _wrapper = SessionLock::try_acquire(&f.data).unwrap().unwrap();
@@ -651,6 +669,52 @@ fn a_build_cancelled_mid_copy_leaves_the_game_folder_as_it_was() {
 }
 
 #[test]
+fn a_build_cancelled_while_it_copies_to_the_game_drive_leaves_the_game_folder_and_keeps_the_copies() {
+    let f = Fixture::new("cancel-cache");
+    let original = f.snapshot();
+    let game = f.game();
+    let _wrapper = SessionLock::try_acquire(&f.data).unwrap().unwrap();
+    let seen = std::cell::RefCell::new(Vec::new());
+    let progress = |done: usize, total: usize| {
+        seen.borrow_mut().push((done, total));
+        if done == 2 {
+            busy::request_cancel(&f.data).unwrap();
+        }
+    };
+    let inst = Installer {
+        session: true,
+        progress: &progress,
+        free_space: |_| Some(1 << 40),
+        ..Installer::new(&f.data, &game)
+    };
+    let Err(swofty_core::Error::Cancelled) = inst.apply(&f.plan()) else {
+        panic!("the cancel must stop the copy to the game drive");
+    };
+    let seen = seen.into_inner();
+    let total = seen[0].1;
+    assert!(total > 2, "{seen:?}");
+    assert_eq!(seen, [(1, total), (2, total)]);
+    assert_eq!(f.read(GVDB), "db-v1", "nothing was placed yet");
+    Installer::new(&f.data, &game).roll_back(false).unwrap();
+    assert_eq!(f.snapshot(), original);
+
+    busy::clear_cancel(&f.data);
+    let lines = std::cell::RefCell::new(Vec::new());
+    let out = |line: &str| lines.borrow_mut().push(line.to_owned());
+    let inst = Installer {
+        session: true,
+        out: &out,
+        free_space: |_| Some(1 << 40),
+        ..Installer::new(&f.data, &game)
+    };
+    inst.apply(&f.plan()).unwrap();
+    let lines = lines.into_inner();
+    let went_on = format!("{} copied into it, 2 reused", total - 2);
+    assert!(lines.iter().any(|l| l.contains(&went_on)), "{lines:?}");
+    assert_eq!(f.read(GVDB), "db-modded");
+}
+
+#[test]
 fn a_build_whose_process_died_is_cleaned_up_by_the_next_session() {
     let f = Fixture::new("died");
     let original = f.snapshot();
@@ -920,4 +984,84 @@ fn an_offline_restore_a_locked_file_stopped_stays_recorded_until_the_next_start_
     assert!(!journal.exists());
     assert_eq!(f.read(LAUNCHER), "anticheat");
     assert!(!f.game.join(format!("{LAUNCHER}.bak")).exists());
+}
+
+fn assert_left_modded(f: &Fixture, done: &recovery::Unfinished, why: &str) {
+    assert_eq!(done.skipped, Some(why));
+    assert!(done.lines.is_empty() && done.stuck.is_empty(), "{done:?}");
+    assert_eq!(f.read(GVDB), "db-modded");
+    assert_eq!(f.read(MIP), "mip-ferrari");
+    assert_eq!(Journal::open(&f.data).unwrap().len(), 1);
+}
+
+#[test]
+fn launcher_start_restores_an_unfinished_session_and_touches_no_save() {
+    let f = Fixture::new("unfinished");
+    let save = f
+        .root
+        .join("pfx/drive_c/users/steamuser/Documents/My Games/F1 25/savefile");
+    write(&save, "career");
+    let original = f.snapshot();
+    let game = f.game();
+    f.session(&game);
+    f.play();
+
+    let done = recovery::recover_unfinished(&f.data, &game, &|| false).unwrap();
+    assert_eq!((done.skipped, &done.stuck), (None, &Vec::new()), "{done:?}");
+    assert!(!done.lines.is_empty() && !done.folder_moved);
+    assert_eq!(f.snapshot(), original);
+    assert_eq!(std::fs::read_to_string(&save).unwrap(), "career");
+}
+
+#[test]
+fn launcher_start_never_restores_under_a_running_game() {
+    let f = Fixture::new("unfinished-running");
+    let game = f.game();
+    f.session(&game);
+    let done = recovery::recover_unfinished(&f.data, &game, &|| true).unwrap();
+    assert_left_modded(&f, &done, recovery::SKIPPED_RUNNING);
+}
+
+#[test]
+fn launcher_start_never_restores_under_a_live_session() {
+    let f = Fixture::new("unfinished-live");
+    let game = f.game();
+    let _other = SessionLock::try_acquire(&f.data).unwrap().unwrap();
+    f.session(&game);
+    let done = recovery::recover_unfinished(&f.data, &game, &|| false).unwrap();
+    assert_left_modded(&f, &done, recovery::SKIPPED_HELD);
+}
+
+#[test]
+fn launcher_start_says_that_a_swofty_apply_install_stays() {
+    let f = Fixture::new("unfinished-apply");
+    let game = f.game();
+    Installer::new(&f.data, &game).apply(&f.plan()).unwrap();
+    let done = recovery::recover_unfinished(&f.data, &game, &|| false).unwrap();
+    assert!(done.stuck.is_empty(), "{done:?}");
+    assert!(
+        done.lines
+            .contains(&"profile MODDED stays in the game folder: swofty apply installed it".to_owned()),
+        "{done:?}"
+    );
+    assert_eq!(f.read(GVDB), "db-modded");
+}
+
+#[test]
+fn launcher_start_says_what_it_could_not_put_back() {
+    let f = Fixture::new("unfinished-stuck");
+    let game = f.game();
+    f.session(&game);
+    f.play();
+    let moved = f.move_game();
+    write(&moved.dir.join(LAUNCHER), "another program");
+    std::fs::remove_file(moved.dir.join(format!("{LAUNCHER}.bak"))).unwrap();
+    let done = recovery::recover_unfinished(&f.data, &moved, &|| false).unwrap();
+    assert!(
+        done.stuck
+            .iter()
+            .any(|p| p.contains("doesn't hold the files it placed")),
+        "{done:?}"
+    );
+    assert!(done.folder_moved, "{done:?}");
 }

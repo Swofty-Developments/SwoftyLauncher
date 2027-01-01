@@ -23,6 +23,18 @@ pub struct PostFx {
     /// GPU milliseconds a frame past which the core turns the pass off. Defaults to 1.5.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget_ms: Option<f64>,
+    /// Skip dispatch while the pass has no data from the addon's native code.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub requires_data: bool,
+    /// Request projection coefficients for the scene depth texture.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub depth_projection: bool,
+    /// Request the current primary scene's native illumination inputs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub scene_lighting: bool,
+    /// Read GPU spray exposure for the current onboard view.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spray_exposure: bool,
     /// The function the pass runs: a `float4 name(float2 uv, uint2 pixel)`, or with `raw` the
     /// compute entry point. Defaults to `effect`, or `main` with `raw`.
     #[serde(default, skip_serializing_if = "Option::is_none")]

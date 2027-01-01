@@ -100,11 +100,53 @@ pub fn list(db: &Gvdb, added: &[PlanTrack]) -> Vec<ProfileTrack> {
 }
 
 #[derive(Deserialize)]
-struct PlanListing {
+pub(super) struct PlanListing {
     #[serde(default)]
     buildhash: Option<String>,
+    /// The addons on in the build, each at its version.
+    #[serde(default)]
+    addons: BTreeMap<String, String>,
     #[serde(default)]
     tracks: Vec<PlanTrack>,
+    /// The addons whose track records add their rows in game, so the build's database lacks them.
+    #[serde(default)]
+    recorded: Vec<String>,
+}
+
+/// The tracks of a build that holds a set of addons.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetTracks {
+    /// The ones in the build's database, each with its id.
+    pub tracks: Vec<ProfileTrack>,
+    /// The ones only the game adds, whose ids the launcher can't know: a track's name, or the addon's id.
+    pub in_game: Vec<String>,
+}
+
+impl PlanListing {
+    /// Whether the build holds every one of `addons` at its version, and no track of any other addon.
+    pub(super) fn holds(&self, addons: &BTreeMap<String, String>) -> bool {
+        addons.iter().all(|(id, v)| self.addons.get(id) == Some(v))
+            && self
+                .tracks
+                .iter()
+                .all(|t| t.addon.as_ref().is_some_and(|a| addons.contains_key(a)))
+    }
+
+    /// The build's tracks that aren't among `listed`, its database's.
+    pub(super) fn in_game(&self, listed: &[ProfileTrack]) -> Vec<String> {
+        let missing = self
+            .tracks
+            .iter()
+            .filter(|t| listed.iter().all(|l| l.code != t.code));
+        let unnamed = self
+            .recorded
+            .iter()
+            .filter(|id| self.tracks.iter().all(|t| t.addon.as_ref() != Some(*id)));
+        missing
+            .map(|t| t.name.clone().unwrap_or_else(|| t.code.clone()))
+            .chain(unnamed.cloned())
+            .collect()
+    }
 }
 
 type Cached = (PathBuf, Option<SystemTime>, u64, ProfileTracks);
@@ -117,18 +159,75 @@ fn stamp(path: &Path) -> (Option<SystemTime>, u64) {
 
 pub fn for_profile(data: &Path, game: &crate::install::Game, profile: &str) -> Result<ProfileTracks> {
     let plan = crate::cache::latest_plan(&data.join("cache/overlay").join(profile));
+    of_build(data, game, plan)
+}
+
+/// The tracks of `profile`'s last build when it holds exactly `addons` (id to version) as far as tracks go: every
+/// one of them at its version, and no track of another addon. `None` for any other build, and for none.
+pub fn for_addons(
+    data: &Path,
+    game: &crate::install::Game,
+    profile: &str,
+    addons: &BTreeMap<String, String>,
+) -> Result<Option<SetTracks>> {
+    let Some(plan) = crate::cache::latest_plan(&data.join("cache/overlay").join(profile)) else {
+        return Ok(None);
+    };
+    let Some(listing) = crate::read_json::<PlanListing>(&plan)
+        .ok()
+        .filter(|l| l.holds(addons))
+    else {
+        return Ok(None);
+    };
+    let tracks = of_build(data, game, Some(plan))?.tracks;
+    Ok(Some(SetTracks {
+        in_game: listing.in_game(&tracks),
+        tracks,
+    }))
+}
+
+/// The game's own tracks, with no addon.
+pub fn stock(data: &Path, game: &crate::install::Game) -> Result<ProfileTracks> {
+    of_build(data, game, None)
+}
+
+fn of_build(data: &Path, game: &crate::install::Game, plan: Option<PathBuf>) -> Result<ProfileTracks> {
     let listing: Option<PlanListing> = plan.as_deref().and_then(|p| crate::read_json(p).ok());
-    let built_db = plan
+    let db_path = plan
         .as_deref()
         .and_then(Path::parent)
         .map(|d| d.join(crate::build::GVDB))
-        .filter(|p| p.is_file());
-    let db_path = built_db
-        .clone()
+        .filter(|p| p.is_file())
         .unwrap_or_else(|| crate::build::original(data, game, crate::build::GVDB));
-    let (modified, len) = stamp(&db_path);
     let buildhash = listing.as_ref().and_then(|l| l.buildhash.clone());
     let added = listing.map(|l| l.tracks).unwrap_or_default();
+    read(db_path, plan.is_some(), buildhash, &added)
+}
+
+/// The tracks of a build that has written its game database to `overlay` and not yet its plan, which will name
+/// `added`.
+pub(crate) fn of_overlay(
+    data: &Path,
+    game: &crate::install::Game,
+    overlay: &Path,
+    buildhash: &str,
+    added: &[PlanTrack],
+) -> Result<ProfileTracks> {
+    let built = overlay.join(crate::build::GVDB);
+    let db_path = match built.is_file() {
+        true => built,
+        false => crate::build::original(data, game, crate::build::GVDB),
+    };
+    read(db_path, true, Some(buildhash.to_owned()), added)
+}
+
+fn read(
+    db_path: PathBuf,
+    built: bool,
+    buildhash: Option<String>,
+    added: &[PlanTrack],
+) -> Result<ProfileTracks> {
+    let (modified, len) = stamp(&db_path);
     {
         let cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((p, m, l, tracks)) = cache.as_ref()
@@ -143,9 +242,9 @@ pub fn for_profile(data: &Path, game: &crate::install::Game, profile: &str) -> R
     let bytes = std::fs::read(&db_path).map_err(io_err(&db_path))?;
     let db = Gvdb::parse(&bytes)?;
     let tracks = ProfileTracks {
-        built: plan.is_some(),
+        built,
         buildhash,
-        tracks: list(&db, &added),
+        tracks: list(&db, added),
     };
     *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((db_path, modified, len, tracks.clone()));
     Ok(tracks)

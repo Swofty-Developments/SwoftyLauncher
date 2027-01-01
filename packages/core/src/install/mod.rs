@@ -10,6 +10,13 @@ pub const LOADER_DIR: &str = "swofty";
 pub const OVERRIDE_HEADER: &str = "[Software\\\\Wine\\\\AppDefaults\\\\F1_25.exe\\\\DllOverrides]";
 const OVERRIDE_VALUE: &str = "\"version\"=\"native,builtin\"";
 
+/// Whether the game path `rel` is in the launcher's own folder, in any case and with either slash. The game
+/// ships nothing there, so no file in it is ever an original.
+pub fn in_loader_dir(rel: &str) -> bool {
+    let mut parts = rel.split(['/', '\\']).filter(|p| !matches!(*p, "" | "."));
+    parts.next().is_some_and(|p| p.eq_ignore_ascii_case(LOADER_DIR)) && parts.all(|p| p != "..")
+}
+
 #[derive(Debug, Clone)]
 pub struct Game {
     pub dir: PathBuf,
@@ -21,6 +28,7 @@ mod apply;
 mod checks;
 mod copy;
 mod files;
+pub(crate) mod folders;
 mod originals;
 mod record;
 mod restore;
@@ -60,6 +68,29 @@ impl Game {
             user_reg,
             identity,
         })
+    }
+
+    /// A folder on the drive this copy of F1 25 checks for free space when it starts: its `C:`, which is the
+    /// profile's drive on Windows and the Proton prefix elsewhere.
+    pub fn start_drive(&self) -> Option<PathBuf> {
+        if cfg!(windows) {
+            return std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+        }
+        self.user_reg.as_ref()?.parent().map(Path::to_path_buf)
+    }
+
+    /// Stops a start F1 25 would refuse or crash in, by the free space on its drive now.
+    pub fn check_start_space(&self) -> crate::Result<()> {
+        let Some(dir) = self.start_drive() else {
+            return Ok(());
+        };
+        let (Some(v), Some(free)) = (
+            crate::platform::disk::volume(&dir),
+            crate::platform::disk::free_space(&dir),
+        ) else {
+            return Ok(());
+        };
+        apply::leaves_room(v, i128::from(free), crate::data::space::GAME_NEEDS)
     }
 
     /// F1 25's FileVersion here, as the exe's VERSIONINFO resource names it.
@@ -193,6 +224,8 @@ pub struct RolledBack {
     /// The files addons wrote that went to `addon-storage/` in the data
     /// folder, as game paths.
     pub kept: Vec<String>,
+    /// Why the journal was left open, and nothing of it rolled back or only a part.
+    pub left_open: Option<String>,
 }
 
 pub struct Installer<'a> {
@@ -206,9 +239,15 @@ pub struct Installer<'a> {
     /// Files copied so far, of how many, after each one.
     pub progress: &'a dyn Fn(usize, usize),
     pub free_space: fn(&Path) -> Option<u64>,
+    /// A folder and the bytes an install must leave free on its drive, or it stops before it changes anything.
+    pub keep_free: Option<(PathBuf, u64)>,
     /// The volume a folder is on; tells Play whether the build output and the
     /// game folder are on different drives.
     pub volume: fn(&Path) -> Option<crate::platform::disk::Volume>,
+    /// Why the game's drive cannot hard link, when it can't; no link cache is kept on such a drive.
+    pub unlinkable: fn(&Path) -> Option<String>,
+    /// Whether the game runs from a folder.
+    pub running: fn(&Path) -> bool,
     /// Copy every file instead of hard-linking build outputs; set by
     /// `SWOFTY_INSTALL_COPY=1`.
     pub copy_only: bool,
@@ -225,7 +264,10 @@ impl<'a> Installer<'a> {
             out: &quiet,
             progress: &unwatched,
             free_space: crate::platform::disk::free_space,
+            keep_free: None,
             volume: crate::platform::disk::volume,
+            unlinkable: crate::cache::link::unlinkable,
+            running: crate::platform::process::game_running_in,
             copy_only: std::env::var_os("SWOFTY_INSTALL_COPY").is_some_and(|v| v == "1"),
         }
     }

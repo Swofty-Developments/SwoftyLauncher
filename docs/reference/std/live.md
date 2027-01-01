@@ -59,7 +59,7 @@ SWOFTY_ADDON()
 ```
 
 - **Header:** `swofty/live.hpp`, namespace `swofty::live`; host test fake `swofty/fake_live.hpp`
-- **Table:** the core export `SwoftyCoreLive` (`SwoftyLive`, table version 10 appends `order` and `wide`; version 9 appends `driver_name_code`; version 8 appends `weather`; version 7 appends `driver_portrait`; version 6 appends `car_detail`; version 5 appends `tyre_icon_texture`; version 4 appends image access; version 2 adds `driver_name` and version 1 ends at `seq`; version 3 adds `team_badge_texture`); `SWOFTY_API_VERSION` is unchanged
+- **Table:** the core export `SwoftyCoreLive` (`SwoftyLive`, table version 11 appends `forecast`; version 10 appends `order` and `wide`; version 9 appends `driver_name_code`; version 8 appends `weather`; version 7 appends `driver_portrait`; version 6 appends `car_detail`; version 5 appends `tyre_icon_texture`; version 4 appends image access; version 2 adds `driver_name` and version 1 ends at `seq`; version 3 adds `team_badge_texture`); `SWOFTY_API_VERSION` is unchanged
 - **Feature:** `telemetry`, experimental, off by default (the live state is the memory source of std telemetry)
 - **Thread:** any thread; car/session calls copy the core's per-frame snapshot. Badge/name getters read the game's memory at the call; `tyre_icon_texture` resolves the snapshot's fitted visual compound through the loaded GameDB.
 
@@ -104,6 +104,7 @@ typedef struct SwoftyLiveCar {
     uint32_t participant;          // 0xffffffff
     uint8_t flags;                 // SWOFTY_LIVE_CAR_PLAYER, _AI_DRIVING, _WATCHED, _RACER
     uint8_t ers_class;             // 0 no ERS (safety car, every F2 car), 1 ERS
+    uint8_t overtake_active;       // 2026 Overtake Mode running (SWOFTY_LIVE_HAVE_OVERTAKE_ACTIVE)
     float speed;                   // m/s
     float rpm, rpm_limit;
     int32_t gear;                  // -1 reverse, 0 neutral, 1..9
@@ -199,7 +200,22 @@ typedef struct SwoftyLiveCarDetail {
     uint8_t pad[2];
     uint32_t personal_best_sector_ms[3]; // the car's best time in each sector this session, 0 for none (SWOFTY_LIVE_HAVE_SECTOR_BESTS)
     float safety_car_delta_s;      // delta to the safety car's required time, s, as the game sends it (SWOFTY_LIVE_HAVE_SC_DELTA)
-    uint32_t reserved[6];
+    // from the game's UDP packets, wheel arrays RL RR FL FR (see "Damage, temperatures and wheel values")
+    uint16_t engine_temp_c;            // degrees C (SWOFTY_LIVE_HAVE_ENGINE_TEMP)
+    uint16_t straight_mode_distance_m; // to the next zone, 0 none (SWOFTY_LIVE_HAVE_STRAIGHT_MODE)
+    uint8_t front_wing_damage[2];      // left, right, percent (SWOFTY_LIVE_HAVE_PART_DAMAGE, as the next five)
+    uint8_t rear_wing_damage;
+    uint8_t floor_damage;
+    uint8_t diffuser_damage;
+    uint8_t sidepod_damage;
+    uint8_t gearbox_damage;
+    uint8_t straight_mode_active;      // SWOFTY_LIVE_HAVE_STRAIGHT_MODE
+    uint8_t brake_damage[4];           // percent (SWOFTY_LIVE_HAVE_BRAKE_DAMAGE)
+    uint8_t tyre_inner_temp[4];        // degrees C (SWOFTY_LIVE_HAVE_TYRE_INNER_TEMP)
+    uint8_t brake_bias;                // front, percent (SWOFTY_LIVE_HAVE_BRAKE_BIAS)
+    uint8_t diff_on_throttle;          // percent (SWOFTY_LIVE_HAVE_DIFF_ON_THROTTLE)
+    uint8_t straight_mode_available;   // SWOFTY_LIVE_HAVE_STRAIGHT_MODE
+    uint8_t pad2;
 } SwoftyLiveCarDetail;
 ```
 
@@ -211,7 +227,22 @@ typedef struct SwoftyLiveCarDetail {
 | `live::race_number(d)`, `live::team_colour(d)` | `std::optional`, empty when the identity bit is clear (`team_colour` also when it is 0) |
 | `live::sector_bests(d)` | `std::array<uint32_t, 3>` of the personal best sectors, empty when the bit is clear |
 | `live::safety_car_delta_s(d)` | `std::optional<float>`, the car's safety car delta, empty when the bit is clear |
+| `live::has(d, SWOFTY_LIVE_HAVE_...)` | guards the damage, temperature, brake bias, differential and straight mode fields, which have no optional accessor |
 | `live::driver_identity(d)` | `live::DriverIdentity{stat_id, code, first_name, last_name, label, name_reversed}`, see [Driver names](#driver-names) |
+
+### Damage, temperatures and wheel values
+
+These fields take the last six words of what was `reserved` in earlier releases. `SwoftyLiveCarDetail` keeps its 160 bytes and every earlier offset. A core without them leaves their bits clear, so an add-on only has to check `have`.
+
+```cpp
+auto d = live::car_detail(s->player);
+if (d && live::has(*d, SWOFTY_LIVE_HAVE_PART_DAMAGE))
+    swofty::log("[my-wheel] wing %u/%u floor %u", d->front_wing_damage[0], d->front_wing_damage[1], d->floor_damage);
+if (d && live::has(*d, SWOFTY_LIVE_HAVE_BRAKE_BIAS))
+    swofty::log("[my-wheel] bias %u%%", d->brake_bias);
+```
+
+All of them need the game's UDP telemetry on. A car's values arrive as the game updates them: the player's every packet, the others' in turn. `brake_bias` and `diff_on_throttle` are what the MFD shows, changes during a race included; the differential can trail a change by a second, which is how often the game refills Car Setups. A bias, differential or temperature the game sends as 0 (another player's car with restricted telemetry, or a car not filled yet) leaves its bit clear; a damage value of 0 is a real "undamaged", except for another player's car with restricted telemetry, for which the game sends zeros. `straight_mode_*` exist only for a car with 2026 active aero and only in the 2026 UDP format.
 
 ### Driver names
 
@@ -265,6 +296,8 @@ typedef struct SwoftyLiveSession {
     uint8_t chequered;
     uint8_t game_mode;             // SWOFTY_LIVE_MODE_GRAND_PRIX or _TIME_TRIAL
     uint8_t spectator_gap_mode;    // the game's raw value: 1 in session types 15-17, 3 otherwise
+    uint8_t overtake_enabled;      // 2026 overtake mode: 1 enabled, 0 disabled (SWOFTY_LIVE_SHAVE_OVERTAKE)
+    uint8_t pad;
     char track_name[48];           // the game's internal track name
     float sector_end_m[8];
     uint32_t sector_count;
@@ -290,11 +323,12 @@ typedef struct SwoftyLiveSession {
     uint8_t mfd_panel;             // the panel open on the player's MFD, 0xff closed (SWOFTY_LIVE_SHAVE_MFD)
     uint8_t camera;                // SWOFTY_LIVE_CAMERA_*: the camera the game shows (SWOFTY_LIVE_SHAVE_CAMERA)
     uint8_t suggested_gear;        // the gear the game suggests, 1 to 8, 0 none (SWOFTY_LIVE_SHAVE_SUGGESTED_GEAR)
-    uint8_t pad3[3];
+    uint8_t practice_target_valid;    // 1 while the timed practice target has a valid delta
+    int16_t practice_target_delta_ms; // player elapsed time minus programme target in ms
 } SwoftyLiveSession;
 ```
 
-The fields from `time_left_s` on take what was `reserved[8]`, and `suggested_gear` with `pad3` the last word; `SwoftyLiveSession` keeps its 440 bytes. `safety_car` reads 3 (formation) while the formation lap runs, from the UDP Session packet, where memory reads none.
+The fields from `time_left_s` on take what was `reserved[8]`, and the suggested gear and practice target fields take the last word; `SwoftyLiveSession` keeps its 440 bytes. `safety_car` reads 3 (formation) while the formation lap runs, from the UDP Session packet, where memory reads none.
 
 ```cpp
 if (auto laps = live::total_laps(*s))
@@ -309,7 +343,7 @@ if (auto f = live::fastest_lap(*s))
 |---|---|
 | `live::time_left_s(s)`, `live::total_laps(s)` | `std::optional`, empty when the bit is clear |
 | `live::fastest_lap(s)` | `live::FastestLap{vehicle, lap_ms}`, empty when the bit is clear |
-| `live::safety_car_phase(s)`, `live::drs_enabled(s)`, `live::start_lights(s)` | `std::optional`, empty until race control sends one this session |
+| `live::safety_car_phase(s)`, `live::drs_enabled(s)`, `live::overtake_enabled(s)`, `live::start_lights(s)` | `std::optional`, empty until race control sends one this session |
 | `live::pit_window(s)` | `live::PitWindow{ideal_lap, latest_lap, rejoin_position}` |
 | `live::hud_visible(s)` | `std::optional<bool>`: whether the game shows its race HUD now; empty when the bit is clear |
 | `live::hud_hidden_by(s)` | the `SWOFTY_LIVE_HUD_*` bits that hide it, 0 while it shows |
@@ -354,6 +388,17 @@ sample. Read `have` for each value. A valid zero means dry. A clear bit means th
 | `SWOFTY_LIVE_WEATHER_HAVE_RAINFALL` | `rainfall`, the weather timeline's current rainfall intensity on the game's scale. Verified on Steam 1.0.145 (depot 26566308). |
 | `SWOFTY_LIVE_WEATHER_HAVE_TRACK_WETNESS` | `track_wetness`, the current track-wide accumulated wetness from 0 to 1, using the existing track wetness build proof. |
 
+Live table version 11 appends `forecast()`: the weather forecast samples of the game's UDP Session packet, in the game's order (UDP telemetry on, any format). C++ addons call `swofty::live::forecast()`; it is empty on an older core, outside a session and while no Session packet came for five seconds.
+
+```cpp
+if (auto f = live::forecast())
+    for (uint32_t i = 0; i < f->count; i++)
+        swofty::log("[my-wheel] session %u +%u min: weather %u, rain %u%%", f->samples[i].session_type,
+                    f->samples[i].minutes, f->samples[i].weather, f->samples[i].rain_percent);
+```
+
+`weather` is 0 clear, 1 light cloud, 2 overcast, 3 light rain, 4 heavy rain, 5 storm. The game's list covers the current session and, on a race weekend, later ones; filter by `session_type`.
+
 The values come from the current Live snapshot. Track wetness can stay high after rainfall drops to zero.
 These are session-wide signals. They do not describe wetness under a particular tyre or whether the camera
 is sheltered. The call returns unavailable outside a live session and whenever neither reading is present.
@@ -361,6 +406,8 @@ is sheltered. The call returns unavailable outside a live session and whenever n
 The game's MFD sits in the bottom right of the screen, and its tallest pages (an addon page with many rows) reach up to the middle of the screen. An overlay drawn in that corner moves or hides while `live::mfd_open(*s)` is true, so the MFD stays readable. `mfd_panel` is the value the game sends as `m_mfdPanelIndex` in its UDP telemetry. The core reads it from the game's MFD system where the MFD panel group reads ([When a group reads](#when-a-group-reads)), so it does not need the game's UDP output, and from the UDP packet where that group is off; the bit is clear only when neither source has it. In a race 0 is the car setup page, 1 pits, 2 damage, 3 engine, 4 temperatures, and the pages after those (addon pages among them) count on from 5.
 
 `suggested_gear` is the value the game sends as `m_suggestedGear` in the same packet, read from the game's suggested gear object and the player's gearbox assist where the suggested gear group reads, else from the packet: the gear its suggested gear HUD shows the player, 1 to 8, and 0 between the track's suggestion zones. The game suggests a gear only with the gearbox assist on Manual and Suggested Gear, so with any other gearbox assist the value stays 0 while the bit is set. Draw a suggested gear only while `live::suggested_gear(*s)` has a value.
+
+The `SWOFTY_LIVE_SHAVE_PRACTICE_TARGET` bit is set while the stock Qualifying Pace HUD supplies the player's timed practice target. Check `practice_target_valid` before displaying `practice_target_delta_ms`. Positive values are behind target, and zero is a valid delta. The value comes from the stock HUD on Steam build 26566308. The bit clears when the programme stops providing updates.
 
 The watched car follows the spectator director only while the spectator HUD is up. The safety car cinematic and the winner sequence also switch the director on, and those do not count. A red flag is reported when the game's red flag system says so, or when every marshal zone reads red; the game's own byte stayed 0 through a red flag in a race, so the zones are the second witness. The safety car value is 0 while a red flag is out, because the game's byte also reads 1 then.
 
@@ -635,10 +682,10 @@ The values below have no verified memory source. The core decodes them from the 
 
 | Field | Bit | UDP packet and field | 2024, 2025 | 2026 |
 |---|---|---|---|---|
-| `time_left_s`, `duration_s` | `SHAVE_TIME_LEFT` | memory on Steam 26566308: the session ruleset's time limit less its clock; else Session (1) `m_sessionTimeLeft`, `m_sessionDuration` | yes | no |
-| `total_laps` | `SHAVE_TOTAL_LAPS` | memory on Steam 26566308: the race ruleset's lap count (races only); else Session (1) `m_totalLaps` | yes | no |
-| `pit_window_*`, `pit_rejoin_position` | `SHAVE_PIT_WINDOW` | Session (1) `m_pitStopWindowIdealLap`, `m_pitStopWindowLatestLap`, `m_pitStopRejoinPosition` | yes | no |
-| `safety_car` 3 (formation) | `SHAVE_SAFETY_CAR` | Session (1) `m_safetyCarStatus` 3 | yes | no |
+| `time_left_s`, `duration_s` | `SHAVE_TIME_LEFT` | memory on Steam 26566308: the session ruleset's time limit less its clock; else Session (1) `m_sessionTimeLeft`, `m_sessionDuration` | yes | yes |
+| `total_laps` | `SHAVE_TOTAL_LAPS` | memory on Steam 26566308: the race ruleset's lap count (races only); else Session (1) `m_totalLaps` | yes | yes |
+| `pit_window_*`, `pit_rejoin_position` | `SHAVE_PIT_WINDOW` | Session (1) `m_pitStopWindowIdealLap`, `m_pitStopWindowLatestLap`, `m_pitStopRejoinPosition` | yes | yes |
+| `safety_car` 3 (formation) | `SHAVE_SAFETY_CAR` | Session (1) `m_safetyCarStatus` 3 | yes | yes |
 | `safety_car_phase` | `SHAVE_SAFETY_CAR_PHASE` | Event `SCAR` `eventType` | yes | yes |
 | `drs_enabled`, `drs_reason` | `SHAVE_DRS` | Event `DRSE`, `DRSD` (`reason` in 2025) | yes | yes |
 | `start_lights` | `SHAVE_START_LIGHTS` | Event `STLG` `numLights`, `LGOT` | yes | yes |
@@ -647,17 +694,26 @@ The values below have no verified memory source. The core decodes them from the 
 | `fastest_lap_*` | `SHAVE_FASTEST_LAP` | memory: the lowest `best_lap_ms` of every car while lap times read (Steam); else Event `FTLP` | yes | yes |
 | `driver_status` | `HAVE_DRIVER_STATUS` | Lap Data (2) `m_driverStatus` | yes | yes |
 | `pit_lane_*`, `pit_stop_ms` | `HAVE_PIT_TIMING` | Lap Data (2) `m_pitLaneTimerActive`, `m_pitLaneTimeInLaneInMS`, `m_pitStopTimerInMS` | yes | yes |
-| `drs_allowed` | `HAVE_DRS_ALLOWED` | Car Status (7) `m_drsAllowed`, `m_drsActivationDistance` (distance 0 in 2026) | yes | yes |
+| `drs_allowed` | `HAVE_DRS_ALLOWED` | Car Status (7) `m_drsAllowed`, `m_drsActivationDistance` (the game sends distance 0 for a 2026 car) | yes | yes |
 | `fia_flag` | `HAVE_FIA_FLAG` | Car Status (7) `m_vehicleFiaFlags` | yes | yes |
-| `pit_limiter` | `HAVE_PIT_LIMITER` | Car Status (7) `m_pitLimiterStatus` | yes | no |
+| `pit_limiter` | `HAVE_PIT_LIMITER` | Car Status (7) `m_pitLimiterStatus` | yes | yes |
 | `race_number`, `team_id`, `driver_id` | `HAVE_IDENTITY` | Participants (4) `m_raceNumber`, `m_teamId`, `m_driverId` | yes | team and driver id only |
-| `team_colour` | `HAVE_IDENTITY` | Participants (4) `m_liveryColours[0]` | 2025 only | no |
-| `personal_best_sector_ms` | `HAVE_SECTOR_BESTS` | Session History (11) `m_bestSectorNLapNum` and that lap's sector time | yes | no |
+| `team_colour` | `HAVE_IDENTITY` | Participants (4) `m_liveryColours[0]` | yes | no |
+| `personal_best_sector_ms` | `HAVE_SECTOR_BESTS` | Session History (11) `m_bestSectorNLapNum` and that lap's sector time | yes | yes |
 | `safety_car_delta_s` | `HAVE_SC_DELTA` | Lap Data (2) `m_safetyCarDelta` | yes | yes |
+| `front_wing_damage` to `gearbox_damage` | `HAVE_PART_DAMAGE` | Car Damage (10) `m_frontLeftWingDamage`, `m_frontRightWingDamage`, `m_rearWingDamage`, `m_floorDamage`, `m_diffuserDamage`, `m_sidepodDamage`, `m_gearBoxDamage` | yes | yes |
+| `brake_damage` | `HAVE_BRAKE_DAMAGE` | Car Damage (10) `m_brakesDamage` | yes | yes |
+| `tyre_inner_temp` | `HAVE_TYRE_INNER_TEMP` | Car Telemetry (6) `m_tyresInnerTemperature` | yes | yes |
+| `engine_temp_c` | `HAVE_ENGINE_TEMP` | Car Telemetry (6) `m_engineTemperature` (one byte in 2026) | yes | yes |
+| `brake_bias` | `HAVE_BRAKE_BIAS` | Car Status (7) `m_frontBrakeBias` | yes | yes |
+| `diff_on_throttle` | `HAVE_DIFF_ON_THROTTLE` | Car Setups (5) `m_onThrottle` | yes | yes |
+| `straight_mode_*` | `HAVE_STRAIGHT_MODE` | Car Telemetry 2 (16) `m_activeAeroMode`, `m_activeAeroAvailable`, `m_activeAeroActivationDistance` | no | yes |
+| `overtake_enabled` | `SHAVE_OVERTAKE` | Event `OVEN`, `OVDI` | no | yes |
+| `forecast()` | table version 11 | Session (1) `m_weatherForecastSamples` | yes | yes |
 
 `driver_id` is the `stat_id` of the car's `entrants.drivers` row for a stock driver; `live::driver_identity` reads its code and names ([Driver names](#driver-names)). The game sends 0 for both pit times once the car is out of the pit lane; the core holds the last visit's values until the next visit starts. `safety_car_delta_s` is the game's delta to the time the safety car or the virtual safety car requires; the game sends it in every Lap Data packet and it means something while `safety_car` reads 1 or 2. The session's best sector is the lowest `personal_best_sector_ms` over the cars. Session History carries one car per packet, so a car's bests refresh about once a second per car on the game's rotation.
 
-The car index of a UDP packet is taken as the vehicle id, as for the telemetry feed (see [Telemetry](./telemetry#availability)). The race control messages (penalties, served penalties, DRS, start lights, the safety car phase and the fastest lap) fire as events; see [Race control](./race-control#race-control-messages). The 2026 rows read the 2025 entry offsets of the packets whose 2026 size the telemetry decoder knows; the 2026 Session and Participants layouts past the team id are not catalogued.
+The car index of a UDP packet is taken as the vehicle id, as for the telemetry feed (see [Telemetry](./telemetry#availability)). The race control messages (penalties, served penalties, DRS, start lights, the safety car phase and the fastest lap) fire as events; see [Race control](./race-control#race-control-messages). The 2026 rows rest on the game's packet builder, which keeps the 2025 offsets of the fields listed; of the Participants fields past the team id, only the livery colours are read.
 
 ```text
 [live] reading the session clock, lap count, race control messages, DRS, pit timing, identity, the MFD panel and the suggested gear from the game's UDP packets (format 2025)
@@ -676,17 +732,21 @@ With `SWOFTY_TELEMETRY_VERIFY=1` the core also logs each value once the two agre
 [live] verify mfd panel: memory and UDP read 3
 ```
 
+`live::overtake_active(c)` says whether a car is running 2026 Overtake Mode, for the player and AI cars. It reads the byte the game's UDP packets send, from the game's memory, so it needs no UDP output; it has not been tried in the game.
+
+## Driver looks
+
+`Wear_Get_DriverCustomisation_Thunk` (`<swofty/game.hpp>`, experimental) returns the loaded look a packed look names, or null: pass the entrants system and a pointer to `{u8 domain, u8, u16 look stat id}`. Domain 0 holds the game's preloaded looks. A `DriverCustomisationRecord` gives the `helmet` item key and the record's own packed `look`; the game owns it and it holds pointers, so never copy one by value. A wrap sees the lookups made through this function, not every use of a look: the game also reads and copies records straight from the tables, for example when it collects the entrants for a session setup, replaces whole tables, or adds, replaces or removes a look. That list may not be complete. Nothing here has been tried in game.
+
 ## Not read yet
 
-Active aero mode, Boost and Overtake state, car setup values and tyre temperatures have no verified memory source and no UDP source in the live state. `SWOFTY_LIVE_HAVE_BOOST` and `_AERO_MODE` are declared so the structs stay stable when they land and stay clear until then. The session time left and the race lap count read from memory on Steam 26566308 and from UDP elsewhere; DRS allowed, the pit limiter and the identity fields read from UDP (above).
+Boost state, the per-car active aero mode bits, the other car setup values and tyre surface temperatures have no source in the live state. `SWOFTY_LIVE_HAVE_BOOST` and `_AERO_MODE` are declared so the structs stay stable when they land and stay clear until then; straight mode is read through `straight_mode_*` above. The session time left and the race lap count read from memory on Steam 26566308 and from UDP elsewhere; DRS allowed, the pit limiter and the identity fields read from UDP (above).
 
-The 2026 values need the 2026 UDP layout, which the repository does not catalogue (`packages/core` has no 2026 game, and the decoders know the 2026 packet sizes only):
+The 2026 values still missing need layouts the repository does not catalogue:
 
-- **Session (1):** the 2026 size and every offset; until then the session clock, lap count, pit window and formation lap read in the 2024 and 2025 formats only.
-- **Car Status (7):** the four bytes the 2026 entry adds (59 bytes, 55 in 2025) and the offsets of `activeAeroAvailable`, `activeAeroMode`, `activeAeroActivationDistance`, `activeAeroTrackStatus`, `overtakeAvailable`, `overtakeActive` and `overtakeActivationDistance`, for `HAVE_AERO_MODE` and `HAVE_BOOST`; the 2025 offsets of the pit limiter and the DRS distance are not proven in 2026.
+- **Car Status (7):** the four bytes the 2026 entry adds (59 bytes, 55 in 2025), for `HAVE_BOOST`.
 - **Lap Data (2):** the 2026 delta to the best lap (`lapDeltaTime`).
-- **Participants (4):** the 2026 offsets past `teamId` (race number, name, livery colours).
-- **Session History (11) and Final Classification (8):** the 2026 sizes and layouts.
+- **Participants (4):** the 2026 race number and name are not read.
 
 The game's 2026 packet builder (`Game_TelemetryOutputUDPUpdateable_PreparePackets`) writes every one of these. The core logs the unread setup values once:
 
@@ -695,6 +755,38 @@ The game's 2026 packet builder (`Game_TelemetryOutputUDPUpdateable_PreparePacket
 ```
 
 The setup values the car carries (brake bias, differential, suspension and the others in [Changing a car live](/std/systems/car-physics#changing-a-car-live)) read through the car operations instead. The game's own view-model leaves carry most of these values, but the core has no leaf reader: the node's value layout is not in the knowledge base, so there is no `hud::get` yet.
+
+### Session History and Final Classification in 2026
+
+The live state takes only the best sector times from Session History. The `session.classification` event takes all fields of Final Classification except the number of penalties and the tyre stints.
+
+This comes from UDP recordings of the 2026 format: 14 with Session History and 17 with Final Classification. Two races have both packets. There the best lap, the tyre stints and the compounds agree for all 44 cars, and the sector times add up to the lap time in all 1,413 laps. The longest race had 34 laps, so what the game sends after lap 100 isn't known.
+
+**Session History (11)** has 1,460 bytes and the same layout as in 2025:
+
+| Offset | Type | Field |
+|---|---|---|
+| 29 | u8 | car index |
+| 30 | u8 | number of laps in the list, with the current one |
+| 31 | u8 | number of tyre stints |
+| 32 | u8 | lap number of the best lap |
+| 33, 34, 35 | u8 | lap number of the best sector 1, 2 and 3 |
+| 36 | 100 x 14 bytes | laps |
+| 1436 | 8 x 3 bytes | tyre stints: end lap (255 for the current one), actual compound, visual compound |
+
+A lap is a u32 lap time in ms, then a u16 with milliseconds and a u8 with minutes for each of the three sectors, then a byte with the valid flags. After the finish, the list had one lap more than the car completed for 41 of the 44 cars. Cut it at the laps completed in the Final Classification.
+
+**Final Classification (8)** has 1,134 bytes: the number of cars at 29, then 24 entries of 46 bytes from 30. An entry has the 2025 layout:
+
+| Offset in the entry | Type | Field |
+|---|---|---|
+| 0 to 6 | 7 x u8 | position, laps completed, grid position, points, pit stops, result status, result reason |
+| 7 | u32 | best lap time in ms |
+| 11 | f64 | race time in seconds, without penalties |
+| 19, 20, 21 | u8 | penalty time in seconds, number of penalties, number of tyre stints |
+| 22, 30, 38 | 8 x u8 each | actual compound, visual compound and end lap of each stint |
+
+The race time isn't the sum of the lap times. For the cars that finished, it was 197 to 1,261 seconds higher. Both races had one red flag, which is probably the reason, but there was no race without one to compare. Race time plus penalty time gives the finishing order in all 16 races. The result reason wasn't compared with a second source.
 
 ## Images through the live API (table v4)
 

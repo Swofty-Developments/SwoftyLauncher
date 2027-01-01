@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use super::files::{rel_parts, remove_empty};
+use super::folders::Folders;
 use super::wine_override::remove_override;
 use super::{Conflict, Installer, LOADER_DIR};
 use crate::game_folder::baseline::Hashes;
@@ -34,7 +35,7 @@ impl<'a> Installer<'a> {
                 if path.is_file() {
                     with_retry(&path, || std::fs::remove_file(&path))?;
                 }
-                self.prune_dirs(&c.path)?;
+                self.prune_dirs(&c.path, &mut Folders::new())?;
                 notes.push(format!("removed {}", c.path));
             }
             placed.remove(&c.path);
@@ -56,8 +57,9 @@ impl<'a> Installer<'a> {
     pub(super) fn sweep_with(&self, hashes: &mut Hashes) -> Result<Vec<String>> {
         let mut placed = Placed::load(self.data)?;
         let open = Journal::open(self.data)?;
+        let mut folders = Folders::new();
         let originals = crate::cache::link::originals(&self.game.dir);
-        if open.is_empty() && originals.is_dir() {
+        if open.iter().all(|j| self.of_another_copy(j)) && originals.is_dir() {
             std::fs::remove_dir_all(&originals).ok();
             std::fs::remove_dir(crate::cache::link::dir(&self.game.dir)).ok();
         }
@@ -113,7 +115,7 @@ impl<'a> Installer<'a> {
                     }
                 } else {
                     with_retry(&path, || std::fs::remove_file(&path))?;
-                    self.prune_dirs(&f.path)?;
+                    self.prune_dirs(&f.path, &mut folders)?;
                     notes.push(format!("removed {}", f.path));
                 }
             }
@@ -123,14 +125,13 @@ impl<'a> Installer<'a> {
         Ok(notes)
     }
 
-    pub(super) fn prune_dirs(&self, rel: &str) -> Result<()> {
+    pub(super) fn prune_dirs(&self, rel: &str, folders: &mut Folders) -> Result<()> {
         for dir in rel_parts(rel).iter().rev() {
             let path = self.path(dir);
             let empty = path.is_dir() && std::fs::read_dir(&path).map_err(io_err(&path))?.next().is_none();
-            if !empty {
+            if !empty || !folders.remove(&path)? {
                 break;
             }
-            with_retry(&path, || std::fs::remove_dir(&path))?;
         }
         Ok(())
     }
@@ -143,7 +144,7 @@ impl<'a> Installer<'a> {
         let loader = self.path(LOADER_DIR);
         let prefix = format!("{LOADER_DIR}/");
         if !loader.is_dir()
-            || !Journal::open(self.data)?.is_empty()
+            || !self.own_journals()?.is_empty()
             || self.baseline()?.files.keys().any(|k| k.starts_with(&prefix))
         {
             return Ok(0);
@@ -158,7 +159,8 @@ impl<'a> Installer<'a> {
             let name = e.file_name();
             let name = name.to_string_lossy();
             let crash = crate::diagnostics::crash_report::is_crash_name(&name)
-                || crate::diagnostics::crash_report::is_stall_name(&name);
+                || crate::diagnostics::crash_report::is_stall_name(&name)
+                || crate::diagnostics::crash_report::is_early_name(&name);
             let output = crash
                 || path
                     .extension()
@@ -169,7 +171,7 @@ impl<'a> Installer<'a> {
                 moved += 1;
             }
         }
-        remove_empty(&loader)?;
+        remove_empty(&loader, &mut Folders::new())?;
         Ok(moved)
     }
 }

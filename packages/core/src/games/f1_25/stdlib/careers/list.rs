@@ -6,8 +6,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use super::CareerNeeds;
+use super::calendar::{CareerRounds, rounds_to_come};
 use crate::saves::bag::{Bag, Value as BagValue};
-use crate::saves::plain::{Manifest, Plain, SLOT_SUFFIX, Slot, Source, mode_of};
+use crate::saves::plain::{
+    HIDDEN, Manifest, Plain, SLOT_SUFFIX, Slot, Source, bag_at, mode_of, slots_of, text_of,
+};
 use crate::saves::vault::Location;
 use crate::saves::vault::career_names::Names;
 
@@ -54,12 +57,19 @@ pub struct ResumeRow {
     pub played: Option<i64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub addons: Vec<RowAddon>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sponsors: Vec<super::MissingSponsor>,
+    /// The missing sponsors are all that keeps the row from being ready.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sponsors_only: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RowAddon {
     pub name: String,
     pub state: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dates: bool,
 }
 
 const LIST_VAR: &str = "SWOFTY_RESUME_LIST";
@@ -80,6 +90,15 @@ fn game_value(launch_env: &BTreeMap<String, String>, own: Option<String>) -> Opt
 
 fn wanted_from(value: Option<&str>) -> bool {
     value != Some("0")
+}
+
+fn only_sponsors(n: &CareerNeeds) -> bool {
+    !n.sponsors.is_empty()
+        && pill(&CareerNeeds {
+            sponsors: Vec::new(),
+            ..n.clone()
+        })
+        .1 == READY
 }
 
 fn pill(n: &CareerNeeds) -> (String, &'static str) {
@@ -109,6 +128,13 @@ fn pill(n: &CareerNeeds) -> (String, &'static str) {
     }
     if let Some(m) = &n.missing_rows {
         parts.push(m.text());
+        if severity == READY {
+            severity = VERSION;
+        }
+    }
+    if !n.sponsors.is_empty() {
+        let names: Vec<&str> = n.sponsors.iter().map(|s| s.name.as_str()).collect();
+        parts.push(format!("Missing sponsor: {}", names.join(", ")));
         if severity == READY {
             severity = VERSION;
         }
@@ -156,7 +182,6 @@ pub struct Created {
 }
 
 const ENTRANTS: &str = "entrants_system";
-const HIDDEN: u32 = 0x41;
 const NO_ID: u32 = 0x3fff;
 
 fn has_id(id: Option<u32>) -> bool {
@@ -171,23 +196,6 @@ fn is_career(s: &Slot) -> bool {
 
 fn career_mode(mode: &str) -> bool {
     mode.starts_with("driver_career") || mode.starts_with("my_team_career")
-}
-
-fn bag_at<'a>(b: &'a Bag, key: &str) -> Option<&'a Bag> {
-    match b.get(key)? {
-        BagValue::Bag(inner) => Some(inner),
-        _ => None,
-    }
-}
-
-fn text_of(b: &Bag, key: &str) -> Option<String> {
-    let s = match b.get(key)? {
-        BagValue::S128(t) | BagValue::S256(t) | BagValue::St64(t) | BagValue::St32(t) | BagValue::Sstr(t) => {
-            t.as_str()?.trim().to_owned()
-        }
-        _ => return None,
-    };
-    (!s.is_empty()).then_some(s)
 }
 
 fn id_of(b: &Bag, key: &str) -> Option<i64> {
@@ -237,60 +245,50 @@ fn created_of(root: &Bag) -> Created {
     out
 }
 
-fn unsigned_of(b: &Bag, key: &str) -> Option<u64> {
-    match b.get(key)? {
-        BagValue::U8(v) => Some(u64::from(*v)),
-        BagValue::U16(v) => Some(u64::from(*v)),
-        BagValue::U32(v) => Some(u64::from(*v)),
-        BagValue::U64(v) => Some(*v),
-        _ => None,
-    }
-}
-
-fn small_of(b: &Bag, key: &str) -> Option<u32> {
-    match b.get(key)? {
-        BagValue::I32(v) => u32::try_from(*v).ok(),
-        _ => unsigned_of(b, key).and_then(|v| u32::try_from(v).ok()),
-    }
-}
-
-/// A slot of a save file's `<mode>_SaveSlotGameModeComponent` with the fields the core records for it in a plain
-/// generation.
-fn slot_of(b: &Bag) -> Option<Slot> {
-    Some(Slot {
-        slot: small_of(b, "slot_id")?,
-        guid: format!("0x{:016x}", unsigned_of(b, "slot_guid")?),
-        name: text_of(b, "name").unwrap_or_default(),
-        season: small_of(b, "info_season"),
-        round: small_of(b, "info_weekend"),
-        team: small_of(b, "info_team"),
-        driver: small_of(b, "info_driver"),
-        last_played: unsigned_of(b, "info_date")
-            .and_then(|v| i64::try_from(v).ok())
-            .unwrap_or(0),
-        flags: small_of(b, "type_flag").unwrap_or(0),
-    })
-}
-
-fn slots_of(component: &Bag) -> Vec<Slot> {
-    let Some(BagValue::List(list)) = bag_at(component, "data").and_then(|d| d.get("slots")) else {
-        return Vec::new();
-    };
-    list.items
-        .iter()
-        .filter_map(|v| match v {
-            BagValue::Bag(b) => slot_of(b),
-            _ => None,
-        })
-        .collect()
-}
-
 /// The careers of a profile save file, the player-made names its entrants container holds and the career modes it
 /// has a slot container of, with or without careers.
 struct FileCareers {
     careers: Vec<SaveCareer>,
     created: Created,
     modes: BTreeSet<String>,
+    rounds: BTreeMap<String, Option<CareerRounds>>,
+}
+
+/// The rounds to come of the career `slots`, a mode's slot container, names as the active one, from the mode's `body`.
+/// `None` when no career is active; the inner `None` when its rounds don't read.
+fn active_rounds(mode: &str, slots: &Bag, body: Option<&Bag>) -> Option<Option<CareerRounds>> {
+    let active = crate::saves::remap::active_slot(slots)?;
+    let slot = slots_of(slots)
+        .into_iter()
+        .find(|s| u64::from(s.slot) == active && is_career(s))?;
+    Some(body.and_then(rounds_to_come).map(|rounds| CareerRounds {
+        mode: mode.to_owned(),
+        key: key_of(&slot),
+        name: slot.name,
+        rounds,
+    }))
+}
+
+/// [`active_rounds`] of `mode` in generation `m` of `plain`.
+fn generation_rounds(plain: &Plain, m: &Manifest, mode: &str) -> Option<Option<CareerRounds>> {
+    let half = |slots: bool| {
+        let c = m.halves(mode).find(|c| c.name.ends_with(SLOT_SUFFIX) == slots)?;
+        let bytes = std::fs::read(plain.bag_path(m.generation, c)).ok()?;
+        crate::saves::bag::decode(&bytes).ok()
+    };
+    active_rounds(mode, &half(true)?, half(false).as_ref())
+}
+
+/// `found` as [`ListSave::rounds`] and [`ListSave::unread`].
+fn split_rounds(found: BTreeMap<String, Option<CareerRounds>>) -> (Vec<CareerRounds>, Vec<String>) {
+    let (mut rounds, mut unread) = (Vec::new(), Vec::new());
+    for (mode, read) in found {
+        match read {
+            Some(career) => rounds.push(career),
+            None => unread.push(mode),
+        }
+    }
+    (rounds, unread)
 }
 
 fn read_save_file(path: &std::path::Path) -> Option<FileCareers> {
@@ -301,12 +299,18 @@ fn read_save_file(path: &std::path::Path) -> Option<FileCareers> {
         careers: Vec::new(),
         created: Created::default(),
         modes: BTreeSet::new(),
+        rounds: BTreeMap::new(),
     };
-    for (name, c) in crate::saves::remap::save_containers(&root) {
+    let containers: BTreeMap<String, &Bag> = crate::saves::remap::save_containers(&root).collect();
+    for (name, c) in &containers {
         if name.starts_with(ENTRANTS) {
             out.created = created_of(c);
-        } else if name.ends_with(SLOT_SUFFIX) && career_mode(&mode_of(&name)) {
-            let mode = mode_of(&name);
+        } else if name.ends_with(SLOT_SUFFIX) && career_mode(&mode_of(name)) {
+            let mode = mode_of(name);
+            let body = containers.get(&format!("gm_{mode}")).copied();
+            if let Some(read) = active_rounds(&mode, c, body) {
+                out.rounds.insert(mode.clone(), read);
+            }
             out.careers
                 .extend(slots_of(c).into_iter().filter(is_career).map(|slot| SaveCareer {
                     mode: mode.clone(),
@@ -325,14 +329,30 @@ pub fn save_file_careers(path: &std::path::Path) -> Option<(Vec<SaveCareer>, Cre
     read_save_file(path).map(|f| (f.careers, f.created))
 }
 
-/// The slots of a slot container the game did not register (its addon's mode is not in the build), read from the
-/// container the plain store kept.
-fn kept_slots(plain: &Plain, generation: u64, c: &crate::saves::plain::Container) -> Vec<Slot> {
-    std::fs::read(plain.bag_path(generation, c))
-        .ok()
-        .and_then(|b| crate::saves::bag::decode(&b).ok())
-        .map(|bag| slots_of(&bag))
-        .unwrap_or_default()
+/// Read the same slot component the core injects. The manifest describes the live managers
+/// when the backup was made and may omit a slot that is present in the saved bytes.
+fn restored_slots(plain: &Plain, m: &Manifest, mode: &str) -> Option<Vec<SaveCareer>> {
+    let component = m.halves(mode).find(|c| c.name.ends_with(SLOT_SUFFIX))?;
+    let bytes = std::fs::read(plain.bag_path(m.generation, component)).ok()?;
+    let bag = crate::saves::bag::decode(&bytes).ok()?;
+    let BagValue::List(list) = bag_at(&bag, "data")?.get("slots")? else {
+        return None;
+    };
+    let slots = slots_of(&bag);
+    if slots.len() != list.items.len() {
+        return None;
+    }
+    Some(
+        slots
+            .into_iter()
+            .filter(is_career)
+            .map(|slot| SaveCareer {
+                mode: mode.to_owned(),
+                slot,
+                kept: component.source == Source::Kept,
+            })
+            .collect(),
+    )
 }
 
 /// The careers of generation `m` of `plain`.
@@ -343,7 +363,7 @@ fn generation_careers(plain: &Plain, m: &Manifest) -> Vec<SaveCareer> {
         .flat_map(|c| {
             let slots = match c.registered || !c.name.ends_with(SLOT_SUFFIX) {
                 true => c.slots.clone(),
-                false => kept_slots(plain, m.generation, c),
+                false => plain.kept_slots(m.generation, c),
             };
             slots.into_iter().filter(is_career).map(|slot| SaveCareer {
                 mode: c.mode(),
@@ -369,7 +389,7 @@ pub fn save_careers(plain: &Plain) -> (Vec<SaveCareer>, Created) {
     (generation_careers(plain, &m), created)
 }
 
-fn key_of(s: &Slot) -> String {
+pub(super) fn key_of(s: &Slot) -> String {
     match u64::from_str_radix(s.guid.trim_start_matches("0x"), 16) {
         Ok(g) if g != 0 => format!("{g:016x}"),
         _ => s.slot.to_string(),
@@ -465,6 +485,7 @@ pub fn resume_rows(
                             } else {
                                 "On".to_owned()
                             },
+                            dates: a.dates,
                         })
                         .collect()
                 })
@@ -487,6 +508,8 @@ pub fn resume_rows(
                 race: c.slot.round.map(|r| i64::from(r) + 1),
                 played: Some(c.slot.last_played),
                 addons,
+                sponsors: n.map(|n| n.sponsors.clone()).unwrap_or_default(),
+                sponsors_only: n.is_some_and(only_sponsors),
             }
         })
         .collect();
@@ -504,6 +527,10 @@ pub struct ListSave {
     pub profile: String,
     pub careers: Vec<SaveCareer>,
     pub created: Created,
+    /// The rounds to come of the career each mode loads. The save holds the body of that one only.
+    pub rounds: Vec<CareerRounds>,
+    /// The modes with a career whose rounds could not be read.
+    pub unread: Vec<String>,
     /// Where the careers came from, for the build's log.
     pub source: String,
 }
@@ -565,9 +592,17 @@ fn session_careers(file: Option<&std::path::Path>, plain: Option<&Plain>) -> Lis
         return match plain.and_then(|p| Some((p, p.newest()?))) {
             Some((p, m)) => {
                 let (careers, created) = save_careers(p);
+                let modes = m.modes().into_iter().filter(|mode| career_mode(mode));
+                let (rounds, unread) = split_rounds(
+                    modes
+                        .filter_map(|mode| Some((mode.clone(), generation_rounds(p, &m, &mode)?)))
+                        .collect(),
+                );
                 ListSave {
                     careers,
                     created,
+                    rounds,
+                    unread,
                     source: format!("generation {} of {} ({missing})", m.generation, p.root.display()),
                     ..ListSave::default()
                 }
@@ -599,8 +634,16 @@ fn session_careers(file: Option<&std::path::Path>, plain: Option<&Plain>) -> Lis
                 continue;
             };
             read.careers.retain(|c| c.mode != mode);
-            read.careers
-                .extend(generation_careers(p, &m).into_iter().filter(|c| c.mode == mode));
+            read.rounds.remove(&mode);
+            if let Some(rounds) = generation_rounds(p, &m, &mode) {
+                read.rounds.insert(mode.clone(), rounds);
+            }
+            if let Some(slots) = restored_slots(p, &m, &mode) {
+                read.careers.extend(slots);
+            } else {
+                read.careers
+                    .extend(generation_careers(p, &m).into_iter().filter(|c| c.mode == mode));
+            }
             source.push_str(&format!(
                 "; {mode} from generation {generation} of {}",
                 p.root.display()
@@ -614,9 +657,12 @@ fn session_careers(file: Option<&std::path::Path>, plain: Option<&Plain>) -> Lis
     for c in read.careers.iter_mut().filter(|c| kept.contains(&c.mode)) {
         c.kept = true;
     }
+    let (rounds, unread) = split_rounds(read.rounds);
     ListSave {
         careers: read.careers,
         created: read.created,
+        rounds,
+        unread,
         source,
         ..ListSave::default()
     }
@@ -634,6 +680,7 @@ pub fn kept_modes(m: &Manifest) -> BTreeSet<String> {
 /// The needs and rows of the list for the profile `order` loads: the careers of `saved`, named from the database the
 /// build wrote in `build` with its id `aliases`, and what each needs from the career index in the data folder.
 /// `None` when that database cannot be read.
+#[allow(clippy::too_many_arguments)]
 pub fn resume_list_for(
     store: &crate::store::Store,
     game: &crate::install::Game,
@@ -642,6 +689,7 @@ pub fn resume_list_for(
     order: &[&crate::manifest::AddonManifest],
     aliases: crate::row_ids::IdAliases,
     pending: Option<&swofty_formats::lng::Lng>,
+    added_sponsors: &BTreeMap<String, String>,
 ) -> Option<(Vec<CareerNeeds>, Vec<ResumeRow>)> {
     let on: Vec<String> = order.iter().map(|m| m.id.clone()).collect();
     let registry = crate::row_ids::registry_rows(&store.root, Some(&game.dir), &on);
@@ -663,7 +711,12 @@ pub fn resume_list_for(
         .map(|c| (key_of(&c.slot), c.mode.clone()))
         .collect();
     super::mark_unowned_modes(&mut needs, &kept, &installed, &super::mode_owners(&index));
-    let rows = resume_rows(&saved.careers, &saved.created, &needs, &names);
+    super::sponsors::record(&store.root, added_sponsors, names.sponsors());
+    let owners = super::sponsors::read(&store.root);
+    super::sponsors::mark_missing_sponsors(&mut needs, &careers, names.sponsors(), &owners, &on, &installed);
+    let mut rows = resume_rows(&saved.careers, &saved.created, &needs, &names);
+    let season_teams = super::season_teams::SeasonTeams::of(store, order);
+    super::season_teams::rename(&mut rows, &saved.careers, &careers, &season_teams);
     Some((needs, rows))
 }
 
@@ -672,6 +725,66 @@ mod tests {
     use super::*;
     use crate::stdlib::careers::{MissingRows, ResumeNeed};
     use swofty_formats::gvdb::{Gvdb, Record};
+
+    #[test]
+    fn a_career_holding_a_sponsor_the_build_lacks_asks_first() {
+        let root = std::env::temp_dir().join(format!("swofty-list-sponsor-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let store = crate::store::Store::new(&root);
+        let game = game_copy(&root, false);
+        let index = super::super::data_path(&root);
+        std::fs::create_dir_all(index.parent().unwrap()).unwrap();
+        let careers = serde_json::json!({"careers": [{
+            "career": "my_team_career_26:00000000000000aa", "profile": "p", "slot": "00000000000000aa",
+            "sponsors": ["acme"]
+        }]});
+        std::fs::write(&index, careers.to_string()).unwrap();
+        let built = |name: &str, codes: &[&str]| {
+            let mut records: Vec<Record> = db().records.iter().cloned().collect();
+            let count = codes.len().to_string();
+            records.push(Record::new("sponsors.sponsors._sponsor_instancecount_", 0, count));
+            for (i, code) in codes.iter().enumerate() {
+                let path = format!("sponsors.sponsors.sponsor_{i}._metadata_");
+                records.push(Record::new(&path, 2, *code));
+            }
+            let dir = root.join(name);
+            let file = dir.join(crate::build::GVDB);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, Gvdb::new(records).to_bytes()).unwrap();
+            dir
+        };
+        let saved_list = ListSave {
+            profile: "p".into(),
+            careers: vec![saved(
+                "my_team_career_26",
+                slot(1, "0x00000000000000aa", 7, 61, 0, 0, 1_800_000_000),
+            )],
+            ..ListSave::default()
+        };
+        let list = |build: &std::path::Path, added: &BTreeMap<String, String>| {
+            resume_list_for(
+                &store,
+                &game,
+                &saved_list,
+                build,
+                &[],
+                Default::default(),
+                None,
+                added,
+            )
+            .unwrap()
+        };
+        let added = BTreeMap::from([("acme".to_owned(), "a.sponsors".to_owned())]);
+
+        let (needs, rows) = list(&built("with", &["stock", "acme"]), &added);
+        assert!(needs[0].sponsors.is_empty() && rows[0].sponsors.is_empty());
+
+        let (needs, rows) = list(&built("without", &["stock"]), &BTreeMap::new());
+        assert_eq!(needs[0].sponsors.len(), 1);
+        assert_eq!(rows[0].sponsors, needs[0].sponsors);
+        assert!(rows[0].status.contains("Missing sponsor: acme") && !rows[0].ready);
+        std::fs::remove_dir_all(&root).ok();
+    }
 
     #[test]
     fn the_list_screen_is_on_unless_the_variable_is_zero() {
@@ -753,6 +866,7 @@ mod tests {
             missing_rows: rows,
             missing_mode: None,
             unowned: false,
+            sponsors: Vec::new(),
         }
     }
 
@@ -1307,8 +1421,8 @@ mod tests {
             addons: vec![CareerAddon {
                 id: addon.into(),
                 version: None,
-                need: None,
                 why: Some(why.into()),
+                ..CareerAddon::default()
             }],
             extra: Default::default(),
         };
@@ -1449,15 +1563,14 @@ mod tests {
         );
         current(&p, 1);
         assert!(save_careers(&p).0.is_empty());
+        assert!(p.careers().is_empty());
         use crate::saves::bag::{List, Value};
         let mut l = List::new();
-        l.items = vec![slot_bag(
-            (5, 0x6507954a314cde85),
-            (478, 9),
-            (0, 0),
-            1_793_205_412,
-            0,
-        )];
+        l.items = vec![
+            slot_bag((5, 0x6507954a314cde85), (478, 9), (0, 0), 1_793_205_412, 0),
+            slot_bag((6, 0x6507954a314cde86), (478, 9), (0, 0), 1_793_205_413, 1),
+            slot_bag((7, 0x6507954a314cde87), (478, 9), (0, 0), 0, 0),
+        ];
         let mut data = Bag::new();
         data.push("slots", Value::List(l));
         let mut component = Bag::new();
@@ -1483,7 +1596,87 @@ mod tests {
         assert_eq!(careers.len(), 1);
         assert_eq!(careers[0].mode, "driver_career_progressive");
         assert_eq!(key_of(&careers[0].slot), "6507954a314cde85");
+        let rows = p.careers();
+        assert_eq!(
+            rows.len(),
+            1,
+            "the Saves page lists it too, so its mode can be removed there"
+        );
+        assert_eq!(
+            (rows[0].mode.as_str(), rows[0].source),
+            ("driver_career_progressive", Source::Kept)
+        );
+        assert_eq!(rows[0].slot, careers[0].slot);
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// Adds the active career `active` and the body `gm_<mode>` to the save `path` holds.
+    fn with_body(path: &std::path::Path, mode: &str, active: u64, body: crate::saves::bag::Value) {
+        use crate::saves::bag::Value;
+        let data = crate::saves::codec::decode_data(&std::fs::read(path).unwrap()).unwrap();
+        let mut root = crate::saves::bag::decode(&data.stream).unwrap();
+        for (name, c) in crate::saves::remap::save_containers_mut(&mut root) {
+            if name == format!("{mode}{SLOT_SUFFIX}")
+                && let Some(Value::Bag(d)) = c
+                    .entries
+                    .iter_mut()
+                    .find(|e| e.key.0 == b"data")
+                    .map(|e| &mut e.value)
+            {
+                d.push("active_slot_id", Value::U64(active));
+            }
+        }
+        for save in &mut root.entries {
+            if let Value::Bag(b) = &mut save.value
+                && let Some(Value::Bag(c)) = b
+                    .entries
+                    .iter_mut()
+                    .find(|e| e.key.0 == b"containers")
+                    .map(|e| &mut e.value)
+            {
+                c.push(&format!("gm_{mode}"), body.clone());
+            }
+        }
+        let stream = crate::saves::bag::encode(&root).unwrap();
+        std::fs::write(path, data.reseal(&stream, 3).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn the_active_career_of_a_save_has_its_rounds_to_come_and_reading_them_leaves_the_save_alone() {
+        use crate::stdlib::careers::calendar::tests::body;
+        let dir = std::env::temp_dir().join(format!("swofty-resume-rounds-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let path = save_file(&dir);
+        with_body(
+            &path,
+            "driver_career_1990",
+            8,
+            body(1, &[("0", 3), ("1", 48), ("2", 5)]),
+        );
+        let before = std::fs::read(&path).unwrap();
+        let read = session_careers(Some(&path), None);
+        assert_eq!(read.unread, Vec::<String>::new());
+        assert_eq!(read.rounds.len(), 1);
+        let career = &read.rounds[0];
+        assert_eq!(
+            (career.mode.as_str(), career.key.as_str(), career.name.as_str()),
+            ("driver_career_1990", "604a2c4a9c422bfc", "Career Save 2")
+        );
+        let tracks: Vec<_> = career.rounds.iter().map(|r| (r.number, r.track)).collect();
+        assert_eq!(tracks, [(2, 48), (3, 5)]);
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+
+        let path = save_file(&dir);
+        with_body(
+            &path,
+            "driver_career_1990",
+            8,
+            crate::saves::bag::Value::Bag(Bag::new()),
+        );
+        let read = session_careers(Some(&path), None);
+        assert_eq!(read.unread, ["driver_career_1990"]);
+        assert!(read.rounds.is_empty());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -1753,6 +1946,46 @@ mod tests {
     }
 
     #[test]
+    fn restore_lists_the_playable_slot_even_when_the_manifest_omits_it() {
+        use crate::saves::bag::{List, Value};
+        use crate::saves::plain::fixture::pair;
+
+        let root = scratch("restore-slots");
+        let steam = game_copy(&root, false);
+        save_file(&crate::saves::launcher::remote_dir(&root, "p"));
+        let p = Plain::at(crate::saves::plain::root_of_profile(&root, "p"));
+        let mode = "driver_career_1990";
+        generation(&p, 3, "save", pair(mode, "game", vec![]));
+        let mut m = p.manifest(3).unwrap();
+        let component = m
+            .containers
+            .iter_mut()
+            .find(|c| c.name.ends_with(SLOT_SUFFIX))
+            .unwrap();
+        let mut list = List::new();
+        list.items = vec![
+            slot_bag((217, 0xdd), (478, 9), (1, 13), 1_793_205_412, 0),
+            slot_bag((218, 0xee), (478, 9), (1, 13), 1_793_205_412, 1),
+        ];
+        let mut data = Bag::new();
+        data.push("slots", Value::List(list));
+        let mut bag = Bag::new();
+        bag.push("data", Value::Bag(data));
+        let bytes = crate::saves::bag::encode(&bag).unwrap();
+        component.bytes = bytes.len() as u64;
+        std::fs::write(p.bag_path(3, component), bytes).unwrap();
+        std::fs::write(
+            p.generation_dir(3).join("manifest.json"),
+            serde_json::to_vec(&m).unwrap(),
+        )
+        .unwrap();
+        p.restore_mode(3, mode, 1).unwrap();
+        let restored = list_save_with(&root, "p", true, &steam, || None);
+        assert_eq!(keys(&restored), ["00000000000000dd"]);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
     fn a_mode_the_save_lacks_comes_from_the_generation_the_core_puts_it_back_from() {
         use crate::saves::plain::fixture::pair;
         let root = scratch("put-back");
@@ -1795,7 +2028,7 @@ mod tests {
     fn a_steam_session_lists_its_launcher_store_or_the_steam_save() {
         let root = scratch("steam");
         let steam = game_copy(&root, false);
-        let remote = root.join("Steam/userdata/843502855/3059520/remote");
+        let remote = root.join("Steam/userdata/123456789/3059520/remote");
         let own = Location::steam(&remote).unwrap();
         save_with(
             &remote,

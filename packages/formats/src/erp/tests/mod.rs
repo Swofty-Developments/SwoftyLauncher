@@ -1,7 +1,9 @@
+mod decoders;
 mod encoders;
 mod file;
 mod frame_cache;
 mod packer;
+mod refit;
 mod resource;
 
 use super::*;
@@ -65,6 +67,33 @@ fn a_fragment_marked_zstd_that_does_not_decode_names_its_archive_resource_and_fr
 }
 
 #[test]
+fn a_fragment_read_alone_that_does_not_decode_names_its_archive_and_resource() {
+    let dir = std::env::temp_dir().join(format!("swofty-erp-frame-alone-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("track.erp");
+    std::fs::write(&path, not_a_frame().to_bytes().unwrap()).unwrap();
+    let archive = ErpFile::open(&path).unwrap();
+    let res = &archive.erp.resources[0];
+    let mut file = std::fs::File::open(&path).unwrap();
+    assert_eq!(
+        archive.fragment_data(&mut file, res, 0).unwrap_err().to_string(),
+        archive.load(res).unwrap().fragments[0]
+            .data()
+            .unwrap_err()
+            .to_string(),
+        "the same as of a resource read whole"
+    );
+    let err = archive.fragment_data(&mut file, res, 0).unwrap_err();
+    assert!(
+        matches!(&err, Error::Frame { path: Some(at), resource: Some(name), .. } if *at == path && *name == res.name),
+        "{err:?}"
+    );
+    assert_eq!(archive.fragment_data(&mut file, res, 1).unwrap(), b"abc");
+    drop(file);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
 fn a_fragment_parsed_from_memory_names_its_resource_and_one_made_here_names_only_itself() {
     let bytes = not_a_frame().to_bytes().unwrap();
     let parsed = Erp::parse(&bytes).unwrap();
@@ -112,7 +141,9 @@ fn a_bad_data_offset_or_count_is_an_error_not_a_panic() {
     head[..4].copy_from_slice(MAGIC);
     let path = dir.join("zero.erp");
     std::fs::write(&path, &head).unwrap();
-    assert!(matches!(ErpFile::open(&path), Err(Error::Format(_))));
+    assert!(
+        matches!(ErpFile::open(&path), Err(Error::File { reason, .. }) if matches!(*reason, Error::Format(_)))
+    );
 
     head[0x20..0x28].copy_from_slice(&u64::MAX.to_le_bytes());
     let path = dir.join("huge.erp");
@@ -129,7 +160,9 @@ fn a_bad_data_offset_or_count_is_an_error_not_a_panic() {
     counted.extend_from_slice(&0u32.to_le_bytes());
     let path = dir.join("count.erp");
     std::fs::write(&path, &counted).unwrap();
-    assert!(matches!(ErpFile::open(&path), Err(Error::Eof(_))));
+    assert!(
+        matches!(ErpFile::open(&path), Err(Error::File { reason, .. }) if matches!(*reason, Error::Eof(_)))
+    );
     assert!(matches!(Erp::parse(&counted), Err(Error::Eof(_))));
     std::fs::remove_dir_all(&dir).ok();
 }
@@ -235,6 +268,14 @@ fn reads_matching_resources_from_a_file() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].fragments[0].data().unwrap(), b"!pkg sample payload");
     assert!(Erp::read_matching(&path, |_| false).unwrap().is_empty());
+
+    let file = ErpFile::open(&path).unwrap();
+    let mut from = file.reader().unwrap();
+    for res in file.erp.resources.iter().chain(file.erp.resources.iter().rev()) {
+        let (kept_open, alone) = (file.load_with(&mut from, res).unwrap(), file.load(res).unwrap());
+        assert_eq!(format!("{kept_open:?}"), format!("{alone:?}"));
+    }
+    drop(from);
     std::fs::remove_file(&path).ok();
 }
 

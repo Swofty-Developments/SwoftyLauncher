@@ -1,4 +1,5 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -11,8 +12,12 @@ use crate::erp::reads;
 use crate::game_folder::baseline::hex;
 use crate::install::Game;
 use crate::manifest::AddonManifest;
+use crate::parallel::{LOOKING, over_files};
 use crate::store::Store;
 use crate::{Result, io_err};
+
+/// What the build hash counts of each source the ops of one addon read.
+pub(super) type SourceStamps = HashMap<PathBuf, Vec<u8>>;
 
 /// Sources at most this big are stamped by their bytes: build hooks rewrite small generated files on every
 /// build, which moves their modified time without changing them.
@@ -58,17 +63,58 @@ pub(super) fn small_file_digest(path: &Path, meta: &std::fs::Metadata, hook: boo
     Ok(Some(hex(&Sha256::digest(&data))))
 }
 
-/// What a source contributes to the build hash: the digest of a file of at most `max` bytes, else its size and
-/// modified time. A folder is its files, which the caller stamps one by one.
-fn source_stamp(path: &Path, meta: &std::fs::Metadata, max: u64, digests: &mut Digests) -> Result<Vec<u8>> {
-    if meta.is_dir() {
-        return Ok(b"dir".to_vec());
+/// A source an op reads, or a file in a folder one reads.
+struct Looked {
+    path: PathBuf,
+    /// The largest size it is stamped by its bytes at.
+    max: u64,
+    meta: Metadata,
+}
+
+impl Looked {
+    /// Each path with its largest size, looked up on several threads.
+    fn all(paths: Vec<(PathBuf, u64)>) -> Result<Vec<Self>> {
+        let metas = over_files(&paths, LOOKING, |(path, _)| {
+            std::fs::metadata(path).map_err(io_err(path))
+        });
+        let looked = paths.into_iter().zip(metas);
+        looked
+            .map(|((path, max), meta)| {
+                Ok(Self {
+                    path,
+                    max,
+                    meta: meta?,
+                })
+            })
+            .collect()
     }
-    Ok(match meta.is_file() && meta.len() <= max {
-        true => format!("{}|sha256 {}", meta.len(), digests.sha256(path, meta)?),
-        false => format!("{}|{:?}", meta.len(), meta.modified().ok()),
+
+    fn by_bytes(&self) -> bool {
+        self.meta.is_file() && self.meta.len() <= self.max
     }
-    .into_bytes())
+}
+
+/// What each source contributes to the build hash: the digest of a file small enough, else its size and modified
+/// time. A folder is its files, which the caller stamps too. All are in `folders`.
+fn source_stamps(
+    sources: &[Looked],
+    folders: &BTreeSet<PathBuf>,
+    digests: &mut Digests,
+) -> Result<Vec<Vec<u8>>> {
+    let small: Vec<(&Path, &Metadata)> = (sources.iter().filter(|s| s.by_bytes()))
+        .map(|s| (s.path.as_path(), &s.meta))
+        .collect();
+    let mut shas = digests.sha256_all(&small, folders)?.into_iter();
+    let stamp = |s: &Looked| match (s.meta.is_dir(), s.by_bytes()) {
+        (true, _) => "dir".to_owned(),
+        (_, true) => format!(
+            "{}|sha256 {}",
+            s.meta.len(),
+            shas.next().expect("one for each small file")
+        ),
+        _ => format!("{}|{:?}", s.meta.len(), s.meta.modified().ok()),
+    };
+    Ok(sources.iter().map(stamp).map(String::into_bytes).collect())
 }
 
 /// The digest of everything a build reads; two builds with the same hash make the same overlay.
@@ -122,37 +168,48 @@ impl BuildHash {
         Ok(())
     }
 
-    /// The files `ops` of `addon` read, by size and modified time.
-    pub fn sources(&mut self, store: &Store, addon: &str, ops: &[AssetOp]) -> Result<()> {
+    /// The files `ops` of `addon` read, by size and modified time, and each one's stamp.
+    pub fn sources(&mut self, store: &Store, addon: &str, ops: &[AssetOp]) -> Result<SourceStamps> {
         crate::diagnostics::phases::time_part("build.hash_sources", || self.sources_of(store, addon, ops))
     }
 
-    fn sources_of(&mut self, store: &Store, addon: &str, ops: &[AssetOp]) -> Result<()> {
+    fn sources_of(&mut self, store: &Store, addon: &str, ops: &[AssetOp]) -> Result<SourceStamps> {
         // Many resource edits read the same archive or directory. Inspect each source
         // once per batch, but feed every occurrence into the digest in its original order.
         // Keep this local: a helper can change cache/data sources before the next batch.
-        let mut stamps = HashMap::<PathBuf, Vec<u8>>::new();
+        let (mut reads, mut paths) = (Vec::new(), Vec::new());
+        let (mut seen, mut folders) = (HashSet::new(), BTreeSet::new());
         for src in ops.iter().flat_map(AssetOp::sources) {
-            let path = src.resolve(&super::source_dir(store, addon, src.root))?;
-            if !stamps.contains_key(&path) {
-                let max = content_stamp_max(src.root);
-                let meta = std::fs::metadata(&path).map_err(io_err(&path))?;
-                let mut stamp = source_stamp(&path, &meta, max, &mut self.1)?;
-                if meta.is_dir() {
-                    for (rel, p) in loader_files(&path)? {
-                        let meta = std::fs::metadata(&p).map_err(io_err(&p))?;
-                        stamp.extend_from_slice(rel.as_bytes());
-                        stamp.extend_from_slice(b"|");
-                        stamp.extend_from_slice(&source_stamp(&p, &meta, max, &mut self.1)?);
-                    }
-                }
-                stamps.insert(path.clone(), stamp);
+            let folder = super::source_dir(store, addon, src.root);
+            let path = src.resolve(&folder)?;
+            if seen.insert(path.clone()) {
+                paths.push((path.clone(), content_stamp_max(src.root)));
+                folders.insert(folder);
             }
+            reads.push((src, path));
+        }
+        let sources = Looked::all(paths)?;
+        let (mut names, mut inside) = (Vec::new(), Vec::new());
+        for (at, folder) in sources.iter().enumerate().filter(|(_, s)| s.meta.is_dir()) {
+            for (rel, path) in loader_files(&folder.path)? {
+                names.push((at, rel));
+                inside.push((path, folder.max));
+            }
+        }
+        let mut stamps = source_stamps(&sources, &folders, &mut self.1)?;
+        let inside = source_stamps(&Looked::all(inside)?, &folders, &mut self.1)?;
+        for ((at, rel), stamp) in names.iter().zip(inside) {
+            stamps[*at].extend_from_slice(rel.as_bytes());
+            stamps[*at].extend_from_slice(b"|");
+            stamps[*at].extend_from_slice(&stamp);
+        }
+        let stamps: SourceStamps = sources.into_iter().map(|s| s.path).zip(stamps).collect();
+        for (src, path) in &reads {
             self.update(src.path.as_bytes());
             self.update(b"|");
-            self.update(&stamps[&path]);
+            self.update(&stamps[path]);
         }
-        Ok(())
+        Ok(stamps)
     }
 
     /// What a build depends on without reading it through an op: the game and pipeline versions, the
@@ -180,6 +237,12 @@ impl BuildHash {
     ) -> Result<()> {
         self.update(format!("game {};", game.identity.key()));
         self.update(format!("pipeline {};", env!("SWOFTY_PIPELINE")));
+        if super::frames::off() {
+            self.update("frames off;");
+        }
+        if let Some(off) = crate::games::f1_25::row_count_switches() {
+            self.update(format!("{off};"));
+        }
         if let Some(dir) = loader_dir() {
             self.stamp("loader features", &dir.join(crate::planner::FEATURES_FILE));
         }

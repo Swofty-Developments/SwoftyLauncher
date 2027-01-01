@@ -1,10 +1,12 @@
-//! `swofty --game overcooked_2 play`: start a game whose Play the launcher does itself, with its Swofty Core.
+//! `swofty --game <id> play`: start a game whose Play the launcher does itself, with its Swofty Core.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
+use swofty_core::game::GameId;
+use swofty_core::games::f1_manager_24;
 use swofty_core::games::overcooked_2::{addons::Store, core_dir, launch, session};
 use swofty_core::games::{GameDef, How, Launch, Probe, Setup, Started};
 use swofty_core::platform::ClientNote;
@@ -54,6 +56,21 @@ pub(crate) struct HowArgs {
 fn note(n: ClientNote) {
     match n {
         ClientNote::Log(line) => crate::console::output::say("info", &line),
+        ClientNote::Warn(line) | ClientNote::OtherAccount(line) | ClientNote::GameFiles(line) => {
+            crate::console::output::say("warn", &line)
+        }
+        ClientNote::SeasonWithoutCareer { season, restart } => {
+            let then = match restart {
+                true => ", then save, close the game and play again to load its cars",
+                false => "",
+            };
+            crate::console::output::say(
+                "info",
+                &format!(
+                    "{season} is on, but there is no career in it yet: start one with New Career in the game{then}"
+                ),
+            )
+        }
         ClientNote::Stage(text) => crate::console::output::say("info", text),
         ClientNote::RunAsAdmin(program) => crate::console::output::say(
             "warn",
@@ -93,8 +110,19 @@ pub(crate) fn start(
     }
     let how = How {
         direct: how.direct,
-        start_store: invocation.store.config().launch.start_store,
+        start_store: invocation
+            .store
+            .config()
+            .launch
+            .start_store_for(invocation.game.info.game),
     };
+    let fix = launch.fix_stuck_career(root, dir);
+    for line in fix.log {
+        note(ClientNote::Log(line));
+    }
+    for line in [fix.repaired, fix.tutorial, fix.warning].into_iter().flatten() {
+        note(ClientNote::Warn(line));
+    }
     match level {
         Some(level) => launch.start_level(root, dir, level, how, &mut note),
         None => launch.start(root, dir, how, &mut note),
@@ -134,6 +162,20 @@ impl Execute for PlayArgs {
             );
             return Ok(ExitCode::SUCCESS);
         }
+        if self.dry_run && game.info.game == GameId::F1Manager24 {
+            let how = How {
+                direct: self.how.direct,
+                start_store: invocation
+                    .store
+                    .config()
+                    .launch
+                    .start_store_for(invocation.game.info.game),
+            };
+            for line in f1_manager_24::play::dry_run(root, &dir, how)? {
+                println!("{line}");
+            }
+            return Ok(ExitCode::SUCCESS);
+        }
         if self.dry_run {
             return dry_run(root, &dir).map(|()| ExitCode::SUCCESS);
         }
@@ -146,12 +188,28 @@ impl Execute for PlayArgs {
             return Ok(ExitCode::SUCCESS);
         }
         let usage = swofty_core::online::server::usage::Session::start(root, game.info.game, &dir, None);
+        let since = std::time::Instant::now();
         let status = started.wait().context("waiting for the game")?;
         started.finish();
+        if game.info.game == GameId::F1Manager24
+            && let Some(saved) = f1_manager_24::saved_dir(&dir)
+            && let Some(told) = f1_manager_24::stand_in::after_session(
+                &started.session,
+                &saved,
+                since.elapsed().as_secs() as i64,
+                status.session_end(game.info.name, false).exit_code,
+                false,
+            )
+        {
+            println!("warning: {told}");
+        }
         if let Some(usage) = usage {
             usage.end(&status.session_end(game.info.name, false));
         }
         println!("exited {status}");
+        if game.info.game != GameId::Overcooked2 {
+            return Ok(ExitCode::SUCCESS);
+        }
         match session::read_status(&started.session) {
             Some(s) => {
                 println!(
@@ -177,9 +235,9 @@ pub(crate) fn copy(invocation: &Invocation, game: &GameDef) -> Result<PathBuf> {
     let picked = config
         .game_copies
         .get(game.info.id)
-        .filter(|d| found.iter().any(|f| &f.dir == *d) || d.is_dir());
+        .map(|d| swofty_core::games::detect::game_root(game.info, d))
+        .filter(|d| found.iter().any(|f| &f.dir == d) || d.is_dir());
     picked
-        .cloned()
         .or_else(|| found.into_iter().next().map(|f| f.dir))
         .with_context(|| format!("{} was not found; pass --dir <game folder>", game.info.name))
 }

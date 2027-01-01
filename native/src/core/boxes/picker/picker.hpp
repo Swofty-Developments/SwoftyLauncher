@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/boxes/picker/log_caps.hpp"
+#include "core/guards/career/standings_recount_logic.hpp"
 #include "core/runtime/loader/mixin_gate.hpp"
 #include "core/runtime/log_changed.hpp"
 
@@ -14,9 +15,11 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "core/boxes/era/replay_load_note.hpp"
 #include "core/boxes/era_logic.hpp"
 
 namespace era_picker {
@@ -220,6 +223,31 @@ struct AvailabilityGuard {
 
 extern AvailabilityGuard availability_guard;
 
+using ReplayLoad_t = uint64_t(void *manager, void *path, uint64_t keep_slot, uint64_t deserialise, void *header, void *info,
+                              void *progress);
+struct ReplayGuard {
+    ReplayLoad_t *orig = nullptr;
+    std::atomic<bool> bound{};
+    logic::ReplayHold hold;
+    // The full load that runs: its progress object's own end report, the session entrants from before it, and whether it
+    // was refused.
+    void (*finished)(void *progress, uint64_t read) = nullptr;
+    logic::ReplayIds before;
+    bool refused = false;
+    // The session entrants of the last load that was refused.
+    logic::ReplayIds last_refused;
+    // The ids of the room the replay was recorded in; none for any other replay.
+    std::optional<logic::RoomMap> room;
+    // The saved ids of the load that runs or ran last were mapped as its entrant lists were read.
+    std::atomic<bool> read_mapped{};
+    // The replay load line (replay_load_note.hpp); note_pending until the session's line is written.
+    std::mutex note_lock;
+    logic::ReplayLoadNote note;
+    std::atomic<bool> note_pending{};
+};
+
+extern ReplayGuard replay_guard;
+
 using CollectSetupModes_t = void *(void *out, void *allocator);
 struct SetupListGuard {
     CollectSetupModes_t *orig = nullptr;
@@ -273,6 +301,8 @@ struct CareerSession {
 CareerSession career_session(uintptr_t ctx, bool room_set);
 std::string mode_label(uintptr_t ctx);
 void apply_career_rules();
+runtime::standings_recount::Rules career_rules_before_standings(const char *what, bool season_changed);
+bool career_points_in();
 void put_back_career_rules(const char *why);
 void forget_career_rules();
 void put_back_failed(const Narrowed &n);
@@ -299,6 +329,8 @@ void select_entry(void *container, const char *entrant_list);
 
 int entrant_vector_entry(void *vector, void *bag);
 void availability_entry(void *self, void *availability);
+uint64_t replay_load_entry(void *manager, void *path, uint64_t keep_slot, uint64_t deserialise, void *header, void *info,
+                           void *progress);
 void *setup_list_entry(void *out, void *allocator);
 
 std::string text(const char *s);

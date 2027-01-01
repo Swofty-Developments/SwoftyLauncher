@@ -10,7 +10,7 @@ use swofty_i18n::tr;
 use super::steps::{COPY_WIDTH, copy, heading};
 use crate::features::ads::{Ads, Unit};
 use crate::shell::{Shell, f1_25_terms, usage_note};
-use crate::ui::scale::{Hit, px};
+use crate::ui::scale::{Hit, font_px, px};
 use crate::ui::theme::Palette;
 
 const TERMS_URL: &str = "https://ads.swofty.net/terms";
@@ -45,13 +45,14 @@ pub(super) fn eula(p: Palette) -> Div {
                     .child(launcher_terms(p))
                     .child(game_terms(GameId::F1_25, f1_25_terms(p), p))
                     .child(game_terms(GameId::Overcooked2, overcooked_2_terms(p), p))
+                    .child(game_terms(GameId::F1Manager24, f1_manager_24_terms(p), p))
                     .child(usage_note(p)),
             ),
         )
 }
 
 fn paragraph(text: &'static str, p: Palette) -> Div {
-    div().text_size(px(13.)).text_color(p.text).child(text)
+    div().text_size(font_px(13.)).text_color(p.text).child(text)
 }
 
 /// What the launcher is and what it needs, for every game it supports.
@@ -59,9 +60,10 @@ fn launcher_terms(p: Palette) -> Div {
     v_flex()
         .gap(px(10.))
         .child(paragraph(
-            tr("Swofty Launcher is a free launcher and mod loader for F1 25 and Overcooked 2. It is an \
-                independent community project, not affiliated with, endorsed by or sponsored by Electronic Arts, \
-                Codemasters, Formula 1, any Formula 1 team or driver, Team17 or Ghost Town Games."),
+            tr("Swofty Launcher is a free launcher and mod loader for F1 25, Overcooked 2 and F1 Manager \
+                2024. It is an independent community project, not affiliated with, endorsed by or sponsored \
+                by Electronic Arts, Codemasters, Formula 1, any Formula 1 team or driver, Team17, Ghost Town \
+                Games or Frontier Developments."),
             p,
         ))
         .child(paragraph(
@@ -81,6 +83,17 @@ fn overcooked_2_terms(p: Palette) -> Div {
     )
 }
 
+fn f1_manager_24_terms(p: Palette) -> Div {
+    paragraph(
+        tr(
+            "Swofty Launcher keeps your addons in the game's Saved folder in your app data, where the game \
+            loads mods from, so they stay between sessions. The game's own files are never changed, and \
+            Settings can take the addons back out at any time.",
+        ),
+        p,
+    )
+}
+
 /// One game's own terms, under its name.
 fn game_terms(game: GameId, terms: Div, p: Palette) -> Div {
     v_flex()
@@ -90,7 +103,7 @@ fn game_terms(game: GameId, terms: Div, p: Palette) -> Div {
         .border_color(p.border_variant)
         .child(
             div()
-                .text_size(px(14.))
+                .text_size(font_px(14.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text)
                 .child(game.info().name),
@@ -131,7 +144,7 @@ fn point(text: &'static str, p: Palette) -> impl IntoElement {
             div()
                 .flex_1()
                 .min_w_0()
-                .text_size(px(14.))
+                .text_size(font_px(14.))
                 .text_color(p.text)
                 .child(text),
         )
@@ -148,7 +161,7 @@ fn note(icon: IconName, colour: Hsla, text: &'static str, p: Palette) -> impl In
             div()
                 .flex_1()
                 .min_w_0()
-                .text_size(px(13.))
+                .text_size(font_px(13.))
                 .text_color(p.text_muted)
                 .child(text),
         )

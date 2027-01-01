@@ -24,6 +24,29 @@ use crate::signals::{end_on_signals, ending};
 use platform::{become_subreaper, set_affinity};
 use play::play;
 
+/// The host's ids this start plays on: none when it installs nothing or runs the vanilla profile.
+fn played_ids(
+    apply: bool,
+    profile: &str,
+    lent: Option<swofty_core::row_ids::Overrides>,
+) -> Option<swofty_core::row_ids::Overrides> {
+    lent.filter(|_| apply && profile != swofty_core::profile::VANILLA)
+}
+
+/// Keeps the ids a room's host lent for this start, which a replay recorded in the room holds. A start goes on
+/// without it.
+fn note_room_ids(store: &Store, ids: Option<&swofty_core::row_ids::Overrides>) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    if let Err(e) = swofty_core::row_ids::note_start(&store.root, ids, now) {
+        say(
+            "warning",
+            &format!("the ids of the room's host couldn't be kept for its replays: {e}"),
+        );
+    }
+}
+
 pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Result<ExitCode> {
     if let Some(running) = game_processes().first() {
         return Err(already_running(
@@ -103,6 +126,7 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
     let store = scoped.as_ref().unwrap_or(store);
     let stock = build_blocked.is_some();
     let (profile, request) = gate_unsupported_build(build_blocked.clone(), profile, request);
+    refuse_unmodded_room(store, &launch_path, stock, &profile, &request)?;
     if let (Ok(p), Ok(installed)) = (store.profile(&profile), store.addons()) {
         let catalog = swofty_core::catalog::cached(&store.root).unwrap_or_default();
         for (base, family) in swofty_core::profile::resolver::lonely_bases(&p, &installed, &catalog) {
@@ -125,7 +149,7 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
                 say(
                     "warning",
                     &format!(
-                        "{} ({}) {} was withdrawn from the Addon Browser; turn it off",
+                        "{} ({}) {} was withdrawn from Discover; turn it off",
                         w.name, w.id, w.version
                     ),
                 );
@@ -137,6 +161,10 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
     }
     let game = g.dir.clone();
     let apply = (request.apply || args.apply) && !stock;
+    note_room_ids(
+        store,
+        played_ids(apply, &profile, swofty_core::row_ids::lent()).as_ref(),
+    );
     let reuse = config.launch.keep_mods_applied
         && !store.has_tool_content()
         && apply
@@ -147,18 +175,30 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
     crate::session_lock::stale(store, &lock, g, scope, &info)?;
     quarantine::Report::clear(&store.root).ok();
     launch::Failure::clear(&store.root).ok();
-    crate::commands::laps::note_integrity(store, None, false, &info);
+    // An already installed profile can also be started without a build.
+    let unranked = if apply {
+        Vec::new()
+    } else {
+        swofty_core::online::timetrial::unranked::for_store(store, &profile)?
+    };
+    crate::commands::laps::note_integrity(store, None, false, unranked, &info);
     let mut session = Session {
         store,
         game: g,
         request_id: request.id.clone(),
         _lock: lock,
         retain: None,
+        played: false,
     };
     crate::commands::build::with_session_env(request.netplay.is_some());
+    swofty_core::tracks::starting_room(request.netplay.is_some());
     let retained = if apply {
+        if let Some(line) = swofty_core::tracks::start_line(store, &profile, &g.dir) {
+            say("info", &line);
+        }
         say("info", &format!("installing profile {profile}"));
         let hash = crate::commands::build::install_session(store, &profile, g, true, reuse, &info)?;
+        ask_missing_entrants(store, &profile, &request)?;
         if reuse && !hash.is_empty() {
             Installer::new(&store.root, g)
                 .current_session()?
@@ -181,10 +221,10 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
     if crate::stores::ea::stages_offline(args.via_ea, vanilla) {
         stage_offline(store, &game)?;
     } else {
+        let how = crate::stores::ea::check_as_installed(store, &game)?;
         say(
             "info",
-            "offline play: not staged; the vanilla profile starts F1 25 through the EA app as installed, \
-             with EA AntiCheat",
+            &format!("offline play: not staged; the vanilla profile starts F1 25 through the EA app {how}"),
         );
     }
     let before = crate::commands::saves::before_session(
@@ -196,25 +236,71 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
         request.steam_saves_once,
     );
     let result = run_loop(store, args, &config, &request, &profile, g, installed);
-    if let Some(retained) = retained
-        && matches!(&result, Ok(code) if *code == ExitCode::SUCCESS)
-        && !ending()
-        && games_in(&g.dir).is_empty()
-        && store.latest_session().is_some_and(|dir| {
-            let record = swofty_core::session::SessionRecord::read(&dir);
-            record.request_id.as_deref() == Some(request.id.as_str())
+    let quit = store
+        .latest_session()
+        .map(|dir| swofty_core::session::SessionRecord::read(&dir))
+        .filter(|record| {
+            matches!(&result, Ok(code) if *code == ExitCode::SUCCESS)
+                && !ending()
+                && games_in(&g.dir).is_empty()
+                && record.request_id.as_deref() == Some(request.id.as_str())
                 && record
                     .end
+                    .as_ref()
                     .is_some_and(|end| end.end == swofty_core::session::Ending::Quit)
-        })
-    {
-        session.retain = Some(retained);
+        });
+    if let Some(record) = quit {
+        session.retain = retained;
+        session.played = apply
+            && !vanilla
+            && matches!((record.started, record.ended), (Some(from), Some(to)) if to - from >= PLAYED.as_secs_f64());
     }
     let out = finish(session, result);
     crate::commands::saves::withdraw_unanswered_restores(store);
     crate::commands::saves::after_session(before);
     crate::commands::saves::learn_stuck_weekends(store);
     out
+}
+
+/// Stops a room's start that would run without Swofty's loader, as the game could never join the room, and records it
+/// for the launcher. `request`, at `path`, loses its arming: a Play from the store right after isn't the room's.
+fn refuse_unmodded_room(
+    store: &Store,
+    path: &Path,
+    unsupported: bool,
+    profile: &str,
+    request: &LaunchRequest,
+) -> Result<()> {
+    if request.netplay.is_none() || !(unsupported || store.profile(profile)?.is_vanilla()) {
+        return Ok(());
+    }
+    let mut disarmed = request.clone();
+    age_out(&mut disarmed, false);
+    swofty_core::write_json(path, &disarmed)?;
+    let failure = launch::Failure::new(launch::Cause::RoomWithoutLoader { unsupported });
+    failure.write(&store.root)?;
+    bail!("{}", failure.text())
+}
+
+/// Stops a start the launcher made for its player alone when the line-ups of the profile's build name entrants no row
+/// has, and records it for the launcher, which asks before it starts the game anyway. A room's start is never
+/// stopped: the other players could not see the question.
+fn ask_missing_entrants(store: &Store, profile: &str, request: &LaunchRequest) -> Result<()> {
+    if !request.ask_missing_entrants || request.netplay.is_some() || request.row_ids.is_some() {
+        return Ok(());
+    }
+    let missing = swofty_core::profile::conflicts::last(store, profile)
+        .map(|r| r.missing_entrants)
+        .unwrap_or_default();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let failure = launch::Failure::new(launch::Cause::MissingEntrants {
+        addons: missing.iter().filter_map(|m| m.name.clone()).collect(),
+        entrants: missing.into_iter().flat_map(|m| m.entrants).collect(),
+    });
+    failure.write(&store.root)?;
+    bail!("{}", failure.text())
 }
 
 const UNSUPPORTED_LAUNCH: &str = "launching it stock";
@@ -242,6 +328,7 @@ pub(crate) fn gate_unsupported_build(
                     apply: false,
                     row_ids: None,
                     steam_saves_once: false,
+                    ask_missing_entrants: false,
                     ..request
                 },
             )
@@ -333,6 +420,31 @@ pub(crate) struct Session<'a> {
     pub(crate) request_id: String,
     pub(crate) _lock: SessionLock,
     pub(crate) retain: Option<(String, String)>,
+    /// The player played modded and quit the game, so the build and the originals it was made from are good.
+    pub(crate) played: bool,
+}
+
+/// How long a game must have run for its session to count as played: well past the menus.
+const PLAYED: Duration = Duration::from_secs(300);
+
+impl Session<'_> {
+    /// Deletes the originals another game build left behind, once a session with this build went well.
+    fn drop_other_originals(&self) {
+        if !self.played {
+            return;
+        }
+        let game = &self.game;
+        match swofty_core::game_folder::baseline::drop_superseded(&self.store.root, &game.dir, &game.identity)
+        {
+            Ok(d) if d.files > 0 => info(&format!(
+                "deleted {} original game file(s) of other F1 25 versions, {} MB; this version has its own",
+                d.files,
+                d.bytes / 1_000_000
+            )),
+            Ok(_) => {}
+            Err(e) => info(&format!("kept the originals of other F1 25 versions: {e:#}")),
+        }
+    }
 }
 
 /// What the wrapper says once the profile's files are back, which is not the
@@ -369,6 +481,7 @@ impl Drop for Session<'_> {
             match inst.retain_install(id, hash) {
                 Ok(true) => {
                     info("Mods remain applied for the next Play");
+                    self.drop_other_originals();
                     crate::commands::build::print_phases();
                     return;
                 }
@@ -380,8 +493,11 @@ impl Drop for Session<'_> {
         crate::commands::build::print_phases();
         match rolled_back {
             Ok(done) => {
-                if !done.is_empty() {
+                if done.iter().any(|r| r.left_open.is_none()) {
                     info(self::rolled_back(offline_left));
+                }
+                for why in done.iter().filter_map(|r| r.left_open.as_ref()) {
+                    info(&format!("a journal stays open: {why}"));
                 }
                 for d in done.iter().flat_map(|r| &r.drift) {
                     info(&format!("rollback: {d}"));
@@ -393,6 +509,7 @@ impl Drop for Session<'_> {
                         swofty_core::addons::storage::dir(&self.store.root).display()
                     ));
                 }
+                self.drop_other_originals();
             }
             Err(e) => info(&format!(
                 "rollback failed{}; the next swofty run or launcher start retries it, or run swofty restore: {e:#}",
@@ -502,6 +619,7 @@ pub(crate) fn age_out(request: &mut LaunchRequest, fresh: bool) {
         request.netplay = None;
         request.row_ids = None;
         request.steam_saves_once = false;
+        request.ask_missing_entrants = false;
     }
 }
 
@@ -536,12 +654,13 @@ mod tests {
             id: "x".into(),
             apply: true,
             steam_saves_once: true,
+            ask_missing_entrants: true,
             row_ids: Some(PathBuf::from("ids.json")),
             ..LaunchRequest::default()
         };
         let (profile, out) = gate_unsupported_build(Some("1.0.145.2472".into()), "grid".into(), request);
         assert_eq!(profile, swofty_core::profile::VANILLA);
-        assert!(!out.apply && out.row_ids.is_none() && !out.steam_saves_once);
+        assert!(!out.apply && out.row_ids.is_none() && !out.steam_saves_once && !out.ask_missing_entrants);
         assert_eq!(out.id, "x");
     }
 
@@ -554,6 +673,34 @@ mod tests {
         let (profile, out) = gate_unsupported_build(None, "grid".into(), request.clone());
         assert_eq!(profile, "grid");
         assert_eq!(out, request);
+    }
+
+    #[test]
+    fn the_hosts_ids_are_noted_only_for_a_start_that_plays_on_them() {
+        let lent = || {
+            Some(swofty_core::row_ids::Overrides {
+                order: vec!["season".into()],
+                ..Default::default()
+            })
+        };
+        assert_eq!(played_ids(true, "grid", lent()), lent());
+        assert_eq!(played_ids(true, "grid", None), None);
+        assert_eq!(played_ids(false, "grid", lent()), None, "nothing is installed");
+        assert_eq!(
+            played_ids(true, swofty_core::profile::VANILLA, lent()),
+            None,
+            "a plain start"
+        );
+        let request = LaunchRequest {
+            apply: true,
+            ..LaunchRequest::default()
+        };
+        let (profile, request) = gate_unsupported_build(Some("1.0.145.2472".into()), "grid".into(), request);
+        assert_eq!(
+            played_ids(request.apply, &profile, lent()),
+            None,
+            "an unsupported game build"
+        );
     }
 
     #[test]
@@ -582,11 +729,111 @@ mod tests {
     }
 
     #[test]
+    fn missing_entrants_stop_only_a_start_whose_launcher_asks() {
+        use swofty_core::profile::conflicts::{MissingEntrants, Report, path};
+        let root = std::env::temp_dir().join(format!("swofty-missing-entrants-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let store = Store::new(&root);
+        let asks = LaunchRequest {
+            ask_missing_entrants: true,
+            ..LaunchRequest::default()
+        };
+        ask_missing_entrants(&store, "grid", &asks).unwrap();
+        let mut report = Report::default();
+        swofty_core::write_json(&path(&store, "grid"), &report).unwrap();
+        ask_missing_entrants(&store, "grid", &asks).unwrap();
+        assert_eq!(launch::Failure::read(&root), None);
+        report.missing_entrants.push(MissingEntrants {
+            addon: Some("t.season".into()),
+            name: Some("Season".into()),
+            lists: ["f1_2026".to_owned()].into(),
+            entrants: ["dm_208".to_owned()].into(),
+        });
+        swofty_core::write_json(&path(&store, "grid"), &report).unwrap();
+        let armed = LaunchRequest {
+            netplay: Some("armed".into()),
+            ..asks.clone()
+        };
+        let lent = LaunchRequest {
+            row_ids: Some(PathBuf::from("ids.json")),
+            ..asks.clone()
+        };
+        for quiet in [LaunchRequest::default(), armed, lent] {
+            ask_missing_entrants(&store, "grid", &quiet).unwrap();
+            assert_eq!(launch::Failure::read(&root), None, "{quiet:?}");
+        }
+        let e = ask_missing_entrants(&store, "grid", &asks)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("dm_208") && e.contains("Season"), "{e}");
+        assert_eq!(
+            launch::Failure::read(&root).unwrap().cause,
+            launch::Cause::MissingEntrants {
+                addons: ["Season".to_owned()].into(),
+                entrants: ["dm_208".to_owned()].into(),
+            }
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn only_a_rooms_start_is_refused_without_the_loader() {
+        use swofty_core::profile::VANILLA;
+        let root = std::env::temp_dir().join(format!("swofty-room-loader-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let store = Store::new(&root);
+        let path = root.join("state/launch.json");
+        let alone = LaunchRequest {
+            id: "1".into(),
+            profile: Some(VANILLA.into()),
+            ..LaunchRequest::default()
+        };
+        let room = LaunchRequest {
+            netplay: Some("armed".into()),
+            ..alone.clone()
+        };
+        for (request, unsupported, profile) in [
+            (&alone, false, VANILLA),
+            (&alone, true, VANILLA),
+            (&alone, false, "mine"),
+            (&room, false, "-room"),
+            (&room, false, "mine"),
+        ] {
+            refuse_unmodded_room(&store, &path, unsupported, profile, request).unwrap();
+            assert_eq!(launch::Failure::read(&root), None, "{profile} {unsupported}");
+        }
+        assert!(!path.exists());
+        for (unsupported, says) in [
+            (false, "Pick another profile"),
+            (true, "isn't supported in rooms yet"),
+        ] {
+            let (profile, request) = gate_unsupported_build(
+                unsupported.then(|| "1.99".to_owned()),
+                VANILLA.to_owned(),
+                room.clone(),
+            );
+            let err = refuse_unmodded_room(&store, &path, unsupported, &profile, &request)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(says), "{err}");
+            assert_eq!(
+                launch::Failure::read(&root).unwrap().cause,
+                launch::Cause::RoomWithoutLoader { unsupported }
+            );
+            let left: LaunchRequest = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            assert_eq!(left.netplay, None);
+            refuse_unmodded_room(&store, &path, unsupported, &profile, &left).unwrap();
+        }
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
     fn an_old_launch_request_plays_on_launcher_saves_again() {
         let asked = || LaunchRequest {
             netplay: Some("armed".into()),
             row_ids: Some(PathBuf::from("row_ids.json")),
             steam_saves_once: true,
+            ask_missing_entrants: true,
             ..LaunchRequest::default()
         };
         let mut fresh = asked();
@@ -595,6 +842,7 @@ mod tests {
         let mut old = asked();
         age_out(&mut old, false);
         assert!(!old.steam_saves_once);
+        assert!(!old.ask_missing_entrants);
         assert_eq!(old.netplay, None);
         assert_eq!(old.row_ids, None);
     }

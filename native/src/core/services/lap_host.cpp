@@ -11,9 +11,12 @@
 #include "core/hooks/hooks.hpp"
 #include "core/live/input_devices.hpp"
 #include "core/live/live_car.hpp"
+#include "core/frontend/share_setup.hpp"
 #include "core/frontend/view_state.hpp"
+#include "core/runtime/version.hpp"
 #include "core/services/lap_host.hpp"
 #include "core/services/lap_marks_logic.hpp"
+#include "core/services/lap_notice_logic.hpp"
 
 #include <swofty/mixin.hpp>
 #include <swofty/systems/laps.hpp>
@@ -28,7 +31,8 @@
 // core beyond the SDK, and the module's callbacks the core calls where it has the moment (flow tick, session
 // enter and end, a new lap, hook set offer and settle). The module's timing marks (version 2) are stamped on the
 // caller's thread and written for the launcher by a writer thread of their own (lap_marks_logic.hpp). The input
-// devices and the virtual pad (version 4) come from live/input_devices.cpp.
+// devices and the virtual pad (version 4) come from live/input_devices.cpp, the driver's Share Car Setup choice
+// (version 5) from frontend/share_setup.cpp.
 namespace runtime {
 
 void player_name_probe_tick();
@@ -334,6 +338,20 @@ int recorded(const char *path, int32_t time_ms, int32_t valid)
 
 int copy(void *to, const void *from, size_t n) { return swofty_core::hooks::guard::copy_memory(to, from, n); }
 
+// The lap module is optional. Read once during overlay setup so the warning
+// also works without the module and never needs file I/O on a driving frame.
+const std::string &practice_line()
+{
+    static const std::string line = unranked_notice(runtime::read_file(runtime::swofty_root() + L"tt.json", size_t(1) << 20));
+    return line;
+}
+
+bool in_practice()
+{
+    return !practice_line().empty() &&
+           swofty_core::apply::moments::mode_kind() == swofty_core::apply::facts::ModeKind::time_trial;
+}
+
 std::mutex notice_lock;
 std::string notice_text;
 std::atomic<bool> notice_on{false};
@@ -426,13 +444,11 @@ int mark(int32_t lap, int32_t which, int32_t game_ms)
     return 1;
 }
 
-#ifndef SWOFTY_CORE_VERSION
-#define SWOFTY_CORE_VERSION ""
-#endif
-
 const char *core_version() { return SWOFTY_CORE_VERSION; }
 
 int input(SwoftyLapInput *out) { return input_devices::input(out); }
+
+int share_setup() { return frontend::share_setup::shares() ? 1 : 0; }
 
 const SwoftyLapHost table = {sizeof(SwoftyLapHost),
                              SWOFTY_LAP_HOST_VERSION,
@@ -477,7 +493,8 @@ const SwoftyLapHost table = {sizeof(SwoftyLapHost),
                              name_tick,
                              mark,
                              core_version,
-                             input};
+                             input,
+                             share_setup};
 
 const SwoftyLapClient *live() { return client.load(std::memory_order_acquire); }
 
@@ -543,18 +560,22 @@ void screen(const char *name)
 
 bool notice_wanted()
 {
+    if (!practice_line().empty()) {
+        swofty_core::apply::moments::mode_watch();
+        return true;
+    }
     auto c = live();
     return c && c->notice_wanted && c->notice_wanted();
 }
 
-bool notice_drawing() { return notice_on.load(std::memory_order_relaxed); }
+bool notice_drawing() { return in_practice() || notice_on.load(std::memory_order_relaxed); }
 
 void notice_paint(hud::drawlist::Frame &f, uint64_t)
 {
-    if (!notice_on.load(std::memory_order_relaxed))
-        return;
     std::string text;
-    {
+    if (in_practice())
+        text = practice_line();
+    else if (notice_on.load(std::memory_order_relaxed)) {
         std::lock_guard<std::mutex> g(notice_lock);
         text = notice_text;
     }

@@ -2,7 +2,7 @@ use super::AddonsPage;
 use crate::features::browser::Browser;
 use crate::shell::notices::{Notification, Notify};
 use crate::shell::{Page, Shell};
-use crate::ui::scale::{Hit, px};
+use crate::ui::scale::{Hit, font_px, px};
 use crate::ui::theme::Palette;
 use crate::ui::tokens::Tone;
 use crate::ui::tokens::space::GUTTER;
@@ -21,7 +21,7 @@ impl Shell {
     pub(super) fn installed_manifests(
         &self,
     ) -> std::collections::BTreeMap<String, swofty_core::manifest::AddonManifest> {
-        self.library
+        self.lib()
             .addons
             .iter()
             .map(|a| (a.manifest.id.clone(), a.manifest.clone()))
@@ -36,8 +36,8 @@ impl Shell {
             .as_ref()
             .map_or(0, |r| r.built_at.to_bits());
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        self.library.profile.enabled().for_each(|id| id.hash(&mut hasher));
-        let key = (self.library.loaded, built, hasher.finish());
+        self.lib().profile.enabled().for_each(|id| id.hash(&mut hasher));
+        let key = (self.lib().loaded, built, hasher.finish());
         if self.addons.problems_key == Some(key) {
             return;
         }
@@ -46,14 +46,14 @@ impl Shell {
     }
 
     fn diagnose_now(&mut self) -> order::Diagnosis {
-        if self.vanilla() {
+        if self.vanilla() || self.games.side().is_some() {
             return order::Diagnosis::empty();
         }
         let installed = self.installed_manifests();
         self.addons.careers =
             swofty_core::stdlib::careers::read(&swofty_core::stdlib::careers::data_path(&self.store.root));
         let tracks: HashSet<&str> = self
-            .library
+            .lib()
             .addons
             .iter()
             .filter(|a| a.track)
@@ -61,11 +61,11 @@ impl Shell {
             .collect();
         let store = &self.store;
         let pinned = |id: &str| store.is_builtin(id) || order::is_pinned(id);
-        order::ProfileOrder::new(&self.library.profile, &installed, &pinned).diagnose(
+        order::ProfileOrder::new(&self.lib().profile, &installed, &pinned).diagnose(
             self.addons.conflicts.report.as_ref(),
             &self.addons.careers,
             &|id| tracks.contains(id),
-            &|id| self.library.place(id),
+            &|id| self.lib().place(id),
         )
     }
 
@@ -78,18 +78,6 @@ impl Shell {
             .collect()
     }
 
-    pub(super) fn attention(&self) -> usize {
-        let ids: HashSet<&str> = self
-            .addons
-            .diagnosis
-            .problems
-            .iter()
-            .filter(|p| !p.fixable_by_reorder())
-            .map(|p| p.addon.as_str())
-            .collect();
-        ids.len()
-    }
-
     pub(super) fn problem_color(p: Palette, severity: order::Severity) -> Hsla {
         match severity {
             order::Severity::Red => p.error,
@@ -98,7 +86,7 @@ impl Shell {
     }
 
     fn default_place(&self, id: &str) -> Option<swofty_core::profile::folders::Key> {
-        let a = self.library.addons.iter().find(|a| a.manifest.id == id)?;
+        let a = self.lib().addons.iter().find(|a| a.manifest.id == id)?;
         swofty_core::profile::folders::default_place(
             a.source == crate::services::library::Source::Builtin,
             a.category(),
@@ -109,7 +97,7 @@ impl Shell {
         let order::FixState::Ready(plan, _) = self.addons.diagnosis.fix.clone() else {
             return;
         };
-        let profile = self.library.profile.name.clone();
+        let profile = self.lib().profile.name.clone();
         if let Err(e) = self
             .store
             .apply_fix(&profile, &plan, &|id| self.default_place(id))
@@ -210,7 +198,7 @@ impl Shell {
             order::Kind::Below | order::Kind::Waits => {}
             order::Kind::Version { .. } => {
                 out.push(
-                    button(key("update"), tr("Open Addon Browser").to_owned())
+                    button(key("update"), tr("Open Discover").to_owned())
                         .on_click(cx.listener(|this, _, _, cx| this.open_page(Page::Browser, cx)))
                         .into_any_element(),
                 );
@@ -241,7 +229,7 @@ impl Shell {
                             .into_any_element(),
                     ),
                     _ => out.push(
-                        button(key("update"), tr("Open Addon Browser").to_owned())
+                        button(key("update"), tr("Open Discover").to_owned())
                             .on_click(cx.listener(|this, _, _, cx| this.open_page(Page::Browser, cx)))
                             .into_any_element(),
                     ),
@@ -274,7 +262,7 @@ impl Shell {
                         div()
                             .flex_1()
                             .min_w(px(160.))
-                            .text_size(px(13.))
+                            .text_size(font_px(13.))
                             .text_color(p.text)
                             .child(f.line(&name)),
                     )
@@ -295,7 +283,7 @@ impl Shell {
                 .when(ordered, |d| {
                     d.child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(font_px(12.))
                             .text_color(p.text_muted)
                             .child(tr("Fix load order at the top of the page puts it right.")),
                     )
@@ -369,15 +357,13 @@ impl Shell {
         Some(
             h_flex()
                 .mx(px(GUTTER))
-                .mb(px(12.))
+                .mt(px(crate::ui::tokens::space::GAP))
                 .px(px(16.))
                 .py(px(12.))
                 .gap(px(14.))
                 .flex_shrink_0()
                 .items_center()
-                .rounded(px(8.))
-                .border_1()
-                .border_color(color.opacity(0.6))
+                .rounded(px(12.))
                 .bg(color.opacity(0.1))
                 .child(
                     Icon::new(tone.icon())
@@ -392,12 +378,12 @@ impl Shell {
                         .gap(px(2.))
                         .child(
                             div()
-                                .text_size(px(15.))
+                                .text_size(font_px(15.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.text)
                                 .child(title),
                         )
-                        .child(div().text_size(px(13.)).text_color(p.text_muted).child(body)),
+                        .child(div().text_size(font_px(13.)).text_color(p.text_muted).child(body)),
                 )
                 .child(button)
                 .into_any_element(),

@@ -4,8 +4,10 @@
 #include <swofty/mixin.hpp>
 
 #include "core/runtime/game_manager_layout.hpp"
+#include "core/runtime/shared_functions.hpp"
 #include "core/runtime/state_logic.hpp"
 #include "core/runtime/storage_logic.hpp"
+#include "core/runtime/write_behind.hpp"
 
 #include <iterator>
 #include <mutex>
@@ -267,8 +269,37 @@ bool verified_build() { return build_proof::proven_on(build_proof::proofs::VERIF
 
 uintptr_t manager_entrants_system() { return game_manager::entrants_system(build_distribution()); }
 
+namespace {
+
+uintptr_t shared_at[std::size(SHARED_FUNCTIONS)];
+
+uintptr_t shared_address(const Sig &s)
+{
+    for (size_t i = 0; i < std::size(SHARED_FUNCTIONS); i++)
+        if (!strcmp(SHARED_FUNCTIONS[i]->pattern, s.pattern) && !strcmp(SHARED_FUNCTIONS[i]->section, s.section))
+            return shared_at[i];
+    return 0;
+}
+
+}
+
+void find_shared_functions()
+{
+    char v[8] = {};
+    if (GetEnvironmentVariableA("SWOFTY_SHARED_FUNCTIONS", v, sizeof v) && !strcmp(v, "0")) {
+        swofty::log("[core] shared functions: off (SWOFTY_SHARED_FUNCTIONS=0); each part searches for them itself");
+        return;
+    }
+    size_t found = 0;
+    for (size_t i = 0; i < std::size(SHARED_FUNCTIONS); i++)
+        found += (shared_at[i] = find(*SHARED_FUNCTIONS[i], "shared functions", "core")) != 0;
+    swofty::log("[core] shared functions: %zu of %zu found ahead of every hook", found, std::size(SHARED_FUNCTIONS));
+}
+
 uintptr_t find(const Sig &s, const char *tag, const char *channel)
 {
+    if (uintptr_t shared = shared_address(s))
+        return shared;
     uintptr_t at = 0, base = swofty::api->module_base();
     int hits = swofty::api->scan(s.section, s.pattern, &at);
     if (hits != 1 || !at) {
@@ -329,28 +360,7 @@ const std::wstring &files_root()
     return state.empty() ? swofty_root() : state;
 }
 
-bool write_file(const std::wstring &path, const std::string &data)
-{
-    std::wstring tmp = path + L".tmp";
-    HANDLE f = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f == INVALID_HANDLE_VALUE)
-        return false;
-    size_t done = 0;
-    bool ok = true;
-    while (ok && done < data.size()) {
-        DWORD put = 0, want = DWORD(std::min<size_t>(data.size() - done, 1u << 30));
-        ok = WriteFile(f, data.data() + done, want, &put, nullptr) && put;
-        done += put;
-    }
-    CloseHandle(f);
-    if (!ok || !MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
-        DWORD e = GetLastError();
-        DeleteFileW(tmp.c_str());
-        SetLastError(e);
-        return false;
-    }
-    return true;
-}
+bool write_file(const std::wstring &path, const std::string &data) { return write_behind::write_whole(path, data); }
 
 bool file_size(const std::wstring &path, uint64_t *size)
 {
@@ -358,6 +368,15 @@ bool file_size(const std::wstring &path, uint64_t *size)
     if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &d) || (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
         return false;
     *size = (uint64_t(d.nFileSizeHigh) << 32) | d.nFileSizeLow;
+    return true;
+}
+
+bool file_mtime(const std::wstring &path, uint64_t *ticks)
+{
+    WIN32_FILE_ATTRIBUTE_DATA d{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &d) || (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+        return false;
+    *ticks = (uint64_t(d.ftLastWriteTime.dwHighDateTime) << 32) | d.ftLastWriteTime.dwLowDateTime;
     return true;
 }
 

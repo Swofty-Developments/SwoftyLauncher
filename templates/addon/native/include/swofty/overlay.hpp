@@ -24,7 +24,9 @@
 // says whether the core has them. load_image_rgba needs version 4; v4() says whether the core has it. v5 calls
 // (load_font, load_font_memory, TextStyle::font, polygon_concave) need version 5; v5() says whether the core has them.
 // From version 6 the core fills the game controller fields of Input (joy_*) and gives mouse buttons to every addon
-// while nobody holds focus; v6() says whether it does.
+// while nobody holds focus; v6() says whether it does. hold_pads needs version 7; v7() says whether the core has it.
+// The sequence calls (open_sequence, play_sequence, sequence_state, close_sequence) need version 8; v8() says whether
+// the core has them.
 
 namespace swofty::overlay {
 
@@ -83,6 +85,18 @@ inline const SwoftyOverlay *table6()
     return t && core_version() >= 6 ? t : nullptr;
 }
 
+inline const SwoftyOverlay *table7()
+{
+    auto t = table();
+    return t && core_version() >= 7 ? t : nullptr;
+}
+
+inline const SwoftyOverlay *table8()
+{
+    auto t = table();
+    return t && core_version() >= 8 ? t : nullptr;
+}
+
 // A NUL-terminated copy of s in a per-thread buffer reused across calls; slot picks one of two buffers
 // for calls that pass two strings.
 inline const char *cstr(std::string_view s, int slot = 0)
@@ -136,6 +150,18 @@ inline bool v5()
 inline bool v6()
 {
     return detail::table6() != nullptr;
+}
+
+// The core implements hold_pads.
+inline bool v7()
+{
+    return detail::table7() != nullptr;
+}
+
+// The core implements the sequence calls.
+inline bool v8()
+{
+    return detail::table8() != nullptr;
 }
 
 // Register a per-frame paint callback. The token identifies it for remove; pass nullptr to
@@ -620,6 +646,65 @@ inline Result focus(bool on)
     if (!t)
         return Result::unavailable;
     return detail::result(t->focus(on ? 1 : 0));
+}
+
+// Ask (true) for the game to read controllers as untouched while the calling addon holds focus: call it after
+// focus(true). The request ends with the focus. A button, trigger or stick held when the focus ends stays kept until
+// released, for 2.5 s at most. Nothing is kept while the car can be driven (a session that is not paused), or once the
+// addon has not read input() for 2 s. Without this call controllers reach the game. invalid: the addon does not hold
+// focus; unavailable on a core before overlay version 7.
+inline Result hold_pads(bool on)
+{
+    auto t = detail::table7();
+    if (!t)
+        return Result::unavailable;
+    return detail::result(t->hold_pads(on ? 1 : 0));
+}
+
+// ----- v8: videos ---------------------------------------------------------------------------------
+
+// Open a .swseq pack (1920x1080 baseline JPEG frames at 50 fps) under an image id: image() draws it. file is relative
+// to the addon's folder, or an absolute path ending in .swseq. It reads the pack's index at once, so call it where
+// load_image() would go, not in a paint callback. It draws nothing before its first frame, and nothing
+// unless the game has shown a menu, a cutscene or a replay for a quarter of a second: not in photo mode, and not on
+// a session's pause menu. At most two are open;
+// closing one makes room at once.
+// unavailable while SWOFTY_OVERLAY_KILL switches sequences off, or before overlay version 8.
+inline Result open_sequence(std::string_view id, std::string_view file)
+{
+    auto t = detail::table8();
+    if (!t)
+        return Result::unavailable;
+    return detail::result(t->open_sequence(detail::cstr(id), detail::cstr(file, 1)));
+}
+
+// Start the sequence's clock at the next frame drawn. It ends on time; frames not decoded in time are skipped.
+inline Result play_sequence(std::string_view id)
+{
+    auto t = detail::table8();
+    if (!t)
+        return Result::unavailable;
+    return detail::result(t->play_sequence(detail::cstr(id)));
+}
+
+// The sequence's state; out.state is SWOFTY_SEQUENCE_*.
+inline Result sequence_state(std::string_view id, SwoftySequenceState &out)
+{
+    auto t = detail::table8();
+    out = {};
+    out.size = sizeof out;
+    if (!t)
+        return Result::unavailable;
+    return detail::result(t->sequence_state(detail::cstr(id), &out));
+}
+
+// Free the sequence. It also closes when the addon has no paint callback left.
+inline Result close_sequence(std::string_view id)
+{
+    auto t = detail::table8();
+    if (!t)
+        return Result::unavailable;
+    return detail::result(t->close_sequence(detail::cstr(id)));
 }
 
 // ----- v5: fonts and concave fills ---------------------------------------------------------------

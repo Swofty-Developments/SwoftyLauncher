@@ -81,17 +81,17 @@ static void run_token()
 
 static void paths()
 {
-    expect(ss::windows_path("/home/swofty/.local/share/x/test-runs/r1/saves/") ==
-               "Z:\\home\\swofty\\.local\\share\\x\\test-runs\\r1\\saves",
+    expect(ss::windows_path("/home/player/.local/share/x/test-runs/r1/saves/") ==
+               "Z:\\home\\player\\.local\\share\\x\\test-runs\\r1\\saves",
            "a Unix path maps to Wine's Z: drive");
     expect(ss::windows_path("C:\\Users\\a\\saves\\") == "C:\\Users\\a\\saves", "a Windows path stays");
     expect(ss::ansi_path("Z:\\home\\a\\local") && !ss::ansi_path("Z:\\h\xc3\xa9") && !ss::ansi_path(""),
            "the user data folder must be plain ASCII");
-    for (const char *u : {"C:\\Users\\H\xc3\xbcseyin\\AppData\\Local\\Swofty\\saves\\default\\remote",
+    for (const char *u : {"C:\\Users\\Pl\xc3\xa4yer\\AppData\\Local\\Swofty\\saves\\default\\remote",
                           "C:\\Users\\\xd0\x98\xd0\xb2\xd0\xb0\xd0\xbd\\AppData\\Local\\Swofty\\saves\\default\\remote",
                           "C:\\Users\\\xe7\x8e\x8b\\AppData\\Local\\Swofty\\saves\\default\\remote"})
         expect(ss::store_path_ok(u, "default"), std::string("a store under a non-ASCII user folder is accepted: ") + u);
-    for (const char *u : {"C:\\Users\\H\xfcseyin\\saves\\default\\remote", "C:\\Users\\a\x01\\saves\\default\\remote",
+    for (const char *u : {"C:\\Users\\Pl\xe4yer\\saves\\default\\remote", "C:\\Users\\a\x01\\saves\\default\\remote",
                           "C:\\Users\\\xe7\x8e\\saves\\default\\remote"})
         expect(!ss::store_path_ok(u, "default"), "a store path that is not clean UTF-8 is refused");
     for (const char *n : {"savegame@profile#NXDSMWW.BWW", "savegame@profile#QKRHMYXE", "corrupt_saves#7656.zip"})
@@ -188,6 +188,20 @@ static void folder(const fs::path &tmp)
     expect(dir.write("empty", nullptr, 0) && dir.exists("empty") && dir.size("empty") == 0, "an empty file round-trips");
     expect(dir.remove("empty") && !dir.exists("empty") && !dir.remove("empty"), "FileDelete, twice");
     expect(dir.used() == data.size() + 416, "the quota counts the files' bytes");
+    const std::string left = "savegame@profile#NXDSMWW.BWW.stmp", alone = "savegame@profile#D1990.UEL.stmp";
+    std::ofstream(tmp / "remote" / left);
+    std::ofstream(tmp / "remote" / alone) << "half";
+    expect(dir.count() == 2, "Steam's leftovers are not listed, with or without their save file");
+    expect(std::string(dir.name_at(2, &sz)).empty(), "GetFileNameAndSize has none of them either");
+    expect(dir.exists(left) && dir.size(alone) == 4 && dir.read(alone, small.data(), 100) == 4,
+           "a leftover is still there by its exact name");
+    auto reported = dir.new_leftovers();
+    expect(reported.size() == 1 && reported[0].first == alone && reported[0].second == 4,
+           "only a leftover with bytes is named for the log");
+    expect(dir.new_leftovers().empty(), "and only once");
+    expect(fs::exists(tmp / "remote" / left) && fs::exists(tmp / "remote" / alone), "nothing is deleted");
+    std::ofstream(tmp / "remote" / "notes.stmp") << "x";
+    expect(dir.count() == 3, "a .stmp that is not a profile save file's is listed");
     fs::remove_all(tmp);
 }
 

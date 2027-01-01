@@ -1,0 +1,360 @@
+{
+  "records": [
+    {
+      "registry": "option",
+      "key": "bridge",
+      "data": {
+        "type": "text",
+        "label": "Bridge address",
+        "description": "The launcher's address for the room's module. Set by the launcher while you are in a room.",
+        "default": "",
+        "hidden": true
+      }
+    },
+    {
+      "registry": "option",
+      "key": "ui_off",
+      "data": {
+        "type": "text",
+        "label": "Multiplayer screens that are off",
+        "description": "Names of the room's screens that stay off, with spaces between them. A plus in front of a name turns it on. knowledge, messages, laps and replays turn off what the games share in a session.",
+        "default": "",
+        "hidden": true
+      }
+    },
+    {
+      "registry": "option",
+      "key": "chat_send",
+      "data": {
+        "type": "toggle",
+        "label": "Send room chat from the game",
+        "description": "Shows a box under the room chat to type a line with.",
+        "default": true
+      }
+    },
+    {
+      "registry": "option",
+      "key": "chat_muted",
+      "data": {
+        "type": "text",
+        "label": "Muted players",
+        "description": "Players whose room messages stay hidden on this PC.",
+        "default": "",
+        "hidden": true
+      }
+    },
+    {
+      "registry": "option",
+      "key": "chat_live",
+      "data": {
+        "type": "toggle",
+        "label": "Room messages during sessions",
+        "description": "Shows new room messages while a session runs.",
+        "default": true
+      }
+    },
+    {
+      "registry": "option",
+      "key": "chat_seen",
+      "data": {
+        "type": "text",
+        "label": "Last room message read",
+        "description": "The room and its last message that was read on this PC.",
+        "default": "",
+        "hidden": true
+      }
+    },
+    {
+      "registry": "option",
+      "key": "utc_offset",
+      "data": {
+        "type": "text",
+        "label": "Minutes ahead of UTC",
+        "description": "How far this PC's clock is ahead of UTC. The launcher fills it in while the game runs.",
+        "default": "",
+        "hidden": true
+      }
+    },
+    {
+      "registry": "option",
+      "key": "news_seen",
+      "data": {
+        "type": "text",
+        "label": "Last room news told",
+        "description": "The room and the time of its last news that was told on this PC.",
+        "default": "",
+        "hidden": true
+      }
+    },
+    {
+      "registry": "string",
+      "key": "F1M_PRESS_AGAIN",
+      "data": {
+        "en": "Not counted, press again",
+        "de": "Zählte nicht, drück nochmal",
+        "es": "No contó, pulsa otra vez",
+        "fr": "Non pris en compte, réessayez",
+        "it": "Non vale, premi di nuovo",
+        "pt": "Não contou, pressione de novo",
+        "nl": "Telde niet, druk opnieuw",
+        "pl": "Nie liczy się, naciśnij znów",
+        "ru": "Не засчитано, нажмите ещё раз",
+        "tr": "Sayılmadı, tekrar bas",
+        "ja": "無効です。もう一度押してください",
+        "ko": "적용 안 됨, 다시 누르세요",
+        "zh-Hans": "未生效，请再按一次",
+        "zh-Hant": "未生效，請再按一次",
+        "sv": "Räknades inte, tryck igen",
+        "nb": "Telte ikke, trykk igjen",
+        "da": "Tæller ikke, tryk igen",
+        "fi": "Ei laskettu, paina uudelleen",
+        "th": "ไม่นับ กรุณากดอีกครั้ง",
+        "hu": "Érvénytelen, nyomd meg újra",
+        "cs": "Nezapočítáno, stiskni znovu"
+      }
+    },
+    {
+      "registry": "string",
+      "key": "F1M_PART_STAYS",
+      "data": {
+        "en": "Parts you change now stay in your game only, not in the race.",
+        "de": "Jetzt gewechselte Teile bleiben nur in deinem Spiel, nicht im Rennen.",
+        "es": "Las piezas que cambies ahora solo cambian en tu juego, no en la carrera.",
+        "fr": "Les pièces changées maintenant restent dans votre jeu, pas en course.",
+        "it": "I pezzi cambiati ora restano solo nel tuo gioco, non in gara.",
+        "pt": "As peças trocadas agora ficam só no seu jogo, não na corrida.",
+        "nl": "Onderdelen die je nu wisselt, gelden alleen in jouw spel, niet in de race.",
+        "pl": "Części zmienione teraz zostają tylko w twojej grze, nie w wyścigu.",
+        "ru": "Замененные сейчас детали останутся только в вашей игре, не в гонке.",
+        "tr": "Şimdi değiştirdiğin parçalar yalnızca senin oyununda kalır, yarışa yansımaz.",
+        "ja": "今変更したパーツは自分のゲームにのみ反映され、レースには反映されません。",
+        "ko": "지금 바꾼 부품은 내 게임에만 적용되고 레이스에는 적용되지 않습니다.",
+        "zh-Hans": "现在更换的部件只在你的游戏中生效，不影响比赛。",
+        "zh-Hant": "現在更換的部件只在你的遊戲中生效，不影響比賽。",
+        "sv": "Delar du byter nu gäller bara i ditt spel, inte i racet.",
+        "nb": "Deler du bytter nå, gjelder bare i spillet ditt, ikke i løpet.",
+        "da": "Dele, du skifter nu, gælder kun i dit spil, ikke i løbet.",
+        "fi": "Nyt vaihtamasi osat vaikuttavat vain omassa pelissäsi, eivät kisassa.",
+        "th": "ชิ้นส่วนที่เปลี่ยนตอนนี้มีผลเฉพาะเกมของคุณ ไม่มีผลในการแข่ง",
+        "hu": "A most cserélt alkatrészek csak a te játékodban maradnak, a versenyen nem.",
+        "cs": "Díly vyměněné teď zůstanou jen ve tvé hře, v závodě ne."
+      }
+    },
+    {
+      "registry": "string",
+      "key": "F1M_SIMULATES_ALL_5",
+      "data": {
+        "en": "Q2 and Q3 will be simulated",
+        "de": "Q2 und Q3 werden simuliert",
+        "es": "Se simularán Q2 y Q3",
+        "fr": "Q2 et Q3 seront simulées",
+        "it": "Q2 e Q3 saranno simulate",
+        "pt": "Q2 e Q3 serão simulados",
+        "nl": "Q2 en Q3 worden gesimuleerd",
+        "pl": "Q2 i Q3 będą symulowane",
+        "ru": "Симуляция Q2 и Q3",
+        "tr": "Q2 ve Q3 simüle edilecek",
+        "ja": "Q2とQ3はシミュレートされます",
+        "ko": "Q2, Q3는 시뮬레이션됩니다",
+        "zh-Hans": "Q2 和 Q3 将模拟进行",
+        "zh-Hant": "Q2 和 Q3 將模擬進行",
+        "sv": "Q2 och Q3 simuleras",
+        "nb": "Q2 og Q3 blir simulert",
+        "da": "Q2 og Q3 bliver simuleret",
+        "fi": "Q2 ja Q3 simuloidaan",
+        "th": "Q2 และ Q3 จะถูกจำลอง",
+        "hu": "Q2 és Q3 szimulálva lesz",
+        "cs": "Q2 a Q3 se odsimulují"
+      }
+    },
+    {
+      "registry": "string",
+      "key": "F1M_SIMULATES_ALL_6",
+      "data": {
+        "en": "Q3 will be simulated",
+        "de": "Q3 wird simuliert",
+        "es": "Se simulará Q3",
+        "fr": "Q3 sera simulée",
+        "it": "Q3 sarà simulata",
+        "pt": "Q3 será simulado",
+        "nl": "Q3 wordt gesimuleerd",
+        "pl": "Q3 będzie symulowane",
+        "ru": "Симуляция Q3",
+        "tr": "Q3 simüle edilecek",
+        "ja": "Q3はシミュレートされます",
+        "ko": "Q3는 시뮬레이션됩니다",
+        "zh-Hans": "Q3 将模拟进行",
+        "zh-Hant": "Q3 將模擬進行",
+        "sv": "Q3 simuleras",
+        "nb": "Q3 blir simulert",
+        "da": "Q3 bliver simuleret",
+        "fi": "Q3 simuloidaan",
+        "th": "Q3 จะถูกจำลอง",
+        "hu": "Q3 szimulálva lesz",
+        "cs": "Q3 se odsimuluje"
+      }
+    },
+    {
+      "registry": "string",
+      "key": "F1M_SIMULATES_ALL_14",
+      "data": {
+        "en": "SQ2 and SQ3 will be simulated",
+        "de": "SQ2 und SQ3 werden simuliert",
+        "es": "Se simularán SQ2 y SQ3",
+        "fr": "SQ2 et SQ3 seront simulées",
+        "it": "SQ2 e SQ3 saranno simulate",
+        "pt": "SQ2 e SQ3 serão simulados",
+        "nl": "SQ2 en SQ3 worden gesimuleerd",
+        "pl": "SQ2 i SQ3 będą symulowane",
+        "ru": "Симуляция SQ2 и SQ3",
+        "tr": "SQ2 ve SQ3 simüle edilecek",
+        "ja": "SQ2とSQ3はシミュレートされます",
+        "ko": "SQ2, SQ3는 시뮬레이션됩니다",
+        "zh-Hans": "SQ2 和 SQ3 将模拟进行",
+        "zh-Hant": "SQ2 和 SQ3 將模擬進行",
+        "sv": "SQ2 och SQ3 simuleras",
+        "nb": "SQ2 og SQ3 blir simulert",
+        "da": "SQ2 og SQ3 bliver simuleret",
+        "fi": "SQ2 ja SQ3 simuloidaan",
+        "th": "SQ2 และ SQ3 จะถูกจำลอง",
+        "hu": "SQ2 és SQ3 szimulálva lesz",
+        "cs": "SQ2 a SQ3 se odsimulují"
+      }
+    },
+    {
+      "registry": "string",
+      "key": "F1M_SIMULATES_ALL_15",
+      "data": {
+        "en": "SQ3 will be simulated",
+        "de": "SQ3 wird simuliert",
+        "es": "Se simulará SQ3",
+        "fr": "SQ3 sera simulée",
+        "it": "SQ3 sarà simulata",
+        "pt": "SQ3 será simulado",
+        "nl": "SQ3 wordt gesimuleerd",
+        "pl": "SQ3 będzie symulowane",
+        "ru": "Симуляция SQ3",
+        "tr": "SQ3 simüle edilecek",
+        "ja": "SQ3はシミュレートされます",
+        "ko": "SQ3는 시뮬레이션됩니다",
+        "zh-Hans": "SQ3 将模拟进行",
+        "zh-Hant": "SQ3 將模擬進行",
+        "sv": "SQ3 simuleras",
+        "nb": "SQ3 blir simulert",
+        "da": "SQ3 bliver simuleret",
+        "fi": "SQ3 simuloidaan",
+        "th": "SQ3 จะถูกจำลอง",
+        "hu": "SQ3 szimulálva lesz",
+        "cs": "SQ3 se odsimuluje"
+      }
+    },
+    {
+      "registry": "string",
+      "key": "F1M_SIMULATES_OWN_5",
+      "data": {
+        "en": "Your game simulates Q2 and Q3",
+        "de": "Dein Spiel simuliert Q2 und Q3",
+        "es": "Tu juego simula Q2 y Q3",
+        "fr": "Votre jeu simule Q2 et Q3",
+        "it": "Il tuo gioco simula Q2 e Q3",
+        "pt": "Seu jogo simula Q2 e Q3",
+        "nl": "Je spel simuleert Q2 en Q3",
+        "pl": "Twoja gra symuluje Q2 i Q3",
+        "ru": "Ваша игра симулирует Q2 и Q3",
+        "tr": "Oyunun Q2 ve Q3'ü simüle edecek",
+        "ja": "自分のゲームはQ2とQ3をシミュレート",
+        "ko": "내 게임은 Q2, Q3를 시뮬레이션합니다",
+        "zh-Hans": "你的游戏将模拟 Q2 和 Q3",
+        "zh-Hant": "你的遊戲將模擬 Q2 和 Q3",
+        "sv": "Ditt spel simulerar Q2 och Q3",
+        "nb": "Spillet ditt simulerer Q2 og Q3",
+        "da": "Dit spil simulerer Q2 og Q3",
+        "fi": "Pelisi simuloi osat Q2 ja Q3",
+        "th": "เกมของคุณจะจำลอง Q2 และ Q3",
+        "hu": "A játékod szimulálja: Q2, Q3",
+        "cs": "Tvoje hra simuluje Q2 a Q3"
+      }
+    },
+    {
+      "registry": "string",
+      "key": "F1M_SIMULATES_OWN_6",
+      "data": {
+        "en": "Your game simulates Q3",
+        "de": "Dein Spiel simuliert Q3",
+        "es": "Tu juego simula Q3",
+        "fr": "Votre jeu simule Q3",
+        "it": "Il tuo gioco simula Q3",
+        "pt": "Seu jogo simula Q3",
+        "nl": "Je spel simuleert Q3",
+        "pl": "Twoja gra symuluje Q3",
+        "ru": "Ваша игра симулирует Q3",
+        "tr": "Oyunun Q3'ü simüle edecek",
+        "ja": "自分のゲームはQ3をシミュレート",
+        "ko": "내 게임은 Q3를 시뮬레이션합니다",
+        "zh-Hans": "你的游戏将模拟 Q3",
+        "zh-Hant": "你的遊戲將模擬 Q3",
+        "sv": "Ditt spel simulerar Q3",
+        "nb": "Spillet ditt simulerer Q3",
+        "da": "Dit spil simulerer Q3",
+        "fi": "Pelisi simuloi osan Q3",
+        "th": "เกมของคุณจะจำลอง Q3",
+        "hu": "A játékod szimulálja: Q3",
+        "cs": "Tvoje hra simuluje Q3"
+      }
+    },
+    {
+      "registry": "string",
+      "key": "F1M_SIMULATES_OWN_14",
+      "data": {
+        "en": "Your game simulates SQ2 and SQ3",
+        "de": "Dein Spiel simuliert SQ2 und SQ3",
+        "es": "Tu juego simula SQ2 y SQ3",
+        "fr": "Votre jeu simule SQ2 et SQ3",
+        "it": "Il tuo gioco simula SQ2 e SQ3",
+        "pt": "Seu jogo simula SQ2 e SQ3",
+        "nl": "Je spel simuleert SQ2 en SQ3",
+        "pl": "Twoja gra symuluje SQ2 i SQ3",
+        "ru": "Ваша игра симулирует SQ2 и SQ3",
+        "tr": "Oyunun SQ2 ve SQ3'ü simüle edecek",
+        "ja": "自分のゲームはSQ2とSQ3をシミュレート",
+        "ko": "내 게임은 SQ2, SQ3를 시뮬레이션합니다",
+        "zh-Hans": "你的游戏将模拟 SQ2 和 SQ3",
+        "zh-Hant": "你的遊戲將模擬 SQ2 和 SQ3",
+        "sv": "Ditt spel simulerar SQ2 och SQ3",
+        "nb": "Spillet ditt simulerer SQ2 og SQ3",
+        "da": "Dit spil simulerer SQ2 og SQ3",
+        "fi": "Pelisi simuloi osat SQ2 ja SQ3",
+        "th": "เกมของคุณจะจำลอง SQ2 และ SQ3",
+        "hu": "A játékod szimulálja: SQ2, SQ3",
+        "cs": "Tvoje hra simuluje SQ2 a SQ3"
+      }
+    },
+    {
+      "registry": "string",
+      "key": "F1M_SIMULATES_OWN_15",
+      "data": {
+        "en": "Your game simulates SQ3",
+        "de": "Dein Spiel simuliert SQ3",
+        "es": "Tu juego simula SQ3",
+        "fr": "Votre jeu simule SQ3",
+        "it": "Il tuo gioco simula SQ3",
+        "pt": "Seu jogo simula SQ3",
+        "nl": "Je spel simuleert SQ3",
+        "pl": "Twoja gra symuluje SQ3",
+        "ru": "Ваша игра симулирует SQ3",
+        "tr": "Oyunun SQ3'ü simüle edecek",
+        "ja": "自分のゲームはSQ3をシミュレート",
+        "ko": "내 게임은 SQ3를 시뮬레이션합니다",
+        "zh-Hans": "你的游戏将模拟 SQ3",
+        "zh-Hant": "你的遊戲將模擬 SQ3",
+        "sv": "Ditt spel simulerar SQ3",
+        "nb": "Spillet ditt simulerer SQ3",
+        "da": "Dit spil simulerer SQ3",
+        "fi": "Pelisi simuloi osan SQ3",
+        "th": "เกมของคุณจะจำลอง SQ3",
+        "hu": "A játékod szimulálja: SQ3",
+        "cs": "Tvoje hra simuluje SQ3"
+      }
+    }
+  ]
+}

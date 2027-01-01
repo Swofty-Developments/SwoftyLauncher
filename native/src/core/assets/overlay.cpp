@@ -5,6 +5,7 @@
 #include <safetyhook.hpp>
 #include <swofty/mixin.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <map>
 #include <memory>
@@ -580,7 +581,21 @@ bool runtime::file_route_target(const std::string &game_path, std::string &targe
     return found;
 }
 
-bool runtime::file_route(const std::string &game_path, const std::string *target, const std::string &source, std::string &why)
+bool runtime::file_replaced(const std::string &game_path)
+{
+    std::string rel = runtime::lower(game_path);
+    uint64_t h = runtime::fnv64(rel);
+    auto in = [&](const auto &list) {
+        return std::any_of(list.begin(), list.end(), [&](const auto &e) { return e.first == h && e.second->rel == rel; });
+    };
+    AcquireSRWLockShared(&redirect_lock);
+    bool found = in(routes) || in(by_hash);
+    ReleaseSRWLockShared(&redirect_lock);
+    return found;
+}
+
+bool runtime::file_route(const std::string &game_path, const std::string *target, const std::string &source, std::string &why,
+                         bool only_if_free)
 {
     std::string rel = runtime::lower(game_path);
     uint64_t h = runtime::fnv64(rel);
@@ -600,6 +615,16 @@ bool runtime::file_route(const std::string &game_path, const std::string *target
         made->source = source;
         r = made.get();
         AcquireSRWLockExclusive(&redirect_lock);
+        if (only_if_free) {
+            auto matches = [&](const auto &entry) { return entry.first == h && entry.second->rel == rel; };
+            const bool opened = seen.count(h) != 0;
+            if (opened || std::any_of(routes.begin(), routes.end(), matches) ||
+                std::any_of(by_hash.begin(), by_hash.end(), matches)) {
+                ReleaseSRWLockExclusive(&redirect_lock);
+                why = rel + (opened ? " was already opened" : " is supplied by another addon");
+                return false;
+            }
+        }
         route_store.push_back(std::move(made));
     } else
         AcquireSRWLockExclusive(&redirect_lock);

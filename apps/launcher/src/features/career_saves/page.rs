@@ -1,7 +1,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
-use gpui_kit::component::{Disableable, h_flex, v_flex};
+use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::profile::VANILLA;
@@ -10,16 +10,63 @@ use swofty_i18n::{tr, trf};
 use super::labels::{close_game_first, empty_save, steam_save_missing_text};
 use super::state::SavesView;
 use crate::shell::Shell;
-use crate::ui::scale::{Hit, px};
+use crate::ui::kit::DisplayText;
+use crate::ui::motion::{Enter, Motion};
+use crate::ui::scale::{Hit, font_px, px};
 use crate::ui::theme::{Palette, ScrollArea};
-use crate::ui::tokens::space::GUTTER;
+use crate::ui::tokens::space::{GAP, GUTTER};
 use crate::ui::{Callout, EmptyState};
 
 fn notice(callout: Callout) -> Div {
-    div().mx(px(GUTTER)).mb(px(8.)).child(callout)
+    div().mx(px(GUTTER)).mt(px(GAP)).child(callout)
+}
+
+fn rise(el: Div, tag: &'static str) -> AnyElement {
+    el.enter(SharedString::from(format!("saves-note-{tag}")), Enter::Rise(6.))
 }
 
 impl Shell {
+    fn saves_head(&self, title: String, subtitle: String, actions: impl IntoElement, p: Palette) -> Div {
+        let wash = linear_gradient(
+            100.,
+            linear_color_stop(p.surface.blend(p.tab_library.opacity(0.16)), 0.),
+            linear_color_stop(p.surface, 1.),
+        );
+        div().px(px(GUTTER)).pt(px(GAP)).flex_shrink_0().child(
+            h_flex()
+                .gap(px(18.))
+                .items_center()
+                .px(px(14.))
+                .py(px(14.))
+                .rounded(px(12.))
+                .bg(wash)
+                .child(
+                    div()
+                        .size(px(48.))
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(12.))
+                        .bg(p.background.blend(p.tab_library.opacity(0.2)))
+                        .child(Icon::new(IconName::Save).size(px(24.)).text_color(p.tab_library)),
+                )
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .child(div().truncate().display_bold(30.).child(title))
+                        .child(
+                            div()
+                                .text_size(font_px(14.))
+                                .text_color(p.text_muted)
+                                .child(subtitle),
+                        ),
+                )
+                .child(actions),
+        )
+    }
+
     pub(crate) fn careers_page(&mut self, p: Palette, _wide: bool, cx: &mut Context<Self>) -> AnyElement {
         let banner = self.saves_banner(true, p, cx);
         let current = self.library.profile.name.as_str();
@@ -28,7 +75,7 @@ impl Shell {
             let empty = match loading {
                 true => div()
                     .px(px(GUTTER))
-                    .text_size(px(13.))
+                    .text_size(font_px(13.))
                     .text_color(p.text_muted)
                     .child(tr("Loading saves…"))
                     .into_any_element(),
@@ -36,7 +83,7 @@ impl Shell {
             };
             return v_flex()
                 .size_full()
-                .child(self.header(tr("Saves"), String::new(), div(), p))
+                .child(self.saves_head(tr("Saves").to_owned(), String::new(), div(), p))
                 .children(banner)
                 .child(empty)
                 .into_any_element();
@@ -60,20 +107,20 @@ impl Shell {
         let warning = self.steam_warning_notice(view, p, cx);
         v_flex()
             .size_full()
-            .child(self.header(title, subtitle, actions, p))
+            .child(self.saves_head(title, subtitle, actions, p))
             .children(banner)
-            .children(empty)
-            .children(missing)
-            .children(warning)
+            .children(empty.map(|n| rise(n, "empty")))
+            .children(missing.map(|n| rise(n, "missing")))
+            .children(warning.map(|n| rise(n, "warning")))
             .child(
                 div()
                     .flex_1()
                     .min_h_0()
                     .scroll_y("career-saves")
                     .px(px(GUTTER))
-                    .pt(px(4.))
+                    .pt(px(GAP))
                     .pb(px(16.))
-                    .child(v_flex().gap(px(22.)).child(careers).child(versions)),
+                    .child(v_flex().gap(px(28.)).child(careers).child(versions)),
             )
             .child(footer)
             .into_any_element()
@@ -173,6 +220,7 @@ impl Shell {
                     .icon(IconName::Folder)
                     .label(tr("Choose the folder…"))
                     .disabled(blocked)
+                    .when(blocked, |b| b.tooltip(close_game_first()))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.pick_steam_save(name.clone(), window, cx);
                     })),
@@ -186,23 +234,31 @@ impl Shell {
         let name = view.profile.clone();
         let vanilla = view.vanilla();
         let why_import = match () {
-            _ if vanilla => Some(tr("Vanilla uses the Steam save")),
-            _ if steam.is_none() => Some(tr("No Steam save found")),
+            _ if vanilla => Some(tr(
+                "Vanilla already plays on your Steam save. Switch to another profile first.",
+            )),
+            _ if steam.is_none() => Some(tr(
+                "No Steam save found. Start F1 25 without the launcher once first.",
+            )),
             _ if game => Some(close_game_first()),
             _ => None,
         };
         let why_export = match () {
-            _ if vanilla => Some(tr("Vanilla uses the Steam save")),
-            _ if steam.is_none() => Some(tr("No Steam save found")),
-            _ if !view.has_save => Some(tr("Nothing to export yet")),
+            _ if vanilla => Some(tr(
+                "Vanilla already plays on your Steam save. Switch to another profile first.",
+            )),
+            _ if steam.is_none() => Some(tr(
+                "No Steam save found. Start F1 25 without the launcher once first.",
+            )),
+            _ if !view.has_save => Some(tr("This save has no careers yet. Play a career first.")),
             _ if game => Some(close_game_first()),
             _ if view.steam_running => Some(tr("Close Steam first")),
             _ => None,
         };
         let why_copy = match () {
-            _ if view.others.is_empty() => Some(tr("No other profiles")),
+            _ if view.others.is_empty() => Some(tr("There is no other profile to copy to. Make one first.")),
             _ if view.shared_by_every_profile() => Some(tr("Every profile plays on the EA copy's one save")),
-            _ if !view.has_save => Some(tr("Nothing to copy yet")),
+            _ if !view.has_save => Some(tr("This save has no careers yet. Play a career first.")),
             _ if game => Some(close_game_first()),
             _ => None,
         };
@@ -211,7 +267,7 @@ impl Shell {
         let shell = cx.entity().downgrade();
         let copy = Button::new("saves-copy")
             .outline()
-            .tap_sm()
+            .h(px(40.))
             .icon(IconName::Copy)
             .label(tr("Copy careers to…"))
             .dropdown_caret(true)
@@ -234,7 +290,7 @@ impl Shell {
         let import_name = name.clone();
         let import = Button::new("saves-import")
             .outline()
-            .tap_sm()
+            .h(px(40.))
             .icon(IconName::Download)
             .label(tr("Import from Steam"))
             .disabled(why_import.is_some())
@@ -246,7 +302,7 @@ impl Shell {
             }));
         let export = Button::new("saves-export")
             .outline()
-            .tap_sm()
+            .h(px(40.))
             .icon(IconName::Upload)
             .label(tr("Export to Steam"))
             .disabled(why_export.is_some())

@@ -1,10 +1,12 @@
+use swofty_core::online::modules::newer::Newer;
 use swofty_core::online::multiplayer::client::state_of;
 use swofty_core::online::multiplayer::types::SessionState;
 
-use super::model::{StepCard, closed_subtitle, room_status};
+use super::model::{OwnFix, StepCard, closed_subtitle, room_status};
 use super::preview::{FIXTURES, fixture, room};
 use super::tracker::{
-    Act, Banner, Here, Mark, PlayWord, Tracker, banner, play_word, same_words, shows_closed, shows_players,
+    Act, Banner, Here, Mark, PlayWord, Tracker, banner, play_word, same_words, saved_copy_line, shows_closed,
+    shows_players,
 };
 
 /// Everything the room page shows for one state, as the page works it out.
@@ -282,7 +284,7 @@ fn each_state_renders_one_story() {
         Row {
             name: "career-partner-waiting",
             current: Some("build"),
-            title: Some("Waiting for Ana to open the lobby"),
+            title: Some("Ana is opening the career"),
             warned: false,
             closed: false,
             acts: &[],
@@ -332,7 +334,9 @@ fn each_state_renders_one_story() {
         Row {
             name: "module-outdated",
             current: Some("room"),
-            title: Some("This room needs a newer session module; restart the launcher to update it."),
+            title: Some(
+                "This room needs a newer session module; restarting or updating the launcher may help.",
+            ),
             warned: false,
             closed: true,
             acts: &[],
@@ -342,7 +346,7 @@ fn each_state_renders_one_story() {
         Row {
             name: "join-refused",
             current: Some("room"),
-            title: Some("Your Discord account does not have Co-op access."),
+            title: Some("Your Discord account does not have Multiplayer Access."),
             warned: false,
             closed: true,
             acts: &[],
@@ -462,6 +466,8 @@ fn career_story(name: &str) -> (String, Vec<String>) {
 fn a_career_rooms_wait_is_its_live_status_with_what_the_session_leaves_out() {
     let lobby = "Wait in the career's lobby until your partner joins.";
     let by_hand = "If F1 25 stays on its main menu, open Career > Two Player Career.";
+    let skip = "At \"Add Friend to Game\" choose Skip, then confirm to the end. Your partner joins by themselves once you're in the lobby.";
+    let host_skips = "They need to choose Skip at \"Add Friend to Game\" and confirm to the end.";
     let story = |title: &str, lines: &[&str]| {
         (
             title.to_owned(),
@@ -474,7 +480,7 @@ fn a_career_rooms_wait_is_its_live_status_with_what_the_session_leaves_out() {
             "Open Two Player Career in F1 25 and create the career",
             &[
                 "F1 25 opens the new career wizard by itself: create the career there.",
-                lobby,
+                skip,
                 by_hand
             ]
         )
@@ -515,13 +521,37 @@ fn a_career_rooms_wait_is_its_live_status_with_what_the_session_leaves_out() {
         career_story("career-partner-new"),
         story(
             "Waiting for Ana to create the career",
-            &["F1 25 opens Two Player Career by itself after that."]
+            &[host_skips, "F1 25 opens Two Player Career by itself after that."]
         )
     );
     assert_eq!(
         career_story("career-partner-waiting"),
-        story("Waiting for Ana to open the lobby", &[]),
+        story(
+            "Ana is opening the career",
+            &["Your F1 25 starts by itself after that, please stay in the room."]
+        ),
         "before the partner's game starts, on the step that starts it"
+    );
+    let (mut state, here) = named("career-partner-waiting");
+    state.room.as_mut().unwrap().career_id = None;
+    assert_eq!(
+        title(&page(&state, here)),
+        Some("Ana is creating the career"),
+        "a room with no career yet"
+    );
+    assert_eq!(
+        page(&state, here).tracker.focus.unwrap().lines,
+        [
+            host_skips,
+            "Your F1 25 starts by itself after that, please stay in the room."
+        ],
+        "with what the host has to press, only for a new career"
+    );
+    state.host = true;
+    assert_eq!(
+        title(&page(&state, here)),
+        Some("Waiting for Ana to open the lobby"),
+        "only the partner waits for the host's career"
     );
     assert_eq!(
         career_story("career-setup"),
@@ -548,10 +578,10 @@ fn a_career_rooms_wait_is_its_live_status_with_what_the_session_leaves_out() {
 fn a_join_the_room_server_turned_away_says_its_sentence_on_the_failed_step() {
     let (mut state, here) = named("join-refused");
     for why in [
-        "Your Discord account does not have Co-op access.",
+        "Your Discord account does not have Multiplayer Access.",
         "This career is already open in another room.",
         "This room continues a career that already has two players.",
-        "This room needs a newer session module; restart the launcher to update it.",
+        "This room needs a newer session module; restarting or updating the launcher may help.",
     ] {
         let room = state.steps.iter_mut().find(|s| s.id == "room").unwrap();
         room.problem.as_mut().unwrap().text = why.to_owned();
@@ -619,7 +649,7 @@ fn a_career_rooms_lobby_step_never_speaks_of_a_lan_lobby() {
 fn an_outdated_session_module_is_told_once_where_the_room_stopped() {
     let (state, here) = named("module-outdated");
     let p = page(&state, here);
-    let said = "This room needs a newer session module; restart the launcher to update it.";
+    let said = "This room needs a newer session module; restarting or updating the launcher may help.";
     assert_eq!(p.subtitle, Some("You didn't join the room"));
     assert!(p.banner.is_none(), "the step says it");
     assert_eq!(title(&p), Some(said));
@@ -627,6 +657,114 @@ fn an_outdated_session_module_is_told_once_where_the_room_stopped() {
     assert_eq!(focus.mark, Mark::Failed);
     assert!(focus.lines.is_empty() && focus.acts.is_empty());
     assert_eq!(texts(&p).iter().filter(|t| same_words(t, said)).count(), 1);
+}
+
+#[test]
+fn the_room_says_when_its_software_is_the_copy_saved_on_this_pc() {
+    let (state, here) = named("restart-needed");
+    let line = saved_copy_line();
+    let said = |here: Here| {
+        texts(&page(&state, here))
+            .iter()
+            .filter(|t| t.as_str() == line)
+            .count()
+    };
+    assert_eq!(said(here), 0);
+    assert_eq!(
+        said(Here {
+            saved_copy: true,
+            ..here
+        }),
+        1
+    );
+    assert_eq!(
+        said(Here {
+            saved_copy: true,
+            leaving: true,
+            ..here
+        }),
+        0
+    );
+}
+
+#[test]
+fn the_room_says_who_runs_older_room_software() {
+    let (mut state, here) = named("restart-needed");
+    let said = |state: &SessionState, here: Here| {
+        let texts = texts(&page(state, here));
+        texts
+            .iter()
+            .filter(|t| t.contains("room software"))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert!(said(&state, here).is_empty());
+    let other = state.members.iter().position(|m| !m.me).unwrap();
+    state.members[other].name = "Max".into();
+    state.members[other].connected = true;
+    state.members[other].outdated = true;
+    assert_eq!(
+        said(&state, here),
+        ["Older room software: Max. Restarting or updating their launcher after this session may help."]
+    );
+    state.members[other].connected = false;
+    assert!(said(&state, here).is_empty());
+    let all_behind = Here {
+        own_fix: OwnFix::Restart,
+        ..here
+    };
+    assert_eq!(
+        said(&state, all_behind),
+        ["Newer room software is out. Restart the launcher after this session to get it."]
+    );
+    let me = state.members.iter_mut().find(|m| m.me).unwrap();
+    (me.connected, me.outdated) = (true, true);
+    let with = |own_fix| Here { own_fix, ..here };
+    for running in [true, false] {
+        let here = Here {
+            running,
+            ..with(OwnFix::Restart)
+        };
+        assert_eq!(
+            said(&state, here),
+            [
+                "Your room software is older than another player's. Restart the launcher after this session to update it."
+            ]
+        );
+    }
+    assert_eq!(
+        said(&state, with(OwnFix::UpdateLauncher)),
+        ["Your room software is older than another player's. Update the launcher after this session."]
+    );
+    assert_eq!(
+        said(&state, with(OwnFix::RestartMayHelp)),
+        [
+            "Your room software is older than another player's. Restarting the launcher after this session may help."
+        ]
+    );
+    assert!(said(&state, with(OwnFix::Nothing)).is_empty());
+}
+
+#[test]
+fn an_older_module_is_only_blamed_on_what_can_be_updated() {
+    for newer in [
+        Newer::Unasked,
+        Newer::No,
+        Newer::Yes,
+        Newer::Missed,
+        Newer::Unknown,
+    ] {
+        assert_eq!(OwnFix::of(true, newer), OwnFix::UpdateLauncher);
+    }
+    assert_eq!(OwnFix::of(false, Newer::Yes), OwnFix::Restart);
+    assert_eq!(OwnFix::of(false, Newer::Missed), OwnFix::RestartMayHelp);
+    for newer in [Newer::Unasked, Newer::No, Newer::Unknown] {
+        assert_eq!(
+            OwnFix::of(false, newer),
+            OwnFix::Nothing,
+            "{newer:?}: no clear answer that it helps"
+        );
+    }
 }
 
 #[test]
@@ -738,6 +876,31 @@ fn an_ask_the_launcher_took_up_is_not_a_restart_to_press() {
 }
 
 #[test]
+fn online_check_failure_offers_logs_instead_of_a_spurious_update() {
+    let (mut state, here) = named("game-crashed");
+    let game = state.steps.iter_mut().find(|s| s.id == "game").unwrap();
+    game.detail = Some("internal diagnostic".into());
+    let problem = game.problem.as_mut().unwrap();
+    problem.code = "hook_missing_privilege".into();
+    problem.text = "Update the launcher.".into();
+    problem.retry = Some(false);
+    for host in [true, false] {
+        state.host = host;
+        let p = page(&state, here);
+        assert!(title(&p).unwrap().contains("online checks"));
+        assert_eq!(acts(&p), vec![Act::SendLogs, Act::Leave]);
+        assert!(!texts(&p).join(" ").contains("internal diagnostic"));
+        assert!(
+            room_status(&state)
+                .problem
+                .unwrap()
+                .text
+                .contains("online checks")
+        );
+    }
+}
+
+#[test]
 fn a_failed_step_stops_the_row_there_and_offers_what_helps() {
     let (state, here) = named("game-crashed");
     let p = page(&state, here);
@@ -774,6 +937,59 @@ fn a_failed_step_stops_the_row_there_and_offers_what_helps() {
         [Act::Retry],
         "no launch ask waits, so nothing to restart"
     );
+}
+
+#[test]
+fn a_game_closed_while_not_responding_is_named_and_keeps_retry() {
+    let (state, here) = named("game-crashed");
+    let hung = Here {
+        not_responding: true,
+        ..here
+    };
+    let p = page(&state, hung);
+    assert_eq!(title(&p), Some("F1 25 was closed while it wasn't responding"));
+    assert_eq!(acts(&p), [Act::Retry]);
+    let again = Here {
+        running: true,
+        ..hung
+    };
+    assert_eq!(
+        title(&page(&state, again)),
+        Some("F1 25 crashed."),
+        "the session that runs now is another game's"
+    );
+    let mut closed = state.clone();
+    let game = closed.steps.iter_mut().find(|s| s.id == "game").unwrap();
+    let problem = game.problem.as_mut().unwrap();
+    problem.code = "game_exited".into();
+    problem.text = "F1 25 closed.".into();
+    assert_eq!(title(&page(&closed, hung)), Some("F1 25 closed."));
+}
+
+#[test]
+fn a_silent_window_shows_only_while_the_game_loads() {
+    let said = "F1 25 is still loading. Windows may show it as not responding for a moment. Don't close it.";
+    let count = |name: &str, silent: bool, leaving: bool| {
+        let (state, here) = named(name);
+        let p = page(
+            &state,
+            Here {
+                loading_silent: silent,
+                leaving,
+                ..here
+            },
+        );
+        texts(&p).iter().filter(|t| t.as_str() == said).count()
+    };
+    assert_eq!(count("launching", true, false), 1);
+    assert_eq!(
+        count("launching", false, false),
+        0,
+        "gone once the window answers"
+    );
+    assert_eq!(count("launching", true, true), 0);
+    assert_eq!(count("racing", true, false), 0);
+    assert_eq!(count("game-crashed", true, false), 0);
 }
 
 #[test]

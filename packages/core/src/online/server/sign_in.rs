@@ -5,6 +5,7 @@
 //! GPUI layer supplies the browser-open (`cx.open_url`) and runs [`sign_in`] off
 //! the UI thread; everything here is plain blocking I/O.
 
+use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener};
 use std::path::{Path, PathBuf};
@@ -29,6 +30,39 @@ pub struct Ban {
     pub by: Option<String>,
     #[serde(default)]
     pub at: Option<u64>,
+    #[serde(default)]
+    pub until: Ends,
+}
+
+/// When a ban or a mute ends, as the server said: at a time, never, or not said at all by an older server.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Ends {
+    #[default]
+    Unsaid,
+    Never,
+    /// Unix seconds.
+    At(i64),
+}
+
+impl Ends {
+    /// Reads the `until` of a sign-in redirect: a number is the end, anything else sent means never.
+    fn from_query(value: Option<String>) -> Self {
+        match value {
+            None => Self::Unsaid,
+            Some(v) => v.parse::<f64>().map_or(Self::Never, |at| Self::At(at as i64)),
+        }
+    }
+
+    /// Whether the end has come by `now` (unix seconds).
+    pub fn passed(self, now: i64) -> bool {
+        matches!(self, Self::At(at) if at <= now)
+    }
+}
+
+impl<'de> Deserialize<'de> for Ends {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(Option::<f64>::deserialize(d)?.map_or(Self::Never, |at| Self::At(at as i64)))
+    }
 }
 
 /// Why a sign-in did not give a session.
@@ -96,9 +130,18 @@ pub struct Session {
     /// The address of an email account; Discord sign-ins have none.
     #[serde(default)]
     pub email: Option<String>,
+    /// Which games the server cleared this account for multiplayer, by game id (`f1_25`, `f1_manager_24`). None
+    /// from a server before it said, and in a sign-in saved before it did.
+    #[serde(default)]
+    pub allowed_games: Option<BTreeMap<String, bool>>,
 }
 
 impl Session {
+    /// Whether the server cleared this account for multiplayer in `game`, or None when it didn't say.
+    pub fn allowed_in(&self, game: &str) -> Option<bool> {
+        self.allowed_games.as_ref()?.get(game).copied()
+    }
+
     /// Whether this is an email account, whose picture the player sets in the launcher.
     pub fn is_email(&self) -> bool {
         self.email.is_some()
@@ -131,20 +174,42 @@ fn session_path(data_dir: &Path) -> PathBuf {
 
 /// Load the saved session, if any.
 pub fn load(data_dir: &Path) -> Option<Session> {
-    let text = std::fs::read_to_string(session_path(data_dir)).ok()?;
-    serde_json::from_str(&text).ok()
-}
-
-fn save(data_dir: &Path, session: &Session) -> std::io::Result<()> {
     let path = session_path(data_dir);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+    // A file scanner can briefly hold the session exclusively during an update restart.
+    for attempt in 0..=4 {
+        match std::fs::read_to_string(&path) {
+            Ok(text) => return serde_json::from_str(&text).ok(),
+            Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33)) && attempt < 4 => {
+                std::thread::sleep(Duration::from_millis(10 << attempt));
+            }
+            Err(_) => return None,
+        }
     }
-    std::fs::write(path, serde_json::to_vec_pretty(session).unwrap_or_default())
+    None
 }
 
-fn forget(data_dir: &Path) {
-    let _ = std::fs::remove_file(session_path(data_dir));
+// Serialize only the local check and write. A server reply may arrive after
+// sign-out or after a different account has signed in.
+static SESSION_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn save(data_dir: &Path, session: &Session) -> crate::Result<()> {
+    let _guard = SESSION_WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    crate::write_json_shared(&session_path(data_dir), session)
+}
+
+fn update_current(data_dir: &Path, session: &Session) {
+    let _guard = SESSION_WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    if load(data_dir).is_some_and(|saved| saved.token == session.token) {
+        let _ = crate::write_json_shared(&session_path(data_dir), session);
+    }
+}
+
+/// Clear the matching local sign-in before scheduling the server logout.
+pub fn forget_local(data_dir: &Path, session: &Session) {
+    let _guard = SESSION_WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    if load(data_dir).is_some_and(|saved| saved.token == session.token) {
+        let _ = std::fs::remove_file(session_path(data_dir));
+    }
 }
 
 fn query_pairs(request_line: &str) -> Vec<(String, String)> {
@@ -262,6 +327,7 @@ impl Pending {
                             reason: get("reason").unwrap_or_default(),
                             by: get("by").filter(|v| !v.is_empty()),
                             at: get("at").and_then(|v| v.parse().ok()),
+                            until: Ends::from_query(get("until")),
                         }));
                     }
                     let token = get("token").ok_or("the server sent no session token")?;
@@ -275,6 +341,7 @@ impl Pending {
                         avatar: avatar_link(id.as_deref(), get("avatar").as_deref()),
                         admin: false,
                         email: None,
+                        allowed_games: None,
                     };
                     let _ = save(data_dir, &session);
                     return Ok(session);
@@ -314,7 +381,7 @@ fn refresh_at(base: &str, data_dir: &Path, session: &Session) -> Option<Session>
 
 fn check_at(base: &str, data_dir: &Path, session: &Session) -> Refreshed {
     let url = format!("{base}/v1/auth/launcher/me");
-    let response = ureq::get(&url)
+    let response = super::pool::get(&url)
         .header("Authorization", &format!("Bearer {}", session.token))
         .header("User-Agent", "swofty-launcher")
         .config()
@@ -328,7 +395,7 @@ fn check_at(base: &str, data_dir: &Path, session: &Session) -> Refreshed {
     match response.status().as_u16() {
         200 => {}
         401 => {
-            forget(data_dir);
+            forget_local(data_dir, session);
             return Refreshed::Gone;
         }
         403 => {
@@ -341,7 +408,7 @@ fn check_at(base: &str, data_dir: &Path, session: &Session) -> Refreshed {
                 .and_then(|d| serde_json::from_value::<Ban>(d).ok());
             return match ban {
                 Some(ban) => {
-                    forget(data_dir);
+                    forget_local(data_dir, session);
                     Refreshed::Banned(ban)
                 }
                 None => Refreshed::Session(session.clone()),
@@ -383,8 +450,12 @@ fn check_at(base: &str, data_dir: &Path, session: &Session) -> Refreshed {
         },
         admin: body.admin,
         email: body.user.email.or_else(|| session.email.clone()),
+        allowed_games: match body.multiplayer_known {
+            Some(false) => session.allowed_games.clone(),
+            _ => body.multiplayer_allowed_games,
+        },
     };
-    let _ = save(data_dir, &fresh);
+    update_current(data_dir, &fresh);
     Refreshed::Session(fresh)
 }
 
@@ -480,6 +551,7 @@ fn email_auth_at(url: &str, data_dir: &Path, payload: &serde_json::Value) -> Res
                 avatar: avatar_link(id.as_deref(), parsed.user.avatar.as_deref()),
                 admin: parsed.admin,
                 email: parsed.user.email.or(typed),
+                allowed_games: parsed.multiplayer_allowed_games,
             };
             let _ = save(data_dir, &session);
             Ok(session)
@@ -596,13 +668,18 @@ fn set_avatar_at(
         avatar,
         ..session.clone()
     };
-    let _ = save(data_dir, &fresh);
+    update_current(data_dir, &fresh);
     Ok(fresh)
 }
 
 /// End the session on the server and locally.
 pub fn sign_out(data_dir: &Path, session: &Session) {
-    forget(data_dir);
+    forget_local(data_dir, session);
+    end_on_server(session);
+}
+
+/// End the session on the server only, for one a newer sign-in already replaced on disk.
+pub fn end_on_server(session: &Session) {
     let url = format!("{}/v1/auth/launcher/logout", base_url());
     let _ = ureq::post(&url)
         .header("Authorization", &format!("Bearer {}", session.token))
@@ -623,6 +700,8 @@ struct EmailAuthResponse {
     coop_allowed: bool,
     #[serde(default)]
     admin: bool,
+    #[serde(default)]
+    multiplayer_allowed_games: Option<BTreeMap<String, bool>>,
 }
 
 #[derive(Deserialize)]
@@ -638,6 +717,9 @@ struct MeResponse {
     /// always could.
     #[serde(default)]
     multiplayer_known: Option<bool>,
+    /// Multiplayer access by game; servers before this field leave it out.
+    #[serde(default)]
+    multiplayer_allowed_games: Option<BTreeMap<String, bool>>,
 }
 
 #[derive(Deserialize)]
@@ -765,10 +847,35 @@ mod tests {
             SignInError::Banned(Ban {
                 reason: "cheating on boards".into(),
                 by: Some("mod".into()),
-                at: Some(5)
+                at: Some(5),
+                until: Ends::Unsaid,
             })
         );
         assert!(load(&dir).is_none());
+    }
+
+    #[test]
+    fn late_account_replies_cannot_restore_or_replace_a_sign_in() {
+        let dir = std::env::temp_dir().join(format!("swofty-late-account-{}", std::process::id()));
+        let old = email_session();
+        save(&dir, &old).unwrap();
+        forget_local(&dir, &old);
+        assert!(load(&dir).is_none());
+
+        refresh_at(&serve("200 OK", &me(false, None)), &dir, &old).unwrap();
+        set_avatar_at(&serve("200 OK", r#"{"avatar":null}"#), &dir, &old, None).unwrap();
+        assert!(load(&dir).is_none());
+
+        let new = Session {
+            token: "new".into(),
+            ..old.clone()
+        };
+        save(&dir, &new).unwrap();
+        refresh_at(&serve("200 OK", &me(false, None)), &dir, &old).unwrap();
+        assert_eq!(load(&dir).unwrap().token, new.token);
+        assert!(refresh_at(&serve("401 Unauthorized", ""), &dir, &old).is_none());
+        assert_eq!(load(&dir).unwrap().token, new.token);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -784,6 +891,7 @@ mod tests {
             avatar: None,
             admin: false,
             email: None,
+            allowed_games: None,
         };
         save(&dir, &session).unwrap();
         let closed = {
@@ -900,15 +1008,53 @@ mod tests {
     }
 
     #[test]
+    fn multiplayer_access_by_game_comes_from_the_server_and_an_old_server_says_nothing() {
+        let dir = std::env::temp_dir().join(format!("swofty-mpauth-games-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let saved_before: Session =
+            serde_json::from_str(r#"{"token":"t","name":"xsoul","allowed":true}"#).unwrap();
+        assert_eq!(saved_before.allowed_in("f1_manager_24"), None);
+        save(&dir, &saved_before).unwrap();
+
+        let with = |extra: &str| {
+            format!(
+                r#"{{"user":{{"id":"1","name":"xsoul","avatar":null}},"multiplayer_allowed":true{extra}}}"#
+            )
+        };
+        let games = with(r#","multiplayer_allowed_games":{"f1_25":true,"f1_manager_24":false}"#);
+        let fresh = refresh_at(&serve("200 OK", &games), &dir, &saved_before).unwrap();
+        assert_eq!(fresh.allowed_in("f1_manager_24"), Some(false));
+        assert_eq!(fresh.allowed_in("f1_25"), Some(true));
+        assert_eq!(fresh.allowed_in("overcooked_2"), None);
+        assert_eq!(load(&dir).unwrap().allowed_in("f1_manager_24"), Some(false));
+        let unknown = with(r#","multiplayer_known":false"#);
+        let kept = refresh_at(&serve("200 OK", &unknown), &dir, &fresh).unwrap();
+        assert_eq!(
+            kept.allowed_in("f1_manager_24"),
+            Some(false),
+            "a server that couldn't look it up"
+        );
+        let old = refresh_at(&serve("200 OK", &with("")), &dir, &fresh).unwrap();
+        assert_eq!(old.allowed_in("f1_manager_24"), None, "a server before the field");
+
+        let body = r#"{"token":"tok","user":{"id":"email:abc","name":"Alex","avatar":null},"multiplayer_allowed":false,"multiplayer_allowed_games":{"f1_25":false,"f1_manager_24":true}}"#;
+        let email =
+            sign_in_with_email_at(&serve("200 OK", body), &dir, "alex@example.com", "secret123").unwrap();
+        assert_eq!(email.allowed_in("f1_manager_24"), Some(true));
+        assert!(!email.allowed);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn email_login_and_register_parse_200_and_persist_session() {
         let dir = std::env::temp_dir().join(format!("swofty-email-200-{}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
 
-        let body = r#"{"token":"tok_1","user":{"id":"email:abc","name":"Domi","avatar":null},"multiplayer_allowed":true,"admin":false}"#;
-        let session = sign_in_with_email_at(&serve("200 OK", body), &dir, "domi@example.com", "secret123")
+        let body = r#"{"token":"tok_1","user":{"id":"email:abc","name":"Alex","avatar":null},"multiplayer_allowed":true,"admin":false}"#;
+        let session = sign_in_with_email_at(&serve("200 OK", body), &dir, "alex@example.com", "secret123")
             .expect("login should succeed");
         assert_eq!(session.token, "tok_1");
-        assert_eq!(session.name, "Domi");
+        assert_eq!(session.name, "Alex");
         assert!(session.allowed);
         assert!(session.avatar.is_none());
         assert!(!session.admin);
@@ -962,6 +1108,7 @@ mod tests {
                 reason: "griefing".into(),
                 by: Some("mod".into()),
                 at: Some(12345),
+                until: Ends::Unsaid,
             })
         );
 
@@ -970,7 +1117,7 @@ mod tests {
             &dir,
             "a@b.com",
             "pass1234",
-            "Domi",
+            "Alex",
         )
         .unwrap_err();
         assert_eq!(err_409, SignInError::Failed("Email already registered.".into()));
@@ -1016,12 +1163,13 @@ mod tests {
         Session {
             token: "t".into(),
             id: Some("email:abc".into()),
-            name: "Domi".into(),
+            name: "Alex".into(),
             allowed: false,
             coop: false,
             avatar: Some("https://api.f1.swofty.net/v1/avatars/0123456789abcdef01234567.png".into()),
             admin: false,
-            email: Some("domi@example.com".into()),
+            email: Some("alex@example.com".into()),
+            allowed_games: None,
         }
     }
 
@@ -1030,18 +1178,19 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("swofty-email-me-{}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
         let session = email_session();
+        save(&dir, &session).unwrap();
 
         let link = "https://api.f1.swofty.net/v1/avatars/fedcba9876543210fedcba98.png";
         let body = format!(
-            r#"{{"user":{{"id":"email:abc","name":"Domi","avatar":"{link}","email":"domi@example.com"}},"multiplayer_allowed":false}}"#
+            r#"{{"user":{{"id":"email:abc","name":"Alex","avatar":"{link}","email":"alex@example.com"}},"multiplayer_allowed":false}}"#
         );
         let fresh = refresh_at(&serve("200 OK", &body), &dir, &session).unwrap();
         assert_eq!(fresh.id.as_deref(), Some("email:abc"));
         assert_eq!(fresh.avatar.as_deref(), Some(link));
-        assert_eq!(fresh.email.as_deref(), Some("domi@example.com"));
+        assert_eq!(fresh.email.as_deref(), Some("alex@example.com"));
         assert!(fresh.is_email());
 
-        let removed = r#"{"user":{"id":"email:abc","name":"Domi","avatar":null,"email":"domi@example.com"},"multiplayer_allowed":false}"#;
+        let removed = r#"{"user":{"id":"email:abc","name":"Alex","avatar":null,"email":"alex@example.com"},"multiplayer_allowed":false}"#;
         let fresh = refresh_at(&serve("200 OK", removed), &dir, &fresh).unwrap();
         assert_eq!(fresh.avatar, None);
 
@@ -1063,12 +1212,12 @@ mod tests {
     fn an_email_login_remembers_the_address_typed_when_the_server_sends_none() {
         let dir = std::env::temp_dir().join(format!("swofty-email-typed-{}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
-        let body = r#"{"token":"tok","user":{"id":"email:abc","name":"Domi","avatar":null},"multiplayer_allowed":false}"#;
+        let body = r#"{"token":"tok","user":{"id":"email:abc","name":"Alex","avatar":null},"multiplayer_allowed":false}"#;
         let session =
-            sign_in_with_email_at(&serve("200 OK", body), &dir, " Domi@Example.com ", "secret123").unwrap();
+            sign_in_with_email_at(&serve("200 OK", body), &dir, " Alex@Example.com ", "secret123").unwrap();
         assert_eq!(session.id.as_deref(), Some("email:abc"));
-        assert_eq!(session.email.as_deref(), Some("domi@example.com"));
-        assert_eq!(load(&dir).unwrap().email.as_deref(), Some("domi@example.com"));
+        assert_eq!(session.email.as_deref(), Some("alex@example.com"));
+        assert_eq!(load(&dir).unwrap().email.as_deref(), Some("alex@example.com"));
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -1077,6 +1226,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("swofty-email-avatar-{}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
         let session = email_session();
+        save(&dir, &session).unwrap();
 
         let link = "https://api.f1.swofty.net/v1/avatars/aaaaaaaaaaaaaaaaaaaaaaaa.png";
         let set = set_avatar_at(
@@ -1110,5 +1260,59 @@ mod tests {
         assert_eq!(removed.avatar, None);
         assert_eq!(load(&dir).unwrap().avatar, None);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_ban_says_when_it_ends_or_that_it_never_does() {
+        let read = |body: &str| serde_json::from_str::<Ban>(body).unwrap().until;
+        assert_eq!(
+            read(r#"{"reason":"x","until":1765600000}"#),
+            Ends::At(1_765_600_000)
+        );
+        assert_eq!(
+            read(r#"{"reason":"x","until":1765600000.5}"#),
+            Ends::At(1_765_600_000)
+        );
+        assert_eq!(read(r#"{"reason":"x","until":null}"#), Ends::Never);
+        assert_eq!(read(r#"{"reason":"x"}"#), Ends::Unsaid);
+        assert_eq!(
+            Ends::from_query(Some("1765600000".into())),
+            Ends::At(1_765_600_000)
+        );
+        assert_eq!(Ends::from_query(Some("None".into())), Ends::Never);
+        assert_eq!(Ends::from_query(None), Ends::Unsaid);
+        assert!(Ends::At(10).passed(10));
+        assert!(!Ends::At(10).passed(9));
+        assert!(!Ends::Never.passed(i64::MAX));
+        assert!(!Ends::Unsaid.passed(i64::MAX));
+    }
+}
+
+#[cfg(test)]
+mod regression_session_restart {
+    #[cfg(windows)]
+    use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn startup_reads_the_session_after_a_short_sharing_violation() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("swofty-restart-{}", std::process::id()));
+        let path = session_path(&dir);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, r#"{"token":"test","name":"driver","allowed":false}"#).unwrap();
+        let lock = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&path)
+            .unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(35));
+            drop(lock);
+        });
+        let saved = load(&dir);
+        release.join().unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(saved.unwrap().name, "driver");
     }
 }

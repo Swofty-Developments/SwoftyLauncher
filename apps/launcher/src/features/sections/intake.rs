@@ -4,12 +4,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use crate::shell::notices::{Notification, Notify};
-use crate::ui::scale::px;
+use crate::ui::scale::{font_px, line_px, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::{Icon, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
 use swofty_core::addons::import::{self, Route};
 use swofty_core::addons::registry::Registry;
 use swofty_core::profile::Profile;
@@ -65,7 +64,7 @@ fn web_link(
         .gap(px(6.))
         .items_center()
         .cursor_pointer()
-        .text_size(px(14.))
+        .text_size(font_px(14.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(p.accent_hover)
         .hover(|s| s.underline())
@@ -107,15 +106,15 @@ pub(super) fn drop_choice(
                 .gap(px(4.))
                 .child(
                     div()
-                        .text_size(px(14.))
+                        .text_size(font_px(14.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(p.text)
                         .child(title.to_owned()),
                 )
                 .child(
                     div()
-                        .text_size(px(13.))
-                        .line_height(px(19.))
+                        .text_size(font_px(13.))
+                        .line_height(line_px(19.))
                         .text_color(p.text_muted)
                         .child(text.to_owned()),
                 )
@@ -199,14 +198,29 @@ pub(super) fn import_all(
     (done, failed, unclaimed)
 }
 
+struct ClearsProgress(Shared);
+
+impl Drop for ClearsProgress {
+    fn drop(&mut self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
 impl Shell {
     pub(crate) fn drop_paths(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         self.overlays.dropping = false;
         if paths.is_empty() {
             return;
         }
-        if self.games.side().is_some() {
-            return self.install_side(paths, window, cx);
+        let importers = self
+            .games
+            .side()
+            .map(|side| side.library.registry.iter().any(|e| e.plugin.is_some()));
+        if let Some(importers) = importers {
+            return match importers {
+                true => self.drop_on_side(paths, window, cx),
+                false => self.install_side(paths, window, cx),
+            };
         }
         let store = self.store.clone();
         let registry = self.library.registry.clone();
@@ -225,6 +239,7 @@ impl Shell {
             let (mut done, failed, unclaimed, fresh, left_out) = cx
                 .background_executor()
                 .spawn(async move {
+                    let clears = ClearsProgress(reporter.0.clone());
                     let before = installed(&store);
                     let (done, failed, unclaimed) =
                         import_all(&store, &registry, &profile, install.as_ref(), &paths, &reporter);
@@ -235,9 +250,7 @@ impl Shell {
                         .filter_map(|id| addons.get(id))
                         .flat_map(|m| swofty_core::tracks::left_out_lines(&store, m))
                         .collect();
-                    if let Ok(mut p) = reporter.0.lock() {
-                        *p = None;
-                    }
+                    drop(clears);
                     (done, failed, unclaimed, fresh, left_out)
                 })
                 .await;
@@ -272,6 +285,75 @@ impl Shell {
                 s.reload(cx);
                 if let Some(id) = fresh.first() {
                     s.show_addon(id, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    // A drop on a game with addons that import files: theirs go to them, the rest install as addons.
+    fn drop_on_side(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        let registry = self.lib().registry.clone();
+        let profile = self.lib().profile.clone();
+        let from = self.host_from();
+        let shared: Shared = Arc::new(Mutex::new(Some((
+            0.,
+            trf!(
+                "Importing {items}",
+                items = trn(paths.len(), "{count} item", "{count} items")
+            ),
+        ))));
+        let reporter = Reporter(shared.clone());
+        self.follow_progress(shared, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let (done, failed, rest) = cx
+                .background_executor()
+                .spawn(async move {
+                    let _clears = ClearsProgress(reporter.0.clone());
+                    let (batches, mut rest) = import::route_all(&registry, &profile, &paths);
+                    let (mut done, mut failed) = (Vec::new(), Vec::new());
+                    for (route, paths) in batches {
+                        let importer = match &route {
+                            Route::Addon => None,
+                            Route::Importer(id) => {
+                                registry.get(id).and_then(|e| e.addon.importer()).map(|i| (id, i))
+                            }
+                        };
+                        let Some((id, importer)) = importer else {
+                            rest.extend(paths);
+                            continue;
+                        };
+                        let result = from.host(id, &profile, None).and_then(|h| {
+                            importer
+                                .import(&h.cx(), &paths, &reporter)
+                                .map_err(|e| e.to_string())
+                        });
+                        match result {
+                            Ok(lines) => done.extend(lines),
+                            Err(e) => {
+                                crate::app::app_log::action("import")
+                                    .addon(id)
+                                    .files(&paths)
+                                    .failed(&e);
+                                failed.push(e)
+                            }
+                        }
+                    }
+                    (done, failed, rest)
+                })
+                .await;
+            this.update_in(cx, |s, window, cx| {
+                if !done.is_empty() {
+                    window.notify(Notification::success(done.join("\n")), cx);
+                }
+                if !failed.is_empty() {
+                    window.notify(Notification::error(failed.join("\n")), cx);
+                }
+                match rest.is_empty() {
+                    true => s.reload_lib(cx),
+                    false => s.install_side(rest, window, cx),
                 }
             })
             .ok();
@@ -410,7 +492,7 @@ impl Shell {
                     .child(
                         div()
                             .pt(px(8.))
-                            .text_size(px(15.))
+                            .text_size(font_px(15.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(tr("Drop to import")),
                     )
@@ -418,12 +500,12 @@ impl Shell {
                         div()
                             .max_w(px(420.))
                             .text_center()
-                            .text_size(px(13.))
-                            .line_height(px(19.))
+                            .text_size(font_px(13.))
+                            .line_height(line_px(19.))
                             .text_color(p.text_muted)
                             .child(match self.games.side() {
                                 Some(side) => trf!(
-                                    "Addon folders and zip archives for {game}; they come on when they are installed.",
+                                    "Addon folders and zip archives for {game}, and .pak, .utoc and .ucas files, folders or zip and rar archives of them; they come on when they are installed.",
                                     game = side.def.info.name
                                 ),
                                 None => tr(

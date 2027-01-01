@@ -12,6 +12,7 @@
 #include "core/diagnostics/crash/dred_logic.hpp"
 #include "core/diagnostics/crash/constants.hpp"
 #include "core/diagnostics/crash/minidump.hpp"
+#include "core/diagnostics/crash/outer_frames_logic.hpp"
 #include "core/diagnostics/crash/process.hpp"
 #include "core/diagnostics/crash/report_text_logic.hpp"
 #include "core/diagnostics/crash/report_writer.hpp"
@@ -21,6 +22,7 @@
 
 namespace runtime {
 void placed_record_crash_text(char *out, size_t cap);
+size_t decal_steps_text(char *out, size_t cap);
 }
 
 namespace crash {
@@ -51,16 +53,36 @@ bool call_before(uintptr_t v)
     return rd.read(v - 8, b, 8) && report_text::call_before(b);
 }
 
-void section_stack(const CONTEXT &ctx, uintptr_t lo, uintptr_t hi, const char *title)
+void section_stack(const EXCEPTION_RECORD *rec, const CONTEXT &ctx, uintptr_t lo, uintptr_t hi, const char *title)
 {
     report_writer.out.put("\n== %s\n", title);
     char w[512];
-    int frames = walk(ctx, lo, hi, REPORT_FRAMES, [&](int i, const CONTEXT &c) {
-        where_into(w, sizeof w, c.Rip, true);
-        report_writer.out.put("  #%-2d %016llx rsp=%016llx  %s\n", i, (unsigned long long)c.Rip, (unsigned long long)c.Rsp, w);
+    lost_code::Found found;
+    bool lost = lost_code_at(rec, ctx, lo, hi, found);
+    if (lost) {
+        lost_code::headline(found, w, sizeof w);
+        report_writer.out.put("  %s\n", w);
+        lost_code::details(found, lost_module, [](const char *text) { report_writer.out.put("  %s\n", text); });
+    }
+    auto line = [&](int i, uint64_t rip, uint64_t rsp) {
+        where_into(w, sizeof w, rip, true);
+        report_writer.out.put("  #%-2d %016llx rsp=%016llx  %s\n", i, (unsigned long long)rip, (unsigned long long)rsp, w);
+    };
+    int max = rec && rec->ExceptionCode == EXCEPTION_STACK_OVERFLOW ? OVERFLOW_FRAMES : REPORT_FRAMES;
+    outer::Frames last;
+    int frames = walk(walk_from(rec, ctx, lo, hi), lo, hi, max, [&](int i, const CONTEXT &c) {
+        if (i < REPORT_FRAMES)
+            line(i, c.Rip, c.Rsp);
+        else
+            last.add(c.Rip, c.Rsp);
         return true;
     });
-    if (frames <= 1)
+    if (last.skipped())
+        report_writer.out.put("  ... %d frame(s) not shown\n", last.skipped());
+    last.each([&](int i, uint64_t rip, uint64_t rsp) { line(REPORT_FRAMES + i, rip, rsp); });
+    if (frames == OVERFLOW_FRAMES)
+        report_writer.out.put("  (the walk stopped at %d frames, short of the thread's first)\n", frames);
+    if (frames <= 1 && !lost)
         report_writer.out.put("  (the unwind stopped at the first frame)\n");
     report_writer.out.put("\n== Return addresses found on the stack (rsp to +0x%zx)\n", STACK_SCAN);
     uintptr_t end = std::min<uintptr_t>(hi, ctx.Rsp + STACK_SCAN);
@@ -125,13 +147,23 @@ void section_probes(const Request &r)
     report_text::each_line(text, [](const char *line, size_t len) { report_writer.out.put("  %.*s\n", int(len), line); });
 }
 
+void section_decal_steps()
+{
+    static char text[16 << 10];
+    const size_t n = std::min(runtime::decal_steps_text(text, sizeof text), sizeof text - 1);
+    text[n] = 0;
+    report_text::each_line(text, [](const char *line, size_t len) { report_writer.out.put("%.*s\n", int(len), line); });
+}
+
 void summary_line(const Request &r)
 {
     bool prior = r.has_prior && !r.has_exception;
     std::string frames;
     char w[512];
     int kept = 0;
-    walk(prior ? r.prior.ctx : r.ctx, prior ? r.prior.lo : r.lo, prior ? r.prior.hi : r.hi, 24, [&](int, const CONTEXT &c) {
+    uintptr_t lo = prior ? r.prior.lo : r.lo, hi = prior ? r.prior.hi : r.hi;
+    const EXCEPTION_RECORD *rec = prior ? &r.prior.rec : r.has_exception ? &r.rec : nullptr;
+    walk(walk_from(rec, prior ? r.prior.ctx : r.ctx, lo, hi), lo, hi, 24, [&](int, const CONTEXT &c) {
         const Mod *m = modules.at(c.Rip);
         if (m && m->base == reinterpret_cast<uintptr_t>(process.self))
             return true;
@@ -147,7 +179,10 @@ void step_header(Request &r)
 {
     char now[32];
     local_stamp(now, sizeof now, false);
-    if (r.blame[0])
+    if (&r == &report_writer.early.req)
+        report_writer.out.put(
+            "Swofty early report of a jump to an address without code. The game may have gone on after it.\n\n");
+    else if (r.blame[0])
         report_writer.out.put("Swofty crash report: %s\n\n", r.blame);
     else
         report_writer.out.put("Swofty crash report\n\n");
@@ -192,7 +227,7 @@ void step_prior(Request &r)
     pr.hi = p.hi;
     pr.tid = p.tid;
     section_registers(pr);
-    section_stack(p.ctx, p.lo, p.hi, "Stack of the earlier exception");
+    section_stack(&p.rec, p.ctx, p.lo, p.hi, "Stack of the earlier exception");
 }
 
 void step_dred(Request &r)
@@ -207,6 +242,7 @@ void step_dred(Request &r)
     if (r.has_prior)
         look(r.prior.ctx);
     std::string text = runtime::dred::section(removal);
+    text += render::d3d12::removal_trace_text();
     if (text.empty())
         return;
     report_writer.out.put("%s", text.c_str());
@@ -216,27 +252,33 @@ void step_dred(Request &r)
         [](const char *line, size_t len) { logger.api->log("[gfx] rtas recent: %.*s", int(len), line); });
 }
 
-void step_close(Request &)
+void step_close(Request &r)
 {
-    CloseHandle(report_writer.out.file);
+    bool kept = report_writer.out.file != INVALID_HANDLE_VALUE && CloseHandle(report_writer.out.file);
     report_writer.out.file = INVALID_HANDLE_VALUE;
+    if (kept && &r == &report_writer.req)
+        drop_early();
 }
 
 const Step STEPS[NSTEPS] = {
-    {"the header", step_header},
-    {"the Exception section", [](Request &r) { section_exception(r); }},
-    {"the Registers section", [](Request &r) { section_registers(r); }},
+    {"the header", step_header, true},
+    {"the Exception section", [](Request &r) { section_exception(r); }, true},
+    {"the Registers section", [](Request &r) { section_registers(r); }, true},
     {"the Stack section",
-     [](Request &r) { section_stack(r.ctx, r.lo, r.hi, "Stack (unwound with the modules' exception data)"); }},
+     [](Request &r) {
+         section_stack(r.has_exception ? &r.rec : nullptr, r.ctx, r.lo, r.hi, "Stack (unwound with the modules' exception data)");
+     },
+     true},
     {"the Earlier fatal-class exception section", step_prior},
-    {"the Code around rip and Memory sections", [](Request &r) { section_memory(r); }},
+    {"the Code around rip and Memory sections", [](Request &r) { section_memory(r); }, true},
     {"the Ne heap section", [](Request &r) { section_heap(r); }},
-    {"the Game state section", [](Request &r) { section_state(r); }},
+    {"the Game state section", [](Request &r) { section_state(r); }, true},
     {"the GPU device removal section", step_dred},
-    {"the Black box sections", [](Request &r) { section_blackbox(r); }},
+    {"the Black box sections", [](Request &r) { section_blackbox(r); }, true},
     {"the Swofty probes section", [](Request &r) { section_probes(r); }},
+    {"the decal state changes section", [](Request &) { section_decal_steps(); }},
     {"the registry reports", [](Request &) { swofty_core::apply::moments::crash_reports(); }},
-    {"the Addons and Loaded modules sections", [](Request &) { section_modules(); }},
+    {"the Addons and Loaded modules sections", [](Request &) { section_modules(); }, true},
     {"the Threads section",
      [](Request &r) {
          if (r.loader_lock)
@@ -244,14 +286,15 @@ const Step STEPS[NSTEPS] = {
          else
              section_threads(r);
      }},
-    {"the loader.log section", [](Request &) { section_log(); }},
+    {"the loader.log section", [](Request &) { section_log(); }, true},
     {"the Minidump section",
      [](Request &r) {
          SetEvent(report_writer.text_event);
          minidump(r);
          report_writer.out.put("\n== Minidump\n  %s\n", report_writer.dump_note);
      }},
-    {"closing the report", step_close},
+    {"the Game code section", [](Request &r) { section_code(r); }},
+    {"closing the report", step_close, true},
     {"the summary line", [](Request &r) { summary_line(r); }},
 };
 

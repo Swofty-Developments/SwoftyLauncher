@@ -1,11 +1,11 @@
 ---
 title: Saves
-description: The Saves page under Profiles shows the active profile's save, its careers and versions, copies saves between profiles and to and from Steam, and restores a version.
+description: The Saves view of the Library shows the active profile's save, its careers and versions, copies saves between profiles and to and from Steam, and restores a version.
 ---
 
 # Saves
 
-**Saves** is a page under **Profiles** in the sidebar. It shows the save of the active profile; switch profiles with the picker at the bottom left to see another profile's save. Vanilla plays on your Steam save.
+**Saves** is a view of **Library**, in the section bar beside **Addons**, **Shaders** and **My tools**. It shows the save of the active profile; switch profiles with the profile picker at the left of the **Library** bar to see another profile's save. Vanilla plays on your Steam save.
 
 ```text
 progressive saves                         [Copy careers to…] [Import from Steam] [Export to Steam]
@@ -38,6 +38,10 @@ Versions use 2.7 MB of 500 MB · Change · Open folder
 
 The list is built at **Play** from the save the game loads in that session: the profile's launcher save with **Use launcher saves** on, and the game's own Steam or EA app save with it off. A restore on the **Saves** page shows in the list at the next **Play**. See [The save the career list reads](/reference/saves#the-save-the-career-list-reads).
 
+A career you start is added to the list at the next **Play**. To go back to it before then, choose **New Career**, then **Driver Career** or **My Team** and the career's season: the game's own Resume Career screen opens and has it.
+
+In an add-on career whose seasons rename the teams, a row names the team as that season does.
+
 ```text
 CAREER                                                                    10 careers
 
@@ -56,15 +60,17 @@ John BENNETT       wefew                    F1® 2026 My Team    Season 1, Race 
   - `Missing` (red): an addon is off or not installed (`Missing: <addon>`).
   - `Mismatched` (yellow): the addon is on, at a different version from the one the career was saved with (`Mismatched version of <addon>`), or the career's team, car or driver is in neither the profile's database nor the core's registry ids (`Mismatched rows from <addon>`).
 - A newer patch version of the version the career was saved with is not a mismatch: a career saved with 1.0.5 is `Ready` with 1.0.6. An older version (1.0.4), another minor version (1.1.0) and another major version (2.0.0) are `Mismatched`. A career whose record gives a version range (`need`) is checked against that range instead.
-- After a session in which the game saved a career with an addon on at a newer patch version, the career index records that version as the one the career was saved with. A session that loads a career and does not save it changes nothing.
+- After a session in which you loaded a career and the game saved it, the career index records, for each addon that career needs and the session had on, the version the session ran with, whether newer or older, so the career is no longer `Mismatched` for it. Until then the status stays: updating an addon, a session that loads another career, a load that fails, and an addon that was off all leave the recorded version. A mid-session save counts as the game saving the career. An online career keeps the versions it has.
 - A ready row loads the career.
 - A row press selects the career's content (2025, 2026 or an addon's career content) as the game's own content tiles do. Team HQ's car, livery and decal screens show the cars of that content.
-- A row that is not ready opens **Add-ons do not match** with **Load Anyway** and **Back**. **Load Anyway** loads the career. **Back** returns to the list.
-- **Add-ons do not match** names the addons that are off or not installed, and each addon the career was saved with at another version as `<addon> (saved with <version>, installed <version>)`.
+- A row that is not ready opens **Add-ons do not match** with **Load Anyway** and **Back**. **Load Anyway** loads the career. **Back** returns to the list. If the game can't raise the question, the screen goes back and nothing loads.
+- The popup on the list repeats the row's status, such as `Missing: <addon>` or `Mismatched version of <addon>`. It names two items at most, then says how many more there are, and shows no version numbers.
+- The game's own Resume Career screen, which you get with `SWOFTY_RESUME_LIST=0` or when the list hands over to it, names the addons that are off or not installed, and each addon at another version with the installed version and the one the career needs or was saved with.
 - A `Mismatched rows from <addon>` row opens **Add-ons do not match** with **Load Anyway** and **Back** too. The rows checked are the profile's database and the team, car and driver rows the core adds in game from the registry records of the addons on (`ids.json`), so a career driving a registry car of an addon that is on is `Ready`.
 - **Load Anyway** loads the career with the profile as it is. The career vault's `Before Play` copy holds the save from before the session, so a career that breaks can be put back from it.
 - A career of an addon's own career mode (Progressive, F1 1990) is listed when that addon is off or not installed, as `Missing: <addon>`. It does not load: pressing it shows **Career can't load**. Turn the addon on to load it.
-- When the list can't open a row's career, the game's Resume Career screen stays open with **Career can't load**. Pick the career on that screen. `loader.log` names the reason on its `[career] resume screen: row <n>: not pressed` line.
+- When the list can't open a row's career for any other reason, the game's Resume Career screen stays open with **Career can't load**. Pick the career on that screen. `loader.log` names the reason on its `[career] resume screen: row <n>: not pressed` line.
+- A career screen whose content the game has no mode for (an addon that did not load) goes back to the Career menu with **Career can't load**, and its cards cannot be pressed. The saves are not changed. Choose **Driver Career** or **My Team**, then the career's season, and select the save again.
 - **New Career** opens the game's Career menu.
 - With no careers, the list shows **New Career** and `No careers yet`.
 
@@ -122,11 +128,11 @@ The arrow beside **Play** opens a menu. **Use launcher saves** (ticked by defaul
 $ swofty run --steam-saves-once
 ```
 
-If the core can't use launcher saves it closes F1 25 before the title screen, and the play bar says `Launcher saves could not be used, so F1 25 closed before loading a save`, with the same **Play once with your Steam saves** (**Play once with your EA app saves** on the EA app copy), **Open logs** and **Dismiss**. Nothing was read or written. The EA app copy plays on launcher saves too: see [The EA app copy](/reference/saves#the-ea-app-copy).
+If the core can't use launcher saves it closes F1 25 before the title screen, and a strip across the top of the page says `Launcher saves could not be used, so F1 25 closed before loading a save`, with the same **Play once with your Steam saves** (**Play once with your EA app saves** on the EA app copy), **Open logs** and **Dismiss**. Nothing was read or written. The EA app copy plays on launcher saves too: see [The EA app copy](/reference/saves#the-ea-app-copy).
 
 ## Which save Play will use
 
-A line on the play bar names the save the next **Play** uses. With launcher saves in use it reads `Saves: grid launcher save`, with the profile's name. When Play uses the game copy's own save instead, the line turns amber and reads `Saves: Steam's own save (your launcher careers are not used on this run)`, with the reason under it. On the EA app copy it says `the EA app's own save`.
+A line in the game panel, under **Copy to launch**, names the save the next **Play** uses. Select the game's name in the top bar to open it. With launcher saves in use it reads `Saves: grid launcher save`, with the profile's name. When Play uses the game copy's own save instead, the line turns amber and reads `Saves: Steam's own save (your launcher careers are not used on this run)`, with the reason under it. On the EA app copy it says `the EA app's own save`.
 
 | Reason line | Case |
 |---|---|
@@ -166,7 +172,7 @@ p:1  Progressive 2016, progressive, Verstappen, Red Bull, season 2016, round 7, 
     last in the save at snapshot 20261030-221500-after-session
 
 $ swofty saves versions
-2 version(s) in /home/you/.local/share/swofty/career-vault/steam-843502855, 1.9 MB of 500.0 MB
+2 version(s) in /home/you/.local/share/swofty/career-vault/steam-123456789, 1.9 MB of 500.0 MB
 Steam Cloud now: synced
 20261031-201502-after-session  after Play, profile default, 0.9 MB, Steam Cloud: synced, 1 career(s): Classic 2020
 20261030-221500-after-session  after Play, profile progressive, 0.9 MB, Steam Cloud: synced, 2 career(s): Progressive 2016, Classic 2020, pinned (holds-missing-career)
@@ -185,7 +191,7 @@ $ swofty saves careers
 no careers yet: the vault learns them from the career index F1 25 writes in a launcher session
 
 $ swofty saves versions
-1 version(s) in /home/you/.local/share/swofty/career-vault/steam-843502855, 0.4 MB of 500.0 MB
+1 version(s) in /home/you/.local/share/swofty/career-vault/steam-123456789, 0.4 MB of 500.0 MB
 Steam Cloud now: unknown
 20261031-153032-manual  backup, profile default, 0.4 MB, Steam Cloud: unknown, careers unknown, pinned (backup)
 

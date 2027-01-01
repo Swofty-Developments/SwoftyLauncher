@@ -5,12 +5,15 @@ use gpui_kit::component::{Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::online::timetrial::boards::{Group, Row, format_time};
+use swofty_core::online::timetrial::unranked;
 use swofty_i18n::{tr, trf};
 
 use super::moderation::flag;
 use super::state::{Load, Pick, TtPage, View};
+use crate::features::online::LAP_BUTTON_H;
 use crate::shell::{PlayState, Shell};
-use crate::ui::scale::{Hit, px};
+use crate::ui::motion::{Enter, Motion};
+use crate::ui::scale::{Hit, font_px, px};
 use crate::ui::theme::{Palette, ScrollArea};
 use crate::ui::tokens::space::GUTTER;
 use crate::ui::{EmptyState, selectable_row};
@@ -35,7 +38,7 @@ impl Shell {
                 TtPage::reload(this, cx);
                 TtPage::load_runs(this, cx);
             }));
-        if self.account.session.is_none() {
+        if self.account.session.is_none() && !self.reports_staff() {
             let header = self.header(
                 tr("Time Trial"),
                 tr("Leaderboards for every track").to_owned(),
@@ -46,6 +49,7 @@ impl Shell {
             return v_flex()
                 .size_full()
                 .child(header)
+                .children(self.tt_unranked_notice(p))
                 .children(barred)
                 .child(
                     EmptyState::new(IconName::Trophy, tr("Sign in to see the Time Trial boards"))
@@ -54,10 +58,10 @@ impl Shell {
                 .into_any_element();
         }
         let admin = self.tt_admin();
-        let pending_view = admin && self.tt.view == View::Runs;
-        let body = match pending_view {
-            true => self.tt_runs(p, window, cx),
-            false => {
+        let body = match self.tt.view {
+            View::Runs if admin => self.tt_runs(p, window, cx),
+            View::Reports if self.reports_staff() => self.reports_section(p, cx),
+            _ => {
                 let tracks = self.tt_tracks(p, cx);
                 let board = self.tt_board(p, window, cx);
                 h_flex()
@@ -71,7 +75,7 @@ impl Shell {
                     .into_any_element()
             }
         };
-        let tabs = admin.then(|| self.tt_tabs(p, cx));
+        let tabs = (admin || self.reports_staff()).then(|| self.tt_tabs(p, cx));
         let blocked = self.tt_integrity_notice(p, cx);
         let header = self.header(
             tr("Time Trial"),
@@ -84,6 +88,7 @@ impl Shell {
             .size_full()
             .child(header)
             .children(blocked)
+            .children(self.tt_unranked_notice(p))
             .children(barred)
             .children(tabs)
             .child(body)
@@ -103,32 +108,44 @@ impl Shell {
             TtPage::load_integrity(self, cx);
         }
         self.tt.integrity_blocked.as_ref()?;
-        Some(
-            h_flex()
-                .mx(px(GUTTER))
-                .mb(px(12.))
-                .px(px(14.))
-                .py(px(10.))
-                .gap(px(8.))
-                .items_center()
-                .rounded(px(6.))
-                .border_1()
-                .border_color(p.error.opacity(0.45))
-                .bg(p.error.opacity(0.14))
-                .text_color(p.error)
-                .child(
-                    Icon::new(IconName::TriangleAlert)
-                        .size(px(16.))
-                        .text_color(p.error),
-                )
-                .child(
-                    div()
-                        .min_w_0()
-                        .text_size(px(13.))
-                        .child(tr("The integrity module could not be loaded, so Time Trial is blocked in game this session. Start the game again with a working connection, or turn off Time Trial boards in Settings to play it without the boards.")),
-                )
-                .into_any_element(),
-        )
+        Some(Self::tt_notice(p, tr("The integrity module could not be loaded, so Time Trial is blocked in game this session. Start the game again with a working connection, or turn off Time Trial boards in Settings to play it without the boards.").to_owned()))
+    }
+
+    fn tt_unranked_notice(&self, p: Palette) -> Option<AnyElement> {
+        let names = unranked::enabled(&self.library.profile, |id| {
+            self.library.registry.get(id).map(|e| e.addon.manifest())
+        });
+        (!names.is_empty()).then(|| {
+            Self::tt_notice(
+                p,
+                trf!(
+                    "Time Trial laps won't count with {names} enabled.",
+                    names = names.join(", ")
+                ),
+            )
+        })
+    }
+
+    fn tt_notice(p: Palette, line: String) -> AnyElement {
+        h_flex()
+            .mx(px(GUTTER))
+            .mb(px(12.))
+            .px(px(14.))
+            .py(px(10.))
+            .gap(px(8.))
+            .items_center()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(p.error.opacity(0.45))
+            .bg(p.error.opacity(0.14))
+            .text_color(p.error)
+            .child(
+                Icon::new(IconName::TriangleAlert)
+                    .size(px(16.))
+                    .text_color(p.error),
+            )
+            .child(div().min_w_0().text_size(font_px(13.)).child(line))
+            .into_any_element()
     }
 
     /// The barred addons the active profile has enabled, by name and why, in red.
@@ -141,7 +158,7 @@ impl Shell {
         let rows = enabled.iter().map(|b| {
             h_flex()
                 .gap(px(6.))
-                .text_size(px(13.))
+                .text_size(font_px(13.))
                 .child(
                     div()
                         .flex_shrink_0()
@@ -175,7 +192,7 @@ impl Shell {
                         )
                         .child(
                             div()
-                                .text_size(px(14.))
+                                .text_size(font_px(14.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(trf!(
                                     "Not allowed in Time Trial, laps won't count: {names}",
@@ -202,7 +219,7 @@ impl Shell {
         let note = |text: String| {
             frame()
                 .p(px(12.))
-                .text_size(px(13.))
+                .text_size(font_px(13.))
                 .text_color(p.text_muted)
                 .child(text)
                 .into_any_element()
@@ -226,7 +243,7 @@ impl Shell {
                     .px(px(8.))
                     .pt(px(if gi == 0 { 2. } else { 10. }))
                     .pb(px(2.))
-                    .text_size(px(11.))
+                    .text_size(font_px(11.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text_placeholder)
                     .child(heading.to_uppercase()),
@@ -254,11 +271,16 @@ impl Shell {
                             v_flex()
                                 .flex_1()
                                 .min_w_0()
-                                .child(div().text_size(px(13.)).text_color(p.text).child(track.title()))
+                                .child(
+                                    div()
+                                        .text_size(font_px(13.))
+                                        .text_color(p.text)
+                                        .child(track.title()),
+                                )
                                 .child(
                                     div()
                                         .truncate()
-                                        .text_size(px(11.))
+                                        .text_size(font_px(11.))
                                         .text_color(p.text_muted)
                                         .child(detail.join(" · ")),
                                 ),
@@ -269,7 +291,7 @@ impl Shell {
         }
         frame()
             .child(div().flex_1().min_h_0().scroll_y("tt-tracks").child(list))
-            .into_any_element()
+            .enter("tt-tracks-in", Enter::RISE)
     }
 
     fn tt_board(&mut self, p: Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -309,6 +331,10 @@ impl Shell {
                     .into_any_element()
             }
         };
+        let board_key = SharedString::from(format!(
+            "tt-board-in-{}-{}-{}",
+            pick.content, pick.track, pick.weather
+        ));
         v_flex()
             .flex_1()
             .min_w_0()
@@ -328,19 +354,19 @@ impl Shell {
                             .child(
                                 div()
                                     .flex_shrink_0()
-                                    .text_size(px(16.))
+                                    .text_size(font_px(16.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(pick.title.clone()),
                             )
                             .children(byline.map(|b| {
                                 div()
                                     .truncate()
-                                    .text_size(px(13.))
+                                    .text_size(font_px(13.))
                                     .text_color(p.text_muted)
                                     .child(b)
                             })),
                     )
-                    .child(div().text_size(px(12.)).text_color(p.text_muted).child(trf!(
+                    .child(div().text_size(font_px(12.)).text_color(p.text_muted).child(trf!(
                         "{shown} of {total} drivers",
                         shown = rows_len,
                         total = total
@@ -353,7 +379,8 @@ impl Shell {
                                     .text_color(p.text_placeholder),
                             ),
                         ),
-                    ),
+                    )
+                    .enter(board_key, Enter::Fade),
             )
             .child(
                 v_flex()
@@ -396,7 +423,7 @@ impl Shell {
                 div()
                     .w(px(32.))
                     .flex_shrink_0()
-                    .text_size(px(13.))
+                    .text_size(font_px(13.))
                     .text_color(p.text_muted)
                     .child(match row.pending() {
                         true => "-".to_owned(),
@@ -408,14 +435,14 @@ impl Shell {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(px(14.))
+                    .text_size(font_px(14.))
                     .text_color(p.text)
                     .child(row.driver.name.clone()),
             )
             .child(
                 div()
                     .flex_shrink_0()
-                    .text_size(px(14.))
+                    .text_size(font_px(14.))
                     .font_weight(FontWeight::MEDIUM)
                     .child(format_time(row.time_ms)),
             )
@@ -423,7 +450,7 @@ impl Shell {
                 div()
                     .w(px(96.))
                     .flex_shrink_0()
-                    .text_size(px(12.))
+                    .text_size(font_px(12.))
                     .text_color(p.text_muted)
                     .child(row.date.chars().take(10).collect::<String>()),
             )
@@ -431,6 +458,7 @@ impl Shell {
                 row.game_replay.is_some().then(|| {
                     self.add_to_game_button(&format!("tt-add-{}", row.lap_id), &row.lap_id, true, cx)
                         .tap_xs()
+                        .h(px(LAP_BUTTON_H))
                 }),
             ));
         let panel = open.then(|| {
@@ -443,11 +471,18 @@ impl Shell {
                 cx,
             )
         });
+        let board = self.tt.pick.as_ref().map_or_else(String::new, |k| {
+            format!("{}-{}-{}", k.content, k.track, k.weather)
+        });
         v_flex()
             .when(i > 0, |d| d.border_t_1().border_color(p.border_variant))
             .child(line)
             .children(panel)
-            .into_any_element()
+            .enter_nth(
+                SharedString::from(format!("tt-row-in-{board}-{}", row.lap_id)),
+                i,
+                Enter::Rise(6.),
+            )
     }
 
     /// The byline of every catalog track, in the catalog's order.
@@ -482,7 +517,7 @@ fn laps(n: u32) -> String {
 fn note(text: impl Into<SharedString>, p: Palette) -> AnyElement {
     div()
         .p(px(14.))
-        .text_size(px(13.))
+        .text_size(font_px(13.))
         .text_color(p.text_muted)
         .child(text.into())
         .into_any_element()

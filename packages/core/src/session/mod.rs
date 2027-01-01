@@ -1,3 +1,4 @@
+pub mod frozen;
 pub mod record;
 
 #[cfg(test)]
@@ -13,8 +14,8 @@ use serde::{Deserialize, Serialize};
 use crate::asset::Kind;
 
 pub use record::{
-    CORE_STOPPED_LOAD, END_FILE, Ending, LoaderLog, LogMark, STOP_FILE, SessionEnd, SessionRecord,
-    crash_code, request_stop, written_since,
+    CORE_STOPPED_LOAD, END_FILE, Ending, LoaderLog, LogMark, NOT_RESPONDING, STOP_FILE, SessionEnd,
+    SessionRecord, crash_code, request_stop, written_since,
 };
 
 pub const DEFAULT_WINEDEBUG: &str = "+timestamp,+pid,+tid,+loaddll,fixme-all";
@@ -82,6 +83,8 @@ pub struct Config {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reduce_motion: bool,
     #[serde(default)]
+    pub appearance: Appearance,
+    #[serde(default)]
     pub launch: LaunchConfig,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_profile: Option<String>,
@@ -129,6 +132,31 @@ pub struct Config {
     pub updates: UpdateConfig,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub vr_profiles: BTreeSet<String>,
+    /// Settings sections the player closed in the launcher, keyed by addon id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub collapsed_addon_sections: BTreeMap<String, BTreeSet<String>>,
+    /// The season addons each career notice was dismissed for, by `<game>/<profile>`, with whether each was installed.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub career_notices_dismissed: BTreeMap<String, BTreeMap<String, bool>>,
+    /// The same record for the seasons Play anyway was chosen for, kept apart from the dismissed notice.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub career_play_accepted: BTreeMap<String, BTreeMap<String, bool>>,
+    /// The teams on a standard car the player was last told of, as `<addon>/<team>`, by profile.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub stock_cars_told: BTreeMap<String, BTreeSet<String>>,
+    /// The saves needing add-on tracks that Start anyway was chosen for, as file name and career id, by
+    /// `<game>/<profile>`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub career_stranded_accepted: BTreeMap<String, BTreeSet<String>>,
+    /// The missing tracks Play anyway was chosen for, by the F1 25 career's save slot key.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub career_tracks_accepted: BTreeMap<String, BTreeSet<String>>,
+    /// The graphics memory notice the player closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graphics_memory_dismissed: Option<crate::diagnostics::gpu_memory::Dismissed>,
+    /// The newest social notification each account cleared, by user id: it and the older ones stay hidden.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub notices_cleared: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discord_username: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -160,6 +188,9 @@ pub struct Config {
     /// Send the logs by themselves when F1 25 crashes in a room, without asking; on unless turned off.
     #[serde(default = "on", skip_serializing_if = "is_on")]
     pub send_room_crash_logs: bool,
+    /// Install the addon versions an F1 Manager 2024 room plays with by itself; on unless turned off.
+    #[serde(default = "on", skip_serializing_if = "is_on")]
+    pub room_addons_auto: bool,
     /// Offer Addon Browser updates for installed addons that are off as well; off unless turned on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub update_off_addons: bool,
@@ -169,6 +200,62 @@ pub struct Config {
     /// The copy Play uses for each game other than F1 25 (whose copy is `games.active`), by game id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub game_copies: BTreeMap<String, PathBuf>,
+    /// The folders the player added by hand for each game other than F1 25 (whose are `games.added`), by game id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub game_folders: BTreeMap<String, Vec<PathBuf>>,
+    /// The add-ons known to use the player's friends, with whether their Friends switch is on.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub addon_friends: BTreeMap<String, bool>,
+    /// Which social popups show (Settings › Notifications).
+    #[serde(default, skip_serializing_if = "SocialPopups::is_default")]
+    pub social_popups: SocialPopups,
+    /// The status the player picked in the status menu; online, with the launcher's own away, when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub social_status: Option<crate::social::Status>,
+}
+
+/// The social popups the player wants. Everything shows except friends coming online.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SocialPopups {
+    #[serde(default = "on")]
+    pub messages: bool,
+    #[serde(default = "on")]
+    pub requests: bool,
+    #[serde(default = "on")]
+    pub invites: bool,
+    #[serde(default = "on")]
+    pub comments: bool,
+    #[serde(default = "on")]
+    pub replies: bool,
+    #[serde(default)]
+    pub online: bool,
+    /// No popups while F1 25 runs; they still land in Notifications.
+    #[serde(default = "on")]
+    pub mute_in_game: bool,
+    /// Show the message's text in a message popup.
+    #[serde(default = "on")]
+    pub previews: bool,
+}
+
+impl Default for SocialPopups {
+    fn default() -> Self {
+        Self {
+            messages: true,
+            requests: true,
+            invites: true,
+            comments: true,
+            replies: true,
+            online: false,
+            mute_in_game: true,
+            previews: true,
+        }
+    }
+}
+
+impl SocialPopups {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 fn on() -> bool {
@@ -183,11 +270,33 @@ fn is_on(v: &bool) -> bool {
 pub struct UpdateConfig {
     #[serde(default = "yes")]
     pub check: bool,
+    /// An update to the launcher or its managed addon takes the place of Play. When off, it shows beside Play.
+    #[serde(default = "yes", skip_serializing_if = "is_on")]
+    pub before_play: bool,
+    /// The player went back from the redesign to the normal launcher, so updates never move them onto it again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub old_design: bool,
+    /// How long the player has had the redesign's window in front, in seconds.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub design_seconds: u64,
+    /// The player answered the redesign's question, so it is not asked again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub design_answered: bool,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 impl Default for UpdateConfig {
     fn default() -> Self {
-        Self { check: true }
+        Self {
+            check: true,
+            before_play: true,
+            old_design: false,
+            design_seconds: 0,
+            design_answered: false,
+        }
     }
 }
 
@@ -201,6 +310,16 @@ impl Default for Config {
     fn default() -> Self {
         serde_json::from_str("{}").expect("every field of Config has a default")
     }
+}
+
+/// The launcher's color scheme preference.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Appearance {
+    #[default]
+    Dark,
+    Light,
+    System,
 }
 
 /// The launcher's two layouts: the desktop one, and TV mode for handhelds and
@@ -296,6 +415,21 @@ impl Config {
         }
     }
 
+    pub fn set_addon_section_collapsed(&mut self, addon: &str, section: &str, collapsed: bool) {
+        let sections = &mut self.collapsed_addon_sections;
+        if collapsed {
+            sections
+                .entry(addon.to_owned())
+                .or_default()
+                .insert(section.to_owned());
+        } else if let Some(closed) = sections.get_mut(addon) {
+            closed.remove(section);
+            if closed.is_empty() {
+                sections.remove(addon);
+            }
+        }
+    }
+
     pub fn launch_mode(&self, profile: &str) -> LaunchMode {
         if self.vr_profiles.contains(profile) {
             LaunchMode::Vr
@@ -371,6 +505,9 @@ pub struct LaunchConfig {
     /// Play finds it closed.
     #[serde(default = "yes", skip_serializing_if = "is_yes", alias = "start_steam")]
     pub start_store: bool,
+    /// Side games inherit the legacy preference until the user changes it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub start_store_by_game: BTreeMap<String, bool>,
     /// The command that hands an EA app launch link to the EA app, with
     /// `{url}` where the link goes. Needed on Linux, optional on Windows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -381,6 +518,30 @@ pub struct LaunchConfig {
     pub ea_prefix: Option<PathBuf>,
 }
 
+impl LaunchConfig {
+    pub fn start_store_for(&self, game: crate::game::GameId) -> bool {
+        self.start_store_by_game
+            .get(game.id())
+            .copied()
+            .unwrap_or(self.start_store)
+    }
+
+    pub fn set_start_store_for(&mut self, game: crate::game::GameId, on: bool) {
+        use crate::game::GameId;
+        if game == GameId::F1_25 {
+            // Keep the original key for CLI launches and pin inherited preferences.
+            for other in GameId::ALL.into_iter().filter(|g| *g != game) {
+                self.start_store_by_game
+                    .entry(other.id().into())
+                    .or_insert(self.start_store);
+            }
+            self.start_store = on;
+        } else {
+            self.start_store_by_game.insert(game.id().into(), on);
+        }
+    }
+}
+
 impl Default for LaunchConfig {
     fn default() -> Self {
         Self {
@@ -389,6 +550,7 @@ impl Default for LaunchConfig {
             env: BTreeMap::new(),
             winedebug: default_winedebug(),
             start_store: true,
+            start_store_by_game: BTreeMap::new(),
             ea_launch_command: None,
             ea_prefix: None,
         }
@@ -713,6 +875,10 @@ pub struct LaunchRequest {
     /// Run this one session on Steam's saves, though the profile uses launcher saves.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub steam_saves_once: bool,
+    /// Stop before the game starts when the build's line-ups name entrants no row has: the launcher that asked is
+    /// there to show the question. A start that doesn't set this only gets the warning.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ask_missing_entrants: bool,
     /// One staged desktop Tool export. The originating run holds a lease named by this request id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_content: Option<String>,
@@ -728,7 +894,7 @@ pub fn keep_game_logs(data: &Path, game: &Path, dir: &Path, before: Option<&LogM
         .ok()
         .map(|s| s.trim().to_owned());
     if let Some(log) = LoaderLog::new(game, before.cloned(), data, request, launched).current() {
-        std::fs::copy(log, dir.join("loader.log")).ok();
+        crate::diagnostics::known_problems::copy_capped(&log, &dir.join("loader.log")).ok();
     }
     if let Some(perf) = [game.join(PERF_LOG), data.join(PERF_FALLBACK)]
         .into_iter()

@@ -764,6 +764,11 @@ The record's `vtf` names the archive. Every VTF in it is changed, or only the on
 
 Layers apply in load order as a merge patch: `"extends"` on your own records, a key with a `/` for a layer on another addon's record, and `"$select"` entries with `ids`, `where` and `when`. `when` reads the addon's options at build, so an option changes the file at the next Play. `tag` and `in` entries are skipped at build. Layers written in native code run in game, after the build, and don't reach the file.
 
+When another addon replaces one of these handling files with a file of its own, the build makes the record's changes to that file too and says so in the log. A `scale` or `add` works on the value in that file. Where the file and the record both give a field a value other than the game's, the addon later in load order wins. An addon's own records aren't applied to its own files. A curve counts as one value. A change the replacing file has no field for is left out, with a build warning when the game's own file has that field.
+
+- Removed sections and `drs.hardware` are always applied: they never give way to the replacing file.
+- A compatibility file from another addon that already holds a record's `scale` or `add` gets it a second time.
+
 A vehicle record with a `tyre_group` and a `handling` sets `chassis.tyre_physics_group` on that handling record when the record doesn't set it.
 
 ### Equal performance
@@ -780,6 +785,13 @@ An addon that ships no base, such as a livery pack for a season, uses the base o
 ```text
 handling swofty.swofty-seasons-2013/sw_2013_vehicle_package equal performance -> fom_car.vtf: 31 change(s)
 handling mclaren-carmodel.layer: CarPhysics2/baseVtfAsset: eaid://sw_2013_vehicle_package/teams/fom_car/handling/fom_car.vtf, so equal performance drives the season's base car
+```
+
+In a Grand Prix with Equal Performance on, every car also drives the AI pace of one car. The game picks each AI car's pace record by the hash of its vehicle's asset name, and a SWOFTY season box names one record per team, so the cars kept their own pace under the option. The core gives every slot the record of slot 0's car, in every session but Time Trial, which stays as it is. With the option off, or in a stock box whose cars already share one record, nothing changes.
+
+```text
+[equal-perf] Equal Performance is on (session type 7): every slot takes slot 0's AI record (499b9c332cfee50f)
+[equal-perf] vehicle slot 1 (AI hash 42110ba0ce4badb1) takes the AI record of slot 0's car (499b9c332cfee50f): Equal Performance is on (session type 7)
 ```
 
 ### Rev lights
@@ -876,7 +888,7 @@ A record that sets `ratios` or `final_drive_ratio` also sets `AllowGearRatioTuni
 { "remove": ["turbo", "ers"] }
 ```
 
-`f1_aero.drs.hardware: false` removes the DRS keys from F1Aero, sets the flap angle, open speed and the DRS wing factors to the safety car's values and empties `radUpgradeDRS`.
+`f1_aero.drs.hardware: false` removes the DRS keys from F1Aero, sets the open speed and the DRS wing factors to the safety car's values and empties `radUpgradeDRS`. It also sets the flap angle to 0.001 radians unless the record sets `drs.angle` itself. Don't set 0 on a car a player drives: F1 25 then works the handbrake from the pad button DRS uses.
 
 ### Set, scale and add
 

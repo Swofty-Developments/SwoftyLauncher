@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use swofty_core::profile::VANILLA;
 use swofty_core::saves::launcher as launcher_saves;
+use swofty_core::saves::team_carry::Broken;
 use swofty_core::saves::vault::careers::{Diff, Listed};
 use swofty_core::saves::vault::{self, Location, Snapshot};
 
@@ -14,7 +15,10 @@ pub(crate) struct SavesPage {
     pub view: Option<SavesView>,
     pub confirm: Option<String>,
     pub banner: Option<Banner>,
+    pub(super) dismissing: std::collections::HashSet<String>,
     pub game_running: bool,
+    /// A save is being put back, off the UI thread.
+    pub(super) working: bool,
     pub(super) notice_done: bool,
     pub(super) generation: u64,
     pub loading: bool,
@@ -58,6 +62,8 @@ pub(crate) struct SavesView {
     pub(super) loc: Option<Location>,
     pub(super) entries: Vec<Entry>,
     pub(super) plain: Option<PlainView>,
+    /// My Team careers that lost their car or team.
+    pub(super) broken: Vec<Broken>,
     pub(super) imported: Option<Imported>,
     pub(super) has_save: bool,
     pub(super) others: Vec<String>,
@@ -97,6 +103,13 @@ impl SavesView {
 }
 
 impl SavesPage {
+    // A background probe may still return the banner while the vault is locked.
+    pub(crate) fn visible_banner(&self) -> Option<&Banner> {
+        self.banner
+            .as_ref()
+            .filter(|b| !self.dismissing.contains(b.source()))
+    }
+
     pub(crate) fn banner_for(root: &Path, profile: &str) -> Option<Banner> {
         banner_from(root, source_of_profile(root, profile)?, profile.to_owned())
     }

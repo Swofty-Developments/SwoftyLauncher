@@ -2,11 +2,13 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::*;
+use swofty_core::social::clock;
 use swofty_i18n::{tr, trf};
 
+use crate::features::social::format;
 use crate::shell::Shell;
 use crate::ui::Overlay;
-use crate::ui::scale::px;
+use crate::ui::scale::{font_px, px};
 use crate::ui::theme::Palette;
 
 impl Shell {
@@ -19,6 +21,9 @@ impl Shell {
         let who = ban.by.as_ref().map(|by| trf!("Banned by {name}", name = by));
         let when = ban.at.map(format_when);
         let details = [who, when].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+        let now = swofty_core::time::now_secs();
+        let ends =
+            format::ends(ban.until, now, clock::offset(now)).map(|ends| trf!("Banned {ends}", ends = ends));
         let card = v_flex()
             .w(px(460.))
             .max_w_full()
@@ -41,23 +46,26 @@ impl Shell {
             )
             .child(
                 div()
-                    .text_size(px(18.))
+                    .text_size(font_px(18.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(tr("Your account is banned from SwoftyLauncher")),
             )
+            .children(ends.map(|ends| div().text_size(font_px(14.)).text_color(p.error).child(ends)))
             .child(
                 div()
                     .w_full()
                     .p(px(12.))
                     .rounded(px(8.))
                     .bg(p.background)
-                    .text_size(px(14.))
+                    .text_size(font_px(14.))
                     .child(reason),
             )
-            .children(
-                (!details.is_empty())
-                    .then(|| div().text_size(px(12.)).text_color(p.text_muted).child(details)),
-            )
+            .children((!details.is_empty()).then(|| {
+                div()
+                    .text_size(font_px(12.))
+                    .text_color(p.text_muted)
+                    .child(details)
+            }))
             .child(
                 h_flex().pt(px(6.)).child(
                     Button::new("ban-close")

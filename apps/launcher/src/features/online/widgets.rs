@@ -1,25 +1,21 @@
 use super::images::Art;
+use super::look::{is_swofty, year_cover, year_of};
 use super::model::*;
 use super::{Load, Online, Target};
+use crate::services::library::AddonIcon;
 use crate::shell::Shell;
 use crate::shell::tabs::OnlineTab;
-use crate::ui::scale::{Hit, px};
+use crate::ui::motion::{Enter, Motion};
+use crate::ui::scale::{Hit, font_px, px};
 use crate::ui::theme::Palette;
-use crate::ui::{Callout, EmptyState, Segmented};
+use crate::ui::{EmptyState, Segmented};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_i18n::tr;
-
-pub(super) fn tone(seed: &str) -> Hsla {
-    let mut h: u32 = 2166136261;
-    for b in seed.bytes() {
-        h = (h ^ u32::from(b)).wrapping_mul(16777619);
-    }
-    hsla((h % 360) as f32 / 360., 0.42, 0.34, 1.)
-}
 
 pub(super) fn medal(rank: u32, p: &Palette) -> Hsla {
     match rank {
@@ -31,17 +27,12 @@ pub(super) fn medal(rank: u32, p: &Palette) -> Hsla {
 }
 
 pub(super) fn panel(p: Palette) -> Div {
-    v_flex()
-        .rounded(px(12.))
-        .border_1()
-        .border_color(p.border_variant)
-        .bg(p.surface)
-        .overflow_hidden()
+    v_flex().rounded(px(12.)).bg(p.surface).overflow_hidden()
 }
 
 pub(super) fn section_title(text: impl Into<SharedString>, p: Palette) -> Div {
     div()
-        .text_size(px(12.))
+        .text_size(font_px(12.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(p.text_muted)
         .child(text.into())
@@ -53,7 +44,7 @@ pub(super) fn chip(label: impl Into<SharedString>, p: Palette) -> Div {
         .py(px(1.))
         .rounded(px(5.))
         .bg(p.elevated)
-        .text_size(px(10.))
+        .text_size(font_px(10.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(p.text_muted)
         .child(label.into())
@@ -114,45 +105,47 @@ impl Shell {
             Some(Art::Raster(image)) => {
                 frame.child(img(image.clone()).size_full().object_fit(ObjectFit::Cover))
             }
-            _ => frame
-                .bg(tone(&d.name))
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(size * 0.42))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(0xffffff))
-                .child(
-                    d.name
-                        .chars()
-                        .take(1)
-                        .flat_map(char::to_uppercase)
-                        .collect::<String>(),
-                ),
+            _ => frame.child(crate::ui::face(None, &d.id, &d.name, size, p).size_full()),
         }
     }
 
-    pub(super) fn season_icon(&self, id: &str, cover: Option<&String>, size: f32, p: Palette) -> Div {
+    /// A season's picture: the game's art for a stock season, else its addon's icon, with the year tile while
+    /// that icon loads.
+    pub(super) fn season_icon(
+        &self,
+        id: &str,
+        name: &str,
+        cover: Option<&String>,
+        size: f32,
+        p: Palette,
+    ) -> Div {
+        let radius = px((size * 0.12).clamp(4., 8.));
+        if id.starts_with("game/") {
+            return crate::ui::game_art(size, size).rounded(radius);
+        }
         let addon = id.split('/').next().unwrap_or(id);
-        if let Some(icon) = self
+        if let Some(icon @ AddonIcon::Image(_)) = self
             .library
             .addons
             .iter()
             .find(|a| a.manifest.id == addon)
             .and_then(|a| a.icon.as_ref())
         {
-            return crate::ui::addon_icon(icon, size, p);
+            return crate::ui::addon_icon(icon, size, p).rounded(radius);
         }
         if let Some(d) = self.catalog_icon_of(addon, size, p) {
-            return d;
+            return d.rounded(radius);
         }
-        match self.online_art(cover) {
-            Some(Art::Raster(image)) => div()
+        match (self.online_art(cover), year_of(name)) {
+            (Some(Art::Raster(image)), _) => div()
                 .size(px(size))
                 .flex_shrink_0()
-                .rounded(px(size * 0.22))
+                .rounded(radius)
                 .overflow_hidden()
                 .child(img(image.clone()).size_full().object_fit(ObjectFit::Cover)),
+            (_, Some(year)) => {
+                year_cover(&year, is_swofty(name), size, size, p).children(self.online_watch(cover))
+            }
             _ => crate::ui::badge(IconName::Trophy, size, p).children(self.online_watch(cover)),
         }
     }
@@ -169,27 +162,31 @@ impl Shell {
         let id: SharedString = id.into();
         h_flex()
             .id(id)
-            .h(px(28.))
-            .px(px(12.))
+            .h(px(34.))
+            .px(px(14.))
             .items_center()
-            .rounded_full()
-            .border_1()
+            .rounded(px(8.))
             .cursor_pointer()
-            .text_size(px(12.))
+            .text_size(font_px(13.))
             .font_weight(FontWeight::MEDIUM)
             .map(|d| {
                 if on {
-                    d.bg(p.selected).border_color(p.accent).text_color(p.text)
+                    d.bg(p.selected).text_color(p.text)
                 } else {
-                    d.border_color(p.border)
+                    d.bg(p.surface)
                         .text_color(p.text_muted)
-                        .hover(move |s| s.bg(p.hover))
+                        .hover(move |s| s.bg(p.hover).text_color(p.text))
                 }
             })
             .child(label.into())
             .on_click(cx.listener(move |this, _, _, cx| {
-                change(&mut this.online.filter_tracks);
-                cx.notify();
+                let filter = &mut this.online.filter_tracks;
+                let previous = filter.clone();
+                change(filter);
+                if *filter != previous {
+                    this.online.cursor = None;
+                    cx.notify();
+                }
             }))
     }
 
@@ -270,7 +267,7 @@ impl Shell {
                 .items_center()
                 .child(
                     div()
-                        .text_size(px(11.))
+                        .text_size(font_px(11.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(p.text_placeholder)
                         .child(label),
@@ -418,9 +415,9 @@ impl Shell {
         out
     }
 
-    /// The trail over an Online page. Time Trial keeps 1.10's trail, from `Time Trial` and at its root too. The
-    /// Multiplayer and Co-op pages have none at their root, and `Online › Multiplayer › <room>` with a back arrow
-    /// while they show the room `room`.
+    /// The trail over a Multiplayer or Co-op page. Time Trial keeps 1.10's trail, from `Time Trial` and at its
+    /// root too. Rooms and Co-op have none at their root, and `Multiplayer › Rooms › <room>` or `Co-op › <room>`
+    /// with a back arrow while they show the room `room`.
     pub(crate) fn crumb_bar(
         &self,
         tab: OnlineTab,
@@ -447,9 +444,17 @@ impl Shell {
                 .ghost()
                 .tap_sm()
                 .icon(IconName::RefreshCw)
-                .label(tr("Refresh"))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.rooms.refresh_careers();
+                .label(if classic && self.online.overview_pending {
+                    tr("Refreshing…")
+                } else {
+                    tr("Refresh")
+                })
+                .disabled(classic && self.online.overview_pending)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if !classic {
+                        this.rooms.refresh_careers();
+                        this.account.checks.at_once();
+                    }
                     Online::reload(this, cx);
                 }))
         });
@@ -459,7 +464,7 @@ impl Shell {
             .pb(px(10.))
             .gap(px(8.))
             .items_center()
-            .text_size(px(13.));
+            .text_size(font_px(13.));
         if last == 0 && !classic {
             return row.child(div().flex_1()).children(refresh).into_any_element();
         }
@@ -487,13 +492,14 @@ impl Shell {
                 .size(px(13.))
                 .text_color(p.text_placeholder)
         };
-        let roots: Vec<AnyElement> = match classic {
-            true => vec![root_crumb("crumb-root", tab_name, last == 0).into_any_element()],
-            false => vec![
-                root_crumb("crumb-root", tr("Online"), false).into_any_element(),
+        let roots: Vec<AnyElement> = match tab {
+            OnlineTab::TimeTrial => vec![root_crumb("crumb-root", tab_name, last == 0).into_any_element()],
+            OnlineTab::Multiplayer => vec![
+                root_crumb("crumb-root", tr("Multiplayer"), false).into_any_element(),
                 chevron().into_any_element(),
                 root_crumb("crumb-tab", tab_name, false).into_any_element(),
             ],
+            OnlineTab::Coop => vec![root_crumb("crumb-root", tab_name, false).into_any_element()],
         };
         row.child(
             Button::new("trail-back")
@@ -534,57 +540,62 @@ impl Shell {
     }
 
     pub(super) fn sign_in_banner(&self, p: Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.account
-            .display_name()
-            .is_none()
-            .then(|| {
-                div()
-                    .px(px(28.))
-                    .pb(px(8.))
-                    .child(
-                        Callout::info(tr("Log in to see your own place on the boards."))
-                            .icon(IconName::User)
-                            .actions(
-                                h_flex()
-                                    .gap(px(8.))
-                                    .child(
-                                        Button::new("online-login")
-                                            .primary()
-                                            .tap_sm()
-                                            .label(tr("Log in with Discord"))
-                                            .disabled(self.game_busy())
-                                            .tooltip(if self.game_busy() {
-                                                tr("Close the game to sign in or out")
-                                            } else {
-                                                tr("Log in with Discord")
-                                            })
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                crate::shell::account::Account::sign_in(this, cx)
-                                            })),
-                                    )
-                                    .child(
-                                        Button::new("online-email-login")
-                                            .outline()
-                                            .tap_sm()
-                                            .label(tr("Log in with Email"))
-                                            .disabled(self.game_busy())
-                                            .tooltip(if self.game_busy() {
-                                                tr("Close the game to sign in or out")
-                                            } else {
-                                                tr("Log in with Email")
-                                            })
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.open_email_login(window, cx)
-                                            })),
-                                    ),
-                            ),
-                    )
-                    .into_any_element()
+        if self.account.display_name().is_some() {
+            return None;
+        }
+        let busy = self.account.busy;
+        let game_busy = self.game_busy();
+        let login = h_flex()
+            .id("online-login")
+            .h(px(34.))
+            .flex_shrink_0()
+            .items_center()
+            .gap(px(8.))
+            .px(px(14.))
+            .rounded(px(8.))
+            .text_size(font_px(13.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(p.on_accent)
+            .bg(p.accent_fill)
+            .when(busy || game_busy, |d| d.opacity(0.6))
+            .when(!busy && !game_busy, |d| {
+                d.cursor_pointer()
+                    .hover(move |s| s.bg(p.accent_fill_hover))
+                    .on_click(cx.listener(|this, _, _, cx| this.open_login_sheet(cx)))
             })
-            .filter(|_| {
-                let _ = p;
-                true
+            .when(game_busy, |d| {
+                d.tooltip(|window, cx| Tooltip::new(tr("Close the game to log in")).build(window, cx))
             })
+            .child(Icon::new(IconName::UserPlus).size(px(15.)))
+            .child(if busy {
+                tr("Signing in\u{2026}")
+            } else {
+                tr("Log in")
+            });
+        Some(
+            h_flex()
+                .id("online-sign-in")
+                .flex_shrink_0()
+                .min_h(px(52.))
+                .px(px(28.))
+                .py(px(9.))
+                .items_center()
+                .gap(px(12.))
+                .bg(p.surface)
+                .border_b_1()
+                .border_color(p.border_variant)
+                .child(Icon::new(IconName::Trophy).size(px(16.)).text_color(p.text_muted))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(font_px(13.))
+                        .text_color(p.text)
+                        .child(tr("Log in to see your own place on the boards.")),
+                )
+                .child(login)
+                .enter("online-sign-in-enter", Enter::Fade),
+        )
     }
 
     pub(super) fn skeleton(&self, p: Palette, rows: usize, height: f32) -> AnyElement {

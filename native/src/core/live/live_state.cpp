@@ -1,6 +1,9 @@
+#include "core/hooks/guard.hpp"
+#include "core/diagnostics/race_watch.hpp"
 #include "core/live/entrant_ids.hpp"
 #include "core/live/live_bus.hpp"
 #include "core/live/live_car_logic.hpp"
+#include "core/live/live_copy.hpp"
 #include "core/live/live_rows.hpp"
 #include "core/live/live_snapshot.hpp"
 #include "core/live/live_state.hpp"
@@ -15,16 +18,21 @@
 #include "core/live/live_tyre_images.hpp"
 #include "core/live/race_control.hpp"
 #include "core/runtime/build.hpp"
+#include "core/runtime/loader/hook_install.hpp"
 #include "core/runtime/runtime.hpp"
 #include "core/telemetry/telemetry_feed.hpp"
 #include "core/render/portraits/driver_portraits.hpp"
 
+#include <swofty/hud_format.hpp>
 #include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
 
 #include <atomic>
+#include <cmath>
+#include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 
 namespace {
@@ -70,10 +78,20 @@ const Named SITE_NAMES[] = {
     {"Ne_Subscribe_BusMessage", &lv::Sites::bus_subscribe},
 };
 
-bool kernel_copy(void *, uintptr_t addr, void *dst, size_t n)
+bool kernel_copy(uintptr_t addr, void *dst, size_t n)
 {
     SIZE_T got = 0;
     return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(addr), dst, n, &got) && got == n;
+}
+
+bool game_copy(void *, uintptr_t addr, void *dst, size_t n)
+{
+    return lv::copy_game(
+        addr, dst, n, [](uintptr_t at, size_t size) { return swofty::mem::readable(at, size); },
+        [](void *out, uintptr_t at, size_t size) {
+            return swofty_core::hooks::guard::copy_expecting_fault(out, reinterpret_cast<const void *>(at), size);
+        },
+        kernel_copy);
 }
 
 bool env_on(const char *name)
@@ -115,6 +133,70 @@ std::mutex g_udp_lock;
 std::atomic<bool> g_udp_said;
 lv::udp::HudGuard g_hud_guard;
 
+// The stock Qualifying Pace HUD passes its signed time delta to Hud_TimeDelta_SetLabelState
+// with timed_target set. The same function also receives other practice metrics with the flag clear.
+constexpr runtime::Sig PRACTICE_TARGET_LABEL{
+    "Hud_TimeDelta_SetLabelState",
+    "41 56 56 57 55 53 48 83 EC 40 C5 F8 29 74 24 30 C5 F8 28 F3 44 89 C3 89 D7 48 89 CE 48 8B 41 40",
+    0x18d7530,
+};
+constexpr runtime::build_proof::Proof PRACTICE_TARGET_PROOF{
+    "the practice target display arguments",
+    runtime::build_proof::bit(runtime::build_proof::Build::steam_1_0_145),
+};
+constexpr runtime::build_proof::Gate PRACTICE_TARGET_GATE{"practice target delta", &PRACTICE_TARGET_PROOF};
+
+using PracticeTargetLabel = void (*)(void *, uint8_t, uint8_t, float, uint8_t);
+safetyhook::InlineHook g_practice_target_hook;
+std::atomic<PracticeTargetLabel> g_practice_target_label;
+std::mutex g_practice_target_lock;
+uint64_t g_practice_target_at;
+std::optional<int16_t> g_practice_target_ms;
+
+void practice_target_label(void *widget, uint8_t has_value, uint8_t invalid, float delta_s, uint8_t timed_target)
+{
+    g_practice_target_label.load(std::memory_order_acquire)(widget, has_value, invalid, delta_s, timed_target);
+    std::lock_guard<std::mutex> lock(g_practice_target_lock);
+    g_practice_target_at = timed_target ? GetTickCount64() : 0;
+    g_practice_target_ms.reset();
+    const float ms = delta_s * 1000.0f;
+    if (timed_target && has_value && !invalid && std::isfinite(ms) && ms >= std::numeric_limits<int16_t>::min() &&
+        ms <= std::numeric_limits<int16_t>::max())
+        g_practice_target_ms = static_cast<int16_t>(std::lround(ms));
+}
+
+void setup_practice_target()
+{
+    const runtime::loader::HookSite site{PRACTICE_TARGET_LABEL, "practice target delta", "live", &PRACTICE_TARGET_GATE};
+    auto hook = runtime::loader::install(g_practice_target_hook, site, reinterpret_cast<void *>(&practice_target_label),
+                                         safetyhook::InlineHook::StartDisabled);
+    if (!hook) {
+        swofty::log("[live] practice target delta off: %s", hook.why.c_str());
+        return;
+    }
+    g_practice_target_label.store(g_practice_target_hook.original<PracticeTargetLabel>(), std::memory_order_release);
+    if (g_practice_target_hook.enable())
+        swofty::log("[live] reading the Qualifying Pace target delta from the game's HUD");
+    else
+        swofty::log("[live] practice target delta off: the HUD hook could not be enabled");
+}
+
+void publish_practice_target(SwoftyLiveSession &session, bool valid_session)
+{
+    std::lock_guard<std::mutex> lock(g_practice_target_lock);
+    // The HUD stops calling the formatter when the timed programme closes.
+    constexpr uint64_t SAMPLE_TIMEOUT_MS = 400;
+    if (!valid_session || !swofty::hud::format::is_practice(session.type)) {
+        g_practice_target_at = 0;
+        return;
+    }
+    if (g_practice_target_at && GetTickCount64() - g_practice_target_at <= SAMPLE_TIMEOUT_MS) {
+        session.have |= SWOFTY_LIVE_SHAVE_PRACTICE_TARGET;
+        session.practice_target_valid = g_practice_target_ms.has_value();
+        session.practice_target_delta_ms = g_practice_target_ms.value_or(0);
+    }
+}
+
 double qpc_ms()
 {
     static LARGE_INTEGER freq;
@@ -142,8 +224,8 @@ uint64_t bus_on_status(void *, const uint8_t *msg)
 uintptr_t bus_alloc(uintptr_t allocator, uintptr_t fn, uintptr_t ctx)
 {
     uintptr_t vt = 0, call = 0;
-    if (!kernel_copy(nullptr, allocator, &vt, sizeof vt) || !vt ||
-        !kernel_copy(nullptr, vt + lv::bus::allocator_alloc, &call, sizeof call) || !call ||
+    if (!game_copy(nullptr, allocator, &vt, sizeof vt) || !vt ||
+        !game_copy(nullptr, vt + lv::bus::allocator_alloc, &call, sizeof call) || !call ||
         (g_sites.image_hi && (call < g_sites.image_lo || call >= g_sites.image_hi)))
         return 0;
     void *p =
@@ -167,7 +249,7 @@ void bus_arm(double now)
         return;
     g_bus_tried = now;
     lv::bus::Ops o;
-    o.mem.fn = kernel_copy;
+    o.mem.fn = game_copy;
     o.bus_slot = g_sites.bus_slot;
     o.alloc = bus_alloc;
     o.subscribe = bus_subscribe;
@@ -268,9 +350,10 @@ void publish()
     g_snap.valid = g_live->active();
     g_snap.ses = g_live->ses;
     g_snap.weather = {};
+    g_snap.forecast = {};
     if (g_snap.valid)
         g_snap.weather = lv::sample_weather(g_weather_surface, g_rainfall_proven, [](uintptr_t address, auto &value) {
-            return kernel_copy(nullptr, address, &value, sizeof value);
+            return game_copy(nullptr, address, &value, sizeof value);
         });
     g_snap.memory_clock = g_live->ses.have & lv::CLOCK_HAVE;
     std::memcpy(g_snap.cars, g_live->cars, sizeof g_snap.cars);
@@ -287,6 +370,7 @@ void publish()
         if (g_snap.valid) {
             guard = g_hud_guard.step(g_snap.ses, g_udp, now);
             g_udp.merge(g_snap.ses, g_snap.cars, g_snap.details, g_snap.present, now);
+            g_udp.forecast(g_snap.forecast, now);
         } else {
             g_udp.end();
         }
@@ -298,6 +382,7 @@ void publish()
                    g_hud.step(lv::hud::from_view(frontend::view::flow_seen(), view_now.flags, frontend::view::pause_reasons()),
                               GetTickCount64()));
     lv::hud::apply_camera(g_snap.ses, view_now);
+    publish_practice_target(g_snap.ses, g_snap.valid);
     g_snap.official = g_official;
     g_snap.turn_length = g_turns.length;
     lv::snap_end(&g_snap);
@@ -353,6 +438,18 @@ int live_weather(SwoftyLiveWeather *out)
     if (!read_snapshot(s) || !s.weather.have)
         return SWOFTY_ASSET_UNAVAILABLE;
     *out = s.weather;
+    return SWOFTY_ASSET_OK;
+}
+
+int live_forecast(SwoftyLiveForecast *out)
+{
+    if (!out)
+        return SWOFTY_ASSET_INVALID;
+    *out = {};
+    lv::Snapshot &s = thread_snapshot();
+    if (!read_snapshot(s) || !s.forecast.size)
+        return SWOFTY_ASSET_UNAVAILABLE;
+    *out = s.forecast;
     return SWOFTY_ASSET_OK;
 }
 
@@ -541,7 +638,8 @@ template <uint32_t N> constexpr SwoftyLive table_of()
             live_weather,
             live_driver_name_code<N>,
             live_order<N>,
-            live_wide};
+            live_wide,
+            live_forecast};
 }
 
 const SwoftyLive table = table_of<lv::view::LEGACY>();
@@ -574,13 +672,14 @@ void live_setup()
         return;
     }
     lv::Mem mem;
-    mem.fn = kernel_copy;
+    mem.fn = game_copy;
     const auto running = runtime::running_build();
     if (runtime::build_proof::proven_on(live_car::TRACK_WETNESS, running))
         g_weather_surface = live_car::resolve_weather_surface();
     g_rainfall_proven = runtime::build_proof::proven_on(lv::RAINFALL, running);
     g_sites.my_team_saved_badge = stamp == 1794312636u;
     g_live = std::make_unique<lv::Live>(mem, g_sites, g_gates);
+    setup_practice_target();
     g_on = true;
     swofty::log("[live] on (%s build): groups %s%s%s", build->name, group_list(g_gates).c_str(),
                 g_forced ? ", reading unverified groups (SWOFTY_LIVE_FORCE)" : "",
@@ -612,6 +711,7 @@ void live_tick(double now)
         publish();
     }
     race_control_tick(g_snap);
+    race_watch_cars(g_snap);
 }
 
 bool live_memory_verified()
@@ -727,7 +827,7 @@ Read read_car(uint32_t vehicle, Ids &out, std::string *why)
         return Read::off;
     }
     lv::Mem mem;
-    mem.fn = kernel_copy;
+    mem.fn = game_copy;
     uintptr_t system = system_by_key(mem, sites.game_manager, sites.key_game_mode, mode_slot);
     if (!system) {
         if (why)

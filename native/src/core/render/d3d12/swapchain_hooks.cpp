@@ -1,8 +1,12 @@
 #include "core/diagnostics/perf.hpp"
+#include "core/guards/guard.hpp"
 #include "core/hud/arm_policy.hpp"
 #include "core/render/d3d12/hooking.hpp"
+#include "core/render/d3d12/refused_resize.hpp"
 #include "core/render/d3d12/subscribers.hpp"
 #include "core/render/d3d12/swapchains.hpp"
+#include "core/render/d3d12/window_wait_guard.hpp"
+#include "core/render/d3d12/window_wait_leave.hpp"
 #include "core/render/d3d12_hooks.hpp"
 
 #include <safetyhook.hpp>
@@ -28,7 +32,7 @@ struct SwapchainHooks : runtime::loader::HookSet<> {
 };
 
 SwapchainHooks hooks;
-thread_local int creating, presenting;
+thread_local int creating, presenting, resizing;
 std::atomic<bool> in_present;
 
 void creation_failed(const char *how, HRESULT hr, HWND wnd, UINT w, UINT h, DXGI_FORMAT fmt, UINT buffers, int depth)
@@ -133,6 +137,7 @@ private:
 };
 
 constinit PresentLog present_log;
+constinit std::atomic<uint64_t> completed_presents{0};
 
 void PresentLog::count(IDXGISwapChain3 *sc, void *caller, const char *how)
 {
@@ -160,6 +165,33 @@ void PresentLog::count(IDXGISwapChain3 *sc, void *caller, const char *how)
     }
 }
 
+constinit window_wait::Presents paints;
+std::atomic<IDXGISwapChain3 *> window_chain;
+
+void hook_window_wait()
+{
+    char v[16];
+    if (swofty_core::guards::env_off("SWOFTY_WINDOW_WAIT", v)) {
+        swofty::log("[d3d12] window wait off (SWOFTY_WINDOW_WAIT=%s)", v);
+        return;
+    }
+    window_wait::arm_first(window_wait::wait_target());
+}
+
+void follow_window(IDXGISwapChain3 *sc)
+{
+    if (window_chain.load(std::memory_order_relaxed) == sc)
+        return;
+    HWND wnd = nullptr;
+    if (SUCCEEDED(sc->GetHwnd(&wnd)) && wnd) {
+        window_wait::window_handle.store(wnd);
+        window_wait::window_thread.store(GetWindowThreadProcessId(wnd, nullptr));
+    }
+    window_chain.store(sc);
+    if (window_wait::look_again.load(std::memory_order_relaxed))
+        window_wait::arm_at_present(window_wait::wait_target());
+}
+
 // Present and Present1 both close a frame. One that runs inside the other on the same thread, as DXVK's Present
 // calls its Present1, is the same frame and is dispatched once, by the outer call.
 template <class Original>
@@ -177,17 +209,28 @@ HRESULT dispatch_present(IDXGISwapChain3 *sc, UINT sync, UINT flags, void *calle
         bool known = swapchains.at_present(sc, pfg, c);
         if (!known)
             known = swapchains.learn(sc, caller, pfg, c);
+        int paint = paints.enter(GetCurrentThreadId(), GetTickCount64());
         for (int i = 0, n = subscribers.presents.n.load(); i < n; i++)
             subscribers.presents.fns[i](sc, known ? &c : nullptr, caller);
+        paints.leave(paint);
         in_present.store(false);
     }
+    follow_window(sc);
     uint64_t before = perf::stamp();
-    HRESULT hr = original();
+    int slot = window_wait::presents.enter(GetCurrentThreadId(), GetTickCount64());
+    auto left = [slot] {
+        window_wait::presents.leave(slot);
+        presenting--;
+    };
+    HRESULT hr = S_OK;
+    auto present = [&] { hr = original(); };
+    window_wait::run_then(present, left);
+    if (!(flags & DXGI_PRESENT_TEST) && SUCCEEDED(hr))
+        completed_presents.fetch_add(1, std::memory_order_relaxed);
     if (!(flags & DXGI_PRESENT_TEST))
         perf::presented(sc, sync, flags, hr, entry, before, perf::stamp());
     for (int i = 0, n = subscribers.presenteds.n.load(); i < n; i++)
         subscribers.presenteds.fns[i](sc, hr);
-    presenting--;
     return hr;
 }
 
@@ -203,21 +246,60 @@ HRESULT STDMETHODCALLTYPE present1_hook(IDXGISwapChain3 *sc, UINT sync, UINT fla
                             [&] { return hooks.present1.call<HRESULT>(sc, sync, flags, params); });
 }
 
+// 0x0 takes the window's size, format 0 keeps the one before.
+void log_resize(void *sc, UINT w, UINT h, DXGI_FORMAT fmt, HRESULT hr, ULONGLONG ms)
+{
+    static std::atomic<int> lines;
+    if (lines.fetch_add(1) < 100)
+        swofty::log("[d3d12] swapchain %p buffers resized to %ux%u, format %d (0: as before) -> 0x%08lx in %llu ms", sc, w, h,
+                    int(fmt), hr, static_cast<unsigned long long>(ms));
+}
+
+constinit refused_resize::Budget refusals;
+
+void log_refused(IDXGISwapChain3 *sc, const refused_resize::Shape &asked, HRESULT hr, void *caller)
+{
+    int n = refusals.take();
+    if (!n)
+        return;
+    refused_resize::State s = refused_resize::read(sc);
+    swofty::log("[d3d12] refused resize %d of at most %d logged: 0x%08lx for swapchain %p, called from %s; asked for %s", n,
+                refused_resize::MOST, static_cast<unsigned long>(hr), static_cast<void *>(sc), module_of(caller).c_str(),
+                refused_resize::shape_text(asked).c_str());
+    swofty::log("[d3d12] refused resize %d: the swapchain has %s (0x%08lx); device removed reason 0x%08lx (device 0x%08lx); "
+                "references on the back buffers %s",
+                n, refused_resize::shape_text(s.shape).c_str(), static_cast<unsigned long>(s.described),
+                static_cast<unsigned long>(s.removed), static_cast<unsigned long>(s.device_found),
+                refused_resize::references_text(s.references).c_str());
+}
+
 HRESULT STDMETHODCALLTYPE resize_hook(IDXGISwapChain3 *sc, UINT count, UINT w, UINT h, DXGI_FORMAT fmt, UINT flags)
 {
+    refused_resize::Outermost outer(resizing);
     for (int i = 0, n = subscribers.resizes.n.load(); i < n; i++)
         subscribers.resizes.fns[i](sc);
-    return hooks.resize.call<HRESULT>(sc, count, w, h, fmt, flags);
+    ULONGLONG began = GetTickCount64();
+    HRESULT hr = hooks.resize.call<HRESULT>(sc, count, w, h, fmt, flags);
+    log_resize(sc, w, h, fmt, hr, GetTickCount64() - began);
+    if (FAILED(hr) && outer.is())
+        log_refused(sc, {count, w, h, uint32_t(fmt), flags}, hr, __builtin_return_address(0));
+    return hr;
 }
 
 HRESULT STDMETHODCALLTYPE resize1_hook(IDXGISwapChain3 *sc, UINT count, UINT w, UINT h, DXGI_FORMAT fmt, UINT flags,
                                        const UINT *mask, IUnknown *const *queues)
 {
+    refused_resize::Outermost outer(resizing);
     for (int i = 0, n = subscribers.resizes.n.load(); i < n; i++)
         subscribers.resizes.fns[i](sc);
     if (queues && count)
         swapchains.per_buffer_queues(sc);
-    return hooks.resize1.call<HRESULT>(sc, count, w, h, fmt, flags, mask, queues);
+    ULONGLONG began = GetTickCount64();
+    HRESULT hr = hooks.resize1.call<HRESULT>(sc, count, w, h, fmt, flags, mask, queues);
+    log_resize(sc, w, h, fmt, hr, GetTickCount64() - began);
+    if (FAILED(hr) && outer.is())
+        log_refused(sc, {count, w, h, uint32_t(fmt), flags}, hr, __builtin_return_address(0));
+    return hr;
 }
 
 HRESULT STDMETHODCALLTYPE color_space_hook(IDXGISwapChain3 *sc, DXGI_COLOR_SPACE_TYPE cs)
@@ -273,7 +355,15 @@ using CreateFactoryFn = HRESULT(WINAPI *)(REFIID, void **);
 
 bool learning(void *sc) { return swapchains.learning(sc); }
 
+HWND game_window() { return window_wait::window_handle.load(); }
+
+bool thread_in_present(DWORD thread, uint64_t now, uint64_t &ms) { return window_wait::presents.inside(thread, now, ms); }
+
+bool thread_in_paint(DWORD thread, uint64_t now, uint64_t &ms) { return paints.inside(thread, now, ms); }
+
 uint64_t frames_presented() { return present_log.frames(); }
+
+uint64_t presents_completed() { return completed_presents.load(std::memory_order_relaxed); }
 
 bool arm_swapchain()
 {
@@ -325,6 +415,7 @@ bool arm_swapchain()
             break;
         if (FAILED(swap1->QueryInterface(IID_PPV_ARGS(&swap))))
             break;
+        swapchains.calibrate(swap, q);
         void **sc_vt = *reinterpret_cast<void ***>(swap);
         void **f_vt = *reinterpret_cast<void ***>(factory);
         ok = hook_factory(f_vt) &&
@@ -348,6 +439,8 @@ bool arm_swapchain()
     release(dev);
     DestroyWindow(wnd);
     UnregisterClassW(wc.lpszClassName, wc.hInstance);
+    if (ok)
+        hook_window_wait();
     return settle(hooks, ok);
 }
 

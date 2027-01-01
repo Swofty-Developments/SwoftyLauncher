@@ -1,40 +1,50 @@
 //! Gathering a bundle's files: the data folder's settings and logs, the running game's logs and reports, the
-//! kept sessions of F1 25 and Overcooked 2 and the crash reports, each read within the bundle's limits.
+//! kept sessions of F1 25, Overcooked 2 and F1 Manager 2024 and the crash reports, each read within the bundle's limits.
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
 use super::crashes::{CrashFound, dumps_listing, is_crash_file};
-use super::files::{Cut, file_name, kept_head, read_cut, same_contents};
+use super::f1_manager_24::F1Manager24;
+use super::files::{Cut, Group, SCAN, file_name, kept_head, read_cut_within, read_head, same_contents};
 use super::overcooked_2::Overcooked2;
 use super::redact::{redact_env, redact_json, redact_page_tokens};
 use super::summary::{loader_line, newest_perf};
 use super::system::os_description;
 use super::{
     Bundle, CAREER_EDITOR, CRASHES_SENT, DUMP_CAP, Entry, GAP_NOTE, LOADER_DIR, Limits, MIN_TAIL, NET_TRACE,
-    NET_TRACE_CAP, PRINTS_SENT, Report, SESSION_DEPTH, SESSIONS, file_safe, now_secs, size, utc_stamp,
+    NET_TRACE_CAP, PERF_READ, PRINTS_SENT, Report, SESSION_DEPTH, SESSIONS, file_safe, now_secs, size,
+    utc_stamp,
 };
 use crate::games::Found;
 use crate::session::{LOADER_FALLBACK, LOADER_LOG, PERF_FALLBACK, PERF_LOG};
 use crate::store::Store;
 
 /// What a bundle is read from: the data folder, the game folder the report names, the newest F1 25 sessions
-/// the data folder kept, and what it keeps for Overcooked 2.
+/// the data folder kept, and what it keeps for Overcooked 2 and F1 Manager 2024.
 pub(super) struct Sources<'a> {
     pub(super) store: &'a Store,
     pub(super) game: Option<&'a Path>,
     pub(super) sessions: Vec<PathBuf>,
     pub(super) overcooked_2: Overcooked2,
+    pub(super) f1_manager_24: F1Manager24,
 }
 
 impl<'a> Sources<'a> {
-    pub(super) fn new(store: &'a Store, game: Option<&'a Path>, overcooked_2: Option<&Found>) -> Self {
+    pub(super) fn new(
+        store: &'a Store,
+        game: Option<&'a Path>,
+        overcooked_2: Option<&Found>,
+        f1_manager_24: Option<&Found>,
+    ) -> Self {
         Self {
             store,
             game,
             sessions: newest_sessions(store, SESSIONS),
             overcooked_2: Overcooked2::new(&store.root, overcooked_2),
+            f1_manager_24: F1Manager24::new(&store.root, f1_manager_24),
         }
     }
 
@@ -108,11 +118,70 @@ pub(super) struct Collector {
     used: u64,
     entries: Vec<Entry>,
     pub(super) skipped: Vec<String>,
+    until: Instant,
+    late: Vec<String>,
 }
 
 impl Collector {
-    fn budget(&self) -> u64 {
+    pub(super) fn budget(&self) -> u64 {
         self.limits.total.saturating_sub(self.used)
+    }
+
+    /// Takes the log at `path` in the bundle again, with up to `file_cap` of it, as far as the bundle still has room
+    /// and time. Call it once every other file is in, so the longer log takes no room from one.
+    pub(super) fn lengthen(
+        &mut self,
+        path: &str,
+        from: &Path,
+        file_cap: u64,
+        head: u64,
+        also: &'static [Group],
+    ) {
+        let Some(at) = self.entries.iter().position(|e| e.path == path) else {
+            return;
+        };
+        let had = self.entries[at].data.len() as u64;
+        let whole = std::fs::metadata(from).map_or(0, |m| m.len());
+        let cap = file_cap.min(self.limits.file).min(had + self.budget());
+        if whole <= had || cap <= had || Instant::now() >= self.until {
+            return;
+        }
+        let (used, entries, skipped) = (self.used, self.entries.len(), self.skipped.len());
+        self.used -= had;
+        self.file_with_head_and(path.to_owned(), from, cap, head, also);
+        self.skipped.truncate(skipped);
+        if self.entries.len() > entries {
+            self.entries.swap_remove(at);
+        } else {
+            self.used = used;
+        }
+    }
+
+    /// Whether collecting has run out of time, which leaves `path` out.
+    fn out_of_time(&mut self, path: &str) -> bool {
+        let late = Instant::now() >= self.until;
+        if late {
+            self.late.push(path.to_owned());
+        }
+        late
+    }
+
+    fn note_late(&mut self) {
+        if self.late.is_empty() {
+            return;
+        }
+        let shown = self.late.len().min(LATE_SHOWN);
+        self.skipped.push(format!(
+            "collecting took longer than {} s: {} file(s) left out: {}{}",
+            self.limits.time.as_secs(),
+            self.late.len(),
+            self.late[..shown].join(", "),
+            if self.late.len() > shown { ", ..." } else { "" }
+        ));
+    }
+
+    pub(super) fn has(&self, path: &str) -> bool {
+        self.entries.iter().any(|e| e.path == path)
     }
 
     pub(super) fn push(&mut self, path: String, data: Vec<u8>, note: Option<String>) {
@@ -145,8 +214,13 @@ impl Collector {
     /// the per-file cap.
     fn reserved_file(&mut self, path: String, from: &Path) {
         let used = std::mem::take(&mut self.used);
+        let until = std::mem::replace(
+            &mut self.until,
+            Instant::now() + self.limits.time.max(REPORT_TIME),
+        );
         self.file(path, from, None);
         self.used += used;
+        self.until = until;
     }
 
     fn ea_diagnostics(&mut self) {
@@ -167,8 +241,8 @@ impl Collector {
             );
         }
         match crate::diagnostics::ea_launch::application_events() {
-            Ok(text) => self.push("windows/application-events.txt".into(), text.into_bytes(), None),
-            Err(e) => self.skipped.push(format!("windows/application-events.txt: {e}")),
+            Ok(text) => self.push(EVENTS_FILE.into(), text.into_bytes(), None),
+            Err(e) => self.skipped.push(format!("{EVENTS_FILE}: {e}")),
         }
     }
 
@@ -183,13 +257,25 @@ impl Collector {
         redact: Option<fn(&str) -> String>,
         file_cap: u64,
     ) {
-        self.file_cut(path, from, redact, file_cap, None);
+        self.file_cut(path, from, redact, file_cap, None, &[]);
     }
 
     /// A log whose start matters as well as its end: one too big to send whole keeps up to `head` of its start
     /// and the rest of `file_cap` from its end, with a line where the part left out was.
     pub(super) fn file_with_head(&mut self, path: String, from: &Path, file_cap: u64, head: u64) {
-        self.file_cut(path, from, None, file_cap, Some(head));
+        self.file_cut(path, from, None, file_cap, Some(head), &[]);
+    }
+
+    /// [`Self::file_with_head`] that keeps the lines of `also` of the part left out, too.
+    pub(super) fn file_with_head_and(
+        &mut self,
+        path: String,
+        from: &Path,
+        file_cap: u64,
+        head: u64,
+        also: &'static [Group],
+    ) {
+        self.file_cut(path, from, None, file_cap, Some(head), also);
     }
 
     fn file_cut(
@@ -199,7 +285,11 @@ impl Collector {
         redact: Option<fn(&str) -> String>,
         file_cap: u64,
         head: Option<u64>,
+        also: &'static [Group],
     ) {
+        if self.out_of_time(&path) {
+            return;
+        }
         let cap = file_cap.min(self.budget());
         let len = match std::fs::metadata(from) {
             Ok(m) => m.len(),
@@ -217,8 +307,8 @@ impl Collector {
             Some(_) => 0,
             None => kept_head(from, cap),
         };
-        match read_cut(from, cap, head) {
-            Ok((data, cut)) => {
+        match read_cut_within(from, cap, head, SCAN, also) {
+            Ok((data, cut, missed)) => {
                 let redacted = redact
                     .map(|f| f(&String::from_utf8_lossy(&data)).into_bytes())
                     .filter(|r| r.as_slice() != data.as_slice());
@@ -253,6 +343,10 @@ impl Collector {
                     (None, true) => Some("secrets redacted".into()),
                     (None, false) => None,
                 };
+                let note = match (note, missed.note()) {
+                    (Some(note), Some(missed)) => Some(format!("{note}, {missed}")),
+                    (note, missed) => note.or(missed),
+                };
                 out.extend_from_slice(redacted.as_deref().unwrap_or(&data));
                 self.push(path, out, note);
             }
@@ -261,6 +355,10 @@ impl Collector {
     }
 }
 
+const LATE_SHOWN: usize = 20;
+/// A crash report goes in however long the files before it took.
+const REPORT_TIME: Duration = Duration::from_secs(10);
+
 pub(super) const DATA_MOVE_DIR: &str = "data-move";
 const DATA_MOVE_CAP: u64 = 256 << 10;
 
@@ -268,12 +366,27 @@ pub(super) const STALLS_SENT: usize = 2;
 
 /// The newest load-stall reports (`stall-<time>.txt`, a sortable local stamp) the core left in `dir`, newest first.
 pub(super) fn newest_stalls(dir: &Path, n: usize) -> Vec<PathBuf> {
+    newest_named(dir, crate::diagnostics::crash_report::is_stall_name, n)
+}
+
+/// The load-stall reports of `dir` that go in a bundle, and its newest early report.
+fn side_reports(dir: &Path) -> Vec<PathBuf> {
+    let mut found = newest_stalls(dir, STALLS_SENT);
+    found.extend(newest_named(
+        dir,
+        crate::diagnostics::crash_report::is_early_name,
+        1,
+    ));
+    found
+}
+
+fn newest_named(dir: &Path, named: fn(&str) -> bool, n: usize) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| crate::diagnostics::crash_report::is_stall_name(&file_name(p)) && p.is_file())
+        .filter(|p| named(&file_name(p)) && p.is_file())
         .collect();
     found.sort_by_key(|p| std::cmp::Reverse(file_name(p)));
     found.truncate(n);
@@ -327,6 +440,8 @@ pub(super) fn files_under(dir: &Path, depth: usize) -> Vec<(String, PathBuf)> {
     out
 }
 
+pub(super) const EVENTS_FILE: &str = "windows/application-events.txt";
+
 /// Converter and other addon logs sent per addon, newest first.
 pub(super) const ADDON_LOGS: usize = 5;
 
@@ -367,6 +482,8 @@ impl Bundle {
             used: 0,
             entries: Vec::new(),
             skipped: Vec::new(),
+            until: Instant::now() + limits.time,
+            late: Vec::new(),
         };
         if let Some(account) = crate::online::server::sign_in::load(&store.root) {
             crate::online::multiplayer::client::know_secret(&account.token);
@@ -389,9 +506,21 @@ impl Bundle {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => c.skipped.push("config.json: none".into()),
             Err(e) => c.skipped.push(format!("config.json: {e}")),
         }
-        let from = Sources::new(store, report.game.dir.as_deref(), report.overcooked_2.as_ref());
+        let from = Sources::new(
+            store,
+            report.game.dir.as_deref(),
+            report.overcooked_2.as_ref(),
+            report.f1_manager_24.as_ref(),
+        );
         let addons = serde_json::to_string_pretty(&from.addons_json()).unwrap_or_default();
         c.push("addons.json".into(), addons.into_bytes(), None);
+        // A player who last played F1 Manager 2024 sends its crash report and minidump before the F1 25 logs can
+        // use up the budget.
+        c.f1_manager_24_crash(&from.f1_manager_24);
+        let f1_manager_24_first = from.f1_manager_24.played_last(&from.sessions);
+        if f1_manager_24_first {
+            c.f1_manager_24(&from.f1_manager_24);
+        }
         let crashes = from.crashes(CRASHES_SENT);
         let crash = crashes.first().cloned();
         let mut crash_report = None;
@@ -410,7 +539,9 @@ impl Bundle {
                     c.binary(format!("crash/{}", file_name(dump)), dump, DUMP_CAP);
                     why.extend(c.skipped[at..].iter().map(|s| format!("minidump left out: {s}")));
                 }
-                crash_report = std::fs::read_to_string(&c0.report).ok();
+                crash_report = read_head(&c0.report, PERF_READ)
+                    .ok()
+                    .map(|d| String::from_utf8_lossy(&d).into_owned());
             }
             left_out.push(why.join("; "));
         }
@@ -418,6 +549,9 @@ impl Bundle {
             c.push("crash/dumps.txt".into(), listing.into_bytes(), None);
         }
         let crash_entries: Vec<Entry> = c.entries.drain(crash_from..).collect();
+        if let Some(layout) = super::hud::find(store, report.game.dir.as_deref()) {
+            super::hud::take(&mut c, &layout);
+        }
         let conflicts = crate::profile::conflicts::path(store, &store.active_profile());
         if conflicts.is_file() {
             c.file("conflicts.json".into(), &conflicts, None);
@@ -452,10 +586,8 @@ impl Bundle {
                 }
             }
         }
-        for name in crate::stdlib::reports::SENT {
-            if let Some(file) = crate::stdlib::reports::found(&store.root, report.game.dir.as_deref(), name) {
-                c.file(format!("game/registry/{name}"), &file, None);
-            }
+        for (name, file) in crate::stdlib::reports::sent(&store.root, report.game.dir.as_deref()) {
+            c.file(name, &file, None);
         }
         let careers = crate::stdlib::careers::data_path(&store.root);
         let careers = if careers.is_file() {
@@ -480,14 +612,11 @@ impl Bundle {
             if trace.is_file() {
                 c.file_capped("game/net-trace.log".into(), &trace, None, NET_TRACE_CAP);
             }
-            for stall in newest_stalls(&game.join(LOADER_DIR), STALLS_SENT) {
+            for stall in side_reports(&game.join(LOADER_DIR)) {
                 c.file(format!("game/{}", file_name(&stall)), &stall, None);
             }
         }
-        for stall in newest_stalls(
-            &crate::diagnostics::crash_report::fallback_dir(&store.root),
-            STALLS_SENT,
-        ) {
+        for stall in side_reports(&crate::diagnostics::crash_report::fallback_dir(&store.root)) {
             c.file(format!("state/{}", file_name(&stall)), &stall, None);
         }
         if let Some(room) = &report.room {
@@ -592,6 +721,10 @@ impl Bundle {
         if !overcooked_2_first {
             c.overcooked_2(&from.overcooked_2);
         }
+        if !f1_manager_24_first {
+            c.f1_manager_24(&from.f1_manager_24);
+        }
+        c.earlier_live_logs(&from.f1_manager_24);
         c.entries.extend(crash_entries);
         let found = match (crash_report.as_deref(), crash.is_none()) {
             (Some(text), _) => CrashFound::Report(text),
@@ -611,6 +744,7 @@ impl Bundle {
             ),
             (None, false) => CrashFound::None,
         };
+        c.note_late();
         let os = os_description();
         let mut bundle = Self {
             stem: format!("swofty-logs-{}-{stamp}", file_safe(&report.name)),
@@ -623,16 +757,19 @@ impl Bundle {
             skipped: c.skipped,
             automatic: report.automatic.is_some(),
         };
+        let user = super::user_folder::this_user();
+        for entry in &mut bundle.entries {
+            super::user_folder::clean(entry, &user);
+        }
         let perf = newest_perf(live_perf, sessions);
         let summary = bundle.summary(&from, report, stamp, perf, found, &loader);
-        bundle.entries.insert(
-            0,
-            Entry {
-                path: "summary.txt".into(),
-                data: redact_page_tokens(summary.as_bytes()).unwrap_or_else(|| summary.into_bytes()),
-                note: None,
-            },
-        );
+        let mut entry = Entry {
+            path: "summary.txt".into(),
+            data: redact_page_tokens(summary.as_bytes()).unwrap_or_else(|| summary.into_bytes()),
+            note: None,
+        };
+        super::user_folder::clean(&mut entry, &user);
+        bundle.entries.insert(0, entry);
         bundle
     }
 }

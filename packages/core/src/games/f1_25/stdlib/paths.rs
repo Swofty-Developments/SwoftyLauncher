@@ -141,7 +141,7 @@ const SCHEMAS: &[(&str, &str)] = &[
     ),
     (
         "setup.layout",
-        include_str!("../../../../../sdk/std/registries/setup.layout/1.1.json"),
+        include_str!("../../../../../sdk/std/registries/setup.layout/1.2.json"),
     ),
     (
         "suit",
@@ -177,7 +177,7 @@ const SCHEMAS: &[(&str, &str)] = &[
     ),
     (
         "track",
-        include_str!("../../../../../sdk/std/registries/track/1.4.json"),
+        include_str!("../../../../../sdk/std/registries/track/1.5.json"),
     ),
     (
         "track.data",

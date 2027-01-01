@@ -15,10 +15,13 @@ use swofty_i18n::{tr, trn};
 use super::steps::{choice, copy, heading};
 use crate::shell::Shell;
 use crate::shell::play_bar::picker::art;
-use crate::ui::scale::px;
+use crate::ui::scale::{font_px, px};
 use crate::ui::theme::Palette;
 
 const CARD_WIDTH: f32 = 300.;
+const CARD_GAP: f32 = 24.;
+/// Room for three cards in a row.
+const CARDS_WIDTH: f32 = 3. * CARD_WIDTH + 2. * CARD_GAP;
 const ART: f32 = 96.;
 
 /// The apps in the Steam libraries here, from Steam's package cache.
@@ -99,6 +102,9 @@ fn adds(game: GameId) -> &'static str {
     match game {
         GameId::F1_25 => tr("Addons, mods and tracks, profiles, the DB Editor and online time trials."),
         GameId::Overcooked2 => tr("Addons, custom levels to play and share, and a level editor in the game."),
+        GameId::F1Manager24 => {
+            tr("Addons, custom tracks, the DB Editor for your careers and a SWOFTY menu in the game.")
+        }
     }
 }
 
@@ -190,7 +196,7 @@ impl Shell {
             .w_full()
             .items_center()
             .gap(px(28.))
-            .max_w(px(780.))
+            .max_w(px(CARDS_WIDTH))
             .child(heading(
                 tr("Your games"),
                 tr("Pick the game to start with. You can switch any time from the bottom left."),
@@ -201,7 +207,7 @@ impl Shell {
                     .flex_wrap()
                     .items_stretch()
                     .justify_center()
-                    .gap(px(24.))
+                    .gap(px(CARD_GAP))
                     .children(cards),
             )
     }
@@ -258,7 +264,7 @@ impl Shell {
         let status_row = h_flex()
             .gap(px(8.))
             .items_center()
-            .text_size(px(14.))
+            .text_size(font_px(14.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(colour)
             .child(div().size(px(8.)).rounded_full().bg(colour))
@@ -281,7 +287,7 @@ impl Shell {
                             .w_full()
                             .min_h(px(34.))
                             .items_center()
-                            .text_size(px(12.))
+                            .text_size(font_px(12.))
                             .text_color(p.text_placeholder)
                             .children(detail)
                             .children(dir.map(|dir| {

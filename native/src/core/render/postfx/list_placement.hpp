@@ -4,6 +4,7 @@
 #include "core/render/postfx/descriptor_logic.hpp"
 #include "core/render/postfx/frame_logic.hpp"
 
+#include <atomic>
 #include <windows.h>
 
 #include <d3d12.h>
@@ -28,6 +29,9 @@ public:
         ID3D12Resource *target = nullptr, *hudless = nullptr, *depth = nullptr, *ran_back = nullptr, *drew = nullptr;
         D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON, hudless_state = D3D12_RESOURCE_STATE_COMMON,
                               depth_state = D3D12_RESOURCE_STATE_COMMON;
+        ID3D12Resource *first_hudless = nullptr;
+        ID3D12Resource *bound_back = nullptr, *scene_back = nullptr;
+        bool hudless_closes_first = false, hudless_state_whole = false, multiple_hudless = false;
         std::vector<D3D12_RESOURCE_BARRIER> seen;
         std::string order;
     };
@@ -68,6 +72,7 @@ public:
     SideMarks<ID3D12GraphicsCommandList, ID3D12Resource, D3D12_RESOURCE_STATES> side_marks;
 
     void on_setname(ID3D12Object *o, LPCWSTR name);
+    void apply_name(ID3D12Resource *res, LPCWSTR name, const D3D12_RESOURCE_DESC *desc);
     void on_create_rtv(ID3D12Resource *res, D3D12_CPU_DESCRIPTOR_HANDLE at);
     void on_render_targets(ID3D12GraphicsCommandList *list, UINT n, const D3D12_CPU_DESCRIPTOR_HANDLE *rtvs, BOOL);
     bool on_barrier(ID3D12GraphicsCommandList *list, UINT n, const D3D12_RESOURCE_BARRIER *barriers);
@@ -82,10 +87,13 @@ public:
 private:
     std::string name_of(ID3D12Resource *r);
     void log_diag(ID3D12GraphicsCommandList *list, const Mark &m);
-    void log_named(ID3D12Object *o, LPCWSTR name);
+    void log_named(LPCWSTR name, const D3D12_RESOURCE_DESC &d);
+    std::atomic<bool> named_full{false};
+    void note_list(const Mark &m, unsigned at, D3D12_COMMAND_LIST_TYPE type, bool split, bool before);
     Mark &mark_of(ID3D12GraphicsCommandList *list);
     void unmark(ID3D12GraphicsCommandList *list);
     Mark *absorb(ID3D12GraphicsCommandList *list, Mark *m);
+    ID3D12Resource *bound_back(ID3D12GraphicsCommandList *list, const Mark *mark);
     bool mark_aside(ID3D12GraphicsCommandList *list, UINT n, const D3D12_RESOURCE_BARRIER *barriers, bool depth);
 
     Pipeline &pipeline;

@@ -118,6 +118,24 @@ inline PictureWait picture_wait(bool step_open, bool latch, bool game_frames)
     return {step_open || latch, latch || (step_open && !game_frames)};
 }
 
+// Candidate HUD-less image inside one ExecuteCommandLists call. The picture and
+// the HUD must use the same back buffer and image with no intervening use of either.
+struct SubmittedPicture {
+    const void *back = nullptr, *hudless = nullptr;
+    unsigned frame = 0;
+
+    bool matches(const void *buffer, const void *image, unsigned now) const
+    {
+        return hudless && back == buffer && hudless == image && frame == now;
+    }
+
+    void invalidate(const void *buffer, const void *first_image, const void *last_image, bool ambiguous)
+    {
+        if (hudless && (back == buffer || hudless == first_image || hudless == last_image || ambiguous))
+            *this = {};
+    }
+};
+
 // Where one back buffer's passes go in a frame. It is fresh from the barrier that makes it a render target until
 // the passes are placed on it. A picture's list can end inside the HUD-less step; the list that closes the step
 // then sometimes draws the rest of the picture into the back buffer, over anything placed after the picture's list.
@@ -192,11 +210,11 @@ struct BackPlace {
         return true;
     }
 
-    // A list submitted after the picture's ends with the back buffer out of render target: true when the passes
-    // run between, right before it. Asked before moved().
-    bool target_left(unsigned now, bool direct)
+    // A HUD-only list can run the waiting passes before it takes the backbuffer out of render-target state.
+    // A list that closes the scene step with this target bound may replace the picture before handing it off.
+    bool target_left(unsigned now, bool direct, bool draws_scene)
     {
-        if (!direct || !target || !waits(now))
+        if (!direct || !target || draws_scene || !waits(now))
             return false;
         place(now);
         return true;
@@ -232,6 +250,7 @@ enum Idle : uint8_t {
     IDLE_OPTION,
     IDLE_ADDON_KEY,
     IDLE_VIEW,
+    IDLE_DATA,
     IDLE_PASSES,
     IDLE_BUSY,
     IDLE_LIST_STATE,
@@ -239,6 +258,7 @@ enum Idle : uint8_t {
     IDLE_HUD_READ,
     IDLE_NO_PICTURE,
     IDLE_UNPLACED,
+    IDLE_MENU_HOLD,
     IDLE_COUNT
 };
 
@@ -248,6 +268,7 @@ enum Idle : uint8_t {
 struct IdleFacts {
     bool killed = false, key_off = false, hud_read = false, picture = false;
     Idle tried = IDLE_NONE;
+    bool held = false;
 };
 
 inline Idle idle_reason(const IdleFacts &f)
@@ -256,6 +277,8 @@ inline Idle idle_reason(const IdleFacts &f)
         return IDLE_KILL;
     if (f.key_off)
         return IDLE_KEY;
+    if (f.held)
+        return IDLE_MENU_HOLD;
     if (f.tried != IDLE_NONE)
         return f.tried;
     if (f.hud_read)
@@ -267,7 +290,7 @@ inline Idle idle_reason(const IdleFacts &f)
 // IDLE_PASSES when they differ.
 inline Idle idle_of_passes(unsigned reasons)
 {
-    for (Idle one : {IDLE_PASS_OFF, IDLE_RULE, IDLE_OPTION, IDLE_ADDON_KEY, IDLE_VIEW})
+    for (Idle one : {IDLE_PASS_OFF, IDLE_RULE, IDLE_OPTION, IDLE_ADDON_KEY, IDLE_VIEW, IDLE_DATA})
         if (reasons == 1u << one)
             return one;
     return IDLE_PASSES;
@@ -290,8 +313,10 @@ inline const char *idle_text(Idle why)
         return "an addon's shader key turned every pass off";
     case IDLE_VIEW:
         return "no pass is for this view";
+    case IDLE_DATA:
+        return "the passes are waiting for addon data";
     case IDLE_PASSES:
-        return "every pass is off or not for this view";
+        return "no eligible post-process pass";
     case IDLE_BUSY:
         return "every slot is in flight";
     case IDLE_LIST_STATE:
@@ -304,6 +329,8 @@ inline const char *idle_text(Idle why)
         return "the game submitted no picture list";
     case IDLE_UNPLACED:
         return "no list of the frame had a place for them";
+    case IDLE_MENU_HOLD:
+        return "held off on a menu screen that can't show them on every frame";
     default:
         return "";
     }

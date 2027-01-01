@@ -32,7 +32,8 @@ def parse_vdf(text):
             out = []
             while i < n and text[i] != '"':
                 if text[i] == '\\' and i + 1 < n:
-                    out.append({'n': '\n', 't': '\t'}.get(text[i + 1], text[i + 1]))
+                    nx = text[i + 1]
+                    out.append({'n': '\n', 't': '\t', '"': '"', '\\': '\\'}.get(nx, '\\' + nx))
                     i += 2
                 else:
                     out.append(text[i])
@@ -78,7 +79,7 @@ def parse_vdf(text):
 
 def read_vdf(path):
     try:
-        with open(path, encoding='utf-8', errors='replace') as f:
+        with open(path, encoding='utf-8-sig', errors='replace') as f:
             return parse_vdf(f.read())
     except OSError:
         return None
@@ -152,7 +153,9 @@ def find_steam_game():
             state = acf.get('AppState')
             installdir = state.get('installdir') if isinstance(state, dict) else None
             if isinstance(installdir, str) and installdir:
-                return os.path.join(steamapps, 'common', installdir)
+                path = os.path.join(steamapps, 'common', installdir)
+                if os.path.isdir(path):
+                    return path
     return None
 
 
@@ -171,7 +174,7 @@ def launcher_data_dir():
 
 def launcher_game_dir():
     try:
-        with open(os.path.join(launcher_data_dir(), 'config.json'), encoding='utf-8') as f:
+        with open(os.path.join(launcher_data_dir(), 'config.json'), encoding='utf-8-sig') as f:
             d = json.load(f).get('game_dir')
     except (OSError, ValueError, AttributeError):
         return None
@@ -186,9 +189,9 @@ def ui_package_of(path):
     if not path or not os.path.isdir(path):
         return None
     cand = os.path.join(path, *UI_PACKAGE)
-    if os.path.isdir(cand) and any(n.endswith('.erp') for n in os.listdir(cand)):
+    if os.path.isdir(cand) and any(n.lower().endswith('.erp') for n in os.listdir(cand)):
         return cand
-    if any(n.endswith('.erp') for n in os.listdir(path)):
+    if any(n.lower().endswith('.erp') for n in os.listdir(path)):
         return path
     return None
 

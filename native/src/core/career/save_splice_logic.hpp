@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "core/career/bag_scan_logic.hpp"
+
 // Pure logic of the save splice (save_splice.cpp): the store of kept root containers, the count the
 // splice owes the save it bumped, and the byte layout of one kept entry. No game calls, so the unit
 // test runs on the host.
@@ -40,18 +42,38 @@ constexpr uint64_t MAX_TOTAL = 128ull << 20;
 constexpr const char *PROFILE_CHILD = "options_options";
 constexpr const char *HIGHLIGHTS_CHILD = "ReplayHighlights_ReplayHighlights";
 
+// A mid-session save (savegame@midsessions0) is read into the profile's own root and holds no PROFILE_CHILD, so a load of
+// that root is told by its file: the bytes of the loaded root bag. Only bytes that read as one whole bag whose containers
+// lack PROFILE_CHILD say it is another save's; anything else counts as the profile's.
+inline bool other_saves_file(const uint8_t *d, size_t n)
+{
+    namespace bs = career::bag_scan;
+    if (!bs::whole_bag(d, n))
+        return false;
+    size_t containers = bs::child_bag(d, n, 0, "containers");
+    return containers != bs::NPOS && bs::child_bag(d, n, containers, PROFILE_CHILD) == bs::NPOS;
+}
+
+// What a load of a save's root container is: the profile's, another root's, or another save's file read into the profile's.
+enum class Load { profile, other_root, other_file };
+
 // Which save root is the profile's. A root whose registered children hold PROFILE_CHILD is, and the core keeps its address.
 // Where the children do not read, a root at that address is the profile's, and with no address yet the first root the game
 // loads is: the game loads the profile at boot, before any other save.
 class ProfileRoot {
 public:
-    bool at_load(uintptr_t self, bool has_profile_child)
+    // read(bytes) gives the bytes of the root bag the load reads, false when they can't be had. It is asked only for the
+    // profile's root.
+    template <class Read> Load at_load(uintptr_t self, bool has_profile_child, Read read)
     {
         if (!self)
-            return false;
+            return Load::other_root;
         if (has_profile_child || !self_)
             self_ = self;
-        return self == self_;
+        if (self != self_)
+            return Load::other_root;
+        std::vector<uint8_t> file;
+        return read(file) && other_saves_file(file.data(), file.size()) ? Load::other_file : Load::profile;
     }
 
     bool at_save(uintptr_t self, bool has_profile_child)

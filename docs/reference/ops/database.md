@@ -179,6 +179,24 @@ virtual lists: 76 moved above the count (230 lists left for the game), 2 list fi
 
 A stock list stays where it is, and nothing moves when the table's last row is a stock list.
 
+### Row counts in imported mods
+
+A mod made for an older version of the game can carry that version's row counts (`_instancecount_`). The game reads no row above a table's count, so a lower one hides rows: the next added row takes a place that is in use and the build fails, or the game crashes looking a hidden row up. In a mod an importer made from files, a `set` or `put-record` that lowers a count is left out, and the build warns once for the mod:
+
+```text
+<name>: made for an older version of the game: <n> lower row count(s) in its database left out; rows above a lower count are hidden, and the game doesn't start or crashes without them
+```
+
+Raising a count applies as usual. A calendar's event count and an entrant list's entrant count can still go down, so a mod with a shorter season or a smaller grid keeps it. Addons that are not imported mods, DB Editor packages included, can lower any count.
+
+An imported mod's `set` or `put-record` that would change a row another addon added is left out too. A whole database that adds its own rows puts them where the addon's row is, and would overwrite it:
+
+```text
+<name>: <n> change(s) in its database left out: they would overwrite a row <other> added, so what <name> puts in that place is missing. Turn <name> or <other> off
+```
+
+For the same reason, a build error that names an imported mod only says to turn it off, not to move it.
+
 ### Removing stock records
 
 A `remove-record` of a key in the game's stock database is skipped. The build warns once per addon with the count:
@@ -212,6 +230,22 @@ When an addon's ops rename one of the stock lists, remove it, lower `_entrant_li
 warning: My Mod: renames or removes the entrant list(s) f2_2026; F2 menus may crash with it
 ```
 
+A line-up row names its entrant by label (`entrant_reference`), and the game crashes before the main menu when no row of `entrants.entrant_lists.entrants` has that label. After every addon's ops, the build looks for such references that were not there before. When the changes of an addon the mod importer made cause one, the build starts again without any of that addon's database changes and keeps its other files. Play shows **Part of a mod is left out**, and the build warns:
+
+```text
+warning: My Helmet: its database changes are left out: with them the line-ups name lando_norris, which no row has, and the game would crash before the main menu. Its other files are still used
+```
+
+### Missing entrants
+
+A line-up entry (`entrants.entrant_lists.entrant_list_N.entrant_N`) takes the fields it leaves empty from the row of `entrants.entrant_lists.entrants` that its `entrant_reference` names. The game does not check that the row exists, and crashes before the main menu when it doesn't. After every addon's ops, waiting ones included, the build looks for such entries in the lists the game reads at start-up: the ones a content set offers or the database marks as `available`, and the ones their `entrant_list_references` name. An entrant a later addon adds counts, and so does one the core adds in game for a driver of a `content.package` record in an addon's `registry/` files. An entry with every field of its own is left alone. The database stays as the addons made it, with one warning per addon:
+
+```text
+warning: My Mod: the line-up(s) f1_2026 name entrants that no row has: dm_208; F1 25 crashes on them before the main menu
+```
+
+The addon is the one whose change came last: it wrote the reference, renamed or removed the row, or lowered the table's row count below it. On Play, the launcher asks before it starts the game with such a build. In a multiplayer room, where the other players can't see the question, it starts the game and shows the same text as a notice. A start from Steam or `swofty run` only gets the warning. Set the environment variable `SWOFTY_ENTRANT_CHECK` to `0` for the launcher to start without asking.
+
 ### Track layer overrides
 
 A row of `content_sets.content_set_N.track_layer_override_N` names two track layers (`track_data.track_layers`) by label: after the track database loads, the game copies the `override` layer's world onto the `target` layer, for every game setup mode. The game checks neither label. After every addon's ops, the build drops each override row whose `target` or `override` names no track layer row, moves the rows after it down and lowers the count, with one line per row:
@@ -227,6 +261,33 @@ content set 2025: dropped track_layer_override track_layer_override (override my
 ```
 
 Add the layer row before the override row names it. The keys past the new count stay in the database, where the game ignores them. A content set or layer table the build cannot read is left as it is, and the build goes on.
+
+### Limits the build warns about
+
+Some game structures have a fixed size that one addon stays inside but several addons together can pass, such as season packs that each add their own entrant lists, upgrade types or track layer. After every addon's database ops the build counts the rows of the whole profile. Past a limit it warns, names the addons and how many rows each adds, and builds the database as it is. A profile within every limit gets no warning.
+
+- **Entrant lists per setup mode.** An entrant setup mode keeps its `entrant_lists` and its `selectable_entrant_lists` in fixed arrays of 32 each, and the game's parser appends past the end, over the setup mode's other data. The count comes from the game's code; what the overrun does in game has not been seen yet. Lists marked with [`virtual-list`](#virtual-list) are taken out of the fields before the count:
+
+  ```text
+  warning: database: entrant setup mode swofty_f1 names 40 entrant lists in entrant_lists (1 the game's; Season 1950 adds 2, Season 1951 adds 2, ...), and F1 25 keeps at most 32: the setup mode holds the lists in a fixed array of 32 and the game's parser appends past its end, over the setup mode's other data. Mark the lists a box only needs when it is pressed as virtual with the virtual-list op, or turn some of these addons off. The count is read from the game's code; what the overrun does in game has not been seen yet.
+  ```
+- **Upgrade types.** When a career session loads, the game copies a team's `upgrade_type_metadata` rows into a 1 KB stack buffer, 32 rows of 0x20 bytes, and doesn't check that the buffer was given. The game has 19. With 45 the game crashed loading Practice 1 of a career, and an addon that moves the copy off the stack in game fixed it. The tables are counted one by one and the warning groups those with the same rows:
+
+  ```text
+  warning: database: 46 upgrade_type_metadata tables hold 45 upgrade types (19 the game's; R&D Departments adds 26), and F1 25 copies a team's upgrade types into a 1 KB stack buffer of 32 when a career session loads: past 32 the copy writes through a null pointer, and with 45 the game crashed loading Practice 1 of a career. Keep the upgrade types at 32 or fewer, unless an addon moves that buffer off the stack in game.
+  ```
+- **Track layers.** Season packs that each add their own `track_data.track_layers` row loaded in game with 14 rows (the game's 11 and 3 added) and crashed loading a race with 15. That the layers caused the crash is likely, not proven. The launcher's own `swofty_career` layer is not counted: it came after that test.
+
+  ```text
+  warning: database: track_data.track_layers has 15 rows besides the launcher's own (11 the game's; Season 1950 adds 1, Season 1951 adds 1, Season 1952 adds 1, Season 1953 adds 1). Season packs that each add their own track layer loaded in game with 14 such rows and crashed loading a race with 15; the layers are the likely cause, not a proven one. If a race crashes while it loads, turn some of these addons off or have them share one track layer.
+  ```
+- **Driver body types.** The game has two, `generic_male` and `generic_female`, and shared buffers for exactly two. It takes the body type of a driver's head as the index into them without a check, so drivers with a third type overwrite other data. In our tests with such a season addon 14 of 39 race loads ended in a crash, 3 as the race loaded and 11 as it closed, and none of 15 with the game's own type. The season packages in those tests differed in more than the body type, so the cause rests on the game's code:
+
+  ```text
+  warning: database: entrants.animation.driver_body_types has 3 rows (2 the game's; Season 1950 adds 1), and F1 25 has shared buffers for 2 body types: it takes the body type of a driver's head as the index without a check, so drivers with a third type overwrite a buffer's address, and the game can crash in its ACTOR_BULK heap as a race loads or closes. Give the heads the game's own generic_male or generic_female body type. The cause is read from the game's code and fits the crash reports; no run has confirmed the fix on its own yet.
+  ```
+
+A row's addon is the one whose `add-row` added it, else the last addon to write its `_metadata_`. The build doesn't check how many setup modes match a game mode: an era tile press collected them in a 256-byte stack buffer that held 9, and the in-game core now grows that list on the heap. [Setup layouts](/reference/std/setup-layout#tabs-without-a-section) that leave a tab empty get their own warning.
 
 ### remove-row
 
@@ -591,6 +652,35 @@ Adding a row also updates the table's `_instancecount_`. The game ignores rows b
 `add-row` needs the table's real path, written with row numbers or selectors. A `{hash}` placeholder can be used for `set`, but not for `add-row`.
 
 A mod made for an earlier game version can lower a count and leave stock rows above it. `add-row` writes the new row over those stock keys and the build prints `reuses N stock key(s) of a row above the table's count`. A key another addon wrote at the new row's number still fails the op with `already exists`.
+
+A copied row brings the counts of its nested tables. When another addon added a row to such a table of the source and the copy can't name that row's keys, because neither the catalogue nor the `fields` list does, the row stays behind. The build then lowers the copy's count to the rows it copied, since the game crashes on a row without keys:
+
+```text
+add-row resource_points.data_group_2 (from resource_points.data_group[_metadata_=f1_career_2026]): teams._team_instancecount_ is 12, not the source's 13, because the other rows were not copied (the game crashes on rows that don't exist)
+```
+
+- A later op of the same file that writes the missing row raises the count again. A count in the op's `set` stays as it is set.
+- To copy a list without the rows other addons added, use `"copy": "listed"` with a `fields` list of the game's own rows, and put their count in `set`. The count alone is not enough: with `"copy": "all"` the other rows are copied above it, and the next `add-row` goes behind them.
+- Set the environment variable `SWOFTY_COPY_COUNTS` to `0` for the build to take each count as copied. Players of a multiplayer room need the same setting.
+
+When an addon sets a count to a number below rows that another addon added earlier in the load order, the game doesn't read those rows. The build keeps the count as it was set, warns, and counts the two addons as a database conflict:
+
+```text
+F2 Season: its row count hides 2 row(s) that More Cars added to entrants.entrant_lists.entrant_list_1.entrant (f2_2025): the count is 22, and the game reads no row past it. Turn one of the two off, or move F2 Season above More Cars
+```
+
+The build looks at rows that `add-row` added. To take a stock row out of a list, don't rely on a fixed count: another addon may have added rows after it.
+
+The game's driver pools are the exception (the lists `entrants.entrant_lists.entrant_list_N` whose label ends in `_driver_pool`). There a count that an addon lowers is read as if the rows other addons added before weren't there. The build takes out the rows that count hides, keeps the added rows, moves them down in order and prints a line:
+
+```text
+F2 Season: sets the row count of f1_2026_driver_pool to 16; the build takes out 1 row(s); the build keeps the rows other addons added (130 of More Drivers); the count is 146
+```
+
+- An added row whose `entrant_reference` names an entrant that has no row any more is taken out instead of kept.
+- A pool that the addon gives another label keeps the count as it is set, with the warning above.
+- Rows you address by number after such a line can be other rows than in the game's own pool; use labels.
+- Set the environment variable `SWOFTY_KEEP_LIST_ROWS` to `0` for the build to take each count as it is set, with the warning above. Players of a multiplayer room need the same setting.
 
 ## Rows SwoftyMod adds
 

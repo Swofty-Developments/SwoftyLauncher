@@ -301,8 +301,10 @@ function compose() {
     const o = dfs++;
     const w = { k, m, pm, poly: null, aabb: null, area: 0, pivot: [m[3], m[7]], gaabb: null, ghosts: null, L };
     if (e.geoms.length || e.type === 'eText') {
-      S.paints.push({ k, L, o, m, t: e.type, n: e.name, g: e.geoms.map((g) => visKey(g.resourceid, g.materialid)),
-        box: e.box, a: param(e, 'halign'), c: param(e, 'textcase') });
+      const erp = (S.origin && S.origin.erp) || null;
+      S.paints.push({ k, L, o, m, t: e.type, n: e.name,
+        g: e.geoms.map((g) => ({ res: g.resourceid, mat: g.materialid, erp, key: visKey(g.resourceid, g.materialid, erp) })),
+        erp, box: e.box, a: param(e, 'halign'), c: param(e, 'textcase') });
     }
     if (e.box) {
       const pts = corners(e.box.min, e.box.max).map((c) => apply(m, c[0], c[1], c[2]));
@@ -325,7 +327,8 @@ function compose() {
           const poly = hull(corners(it.min, it.max).map((c) => apply(mm, c[0], c[1], c[2])));
           if ((it.g && it.g.length) || it.t === 'eText') {
             S.paints.push({ k, ghost: true, L: it.L == null ? L : it.L, o: o + (i + 1) / (n + 1), m: mm, t: it.t, n: it.n,
-              g: (it.g || []).map(([r, mt]) => visKey(r, mt)), erp: it.e, box: { min: it.min, max: it.max }, a: it.a, c: it.c });
+              g: (it.g || []).map(([r, mt]) => ({ res: r, mat: mt, erp: it.e, key: visKey(r, mt, it.e) })),
+              erp: it.e, box: { min: it.min, max: it.max }, a: it.a, c: it.c });
           }
           return { t: it.t, n: it.n, poly };
         });
@@ -344,7 +347,7 @@ function effectiveLayer(e, parent) {
   return param(e, 'eLayer.layerIsOffset') && parent != null ? parent + v : v;
 }
 
-const visKey = (res, mat) => `${res}|${mat}`;
+const visKey = (res, mat, erp) => `${erp ? erp + '|' : ''}${res}|${mat === undefined || mat === null || mat === '' || mat === 'undefined' ? 'null' : mat}`;
 
 /* ---------- canvas ---------- */
 
@@ -576,7 +579,7 @@ function render() {
     }
   }
   for (const [k, state] of [[S.hov, 'hov'], [S.sel, 'sel']]) {
-    if (!k || !E(k) || (state === 'hov' && k === S.sel)) continue;
+    if (!k || !E(k) || (state === 'hov' && (k === S.sel || hiddenEl(E(k))))) continue;
     const e = E(k), w = S.world.get(k);
     if (state === 'sel' && w.gaabb && (!w.aabb || w.gaabb.join() !== w.aabb.join())) {
       ctx.setLineDash([5, 4]);
@@ -596,6 +599,8 @@ function render() {
 
 function drawRefWarnings() {
   ctx.font = '600 11px ui-sans-serif, system-ui, sans-serif';
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
   for (const [k, w] of S.world) {
     const e = E(k);
     if (!refBad(e) || hiddenEl(e)) continue;
@@ -625,8 +630,12 @@ const NO_DRAW_SHADERS = new Set(['ui_mask_texture.nefx2', 'ui_font_sdf.nefx2', '
 const GRADIENT_SHADERS = new Set(['ui_gradient.nefx2', 'ui_colour_border_gradient.nefx2']);
 const patterns = new WeakMap();
 const texQueue = [];
+const texTries = new Map();
 let texActive = 0;
 let visLoading = false;
+let visRetry = 0;
+let visRetryTimer = 0;
+const VIS_RETRY_MIN = 1000, VIS_RETRY_MAX = 30000;
 
 function lin2srgb(c) {
   c = Math.max(0, Math.min(1, c));
@@ -780,12 +789,17 @@ function drawGeom(p, vis) {
     return;
   }
   if (texName) {
-    const t = S.tex.get(texName);
+    const tkey = texKey(texName, vis.erp);
+    const t = S.tex.get(tkey);
     if (!t) ensureTexture(texName, vis.erp);
     if (t && t.canvas) {
       ctx.globalAlpha = alpha;
-      const img = tintedCanvas(texName, t, col);
-      fillMapped(scr, vis.uv, vis.idx, t.w, t.h, () => { ctx.fillStyle = patternOf(img); }, { radii });
+      const img = tintedCanvas(tkey, t, col);
+      fillMapped(scr, vis.uv, vis.idx, t.w, t.h, () => { ctx.fillStyle = patternOf(img); }, opts);
+    } else {
+      // A faint fill keeps the element visible while its texture loads, without hiding what is behind it.
+      ctx.globalAlpha = alpha;
+      fillMapped(scr, vis.uv, vis.idx, 1, 1, alpha >= 0.004 ? () => { ctx.fillStyle = cssColour(col, 0.15); } : null, opts);
     }
   } else if (sh === 'ui_circular_fill.nefx2') {
     const start = (prm.me_startAngle ?? 0) * Math.PI * 2 - Math.PI / 2;
@@ -870,7 +884,7 @@ function drawPaints() {
     const owner = E(p.k);
     if (!owner || hiddenEl(owner) || S.hiddenTypes.has(p.t)) continue;
     if (p.ghost && !S.opts.xrefs) continue;
-    for (const key of p.g) drawGeom(p, S.vis.get(key));
+    for (const g of p.g) drawGeom(p, S.vis.get(g.key));
     if (p.t === 'eText' && S.opts.text) drawTextPaint(p);
   }
 }
@@ -879,10 +893,10 @@ async function loadVisuals() {
   if (!S.opts.textures || visLoading || !S.model) return;
   const need = new Map();
   for (const p of S.paints) {
-    for (const key of p.g) {
-      if (S.vis.has(key) || need.has(key)) continue;
-      const [res, mat] = key.split('|');
-      need.set(key, { res, mat: mat === 'null' || mat === 'undefined' ? null : mat, erp: p.erp || (S.origin && S.origin.erp) || null });
+    for (const g of p.g) {
+      if (S.vis.has(g.key) || need.has(g.key)) continue;
+      const mat = g.mat === undefined || g.mat === null || g.mat === '' || g.mat === 'undefined' || g.mat === 'null' ? null : g.mat;
+      need.set(g.key, { res: g.res, mat, erp: g.erp });
     }
   }
   if (!need.size) return;
@@ -890,26 +904,41 @@ async function loadVisuals() {
   for (const k of need.keys()) S.vis.set(k, { loading: true });
   try {
     const r = await api('/api/visuals', { items: [...need.values()] });
-    for (const [k, v] of Object.entries(r.visuals)) S.vis.set(k, v);
+    for (const [k, v] of Object.entries(r.visuals)) {
+      // The server stops at 4000 items; ask for the rest again once the first batch is cached.
+      if (v && v.error === 'too many visuals in one request') S.vis.delete(k);
+      else S.vis.set(k, v);
+    }
+    visRetry = 0;
+    clearTimeout(visRetryTimer);
+    visRetryTimer = 0;
   } catch (err) {
     for (const k of need.keys()) S.vis.delete(k);
-    toast('Loading visuals failed: ' + err.message, 'err');
+    if (!visRetry) toast('Loading visuals failed: ' + err.message, 'err');
   }
   visLoading = false;
   queueRender();
-  if (S.paints.some((p) => p.g.some((k) => !S.vis.has(k)))) loadVisuals();
+  if (!S.paints.some((p) => p.g.some((g) => !S.vis.has(g.key)))) return;
+  // Pause before asking again: a failing server must not be hit in an endless loop.
+  if (visRetryTimer) return;
+  const wait = Math.min(VIS_RETRY_MAX, VIS_RETRY_MIN * 2 ** visRetry);
+  visRetry++;
+  visRetryTimer = setTimeout(() => { visRetryTimer = 0; loadVisuals(); }, wait);
 }
 
+const texKey = (name, erp) => `${erp || ''}|${name}`;
+
 function ensureTexture(name, erp) {
-  if (S.tex.has(name)) return;
-  S.tex.set(name, { loading: true });
-  texQueue.push([name, erp]);
+  const key = texKey(name, erp);
+  if (S.tex.has(key)) return;
+  S.tex.set(key, { loading: true });
+  texQueue.push([name, erp, key]);
   pumpTextures();
 }
 
 function pumpTextures() {
   while (texActive < 6 && texQueue.length) {
-    const [name, erp] = texQueue.shift();
+    const [name, erp, key] = texQueue.shift();
     texActive++;
     fetch(`/api/texture?name=${encodeURIComponent(name)}${erp ? '&erp=' + encodeURIComponent(erp) : ''}`)
       .then(async (r) => {
@@ -920,16 +949,40 @@ function pumpTextures() {
         c.width = w;
         c.height = hh;
         c.getContext('2d').putImageData(new ImageData(px, w, hh), 0, 0);
-        S.tex.set(name, { canvas: c, w, h: hh });
+        texTries.delete(key);
+        S.tex.set(key, { canvas: c, w, h: hh });
       })
-      .catch((err) => S.tex.set(name, { error: err.message }))
+      .catch((err) => {
+        S.tex.set(key, { error: err.message });
+        const tries = texTries.get(key) || 0;
+        if (tries < 3) {
+          texTries.set(key, tries + 1);
+          setTimeout(() => {
+            const cur = S.tex.get(key);
+            if (cur && cur.error) { S.tex.delete(key); queueRender(); }
+          }, 5000 * (tries + 1));
+        }
+      })
       .finally(() => { texActive--; pumpTextures(); queueRender(); });
   }
 }
 
 function textureStats() {
+  const keys = new Set();
+  for (const p of S.paints) {
+    for (const g of p.g) {
+      const v = S.vis.get(g.key);
+      const tex = v && !v.error && (v.textures || [])[0];
+      if (tex) keys.add(texKey(tex, v.erp));
+    }
+  }
   let ok = 0, all = 0;
-  for (const t of S.tex.values()) { all++; if (t.canvas) ok++; }
+  for (const k of keys) {
+    const t = S.tex.get(k);
+    if (!t) continue;
+    all++;
+    if (t.canvas) ok++;
+  }
   return all ? `textures ${ok}/${all}` : '';
 }
 
@@ -1033,6 +1086,7 @@ function defaultCollapse() {
 }
 
 function renderTree() {
+  const top = treeEl.scrollTop;
   treeEl.textContent = '';
   if (!S.model) return;
   const q = $('#tree-filter').value.trim().toLowerCase();
@@ -1066,6 +1120,7 @@ function renderTree() {
   };
   for (const sc of S.model.scenes) add(sc.root);
   treeEl.append(frag);
+  treeEl.scrollTop = top;
   syncTreeClasses(false);
 }
 
@@ -1136,6 +1191,7 @@ function numInput(value, onCommit, opts = {}) {
   inp.dataset.orig = inp.value;
   const commit = () => {
     if (inp.value === inp.dataset.orig) return;
+    if (!inp.value.trim()) { inp.value = inp.dataset.orig; inp.classList.remove('bad', 'dirty'); return; }
     const v = Number(inp.value);
     if (!Number.isFinite(v)) { inp.classList.add('bad'); return; }
     inp.classList.remove('bad', 'dirty');
@@ -1178,11 +1234,15 @@ function kv(...pairs) {
 }
 
 function renderInspector() {
+  const top = insp.scrollTop;
+  const prev = insp.dataset.k || '';
   insp.textContent = '';
   const e = S.sel && E(S.sel);
   if (!e) {
     insp.append(h('p', { class: 'muted pad' }, S.model ? 'Select an element on the canvas or in the hierarchy. Drag to move; Ctrl+D clones; F fits.' : 'Open a scene to begin.'));
     if (S.model) insp.append(sceneInfo());
+    insp.dataset.k = '';
+    insp.scrollTop = 0;
     return;
   }
   const w = S.world.get(e.k);
@@ -1250,7 +1310,7 @@ function renderInspector() {
         h('div', {}, h('span', { class: 'lbl' }, 'material'), shortPath(g.materialid)),
         h('div', {}, h('span', { class: 'lbl' }, 'extents'), `${fmtVec((g.extentsmin || []).slice(0, 3))} → ${fmtVec((g.extentsmax || []).slice(0, 3))}`),
         h('div', {}, h('span', { class: 'lbl' }, 'asset'), String(g.asset)),
-        visualInfo(S.vis.get(visKey(g.resourceid, g.materialid))),
+        visualInfo(S.vis.get(visKey(g.resourceid, g.materialid, (S.origin && S.origin.erp) || null))),
         S.origin && S.origin.erp ? btn : null, res));
     });
     insp.append(sec(['Geoms', h('span', { class: 'muted' }, 'drawn art (not rendered here)')], ul));
@@ -1273,6 +1333,8 @@ function renderInspector() {
       h('button', { class: 'btn small', onclick: fitSelection }, 'Fit')),
     h('div', { class: 'hint' }, 'Clone copies the subtree as a new sibling, recomputes elementIds (djb2 of the dotted path), gives fresh guids and rebuilds nodeidlookup.')));
   }
+  insp.dataset.k = e.k;
+  insp.scrollTop = prev === e.k ? top : 0;
 }
 
 function refSection(e) {
@@ -1325,7 +1387,7 @@ function visualInfo(v) {
   if (v.error) return h('div', { class: 'small warn' }, `visual: ${v.error}`);
   const col = matColour(v.params || {});
   const tex = (v.textures || [])[0];
-  const t = tex && S.tex.get(tex);
+  const t = tex && S.tex.get(texKey(tex, v.erp));
   return h('div', { class: 'small' },
     h('div', {}, h('span', { class: 'lbl' }, 'shader'), v.shader || '?', ` · slot ${v.slot}`),
     h('div', {}, h('span', { class: 'lbl' }, 'material'), shortPath(v.material)),
@@ -1546,13 +1608,15 @@ function updateStatus() {
   sb.textContent = '';
   if (!S.model) return;
   const m = S.model;
-  const sc = m.scenes[0] || {};
+  const paths = m.scenes.filter((s) => s.componentIdMatchesPath !== null && s.componentIdMatchesPath !== undefined);
+  const lookupOk = m.scenes.every((s) => s.lookupOk);
+  const pathOk = paths.some((s) => s.componentIdMatchesPath);
   const bits = [
     `${m.stats.elements} elements`,
     `${m.stats.xrefs} xref targets`,
     h('span', { class: m.stats.idBad ? 'bad' : 'ok' }, m.stats.idBad ? `${m.stats.idBad} elementId mismatch` : 'elementIds ✓'),
-    h('span', { class: sc.lookupOk ? 'ok' : 'bad' }, sc.lookupOk ? 'nodeidlookup ✓' : 'nodeidlookup ✗'),
-    sc.componentIdMatchesPath === null ? null : h('span', { class: sc.componentIdMatchesPath ? 'ok' : 'bad' }, sc.componentIdMatchesPath ? 'componentId ✓' : 'componentId ✗'),
+    h('span', { class: lookupOk ? 'ok' : 'bad' }, lookupOk ? 'nodeidlookup ✓' : 'nodeidlookup ✗'),
+    paths.length ? h('span', { class: pathOk ? 'ok' : 'bad' }, pathOk ? 'componentId ✓' : 'componentId ✗') : null,
     m.stats.refs ? h('span', { class: m.stats.refBad ? 'bad' : 'ok', title: 'The game finds a referenced scene by the xref id, not by fileRef' },
       m.stats.refBad ? `${m.stats.refBad} xref id ≠ fileRef` : 'xref ids ✓') : null,
     `${S.ops.length} edit(s)`,
@@ -1583,18 +1647,40 @@ function queueCompose() {
   requestAnimationFrame(() => { composeQueued = false; compose(); render(); loadVisuals(); });
 }
 
-const ghostKey = (ref) => (S.opts.reveal ? 'r|' : '') + ref;
+const ghostKey = (ref) => `${(S.origin && S.origin.erp) || ''}|${S.opts.reveal ? 'r|' : ''}${ref}`;
+
+let ghostRetry = 0;
+let ghostRetryTimer = 0;
+let ghostRound = 0;
+const GHOST_RETRY_MIN = 1000, GHOST_RETRY_MAX = 30000, GHOST_RETRY_TRIES = 4;
 
 function loadGhosts() {
+  if (ghostRetryTimer) { clearTimeout(ghostRetryTimer); ghostRetryTimer = 0; }
+  const round = ++ghostRound;
+  let pending = 0, failed = 0;
+  const done = () => {
+    if (round !== ghostRound) return;
+    pending--;
+    if (pending) return;
+    // Wait for the whole round: a success must not cancel the retry of another scene.
+    if (!failed) { ghostRetry = 0; return; }
+    // Stop after a few tries, so a scene that can never load is not asked for forever.
+    if (ghostRetry >= GHOST_RETRY_TRIES) return;
+    const wait = Math.min(GHOST_RETRY_MAX, GHOST_RETRY_MIN * 2 ** ghostRetry);
+    ghostRetry++;
+    ghostRetryTimer = setTimeout(() => { ghostRetryTimer = 0; loadGhosts(); }, wait);
+  };
   for (const e of Object.values(S.els)) {
     const target = refScene(e);
     const gk = target && ghostKey(target);
     if (!gk || S.ghosts.has(gk)) continue;
     S.ghosts.set(gk, { loading: true });
     const erp = S.origin && S.origin.erp ? `&erp=${encodeURIComponent(S.origin.erp)}` : '';
+    pending++;
     api(`/api/xref?eaid=${encodeURIComponent(target)}${erp}${S.opts.reveal ? '&reveal=1' : ''}`)
       .then((g) => { S.ghosts.set(gk, g); queueCompose(); })
-      .catch(() => S.ghosts.set(gk, { error: true }));
+      .catch(() => { S.ghosts.delete(gk); failed++; })
+      .finally(done);
   }
 }
 
@@ -1609,6 +1695,7 @@ function evWorld(ev) {
 cv.addEventListener('contextmenu', (ev) => ev.preventDefault());
 
 cv.addEventListener('pointerdown', (ev) => {
+  if (S.drag) return;
   if (!S.model && ev.button === 0) return;
   const p = evWorld(ev);
   cv.setPointerCapture(ev.pointerId);
@@ -1694,6 +1781,24 @@ cv.addEventListener('pointerup', (ev) => {
 
 cv.addEventListener('pointerleave', () => { if (!S.drag) setHover(null); });
 
+function cancelDrag() {
+  const d = S.drag;
+  S.drag = null;
+  cv.className = S.space ? 'grab' : '';
+  if (!d) return;
+  if (d.mode === 'move') {
+    const e = E(d.target);
+    if (e) { e.pos = [...d.startPos]; compose(); queueRender(); liveTransform(e); }
+  } else if (d.mode === 'pan') {
+    S.view = { ...d.view };
+    queueRender();
+  }
+  hudStatus();
+}
+
+cv.addEventListener('pointercancel', cancelDrag);
+cv.addEventListener('lostpointercapture', () => { if (S.drag) cancelDrag(); });
+
 cv.addEventListener('wheel', (ev) => {
   ev.preventDefault();
   const p = evWorld(ev);
@@ -1725,19 +1830,20 @@ window.addEventListener('keydown', (ev) => {
   const tag = (ev.target.tagName || '').toLowerCase();
   const typing = tag === 'input' || tag === 'textarea' || tag === 'select';
   const mod = ev.ctrlKey || ev.metaKey;
-  if (mod && ev.key.toLowerCase() === 'k') { ev.preventDefault(); openPalette(); return; }
-  if (mod && ev.key.toLowerCase() === 's') { ev.preventDefault(); doExport(); return; }
   if (ev.key === 'Escape') {
     if (!$('#palette').hidden) { closePalette(); return; }
     if (!$('#export-modal').hidden) { $('#export-modal').hidden = true; return; }
     if (!typing) select(null);
     return;
   }
-  if (typing || !$('#palette').hidden) return;
+  if (mod && ev.key.toLowerCase() === 'k') { ev.preventDefault(); if ($('#export-modal').hidden) openPalette(); return; }
+  if (mod && ev.key.toLowerCase() === 's') { ev.preventDefault(); if ($('#export-modal').hidden) doExport(); return; }
+  if (typing || !$('#palette').hidden || !$('#export-modal').hidden) return;
   if (mod && ev.key.toLowerCase() === 'z') { ev.preventDefault(); if (ev.shiftKey) redo(); else undo(); return; }
   if (mod && ev.key.toLowerCase() === 'y') { ev.preventDefault(); redo(); return; }
   if (mod && ev.key.toLowerCase() === 'd') { ev.preventDefault(); doClone(); return; }
   if (mod) return;
+  if (ev.key === ' ' && ev.target.matches && ev.target.matches(':focus-visible')) return;
   if (ev.key === ' ') { S.space = true; cv.className = 'grab'; ev.preventDefault(); return; }
   if (ev.key === 'Delete' || ev.key === 'Backspace') { doDelete(); return; }
   if (ev.key === 'f' || ev.key === 'F') { if (ev.shiftKey) fitSelection(); else fitScene(); return; }
@@ -1750,8 +1856,18 @@ window.addEventListener('keydown', (ev) => {
   if (arrows[ev.key] && S.sel) { ev.preventDefault(); nudge(...arrows[ev.key]); }
 });
 
+// A button clicked with the mouse gives focus back, so the next space pans instead of pressing it again.
+window.addEventListener('click', (ev) => {
+  if (ev.detail > 0) ev.target.closest('button')?.blur();
+}, true);
+
 window.addEventListener('keyup', (ev) => {
   if (ev.key === ' ') { S.space = false; cv.className = ''; }
+});
+
+window.addEventListener('blur', () => {
+  S.space = false;
+  if (S.drag) cancelDrag(); else cv.className = '';
 });
 
 /* ---------- options ---------- */
@@ -1774,7 +1890,12 @@ function savePrefs() {
 function loadPrefs() {
   try {
     const p = JSON.parse(localStorage.getItem('swofty-ui:prefs') || 'null');
-    if (p) Object.assign(S.opts, p);
+    if (p && typeof p === 'object' && !Array.isArray(p)) {
+      for (const k of ['textures', 'outlines', 'text', 'reveal', 'xrefs', 'frame', 'grid', 'pivots']) {
+        if (typeof p[k] === 'boolean') S.opts[k] = p[k];
+      }
+      if (['auto', 'all', 'sel', 'none'].includes(p.labels)) S.opts.labels = p.labels;
+    }
   } catch (_) { /* storage unavailable */ }
   $('#opt-textures').checked = S.opts.textures;
   $('#opt-outlines').checked = S.opts.outlines;
@@ -1791,7 +1912,7 @@ function loadPrefs() {
 
 function originKey(o) {
   if (!o) return null;
-  if (o.kind === 'erp') return 'erp:' + o.eaid;
+  if (o.kind === 'erp') return 'erp:' + o.eaid + (o.erp ? '|' + o.erp : '');
   if (o.kind === 'file') return 'file:' + o.file;
   return 'upload:' + S.doc;
 }
@@ -1802,20 +1923,30 @@ function saveLocal() {
   try {
     if (S.ops.length || S.redo.length) localStorage.setItem('swofty-ui:edits:' + k, JSON.stringify({ doc: S.doc, ops: S.ops, redo: S.redo, t: Date.now() }));
     else localStorage.removeItem('swofty-ui:edits:' + k);
+    const old = S.origin.kind === 'erp' ? 'swofty-ui:edits:erp:' + S.origin.eaid : null;
+    if (old && old !== 'swofty-ui:edits:' + k) {
+      const prior = JSON.parse(localStorage.getItem(old) || 'null');
+      if (prior && prior.doc === S.doc) localStorage.removeItem(old);
+    }
   } catch (_) { /* storage unavailable */ }
 }
 
 function offerRestore() {
   const k = originKey(S.origin);
   let saved = null;
-  try { saved = JSON.parse(localStorage.getItem('swofty-ui:edits:' + k) || 'null'); } catch (_) { saved = null; }
+  try {
+    saved = JSON.parse(localStorage.getItem('swofty-ui:edits:' + k) || 'null');
+    if (!saved && S.origin && S.origin.kind === 'erp') {
+      saved = JSON.parse(localStorage.getItem('swofty-ui:edits:erp:' + S.origin.eaid) || 'null');
+    }
+  } catch (_) { saved = null; }
   const old = $('.banner');
   if (old) old.remove();
-  if (!saved || !saved.ops || !saved.ops.length) return;
+  if (!saved || !Array.isArray(saved.ops) || !saved.ops.length) return;
   if (saved.doc && saved.doc !== S.doc) return;
   const banner = h('div', { class: 'banner' },
     h('span', {}, `${saved.ops.length} edit(s) from an earlier session.`),
-    h('button', { class: 'btn small primary', onclick: () => { banner.remove(); S.ops = saved.ops; S.redo = saved.redo || []; sync({}); } }, 'Restore'),
+    h('button', { class: 'btn small primary', onclick: () => { banner.remove(); S.ops = saved.ops; S.redo = Array.isArray(saved.redo) ? saved.redo : []; sync({}); } }, 'Restore'),
     h('button', { class: 'btn small', onclick: () => { banner.remove(); S.ops = []; S.redo = []; saveLocal(); } }, 'Discard'));
   $('#stage').append(banner);
 }
@@ -1823,6 +1954,7 @@ function offerRestore() {
 /* ---------- opening scenes ---------- */
 
 function startDoc(m) {
+  S.applySeq++;
   S.doc = m.doc;
   S.origin = m.origin;
   S.ops = [];
@@ -1832,40 +1964,56 @@ function startDoc(m) {
   S.lastExport = null;
   S.els = m.elements;
   defaultCollapse();
+  $('#tree-filter').value = '';
+  treeEl.scrollTop = 0;
   setModel(m);
   $('#empty').hidden = true;
   renderTitle();
   fitScene();
   offerRestore();
-  const hash = m.origin.kind === 'erp' ? '#scene=' + encodeURIComponent(shortPath(m.origin.eaid))
+  const erp = m.origin.kind === 'erp' && m.origin.erp && (m.origin.erps || []).length > 1
+    ? '&erp=' + encodeURIComponent(m.origin.erp) : '';
+  const hash = m.origin.kind === 'erp' ? '#scene=' + encodeURIComponent(shortPath(m.origin.eaid)) + erp
     : m.origin.kind === 'file' ? '#file=' + encodeURIComponent(m.origin.file) : '';
   if (hash && location.hash !== hash) history.pushState(null, '', hash);
+  else if (!hash && location.hash) history.pushState(null, '', location.pathname + location.search);
   document.title = `${baseName(m.origin.label)} · Swofty UI`;
 }
 
+let openSeq = 0;
+
 async function openScene(short, erp) {
+  const seq = ++openSeq;
   try {
     const m = await api(`/api/open?eaid=${encodeURIComponent(short)}${erp ? '&erp=' + encodeURIComponent(erp) : ''}`);
+    if (seq !== openSeq) return;
     startDoc(m);
   } catch (err) {
-    toast(err.message, 'err');
+    if (seq === openSeq) toast(err.message, 'err');
   }
 }
 
 async function openFile(path) {
+  const seq = ++openSeq;
   try {
-    startDoc(await api(`/api/open-file?path=${encodeURIComponent(path)}`));
+    const m = await api(`/api/open-file?path=${encodeURIComponent(path)}`);
+    if (seq !== openSeq) return;
+    startDoc(m);
   } catch (err) {
-    toast(err.message, 'err');
+    if (seq === openSeq) toast(err.message, 'err');
   }
 }
 
 async function uploadFile(file) {
+  const seq = ++openSeq;
   try {
     const buf = await file.arrayBuffer();
-    startDoc(await api(`/api/upload?name=${encodeURIComponent(file.name)}`, buf));
+    if (seq !== openSeq) return;
+    const m = await api(`/api/upload?name=${encodeURIComponent(file.name)}`, buf);
+    if (seq !== openSeq) return;
+    startDoc(m);
   } catch (err) {
-    toast(err.message, 'err');
+    if (seq === openSeq) toast(err.message, 'err');
   }
 }
 
@@ -1899,11 +2047,17 @@ function renderTitle() {
 window.addEventListener('popstate', routeFromHash);
 
 function routeFromHash() {
-  const m = /^#(scene|file)=(.+)$/.exec(location.hash);
+  const m = /^#(scene|file)=([^&]+)(?:&erp=([^&]*))?$/.exec(location.hash);
   if (!m) return false;
-  const v = decodeURIComponent(m[2]);
+  let v, erp;
+  try {
+    v = decodeURIComponent(m[2]);
+    erp = m[3] ? decodeURIComponent(m[3]) : undefined;
+  } catch (_) {
+    return false;
+  }
   if (m[1] === 'scene') {
-    if (!S.origin || shortPath(S.origin.eaid) !== v) openScene(v);
+    if (!S.origin || shortPath(S.origin.eaid) !== v || (erp && S.origin.erp !== erp)) openScene(v, erp);
   } else if (!S.origin || S.origin.file !== v) {
     openFile(v);
   }
@@ -1919,6 +2073,7 @@ function openPalette() {
   const inp = $('#palette-input');
   inp.focus();
   inp.select();
+  pal.active = 0;
   renderPalette();
 }
 
@@ -1932,7 +2087,7 @@ function renderPalette() {
   const q = $('#palette-input').value.trim().toLowerCase();
   const cat = S.catalog;
   pal.items = [];
-  if (/^([/~]|[a-z]:[\\/]|\\\\)/.test(q)) {
+  if (/^([/~]|[a-z]:[\\/]|\\\\)|\.{1,2}[\\/]/.test(q)) {
     pal.items.push({ file: $('#palette-input').value.trim() });
   }
   if (cat) {
@@ -1963,7 +2118,7 @@ function renderPalette() {
       ? h('li', {}, h('span', { class: 'base' }, `Open file ${it.file}`), h('span', { class: 'dir' }, 'local .idf path'))
       : (() => {
         const b = baseName(it.scene), dir = it.scene.slice(0, it.scene.length - b.length);
-        const desc = VALIDATION_SCENES.find((v) => v[0] === it.scene && it.head === 'Validation screens');
+        const desc = VALIDATION_SCENES.find((v) => v[0] === it.scene && it.head === 'Examples');
         return h('li', {},
           h('span', { class: 'base' }, highlight(b, q)),
           h('span', { class: 'dir' }, desc ? desc[1] : dir),
@@ -2012,7 +2167,7 @@ function choosePalette(i) {
 
 $('#palette-input').addEventListener('input', () => { pal.active = 0; renderPalette(); });
 $('#palette-input').addEventListener('keydown', (ev) => {
-  if (ev.key === 'ArrowDown') { pal.active = Math.min(pal.items.length - 1, pal.active + 1); syncPalette(); ev.preventDefault(); }
+  if (ev.key === 'ArrowDown') { pal.active = Math.max(0, Math.min(pal.items.length - 1, pal.active + 1)); syncPalette(); ev.preventDefault(); }
   if (ev.key === 'ArrowUp') { pal.active = Math.max(0, pal.active - 1); syncPalette(); ev.preventDefault(); }
   if (ev.key === 'Enter') { choosePalette(pal.active); ev.preventDefault(); }
 });
@@ -2025,12 +2180,23 @@ $('#file-input').addEventListener('change', (ev) => {
 
 /* ---------- export ---------- */
 
+let exporting = false;
+
 async function doExport() {
-  if (!S.doc) return;
+  if (!S.doc || exporting) return;
+  exporting = true;
   const btn = $('#btn-export');
+  const ops = S.ops.map((o) => o.op);
   btn.disabled = true;
   try {
-    const r = await api('/api/export', { doc: S.doc, ops: S.ops.map((o) => o.op) });
+    let r;
+    try {
+      r = await api('/api/export', { doc: S.doc, ops });
+    } catch (err) {
+      if (err.status !== 410) throw err;
+      await reopenOrigin();
+      r = await api('/api/export', { doc: S.doc, ops });
+    }
     showExport(r);
     S.lastExport = `${baseName(r.file)} ${r.checks.ok ? '✓' : '✗'}`;
     updateStatus();
@@ -2038,6 +2204,7 @@ async function doExport() {
     if (err.status === 422 && err.data && err.data.checks) showRefused(err.data);
     else toast(err.message, 'err');
   } finally {
+    exporting = false;
     btn.disabled = false;
   }
 }
@@ -2090,10 +2257,18 @@ function showRefused(r) {
   $('#export-modal').hidden = false;
 }
 
+function copyText(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => toast('Copied'), () => toast('Could not copy to the clipboard', 'err'));
+  } else {
+    toast('Copy is not available here', 'err');
+  }
+}
+
 function snippetBox(label, text) {
   return h('div', {}, h('div', { class: 'small muted' }, label),
     h('div', { class: 'snippet' }, h('pre', {}, text),
-      h('button', { class: 'btn small', onclick: () => { navigator.clipboard && navigator.clipboard.writeText(text); toast('Copied'); } }, 'Copy')));
+      h('button', { class: 'btn small', onclick: () => copyText(text) }, 'Copy')));
 }
 
 async function revealExports() {
@@ -2108,7 +2283,7 @@ function pathBox(label, path) {
   const code = h('code', {}, path);
   return h('div', {}, h('div', { class: 'small muted' }, label),
     h('div', { class: 'path-box' }, code,
-      h('button', { class: 'btn small', onclick: () => { navigator.clipboard && navigator.clipboard.writeText(path); toast('Copied'); } }, 'Copy')));
+      h('button', { class: 'btn small', onclick: () => copyText(path) }, 'Copy')));
 }
 
 $('#export-close').addEventListener('click', () => { $('#export-modal').hidden = true; });

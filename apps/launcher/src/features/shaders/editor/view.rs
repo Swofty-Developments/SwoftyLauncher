@@ -1,6 +1,6 @@
 //! The editor pane: its header, the lint status, the problems strip and the mode switch.
 
-use crate::ui::scale::{Hit, px};
+use crate::ui::scale::{Hit, font_px, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::Editor;
@@ -39,10 +39,8 @@ impl ShadersView {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(p.border)
-                    .bg(p.surface)
+                    .rounded(px(8.))
+                    .bg(p.background)
                     .overflow_hidden()
                     .child(
                         Editor::new(&self.editor.state)
@@ -71,13 +69,13 @@ impl ShadersView {
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(14.))
+                            .text_size(font_px(14.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(entry.name.clone()),
                     )
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(font_px(12.))
                             .text_color(p.text_placeholder)
                             .child(source),
                     ),
@@ -104,7 +102,7 @@ impl ShadersView {
                     .border_1()
                     .border_color(pill_color.opacity(0.5))
                     .bg(pill_color.opacity(0.12))
-                    .text_size(px(12.))
+                    .text_size(font_px(12.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(pill_color)
                     .child(Icon::new(pill_icon).size(px(13.)))
@@ -168,10 +166,11 @@ impl ShadersView {
             .border_color(p.border)
             .child(
                 EmptyState::new(IconName::Palette, tr("No config selected"))
-                    .body(tr("Pick one on the right, or start a new one."))
+                    .body(tr("Pick a config from the list on the left, or make a new one."))
                     .action(
                         Button::new("shaders-empty-new")
                             .outline()
+                            .h(px(38.))
                             .icon(IconName::Plus)
                             .label(tr("New config"))
                             .disabled(self.busy)
@@ -200,7 +199,7 @@ impl ShadersView {
                     .items_center()
                     .text_color(color)
                     .child(Icon::new(icon_of(sev)).size(px(13.)))
-                    .child(div().text_size(px(12.)).child(n.to_string()))
+                    .child(div().text_size(font_px(12.)).child(n.to_string()))
             })
         })
         .collect::<Vec<_>>();
@@ -231,7 +230,7 @@ impl ShadersView {
                     div()
                         .w(px(46.))
                         .flex_shrink_0()
-                        .text_size(px(12.))
+                        .text_size(font_px(12.))
                         .text_color(p.text_placeholder)
                         .child(format!("{}:{}", problem.line + 1, problem.column + 1)),
                 )
@@ -239,7 +238,7 @@ impl ShadersView {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(13.))
+                        .text_size(font_px(13.))
                         .text_color(p.text)
                         .child(problem.message),
                 )
@@ -274,7 +273,7 @@ impl ShadersView {
                     .border_color(p.border_variant)
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(font_px(11.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(p.text_placeholder)
                             .child(tr("PROBLEMS")),
@@ -292,39 +291,24 @@ impl ShadersView {
     }
 
     pub(in crate::features::shaders) fn mode_switch(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let seg = |mode: Mode, label: &'static str, icon: IconName| {
-            let on = self.mode == mode;
-            h_flex()
-                .id(SharedString::from(format!("shaders-mode-{label}")))
-                .h(px(28.))
-                .px(px(14.))
-                .gap(px(7.))
-                .items_center()
-                .rounded(px(5.))
-                .cursor_pointer()
-                .text_size(px(13.))
-                .font_weight(FontWeight::MEDIUM)
-                .map(|d| {
-                    if on {
-                        d.bg(p.selected).text_color(p.text)
-                    } else {
-                        d.text_color(p.text_muted).hover(move |s| s.text_color(p.text))
-                    }
-                })
-                .child(Icon::new(icon).size(px(14.)))
-                .child(label)
-                .on_click(cx.listener(move |this, _, _, cx| this.set_mode(mode, cx)))
+        let seg = |mode: Mode, label: &'static str| {
+            crate::ui::kit::tab(
+                SharedString::from(format!("shaders-mode-{label}")),
+                label,
+                None,
+                self.mode == mode,
+                p.tab_library,
+                p,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.set_mode(mode, cx)))
         };
         h_flex()
-            .p(px(2.))
-            .gap(px(2.))
-            .rounded(px(7.))
-            .border_1()
-            .border_color(p.border)
-            .bg(p.surface)
-            .child(seg(Mode::Editor, tr("Editor"), IconName::SquarePen))
-            .child(seg(Mode::Preview, tr("Preview"), IconName::Play))
-            .child(seg(Mode::Documentation, tr("Documentation"), IconName::BookOpen))
+            .h(px(52.))
+            .gap(px(30.))
+            .items_center()
+            .child(seg(Mode::Editor, tr("Editor")))
+            .child(seg(Mode::Preview, tr("Preview")))
+            .child(seg(Mode::Documentation, tr("Documentation")))
             .into_any_element()
     }
 }

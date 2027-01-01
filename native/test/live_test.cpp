@@ -1,5 +1,6 @@
 #include "core/frontend/name_hash.hpp"
 #include "core/live/live_bus.hpp"
+#include "core/live/live_copy.hpp"
 #include "core/live/live_rows.hpp"
 #include "core/live/live_state.hpp"
 #include "core/live/live_snapshot.hpp"
@@ -9,6 +10,7 @@
 #include "core/telemetry/telemetry_feed.hpp"
 #include "core/telemetry/udp_telemetry_logic.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -1489,6 +1491,10 @@ static void test_steam_26566308_ers_mode()
     Live kb(original.mem(), original.s, Gates::all());
     kb.update(0.0);
     CHECK((kb.cars[0].have & SWOFTY_LIVE_HAVE_ERS_MODE) && kb.cars[0].ers_mode == 2);
+    CHECK((kb.cars[0].have & SWOFTY_LIVE_HAVE_OVERTAKE_ACTIVE) && kb.cars[0].overtake_active == 0);
+    original.a.put<uint8_t>(original.ers[0] + L::ers::overtake_active, 1);
+    kb.update(1.0);
+    CHECK(kb.cars[0].overtake_active == 1);
     World current;
     current.s.ers_mode = STEAM_26566308_BUILD.ers_mode;
     current.a.put<int32_t>(current.ers[0] + L::ers::mode, 0x7fffffff);
@@ -1496,6 +1502,13 @@ static void test_steam_26566308_ers_mode()
     Live live(current.mem(), current.s, Gates::all());
     live.update(0.0);
     CHECK((live.cars[0].have & SWOFTY_LIVE_HAVE_ERS_MODE) && live.cars[0].ers_mode == 1);
+    CHECK((live.cars[0].have & SWOFTY_LIVE_HAVE_OVERTAKE_ACTIVE) && live.cars[0].overtake_active == 0);
+    current.a.put<uint8_t>(current.ers[0] + 0x1a66, 1);
+    live.update(0.5);
+    CHECK(live.cars[0].overtake_active == 1);
+    current.a.put<uint8_t>(current.ers[0] + 0x1a66, 7);
+    live.update(0.75);
+    CHECK(!(live.cars[0].have & SWOFTY_LIVE_HAVE_OVERTAKE_ACTIVE) && live.cars[0].overtake_active == 0);
     current.a.put<int32_t>(current.ers[0] + current.s.ers_mode, 3);
     live.update(1.0);
     CHECK((live.cars[0].have & SWOFTY_LIVE_HAVE_ERS_MODE) && live.cars[0].ers_mode == 3);
@@ -2192,8 +2205,56 @@ static void live_weather_sample()
     CHECK(sample_weather(0, true, read).have == 0);
 }
 
+// A small read is copied in steps after the page check; a large one, a refused page and a page lost during the copy go to
+// the system call, whose answer counts.
+static void test_copy()
+{
+    uint8_t from[COPY_MAX + 8], out[sizeof from];
+    for (size_t i = 0; i < sizeof from; i++)
+        from[i] = uint8_t(i * 7 + 1);
+    const auto at = reinterpret_cast<uintptr_t>(from);
+    bool page = true, answer = true;
+    size_t lost_at = SIZE_MAX, copies = 0, widest = 0, systems = 0;
+    auto run = [&](size_t n) {
+        copies = widest = systems = 0;
+        std::memset(out, 0, sizeof out);
+        return copy_game(
+            at, out, n, [&](uintptr_t p, size_t size) { return page && p == at && size == n; },
+            [&](void *to, uintptr_t p, size_t size) {
+                copies++;
+                widest = std::max(widest, size);
+                if (p - at >= lost_at)
+                    return false;
+                std::memcpy(to, reinterpret_cast<const void *>(p), size);
+                return true;
+            },
+            [&](uintptr_t p, void *to, size_t size) {
+                systems++;
+                if (answer)
+                    std::memcpy(to, reinterpret_cast<const void *>(p), size);
+                return answer;
+            });
+    };
+    auto whole = [&](size_t n) { return !std::memcmp(out, from, n) && !out[n]; };
+    for (size_t n : {size_t(1), size_t(8), COPY_STEP, COPY_STEP + 1, size_t(200), COPY_MAX}) {
+        CHECK(run(n) && whole(n));
+        CHECK(!systems && widest <= COPY_STEP && copies == (n + COPY_STEP - 1) / COPY_STEP);
+    }
+    CHECK(run(COPY_MAX + 1) && whole(COPY_MAX + 1) && systems == 1 && !copies);
+    page = false;
+    CHECK(run(8) && whole(8) && systems == 1 && !copies);
+    answer = false;
+    CHECK(!run(8) && systems == 1);
+    page = true;
+    lost_at = COPY_STEP;
+    CHECK(!run(200) && systems == 1 && copies == 2);
+    answer = true;
+    CHECK(run(200) && whole(200) && systems == 1);
+}
+
 int main()
 {
+    test_copy();
     live_weather_sample();
     test_order_gaps_cars();
     test_racers_without_ers();
