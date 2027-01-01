@@ -1330,8 +1330,35 @@ fn car_bindings(
     (notes, lines)
 }
 
+/// A car's folder as a name: `force_india` is Force India.
+fn car_name(folder: &str) -> String {
+    let words = folder
+        .split('_')
+        .filter(|word| !word.is_empty())
+        .map(|word| match word.to_ascii_lowercase().as_str() {
+            "mclaren" => "McLaren".to_owned(),
+            "redbull" => "Red Bull".to_owned(),
+            "racingbulls" => "Racing Bulls".to_owned(),
+            "astonmartin" => "Aston Martin".to_owned(),
+            "alphatauri" => "AlphaTauri".to_owned(),
+            "larrouss" => "Larrousse".to_owned(),
+            "myteam" => "My Team".to_owned(),
+            "fom" | "gm" | "rb" => word.to_ascii_uppercase(),
+            _ => {
+                let mut letters = word.chars();
+                letters
+                    .next()
+                    .map(|first| first.to_uppercase().chain(letters).collect())
+                    .unwrap_or_default()
+            }
+        })
+        .collect::<Vec<_>>();
+    words.join(" ")
+}
+
 fn unbodied_note(name: &str, cars: &[String]) -> Note {
-    let body = match cars {
+    let cars: Vec<String> = cars.iter().map(|folder| car_name(folder)).collect();
+    let body = match cars.as_slice() {
         [car] => trf!(
             "{name}: the {car} car is missing part of its body material. The game can get stuck on the start screen because of it. If that happens, turn this add-on off.",
             name = name,
@@ -2458,11 +2485,11 @@ mod tests {
         assert_eq!(notes.len(), 1);
         assert_eq!(notes[0].level, NoteLevel::Warning);
         assert!(
-            notes[0].body.starts_with("a.kit: the haas car is missing"),
+            notes[0].body.starts_with("a.kit: the Haas car is missing"),
             "{notes:?}"
         );
-        let (notes, _) = car_bindings(&installed, &[found(&["haas", "sauber"], 0)]);
-        assert!(notes[0].body.contains("haas, sauber"), "{notes:?}");
+        let (notes, _) = car_bindings(&installed, &[found(&["force_india", "mclaren"], 0)]);
+        assert!(notes[0].body.contains("Force India, McLaren"), "{notes:?}");
     }
 
     #[test]
