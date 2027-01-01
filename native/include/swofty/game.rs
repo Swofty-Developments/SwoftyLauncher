@@ -25219,6 +25219,11 @@ pub mod bindings {
         kind: "site",
         status: Status::Experimental,
     };
+    pub const site_Career_MyTeamActivities_EndBlockStay: Binding = Binding {
+        id: "site_Career_MyTeamActivities_EndBlockStay",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Career_RnDBoxGridFirstTab: Binding = Binding {
         id: "site_Career_RnDBoxGridFirstTab",
         kind: "site",
