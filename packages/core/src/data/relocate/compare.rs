@@ -69,7 +69,7 @@ pub(super) const LEFT_OUT: &[&str] = &[
 /// resumes a delete does not, since a session may lie between the two.
 const USED_UP: &[&str] = &[
     crate::games::f1_25::saves::vault::DIR,
-    crate::saves::backup::DIR,
+    crate::games::f1_25::saves::backup::DIR,
     "laps",
     "timetrial/outbox",
     "tt/replays",
@@ -85,7 +85,7 @@ const USED_UP: &[&str] = &[
 /// The folders that tell one data folder from another, besides the add-on folders. Any data folder may have the rest.
 const TELLING: &[&str] = &[
     "profiles",
-    crate::saves::launcher::DIR,
+    crate::games::f1_25::saves::launcher::DIR,
     "careers",
     "career-backups",
     crate::addons::storage::DIR,
@@ -161,7 +161,7 @@ pub(super) fn lacking(old: &Path, new: &Path, resumed: bool) -> io::Result<Compa
         let plain = plain_store(&rel);
         thinned |= plain
             || rel.starts_with(crate::games::f1_25::saves::vault::DIR)
-            || rel.starts_with(crate::saves::backup::DIR);
+            || rel.starts_with(crate::games::f1_25::saves::backup::DIR);
         if resumed && (addon || used_up(&rel)) {
             continue;
         }
@@ -232,14 +232,14 @@ fn used_up(rel: &Path) -> bool {
         || plain_store(rel)
             && rel
                 .components()
-                .any(|c| c.as_os_str() == crate::saves::plain::GENERATIONS)
+                .any(|c| c.as_os_str() == crate::games::f1_25::saves::plain::GENERATIONS)
 }
 
 /// Whether a file is in a plain store: one of a Steam or EA account, or of the launcher saves.
 fn plain_store(rel: &Path) -> bool {
-    use crate::saves::plain::{DIR, EA_DIR};
+    use crate::games::f1_25::saves::plain::{DIR, EA_DIR};
     rel.starts_with(DIR)
-        || rel.starts_with(crate::saves::launcher::DIR)
+        || rel.starts_with(crate::games::f1_25::saves::launcher::DIR)
             && rel
                 .components()
                 .any(|c| c.as_os_str() == DIR || c.as_os_str() == EA_DIR)
