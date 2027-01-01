@@ -289,9 +289,7 @@ pub(super) fn open_acts(n: &Notification) -> &'static [Act] {
 
 /// What became of an answered publishing invitation.
 pub(super) fn answered(n: &Notification) -> Option<&'static str> {
-    if Invitation::of(n.kind).is_none() {
-        return None;
-    }
+    Invitation::of(n.kind)?;
     match n.data["answer"].as_str() {
         Some("pending") => Some(tr("Sending your answer…")),
         Some("accepted") => Some(tr("Accepted")),
