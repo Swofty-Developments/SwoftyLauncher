@@ -665,9 +665,13 @@ inline constexpr site<"site_Car_FuelMassStore"> site_Car_FuelMassStore{}; // L2 
 inline constexpr site<"site_Car_LiveCarBuilt"> site_Car_LiveCarBuilt{}; // L3 stable
 inline constexpr site<"site_Car_PhysicsPreAdvance_CarsAdvance"> site_Car_PhysicsPreAdvance_CarsAdvance{}; // L2 experimental
 inline constexpr site<"site_Car_PhysicsPreAdvance_TowStart"> site_Car_PhysicsPreAdvance_TowStart{}; // L2 experimental
+inline constexpr site<"site_Car_RacingVehicles_AllocSize"> site_Car_RacingVehicles_AllocSize{}; // L2 experimental
+inline constexpr site<"site_Car_RacingVehicles_Allocated"> site_Car_RacingVehicles_Allocated{}; // L2 experimental
 inline constexpr site<"site_Car_RearWingRenderFraction"> site_Car_RearWingRenderFraction{}; // L2 experimental
 inline constexpr site<"site_Car_RegisterVehicleId"> site_Car_RegisterVehicleId{}; // L3 experimental
 inline constexpr site<"site_Car_SetupTuningApplied"> site_Car_SetupTuningApplied{}; // L3 stable
+inline constexpr site<"site_Car_SteeringWheelShaderSystem_AllocSize"> site_Car_SteeringWheelShaderSystem_AllocSize{}; // L2 experimental
+inline constexpr site<"site_Car_SteeringWheelShaderSystem_Allocated"> site_Car_SteeringWheelShaderSystem_Allocated{}; // L2 experimental
 inline constexpr site<"site_Car_TerminalDamage_MessageCheck"> site_Car_TerminalDamage_MessageCheck{}; // L2 experimental
 inline constexpr site<"site_Car_TerminalDamage_RecordAppend"> site_Car_TerminalDamage_RecordAppend{}; // L2 experimental
 inline constexpr site<"site_Car_TerminalDamage_SystemReady"> site_Car_TerminalDamage_SystemReady{}; // L2 experimental

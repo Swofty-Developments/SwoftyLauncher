@@ -940,7 +940,13 @@ inline constexpr data<"k_Sess_TyreComponentType", void *> k_Sess_TyreComponentTy
 inline constexpr data<"k_Sess_WeekendSetupComponentDesc", uint8_t[32]> k_Sess_WeekendSetupComponentDesc{}; // L2 experimental
 inline constexpr site<"site_Sess_AiRecords_NameHash"> site_Sess_AiRecords_NameHash{}; // L2 experimental
 inline constexpr call<"site_Sess_AiVehicleRegisterCall"> site_Sess_AiVehicleRegisterCall{}; // L2 experimental
+inline constexpr site<"site_Sess_BlueFlagCheck_AllocSize"> site_Sess_BlueFlagCheck_AllocSize{}; // L2 experimental
+inline constexpr site<"site_Sess_BlueFlagCheck_Allocated"> site_Sess_BlueFlagCheck_Allocated{}; // L2 experimental
 inline constexpr call<"site_Sess_ControllerSystem_ApplyRecordCall"> site_Sess_ControllerSystem_ApplyRecordCall{}; // L2 experimental
+inline constexpr site<"site_Sess_Flags_AllocSize"> site_Sess_Flags_AllocSize{}; // L2 experimental
+inline constexpr site<"site_Sess_Flags_Allocated"> site_Sess_Flags_Allocated{}; // L2 experimental
+inline constexpr site<"site_Sess_FormationLapLogic_AllocSize"> site_Sess_FormationLapLogic_AllocSize{}; // L2 experimental
+inline constexpr site<"site_Sess_FormationLapLogic_Allocated"> site_Sess_FormationLapLogic_Allocated{}; // L2 experimental
 inline constexpr site<"site_Sess_GarageSlots_Done"> site_Sess_GarageSlots_Done{}; // L2 experimental
 inline constexpr site<"site_Sess_GarageSlots_GarageLoad"> site_Sess_GarageSlots_GarageLoad{}; // L2 experimental
 inline constexpr site<"site_Sess_GarageSlots_ListAssignments"> site_Sess_GarageSlots_ListAssignments{}; // L2 experimental
@@ -951,6 +957,8 @@ inline constexpr site<"site_Sess_InGameRaceRetirementDriverJoin"> site_Sess_InGa
 inline constexpr call<"site_Sess_InGameSessionCompleteAiCall"> site_Sess_InGameSessionCompleteAiCall{}; // L2 experimental
 inline constexpr site<"site_Sess_MarshalLights_PrevLightLoad"> site_Sess_MarshalLights_PrevLightLoad{}; // L2 experimental
 inline constexpr site<"site_Sess_MarshalLights_WalkDone"> site_Sess_MarshalLights_WalkDone{}; // L2 experimental
+inline constexpr site<"site_Sess_MarshalZone_AllocSize"> site_Sess_MarshalZone_AllocSize{}; // L2 experimental
+inline constexpr site<"site_Sess_MarshalZone_Allocated"> site_Sess_MarshalZone_Allocated{}; // L2 experimental
 inline constexpr site<"site_Sess_Parse_Entrant_VehicleRef"> site_Sess_Parse_Entrant_VehicleRef{}; // L2 experimental
 inline constexpr site<"site_Sess_PitEvalListNext"> site_Sess_PitEvalListNext{}; // L2 experimental
 inline constexpr site<"site_Sess_PitEvalListSlot"> site_Sess_PitEvalListSlot{}; // L2 experimental

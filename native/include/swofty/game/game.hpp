@@ -1631,6 +1631,8 @@ inline constexpr site<"site_Game_CameraTargetKeyReadA"> site_Game_CameraTargetKe
 inline constexpr site<"site_Game_CameraTargetKeyReadB"> site_Game_CameraTargetKeyReadB{}; // L2 experimental
 inline constexpr site<"site_Game_CameraTargetKeyReadC"> site_Game_CameraTargetKeyReadC{}; // L2 experimental
 inline constexpr site<"site_Game_CameraTargetKeyReadD"> site_Game_CameraTargetKeyReadD{}; // L2 experimental
+inline constexpr site<"site_Game_CannotRegainPosition_AllocSize"> site_Game_CannotRegainPosition_AllocSize{}; // L2 experimental
+inline constexpr site<"site_Game_CannotRegainPosition_Allocated"> site_Game_CannotRegainPosition_Allocated{}; // L2 experimental
 inline constexpr call<"site_Game_CareerContinue_DriverSlotTitle"> site_Game_CareerContinue_DriverSlotTitle{}; // L2 experimental
 inline constexpr call<"site_Game_CareerContinue_MyTeamSlotTitle"> site_Game_CareerContinue_MyTeamSlotTitle{}; // L2 experimental
 inline constexpr site<"site_Game_CareerEvent_HideHeadWorld"> site_Game_CareerEvent_HideHeadWorld{}; // L2 experimental
@@ -1669,8 +1671,12 @@ inline constexpr call<"site_Game_DriverSelect_TeamLogoFormat"> site_Game_DriverS
 inline constexpr site<"site_Game_DriverTalkToEngineer01_TeamRecordA"> site_Game_DriverTalkToEngineer01_TeamRecordA{}; // L2 experimental
 inline constexpr site<"site_Game_DriverTalkToEngineer01_TeamRecordB"> site_Game_DriverTalkToEngineer01_TeamRecordB{}; // L2 experimental
 inline constexpr site<"site_Game_DriverTalksToCrew01_TeamRecord"> site_Game_DriverTalksToCrew01_TeamRecord{}; // L2 experimental
+inline constexpr site<"site_Game_EngineModeAvailabilityManager_AllocSize"> site_Game_EngineModeAvailabilityManager_AllocSize{}; // L2 experimental
+inline constexpr site<"site_Game_EngineModeAvailabilityManager_Allocated"> site_Game_EngineModeAvailabilityManager_Allocated{}; // L2 experimental
 inline constexpr site<"site_Game_ErsNewLap_NextVehicle"> site_Game_ErsNewLap_NextVehicle{}; // L2 experimental
 inline constexpr site<"site_Game_ErsNewLap_VehicleLookup"> site_Game_ErsNewLap_VehicleLookup{}; // L2 experimental
+inline constexpr site<"site_Game_ErsUseData_AllocSize"> site_Game_ErsUseData_AllocSize{}; // L2 experimental
+inline constexpr site<"site_Game_ErsUseData_Allocated"> site_Game_ErsUseData_Allocated{}; // L2 experimental
 inline constexpr site<"site_Game_FrontendLobbyTab_ReleaseData"> site_Game_FrontendLobbyTab_ReleaseData{}; // L2 experimental
 inline constexpr site<"site_Game_FrontendLobbyTab_ReleaseMode"> site_Game_FrontendLobbyTab_ReleaseMode{}; // L2 experimental
 inline constexpr site<"site_Game_GarageCrew_SceneRead"> site_Game_GarageCrew_SceneRead{}; // L2 experimental
@@ -1724,6 +1730,8 @@ inline constexpr site<"site_Game_PitStopObserver_StopGoAnswerPlain"> site_Game_P
 inline constexpr site<"site_Game_PitStopObserver_StopGoAnswerPrefixed"> site_Game_PitStopObserver_StopGoAnswerPrefixed{}; // L2 experimental
 inline constexpr site<"site_Game_PitStops_CrewTemplateRead"> site_Game_PitStops_CrewTemplateRead{}; // L2 experimental
 inline constexpr site<"site_Game_PitStops_CrewTemplateSkip"> site_Game_PitStops_CrewTemplateSkip{}; // L2 experimental
+inline constexpr site<"site_Game_SafetyCarTether_AllocSize"> site_Game_SafetyCarTether_AllocSize{}; // L2 experimental
+inline constexpr site<"site_Game_SafetyCarTether_Allocated"> site_Game_SafetyCarTether_Allocated{}; // L2 experimental
 inline constexpr site<"site_Game_SaveData_ContainersChildren"> site_Game_SaveData_ContainersChildren{}; // L3 stable
 inline constexpr site<"site_Game_SaveData_ContainersCount"> site_Game_SaveData_ContainersCount{}; // L3 stable
 inline constexpr site<"site_Game_SaveData_ContainersDone"> site_Game_SaveData_ContainersDone{}; // L2 experimental
@@ -1757,9 +1765,13 @@ inline constexpr site<"site_Game_TrackInfoBin_HeightTileCopy"> site_Game_TrackIn
 inline constexpr site<"site_Game_TrackInfoHeightBlockAlloc"> site_Game_TrackInfoHeightBlockAlloc{}; // L2 experimental
 inline constexpr site<"site_Game_TrackInfoHeightBlockClear"> site_Game_TrackInfoHeightBlockClear{}; // L2 experimental
 inline constexpr site<"site_Game_TrackInfoHeightTileGrowLimit"> site_Game_TrackInfoHeightTileGrowLimit{}; // L2 experimental
+inline constexpr site<"site_Game_TrackInformationGameSystem_AllocSize"> site_Game_TrackInformationGameSystem_AllocSize{}; // L2 experimental
+inline constexpr site<"site_Game_TrackInformationGameSystem_Allocated"> site_Game_TrackInformationGameSystem_Allocated{}; // L2 experimental
 inline constexpr site<"site_Game_TrackInformationSystem_CarCountStore"> site_Game_TrackInformationSystem_CarCountStore{}; // L2 experimental
 inline constexpr site<"site_Game_TrackRecord_LoadGarageProbe"> site_Game_TrackRecord_LoadGarageProbe{}; // L2 experimental
 inline constexpr site<"site_Game_TrackRecord_NoGarageProbe"> site_Game_TrackRecord_NoGarageProbe{}; // L2 experimental
+inline constexpr site<"site_Game_VehicleHelper_AllocSize"> site_Game_VehicleHelper_AllocSize{}; // L2 experimental
+inline constexpr site<"site_Game_VehicleHelper_Allocated"> site_Game_VehicleHelper_Allocated{}; // L2 experimental
 inline constexpr site<"site_Game_VehicleSystem_AllocSize"> site_Game_VehicleSystem_AllocSize{}; // L2 experimental
 inline constexpr site<"site_Game_VehicleSystem_Allocated"> site_Game_VehicleSystem_Allocated{}; // L2 experimental
 inline constexpr site<"site_Game_VehicleSystem_CarsStateBitCount"> site_Game_VehicleSystem_CarsStateBitCount{}; // L2 experimental
