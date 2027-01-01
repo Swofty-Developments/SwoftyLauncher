@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Career_MyTeamActivities_EndBlockStay",
+ "table": "globals",
+ "author": "Swofty-Developments",
+ "row": {
+  "addr": "0x142320358",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "career",
+  "evidence": "decomp:own disasm 0x142320250-0x142320400;xref:0x142320365",
+  "notes": "Career_MyTeamActivities markAllTilesToStay, the date column's end block: rcx = [r15+0x148], then two Vm_Holder_SetCStr calls on +0xC8 and +0xE8, unchecked. The block is not built when the calendar has nothing to end the window on. 0x142320382 is the next step, which wants r14 = 0xE8."
+ },
+ "signature": {
+  "id": "career.my_team_activities_end_block_stay",
+  "section": ".xtls",
+  "pattern": "49 8B 8F 48 01 00 00 48 01 D9 48 8D 3D",
+  "match": "0x142320351",
+  "anchor": "0x7",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x142320358",
+  "kind": "mid",
+  "names": [
+   "site_Career_MyTeamActivities_EndBlockStay"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2027-01-02",
+    "by": "Swofty-Developments",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/guards/career/team_activity_guard.cpp"
+  ],
+  "expect": "48 01 D9 48 8D 3D"
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "Swofty-Developments",
+   "date": "2027-01-02",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x142320351",
+    "target": "0x142320358"
+   },
+   "sigcheck": "passed",
+   "digest": "083d4cc5d4382b2fd9005a4bbbe6bad8d4f93623774404b70fc2ce974ccd1984"
+  },
+  {
+   "by": "Swofty-Developments",
+   "date": "2027-01-02",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x142321f51",
+    "target": "0x142321f58"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "f3595cb00383fe421083ccd925a8f259f856f147cd527a05e480dfc4300d44f9"
+  }
+ ]
+}

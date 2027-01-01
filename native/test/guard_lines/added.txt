@@ -223,6 +223,12 @@ unresolved [session] car engine guard off: needs site_Sess_Load_VehicleAiConfig_
 armed [session] car engine guard armed: a car whose engine has no entrants.engines row runs with a stock engine instead of faulting
 not_installed [session] car engine guard did not install (see the [core] lines)
 
+[team_activity]
+off [career] team activity guard off (SWOFTY_TEAM_ACTIVITY_GUARD=%s)
+unresolved [career] team activity guard off: needs site_Career_MyTeamActivities_EndBlockStay, which this build does not resolve
+armed [career] team activity guard armed: picking a team activity on a calendar without its end block skips the block instead of faulting
+not_installed [career] team activity guard did not install (see the [core] lines)
+
 [entrant_vehicle]
 off [session] entrant vehicle guard off (SWOFTY_ENTRANT_VEHICLE_GUARD=%s)
 unresolved [session] entrant vehicle guard off: needs site_Sess_Parse_Entrant_VehicleRef, which this build does not resolve
