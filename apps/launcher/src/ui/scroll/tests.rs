@@ -25,6 +25,8 @@ struct Page {
     input: Entity<InputState>,
     focus: FocusHandle,
     covered: bool,
+    /// Whether something in front keeps the scroll keys, as the guided tour does.
+    guided: bool,
 }
 
 impl Render for Page {
@@ -36,6 +38,13 @@ impl Render for Page {
             .flex()
             .items_start()
             .track_focus(&self.focus)
+            .when(self.guided, |d| {
+                d.on_key_down(|ev, _, cx| {
+                    if super::is_scroll_key(&ev.keystroke) {
+                        cx.stop_propagation();
+                    }
+                })
+            })
             .child(
                 div()
                     .w(px(400.))
@@ -77,6 +86,7 @@ impl<'a> Screen<'a> {
             input: cx.new(|cx| InputState::new(window, cx)),
             focus: cx.focus_handle(),
             covered: false,
+            guided: false,
         });
         cx.simulate_resize(size(px(800.), px(600.)));
         let mut screen = Self { cx, view };
@@ -237,11 +247,28 @@ fn keys_leave_a_text_box_and_what_is_covered_alone(cx: &mut TestAppContext) {
     s.at(A_PAGE, 0.);
 }
 
+#[gpui_kit::test]
+fn a_guide_in_front_keeps_the_scroll_keys_to_itself(cx: &mut TestAppContext) {
+    let mut s = Screen::new(cx);
+    s.point_at(100., 100.);
+    for (guided, to) in [(true, 0.), (false, A_PAGE)] {
+        s.view.update(s.cx, |v, cx| {
+            v.guided = guided;
+            cx.notify();
+        });
+        s.draw();
+        s.press("pagedown");
+        s.at(to, 0.);
+    }
+}
+
 /// A list that turns out longer than it guessed whenever its end is drawn.
 struct Growing {
     at: Cell<f32>,
     long: Cell<f32>,
     grows: Cell<u32>,
+    /// How far before the end the page stops it, as rounding can.
+    short: f32,
 }
 
 impl ScrollbarHandle for Growing {
@@ -254,7 +281,8 @@ impl ScrollbarHandle for Growing {
     }
 
     fn set_offset(&self, offset: Point<Pixels>) {
-        self.at.set(f32::from(offset.y));
+        let end = self.long.get() - VIEW - self.short;
+        self.at.set(f32::from(offset.y).max(-end));
     }
 
     fn content_size(&self) -> Size<Pixels> {
@@ -278,6 +306,7 @@ fn going_to_the_end_follows_it_when_the_last_rows_make_the_list_longer() {
             at: Cell::new(0.),
             long: Cell::new(LONG),
             grows: Cell::new(3),
+            short: 0.,
         };
         let mut motion = Motion::default();
         let mut now = Instant::now();
@@ -319,6 +348,7 @@ fn long_list() -> Growing {
         at: Cell::new(0.),
         long: Cell::new(20. * LONG),
         grows: Cell::new(0),
+        short: 0.,
     }
 }
 
@@ -379,4 +409,72 @@ fn a_held_key_scrolls_evenly() {
         .iter()
         .fold((f32::MAX, 0f32), |(l, h), s| (l.min(*s), h.max(*s)));
     assert!(high / low < 1.25, "{low} to {high}");
+}
+
+#[test]
+fn a_list_that_stops_just_short_of_its_end_comes_to_rest_there() {
+    for short in [0.00012, 0.001, 0.1] {
+        let list = Growing { short, ..long_list() };
+        let mut motion = Motion::default();
+        let mut now = Instant::now();
+        motion.last = Some(now);
+        motion.pending = motion.bounded(&list, f32::MAX);
+        let steps = frames(&mut motion, &list, &mut now, 300);
+        assert!(steps.len() < 300, "{short} before the end it never stops");
+        assert!((-list.at.get() - (20. * LONG - VIEW)).abs() <= 2. * short);
+        // Another notch of the wheel there has nowhere to go, so an area around it may take it.
+        motion.pending = motion.bounded(&list, 60.);
+        assert_eq!(motion.pending, 0.);
+    }
+}
+
+/// Lists placed by a margin and by a position of their own.
+struct Placed(ScrollHandle, ScrollHandle);
+
+impl Render for Placed {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let long = || div().flex_none().w_full().h(px(LONG));
+        div()
+            .size_full()
+            .relative()
+            .flex()
+            .items_start()
+            .child(
+                div()
+                    .w(px(100.))
+                    .h(px(VIEW))
+                    .mt(px(30.))
+                    .ml(px(20.))
+                    .scroll_y("margin")
+                    .along(&self.0)
+                    .child(long()),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top(px(40.))
+                    .left(px(300.))
+                    .w(px(100.))
+                    .h(px(VIEW))
+                    .scroll_in_frame("position")
+                    .along(&self.1)
+                    .child(long()),
+            )
+    }
+}
+
+#[gpui_kit::test]
+fn margins_and_a_position_place_the_whole_area(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::ui::theme::init(cx);
+        gpui_kit::component::Theme::sync_base(cx);
+    });
+    let (view, cx) = cx.add_window_view(|_, _| Placed(ScrollHandle::new(), ScrollHandle::new()));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let (margin, position) = view.read_with(cx, |v, _| (v.0.bounds(), v.1.bounds()));
+    let at = |x: f32, y: f32| Bounds::new(point(px(x), px(y)), size(px(100.), px(VIEW)));
+    assert_eq!(margin, at(20., 30.));
+    assert_eq!(position, at(300., 40.));
 }

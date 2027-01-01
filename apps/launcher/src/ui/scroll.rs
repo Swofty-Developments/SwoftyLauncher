@@ -144,6 +144,7 @@ impl Motion {
             self.held = None;
             // Under the very end the list may still grow, as it does for the End key.
             self.to_end = held.way > 0. && self.left(handle) < 1.;
+            self.land(handle);
             return self.to_end;
         }
         self.held = Some(Held {
@@ -188,9 +189,18 @@ impl Motion {
         distance.clamp(at.min(0.), left)
     }
 
-    /// How far it is to the end.
+    /// How far it is to the end. Rounding can leave a page just short of it for good, so that counts as there.
     fn left(&self, handle: &impl ScrollbarHandle) -> f32 {
-        (along(handle.offset(), self.across) + max_offset(handle, self.across)).max(0.)
+        let left = along(handle.offset(), self.across) + max_offset(handle, self.across);
+        if left < SETTLE_DISTANCE { 0. } else { left }
+    }
+
+    /// Puts a scroll to the end that is as good as there right on it, where the last rows are drawn.
+    fn land(&mut self, handle: &impl ScrollbarHandle) {
+        if self.to_end && self.left(handle) == 0. {
+            self.pending = 0.;
+            scroll_by(handle, self.across, SETTLE_DISTANCE);
+        }
     }
 
     /// Scrolls what is due at `now` and says whether to go on in the next frame.
@@ -209,6 +219,7 @@ impl Motion {
         if step != 0. && !scroll_by(handle, self.across, step) {
             self.pending = 0.;
         }
+        self.land(handle);
         // At the end it looks once more, when the rows there have been drawn.
         self.pending != 0. || self.to_end
     }
@@ -559,6 +570,11 @@ fn scroll_window(go: Go, window: &mut Window, cx: &mut App) {
         .any(|(_, scroll)| scroll(go, window, cx));
 }
 
+/// Whether `keystroke` scrolls when nothing else uses it.
+pub(crate) fn is_scroll_key(keystroke: &Keystroke) -> bool {
+    Go::of(keystroke).is_some()
+}
+
 /// How a [`Scrolled`] element takes part in the scrolling.
 #[derive(Clone, Copy, PartialEq)]
 enum Part {
@@ -628,7 +644,7 @@ impl<E: InteractiveElement + Styled + ParentElement + Element + 'static> RenderO
                 .read(cx)
                 .clone()
         });
-        let outer = outer_style(self.element.style());
+        let outer = take_outer_style(self.element.style());
         let area = (id.clone(), "area");
         let area = match self.part {
             Part::Frame => {
@@ -671,8 +687,9 @@ impl<E: InteractiveElement + Styled + ParentElement + Element + 'static> RenderO
     }
 }
 
-/// The part of `style` that places an element in its parent, for the element drawn around it.
-fn outer_style(style: &StyleRefinement) -> StyleRefinement {
+/// The part of `style` that places an element in its parent, for the element drawn around it. What would place
+/// it a second time in there is taken out.
+fn take_outer_style(style: &mut StyleRefinement) -> StyleRefinement {
     StyleRefinement {
         size: style.size.clone(),
         min_size: style.min_size.clone(),
@@ -681,6 +698,9 @@ fn outer_style(style: &StyleRefinement) -> StyleRefinement {
         flex_shrink: style.flex_shrink,
         flex_basis: style.flex_basis,
         align_self: style.align_self,
+        margin: std::mem::take(&mut style.margin),
+        position: style.position.take(),
+        inset: std::mem::take(&mut style.inset),
         overflow: PointRefinement {
             x: None,
             y: Some(Overflow::Hidden),
