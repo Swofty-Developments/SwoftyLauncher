@@ -6,7 +6,7 @@
   "An earlier session was not put back": "之前的会话未被还原",
   "Cancel build was pressed on this PC": "在这台电脑上按下了“取消构建”",
   "F1 25 is being built for the room you are in. If you cancel, it doesn't start, and the room waits until you press Retry on its page.": "正在为你所在的房间构建 F1 25。如果取消，游戏不会启动，房间会一直等到你在房间页面按下“重试”。",
-  "Kept your old data folder, as not everything in it seems to be in the new one: {folder} ({size}). Check it before you delete it.": "已保留旧数据文件夹，因为其中的内容似乎未全部出现在新文件夹中：{folder}（{size}）。删除前请先检查。",
+  "Kept your old data folder, as the launcher couldn't confirm that all of it is in your current one: {folder} ({size}). Check it before you delete it.": "已保留旧数据文件夹，因为启动器无法确认其中的内容都在当前的数据文件夹中：{folder}（{size}）。删除前请先检查。",
   "Reinstalled {name}": "已重新安装 {name}",
   "See F1 25's own menus while it starts": "在启动时查看 F1 25 自己的菜单",
   "Show F1 25": "显示 F1 25",

@@ -6,7 +6,7 @@
   "An earlier session was not put back": "Прошлый сеанс не был восстановлен",
   "Cancel build was pressed on this PC": "На этом ПК нажали «Отменить сборку»",
   "F1 25 is being built for the room you are in. If you cancel, it doesn't start, and the room waits until you press Retry on its page.": "F1 25 собирается для комнаты, в которой вы находитесь. Если отменить, игра не запустится, и комната будет ждать, пока вы не нажмёте «Повторить» на её странице.",
-  "Kept your old data folder, as not everything in it seems to be in the new one: {folder} ({size}). Check it before you delete it.": "Старая папка данных сохранена, так как, похоже, не всё из неё есть в новой: {folder} ({size}). Проверьте её перед удалением.",
+  "Kept your old data folder, as the launcher couldn't confirm that all of it is in your current one: {folder} ({size}). Check it before you delete it.": "Старая папка данных сохранена, так как лаунчер не смог убедиться, что всё из неё есть в текущей: {folder} ({size}). Проверьте её перед удалением.",
   "Reinstalled {name}": "{name} переустановлен",
   "See F1 25's own menus while it starts": "Показать меню F1 25 во время запуска",
   "Show F1 25": "Показать F1 25",

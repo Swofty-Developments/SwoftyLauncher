@@ -6,7 +6,7 @@
   "An earlier session was not put back": "No se restauró una sesión anterior",
   "Cancel build was pressed on this PC": "Se pulsó Cancelar compilación en este PC",
   "F1 25 is being built for the room you are in. If you cancel, it doesn't start, and the room waits until you press Retry on its page.": "F1 25 se está compilando para la sala en la que estás. Si cancelas, no se inicia y la sala espera hasta que pulses Reintentar en su página.",
-  "Kept your old data folder, as not everything in it seems to be in the new one: {folder} ({size}). Check it before you delete it.": "Se conservó tu antigua carpeta de datos porque parece que no todo su contenido está en la nueva: {folder} ({size}). Revísala antes de eliminarla.",
+  "Kept your old data folder, as the launcher couldn't confirm that all of it is in your current one: {folder} ({size}). Check it before you delete it.": "Se conservó tu antigua carpeta de datos porque el launcher no pudo confirmar que todo su contenido esté en la actual: {folder} ({size}). Revísala antes de eliminarla.",
   "Reinstalled {name}": "{name} se ha reinstalado",
   "See F1 25's own menus while it starts": "Ver los menús de F1 25 mientras se inicia",
   "Show F1 25": "Mostrar F1 25",

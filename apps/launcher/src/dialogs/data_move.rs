@@ -376,19 +376,28 @@ impl Shell {
     }
 
     pub(crate) fn say_old_copy_left(&mut self, left: OldCopy, window: &mut Window, cx: &mut Context<Self>) {
-        let text = match left {
-            OldCopy::Kept { old, bytes } => trf!(
-                "Kept your old data folder, as not everything in it seems to be in the new one: {folder} ({size}). Check it before you delete it.",
-                folder = old.display(),
-                size = size(bytes)
+        let (text, kept) = match left {
+            OldCopy::Kept { old, bytes } => (
+                trf!(
+                    "Kept your old data folder, as the launcher couldn't confirm that all of it is in your current one: {folder} ({size}). Check it before you delete it.",
+                    folder = old.display(),
+                    size = size(bytes)
+                ),
+                Some(old),
             ),
-            OldCopy::Stuck { to, old } => trf!(
-                "Your addons and saves moved to {to}, but the old copy in {old} could not be deleted. You can delete it yourself.",
-                to = to.display(),
-                old = old.display()
+            OldCopy::Stuck { to, old } => (
+                trf!(
+                    "Your addons and saves moved to {to}, but the old copy in {old} could not be deleted. You can delete it yourself.",
+                    to = to.display(),
+                    old = old.display()
+                ),
+                None,
             ),
         };
         window.notify(Notification::warning(text).autohide(false), cx);
+        if let Some(old) = kept {
+            data_move::told_kept(&swofty_core::data::paths::platform_data_dir(), &old);
+        }
     }
 
     pub(crate) fn show_data_move_result(&mut self, window: &mut Window, cx: &mut Context<Self>) {

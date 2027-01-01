@@ -3,7 +3,7 @@
   "An earlier Swofty session ended without putting the F1 25 folder back, and it can't be put back from here: {why}. Put that F1 25 folder back where it was, or choose the right one, then start Swofty Launcher again.": "Uma sessão anterior do Swofty terminou sem restaurar a pasta do F1 25, e não dá para restaurá-la daqui: {why}. Coloque essa pasta do F1 25 de volta no lugar ou escolha a pasta certa e abra o Swofty Launcher de novo.",
   "An earlier Swofty session ended without putting the F1 25 folder back, and putting it back just now did not finish: {why}. Close F1 25, then use Restore game folder below.": "Uma sessão anterior do Swofty terminou sem restaurar a pasta do F1 25, e a restauração de agora não terminou: {why}. Feche o F1 25 e use Restaurar pasta do jogo, abaixo.",
   "An earlier session was not put back": "Uma sessão anterior não foi restaurada",
-  "Kept your old data folder, as not everything in it seems to be in the new one: {folder} ({size}). Check it before you delete it.": "Sua antiga pasta de dados foi mantida, pois parece que nem tudo o que há nela está na nova: {folder} ({size}). Confira antes de excluí-la.",
+  "Kept your old data folder, as the launcher couldn't confirm that all of it is in your current one: {folder} ({size}). Check it before you delete it.": "Sua antiga pasta de dados foi mantida, pois o launcher não conseguiu confirmar que tudo o que há nela está na pasta atual: {folder} ({size}). Confira antes de excluí-la.",
   "Reinstalled {name}": "{name} foi reinstalado",
   "Some of its files were gone, so the launcher installed {name} {version} again.": "Faltavam alguns arquivos, então o launcher instalou {name} {version} de novo.",
   "_language": "Português (Brasil)",

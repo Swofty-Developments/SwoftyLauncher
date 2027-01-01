@@ -1369,10 +1369,12 @@ fn the_old_folder_stays_while_the_new_one_lacks_a_career_snapshot() {
 }
 
 #[test]
-fn a_kept_folder_is_told_of_once() {
+fn a_kept_folder_is_told_of_until_the_player_has_been_shown() {
     let (default, _, old) = switched_move("kept-told-once");
     write(&old.join("saves/career/two.bin"), "two");
     assert_eq!(check_old(&default).unwrap_err(), Left::Kept(old.clone()));
+    assert_eq!(check_old(&default).unwrap_err(), Left::Kept(old.clone()));
+    told_kept(&default, &old);
     assert!(check_old(&default).unwrap().is_none());
     assert!(old.exists() && delete_pending(&default));
 }
@@ -1410,15 +1412,55 @@ fn another_record_since_the_comparison_keeps_the_old_folder() {
     assert!(delete_pending(&default));
 }
 
-#[test]
-fn a_delete_that_had_begun_is_finished_without_comparing_again() {
-    let (default, _, old) = switched_move("delete-begun");
-    write(&old.join("saves/career/two.bin"), "two");
-    let mut pending = waiting(&default).unwrap();
+fn begin_delete(default: &Path) {
+    let mut pending = waiting(default).unwrap();
     pending.deleting = true;
     pending.save().unwrap();
+}
+
+const THINNED: [&str; 2] = [
+    "career-vault/steam-1/snapshots/one.json",
+    "saves/default/plain/generations/000000000001/manifest.json",
+];
+
+#[test]
+fn a_resumed_delete_keeps_the_old_folder_when_the_new_one_holds_other_data() {
+    let (default, to, old) = switched_move("resume-other-folder");
+    begin_delete(&default);
+    std::fs::rename(&to, to.with_file_name("unplugged")).unwrap();
+    write(&to.join("config.json"), "{}");
+    write(&to.join("addons/another/swofty.json"), "{}");
+    write(&to.join("saves/career/other.bin"), "other");
+    kept(&default, &old);
+}
+
+#[test]
+fn a_resumed_delete_goes_on_though_a_start_has_thinned_saves_out() {
+    let (default, to, old) = switched_move("resume-thinned");
+    for file in THINNED {
+        write(&old.join(file), "{}");
+    }
+    kept(&default, &old);
+    begin_delete(&default);
+    assert!(!to.join(THINNED[0]).exists());
     assert_eq!(finish_delete(&default), Some(None));
     assert!(!old.exists());
+}
+
+#[test]
+fn a_resumed_delete_keeps_an_old_folder_with_only_thinned_saves_left() {
+    let (default, to, old) = switched_move("resume-only-thinned");
+    std::fs::remove_dir_all(&old).unwrap();
+    write(&old.join("config.json"), "{}");
+    write(&to.join("config.json"), "{}");
+    for file in THINNED {
+        write(&old.join(file), "{}");
+    }
+    begin_delete(&default);
+    assert_eq!(finish_delete(&default), None);
+    assert!(old.join(THINNED[0]).is_file() && old.join(THINNED[1]).is_file());
+    assert!(delete_pending(&default));
+    logged(&default, "only saves a start thins out");
 }
 
 #[test]

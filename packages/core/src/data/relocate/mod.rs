@@ -904,7 +904,8 @@ struct Pending {
     old: PathBuf,
     to: PathBuf,
     default: PathBuf,
-    /// The delete has begun, so `old` may be a part of what it was and its names are not compared again.
+    /// The delete has begun, so `old` may be a part of what it was, and saves a start has thinned out since are not
+    /// asked for in the new folder.
     #[serde(default)]
     deleting: bool,
     /// The player has been told that `old` is kept.
@@ -934,8 +935,7 @@ impl Pending {
 
     /// Why the new folder can't stand for the old one now: it can't be reached, or it lacks what the old one has.
     fn not_ready(&self) -> Option<String> {
-        self.unreachable()
-            .or_else(|| if self.deleting { None } else { self.short() })
+        self.unreachable().or_else(|| self.short())
     }
 
     /// Why the new folder can't be reached through the link, as with a drive that is unplugged or locked.
@@ -958,9 +958,13 @@ impl Pending {
 
     /// What the new folder lacks of the old one, by name.
     fn short(&self) -> Option<String> {
-        match lacking(&self.old, &self.to) {
-            Ok(missing) if missing.is_empty() => None,
-            Ok(missing) => Some(format!(
+        match lacking(&self.old, &self.to, self.deleting) {
+            Ok(Compared { blind: true, .. }) => Some(format!(
+                "only saves a start thins out are left in it, which can't show that {} is the same data",
+                self.to.display()
+            )),
+            Ok(Compared { missing, .. }) if missing.is_empty() => None,
+            Ok(Compared { missing, .. }) => Some(format!(
                 "{} lacks {} of its names: {}{}",
                 self.to.display(),
                 missing.len(),
@@ -971,18 +975,13 @@ impl Pending {
         }
     }
 
-    /// Notes why `old` stays. What to tell the player, which is said once for each old folder.
-    fn keep(mut self, default: &Path, why: &str) -> Option<Left> {
+    /// Notes why `old` stays. What to tell the player, until [`told_kept`] says they have heard it.
+    fn keep(self, default: &Path, why: &str) -> Option<Left> {
         trail::note(
             default,
             &format!("data move: keeping the old folder {}: {why}", self.old.display()),
         );
-        if self.told {
-            return None;
-        }
-        self.told = true;
-        self.save().ok();
-        Some(Left::Kept(self.old))
+        (!self.told).then_some(Left::Kept(self.old))
     }
 }
 
@@ -997,11 +996,21 @@ const KEPT_FILES: [&str; 5] = [
     crate::games::f1_25::saves::vault::DIR,
 ];
 
+/// What [`lacking`] found.
+struct Compared {
+    missing: Vec<String>,
+    /// A start's thinned out saves are all that is left to know the new folder by, and they are not compared.
+    blind: bool,
+}
+
 /// What of the player's `old` has that `new` doesn't, by name: config.json, every add-on folder, and every profile and
-/// save file at any depth. Contents aren't compared, since playing changes them. An error when either side can't be
+/// save file at any depth. A `resumed` delete leaves out the career vault and the plain save generations. Contents aren't compared, since playing changes them. An error when either side can't be
 /// read in full. No link is followed.
-fn lacking(old: &Path, new: &Path) -> io::Result<Vec<String>> {
+fn lacking(old: &Path, new: &Path, resumed: bool) -> io::Result<Compared> {
     let mut missing = Vec::new();
+    // Every data folder has a config.json, and any may have plain saves, so neither tells one from another.
+    let mut known = false;
+    let mut thinned = resumed && !files(&old.join(crate::saves::plain::DIR))?.is_empty();
     if exists(&old.join("config.json")) {
         readable(&old.join("config.json"))?;
         if exists(&new.join("config.json")) {
@@ -1020,21 +1029,46 @@ fn lacking(old: &Path, new: &Path) -> io::Result<Vec<String>> {
     for base in bases {
         let had = addon_folders(&old.join(&base))?;
         let has = addon_folders(&new.join(&base))?;
+        known |= !had.is_empty();
         missing.extend(
             had.difference(&has)
                 .map(|name| base.join("addons").join(name).display().to_string()),
         );
         for part in KEPT_FILES {
             let rel = base.join(part);
-            let had = files(&old.join(&rel))?;
+            let mut had = files(&old.join(&rel))?;
             let has = files(&new.join(&rel))?;
+            let vault = part == crate::games::f1_25::saves::vault::DIR;
+            let saves = part == crate::saves::launcher::DIR;
+            thinned |= had.iter().any(|f| vault || saves && plain_store(f));
+            // A start thins these out after the comparison that let the delete begin.
+            if resumed {
+                had.retain(|f| !(vault || saves && generation(f)));
+            }
+            known |= had.iter().any(|f| !(vault || saves && plain_store(f)));
             missing.extend(
                 had.difference(&has)
                     .map(|file| rel.join(file).display().to_string()),
             );
         }
     }
-    Ok(missing)
+    Ok(Compared {
+        missing,
+        blind: resumed && thinned && !known,
+    })
+}
+
+/// Whether a file below the launcher saves is in a plain store.
+fn plain_store(file: &Path) -> bool {
+    use crate::saves::plain::{DIR, EA_DIR};
+    file.components()
+        .any(|c| c.as_os_str() == DIR || c.as_os_str() == EA_DIR)
+}
+
+/// Whether a file below the launcher saves is in a plain store's generation.
+fn generation(file: &Path) -> bool {
+    file.components()
+        .any(|c| c.as_os_str() == crate::saves::plain::GENERATIONS)
 }
 
 /// The names in `folder`, none when there is no such folder.
@@ -1164,9 +1198,18 @@ fn waiting(default: &Path) -> Option<Pending> {
     Some(pending)
 }
 
+/// Notes that the player has been shown that `old` is kept, so no later start says it again.
+pub fn told_kept(default: &Path, old: &Path) {
+    let Some(mut pending) = waiting(default).filter(|p| same_path(&p.old, old)) else {
+        return;
+    };
+    pending.told = true;
+    pending.save().ok();
+}
+
 /// Compares the old data folder a finished move left behind with the new one. `Ok(None)` when there is nothing to
-/// delete or say. The old folder and the record stay while the new folder isn't there with what the old one has; the
-/// first time, that is the error. Call it before anything thins out files in the new folder.
+/// delete or say. The old folder and the record stay while the new folder isn't there with what the old one has,
+/// which is the error until [`told_kept`]. Call it before anything thins out files in the new folder.
 pub fn check_old(default: &Path) -> Result<Option<Checked>, Left> {
     let Some(pending) = waiting(default) else {
         return Ok(None);
@@ -1178,7 +1221,7 @@ pub fn check_old(default: &Path) -> Result<Option<Checked>, Left> {
 }
 
 impl Checked {
-    /// Deletes the old folder, which can wait until other start-up work is done. The names are not compared again,
+    /// Deletes the old folder, which can wait until other start-up work is done. The names are not compared again here,
     /// since that work thins out saves in the new folder, but nothing is deleted when another move has been started
     /// or finished since, or when the new folder can no longer be reached. The record stays until the folder is gone,
     /// so a launcher that closes part way finishes it at the next start. Never deletes the new folder.
