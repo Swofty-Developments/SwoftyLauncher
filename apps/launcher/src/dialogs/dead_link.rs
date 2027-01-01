@@ -76,14 +76,8 @@ fn system_locale() -> Option<String> {
 
 pub(crate) fn run(root: PathBuf, target: PathBuf) {
     app_log::hold_off();
-    dead::note(
-        &root,
-        &format!(
-            "data folder: {} links to {}, which isn't there",
-            root.display(),
-            target.display()
-        ),
-    );
+    let what = "links to a folder that isn't there";
+    dead::note(&root, &dead::line(what, target.display()));
     swofty_i18n::set_language(system_locale().as_deref().and_then(language_of));
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
@@ -136,10 +130,7 @@ impl DeadLink {
     fn start_fresh(&mut self, cx: &mut Context<Self>) {
         match dead::start_fresh(&self.root) {
             Ok(()) => self.start_launcher(
-                format!(
-                    "data folder: start fresh, removed the link to {}",
-                    self.target.display()
-                ),
+                dead::line("start fresh, removed the link to", self.target.display()),
                 cx,
             ),
             // The folder came back, or something else took the link's place: the launcher can go on with it.
@@ -184,10 +175,7 @@ impl DeadLink {
                 })
                 .await;
             this.update(cx, |this, cx| {
-                dead::note(
-                    &this.root,
-                    &format!("data folder: find, {} candidate(s)", found.len()),
-                );
+                dead::note(&this.root, &dead::line("find, candidates", found.len()));
                 if found.is_empty() {
                     this.stage = Stage::Asking;
                     this.said = Some(tr("Nothing found").into());
@@ -204,7 +192,7 @@ impl DeadLink {
     fn use_folder(&mut self, chosen: &Path, cx: &mut Context<Self>) {
         let (location, installs, bundled) = Self::location();
         match data_move::adopt(&location, chosen, &installs, &bundled) {
-            Ok(done) => self.start_launcher(format!("data folder: find, using {}", done.found.display()), cx),
+            Ok(done) => self.start_launcher(dead::line("find, using", done.found.display()), cx),
             Err(e) => {
                 dead::note(&self.root, &format!("data folder: find: {e}"));
                 self.stage = Stage::Asking;

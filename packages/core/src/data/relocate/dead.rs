@@ -36,6 +36,11 @@ pub fn start_fresh(root: &Path) -> Result<(), Refused> {
         .map_err(|e| Refused::Io(format!("{}: {e}", root.display())))
 }
 
+/// A log line about the data folder's link.
+pub fn line(what: &str, about: impl std::fmt::Display) -> String {
+    format!("data folder: {what}: {about}")
+}
+
 /// Records a line beside the data folder, where it can be written while the folder can't and Send Logs reads it.
 pub fn note(root: &Path, text: &str) {
     trail::note(root, text);
