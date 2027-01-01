@@ -38,8 +38,8 @@ const namespaceList = computed(() => {
 
       <p v-if="error" class="pub-error" role="alert">
         <Icon name="alert" />
-        <span><template v-if="file">{{ file.name }}: </template>{{ error }}</span>
-        <button v-if="otherProfile" type="button" class="pub-text-btn" @click="publishAsOther">Switch to {{ otherProfile.name }}</button>
+        <span><template v-if="file">{{ file.name }}: </template>{{ error }}
+          <button v-if="otherProfile" type="button" class="pub-text-btn" @click="publishAsOther">Switch to {{ otherProfile.name }}</button></span>
       </p>
 
       <div
