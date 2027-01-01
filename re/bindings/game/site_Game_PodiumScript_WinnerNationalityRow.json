@@ -42,7 +42,18 @@
   "made_on_target": "0x14036521e",
   "twin": "made on steam-26566308; the target 0x14036521e is KB 0x1403651de: Game_Pod2019FirstScript_Initialise (0x363890) and Game_PodiumParcFermeScript_SetStateLoading (0x3702d0) on either side both sit 0x40 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-02",
+   "verifier": "ae88ee684a77230b6",
+   "kind": "global",
+   "item": "site_Game_PodiumScript_WinnerNationalityRow",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone 0x140363850-0x1403687df;xref:0x1403651d3,0x1403651e2",
+   "notes": "gh:ae88ee684a77230b6 Derived blind from the exe before seeing PR #3820 (note mp7/notes/verify-sites-ae88-2jan.md). Anchor checked after: rax = zero-extended byte rec+0xe of getter slot 0; shl+read are 4+5 bytes, no branch in (jump tables followed), flags overwritten unread; no bounds test."
+  }
+ ],
  "proofs": [
   {
    "by": "podium-nationality",
@@ -62,6 +73,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "65a7a201e756c729537f0314d39716d24a1d31a7110fb1c7bee079366f92e0b2"
+  },
+  {
+   "by": "ae88ee684a77230b6",
+   "date": "2027-01-02",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1403651c5",
+    "target": "0x1403651de"
+   },
+   "sigcheck": "passed",
+   "digest": "b71124bd1c5703b9bc15037bc3d41cb7d57c2d606965a021ec758d5e88cdd818"
   }
  ]
 }
