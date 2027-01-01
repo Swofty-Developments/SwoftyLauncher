@@ -8,6 +8,10 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <vector>
+#include <string>
+#include <utility>
+#include <map>
 #include <memory>
 #include <mutex>
 
@@ -20,6 +24,7 @@
 #include "core/career/save_splice_logic.hpp"
 #include "core/career/snapshots/clock.hpp"
 #include "core/career/snapshots/snapshots.hpp"
+#include "core/guards/career/season_names_logic.hpp"
 
 // Career snapshots in game: the book (snapshots.cpp) on the core's registry store, fed by the career
 // moments on the hooks table and by the save splice's root loads and profile saves.
@@ -631,6 +636,39 @@ int career_season_year(int index)
     if (sn::owner_reports(s))
         return sn::season_year(s, {}, index, career_saves_season_year(s.career, index));
     return sn::season_year(s, sn::year_map(reg::store(), s.data_group), index, 0);
+}
+
+std::string career_past_team_name(uint32_t season, uint32_t team_key)
+{
+    const int year = career_season_year(int(season));
+    const std::string group = season_now(false).data_group;
+    if (!year || group.empty())
+        return {};
+    const int slot = season_names::slot_of(team_key, career_slot_teams(group));
+    if (!slot)
+        return {};
+    reg::Store &st = reg::store();
+    reg::Context ctx = st.context();
+    ctx.data_group = group;
+    ctx.year = year;
+    ctx.has_year = true;
+    static std::mutex lock;
+    static std::map<std::pair<std::string, int>, reg::Value> seasons;
+    std::lock_guard<std::mutex> hold(lock);
+    reg::Value &found = seasons[{group, year}];
+    if (!found.is_object())
+        for (auto &id : st.list("career.season", "")) {
+            reg::Record r = st.get_live("career.season", id, ctx);
+            if (r.status != reg::Status::ok || r.value["data_group"].as_string() != group || !r.value["year"].is_int() ||
+                r.value["year"].as_int() != year)
+                continue;
+            found = r.value;
+            break;
+        }
+    return season_names::name_of(found, slot, [&](const std::string &id) {
+        reg::Record r = st.get_live("team.identity", id, ctx);
+        return r.status == reg::Status::ok ? r.value : reg::Value();
+    });
 }
 
 int snapshots_report_season(const std::string &caller, int year, int season_index)

@@ -284,6 +284,10 @@ void career_saves_season_reported(const std::string &career, int index, int year
 int career_saves_season_year(const std::string &career, int index);
 // Which year season `index` of the loaded career was (career/snapshots/clock.hpp); 0 when that isn't certain.
 int career_season_year(int index);
+// What the team of `team_key` was called in season `season` of the loaded career; empty when that isn't known.
+std::string career_past_team_name(uint32_t season, uint32_t team_key);
+// The team stat id of each career slot of a data group (career::set_slots); empty when none was set.
+std::vector<uint32_t> career_slot_teams(const std::string &data_group);
 std::string career_saves_id_for_slot(const std::string &key);
 std::string career_saves_content_for_slot(const std::string &key);
 std::string career_saves_slot_key(uint64_t slot_id, bool my_team);
@@ -318,6 +322,7 @@ int career_apply_data_ratings(const std::string &data_group, int year);
 // each driver's best N results; 0 counts every result.
 int standings_drop_set(const std::string &data_group, uint32_t best);
 void standings_rules_setup();
+void season_names_setup();
 // Every flow frame, one load while no rebuild is owed: has the game rebuild a career's standings once when it built them
 // before the season's points were in. True when it did. standings_recount_unloaded allows the next career its own.
 bool standings_recount_frame();

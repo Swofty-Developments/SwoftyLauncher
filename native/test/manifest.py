@@ -385,6 +385,7 @@ UNITS = [
     Unit('pause_edge', 'Pause edge unit test', 'zig'),
     Unit('view_eye', 'View eye read unit test'),
     Unit('season_points', 'Finished season points rebuild unit test'),
+    Unit('season_names', 'Finished season team names unit test'),
     Unit('telemetry_feed', 'Telemetry feed unit test', 'zig'),
     Unit('session_clock', 'Session clock unit test', 'zig'),
     Unit('save_diag', 'Save diagnostics log formatting unit test', 'zig'),

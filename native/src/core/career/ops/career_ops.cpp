@@ -978,6 +978,14 @@ std::string standings_place()
 
 int career_apply_data_ratings(const std::string &data_group, int year) { return apply_data_ratings(data_group, year); }
 
+std::vector<uint32_t> career_slot_teams(const std::string &data_group)
+{
+    using career::ops::live::tables;
+    std::lock_guard<std::mutex> l(tables.lock);
+    auto it = tables.slots.find(data_group);
+    return it == tables.slots.end() ? std::vector<uint32_t>() : it->second;
+}
+
 }
 
 extern "C" __declspec(dllexport) const SwoftyCareerOps *SwoftyCoreCareerOps(void) { return &g_table; }

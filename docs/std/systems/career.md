@@ -589,6 +589,12 @@ With `SWOFTY_CAREER_SAFETY_CAR=1` (experimental, off by default) the season's `s
 
 Experimental: tested on the host only.
 
+## Team names of earlier seasons
+
+The Season Results screen (Team HQ > Standings) shows any season of the career. A row of an earlier season names its team as that season's `career.season` record does: the `team.identity` of the team's slot for that season's year. The core knows which slot a game team holds from `career::set_slots`.
+
+The game's own name stays when the season's year is not known, the data group has no slot table, no record of that year names the slot, or the slot's team is one of the game's own. Only the name changes: the logo and colour are today's, as are driver names, and the career is not written to. Stock careers are unchanged. `SWOFTY_SEASON_NAMES=0` turns it off.
+
 ## Standings
 
 A season starts with every team on 0 points, listed in a start order. Progressive's start order is the real previous year's final constructors' order, then the slots that year doesn't list in slot order. A slot closed that year is left out.
