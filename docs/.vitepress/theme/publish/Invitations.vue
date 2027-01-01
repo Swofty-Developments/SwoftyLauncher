@@ -1,7 +1,8 @@
 <script setup>
 import { nextTick, onMounted, ref, watch } from "vue";
 import Faces from "../site/Faces.vue";
-import { Icon, dayFormat } from "./parts.js";
+import { Icon } from "./parts.js";
+import { date } from "./format.js";
 import { gameName } from "./games.js";
 import { ROLE, sentence } from "./people.js";
 
@@ -17,11 +18,6 @@ const busy = ref(false);
 const done = ref(null);
 const refusal = ref("");
 const heading = ref(null);
-
-const day = (iso) => {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : dayFormat.format(d);
-};
 
 async function load() {
   try {
@@ -103,7 +99,7 @@ onMounted(async () => {
             <Faces :people="[i.by]" :size="20" />
             <span>{{ i.by.name }} invited you to publish it with them.</span>
           </span>
-          <span class="pub-person-note">{{ gameName(i.addon.game) }} · open until {{ day(i.expires_at) }}</span>
+          <span class="pub-person-note">{{ gameName(i.addon.game) }} · open until {{ date(i.expires_at) }}</span>
           <span v-if="!i.can_accept" :id="`role-${i.id}`" class="pub-person-warn">Accepting needs the {{ ROLE }}.</span>
         </span>
         <span class="pub-invite-actions">
