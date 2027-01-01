@@ -2853,5 +2853,12 @@
   "A move of your addons and saves is not finished. Stop trying keeps both of its folders as they are.": "Un traslado de tus addons y partidas no ha terminado. Dejar de intentarlo deja las dos carpetas como están.",
   "Stop trying": "Dejar de intentarlo",
   "Stop trying to copy them?": "¿Dejar de intentar copiarlos?",
-  "Swofty Launcher keeps what is in {to} and stops copying from {from}. Nothing is deleted in either folder. Addons and saves that are only in {from} will not be in the launcher.": "Swofty Launcher conserva lo que hay en {to} y deja de copiar desde {from}. No se borra nada en ninguna de las dos carpetas. Los addons y partidas que solo estén en {from} no aparecerán en el launcher."
+  "Swofty Launcher keeps what is in {to} and stops copying from {from}. Nothing is deleted in either folder. Addons and saves that are only in {from} will not be in the launcher.": "Swofty Launcher conserva lo que hay en {to} y deja de copiar desde {from}. No se borra nada en ninguna de las dos carpetas. Los addons y partidas que solo estén en {from} no aparecerán en el launcher.",
+  "A car's engine is missing": "Falta el motor de un coche",
+  "{car} ({addon}) needs the {engine} engine, which is missing.": "{car} ({addon}) necesita el motor {engine}, que falta.",
+  "{car} needs the {engine} engine, which is missing.": "{car} necesita el motor {engine}, que falta.",
+  "Turn on {name} to get it back.": "Activa {name} para recuperarlo.",
+  "Until then the car runs with a standard engine, and engine upgrades in a career may be affected.": "Hasta entonces el coche usa un motor estándar, y las mejoras de motor de una trayectoria pueden verse afectadas.",
+  "Until then these cars run with a standard engine, and engine upgrades in a career may be affected.": "Hasta entonces estos coches usan un motor estándar, y las mejoras de motor de una trayectoria pueden verse afectadas.",
+  "{count} more car has a missing engine.": ["A {count} coche más le falta el motor.", "A {count} coches más les falta el motor."]
 }

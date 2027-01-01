@@ -2853,5 +2853,12 @@
   "A move of your addons and saves is not finished. Stop trying keeps both of its folders as they are.": "插件和存档的移动尚未完成。停止尝试后，两个文件夹都保持原样。",
   "Stop trying": "停止尝试",
   "Stop trying to copy them?": "停止尝试复制它们吗？",
-  "Swofty Launcher keeps what is in {to} and stops copying from {from}. Nothing is deleted in either folder. Addons and saves that are only in {from} will not be in the launcher.": "Swofty Launcher 将保留 {to} 中的内容，并停止从 {from} 复制。两个文件夹中的内容都不会被删除。只存在于 {from} 的插件和存档不会出现在启动器中。"
+  "Swofty Launcher keeps what is in {to} and stops copying from {from}. Nothing is deleted in either folder. Addons and saves that are only in {from} will not be in the launcher.": "Swofty Launcher 将保留 {to} 中的内容，并停止从 {from} 复制。两个文件夹中的内容都不会被删除。只存在于 {from} 的插件和存档不会出现在启动器中。",
+  "A car's engine is missing": "有赛车缺少引擎",
+  "{car} ({addon}) needs the {engine} engine, which is missing.": "{car}（{addon}）需要引擎 {engine}，但它缺失。",
+  "{car} needs the {engine} engine, which is missing.": "{car} 需要引擎 {engine}，但它缺失。",
+  "Turn on {name} to get it back.": "启用 {name} 即可恢复。",
+  "Until then the car runs with a standard engine, and engine upgrades in a career may be affected.": "在此之前，该赛车使用标准引擎，生涯中的引擎升级可能受到影响。",
+  "Until then these cars run with a standard engine, and engine upgrades in a career may be affected.": "在此之前，这些赛车使用标准引擎，生涯中的引擎升级可能受到影响。",
+  "{count} more car has a missing engine.": ["还有 {count} 辆赛车缺少引擎。"]
 }

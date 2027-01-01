@@ -12,6 +12,7 @@ use crate::planner::{Conflict, Target};
 use crate::store::Store;
 
 pub const FILE: &str = "conflicts.json";
+const TOLD: &str = "missing-engines-told.json";
 /// Items kept per pair; the counts stay exact.
 pub const MAX_ITEMS: usize = 1000;
 const TEXT: &str = "text ";
@@ -46,6 +47,20 @@ pub struct Report {
     /// The composed HUD's warning that HUD customisation closes the game, for the player.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hud_editor: Option<String>,
+    /// The available cars that name an engine no row has.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing_engines: Vec<MissingEngine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MissingEngine {
+    pub car: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub addon: Option<String>,
+    pub engine: String,
+    /// The addon or engine to turn on to get the engine back, when one is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_on: Option<String>,
 }
 
 /// An imported mod whose database changes would leave line-ups without `entrants`, which closes the game at its start.
@@ -248,6 +263,7 @@ pub(crate) fn summarise(
         waits: Vec::new(),
         missing_entrants: Vec::new(),
         hud_editor: None,
+        missing_engines: Vec::new(),
     };
     (report, within)
 }
@@ -273,6 +289,25 @@ pub fn path(store: &Store, profile: &str) -> PathBuf {
 /// The conflicts of the profile's last build.
 pub fn last(store: &Store, profile: &str) -> Option<Report> {
     crate::read_json(&path(store, profile)).ok()
+}
+
+/// Whether the player has not yet been told of this set of missing engines in `profile`; remembers it as told.
+pub fn tell_missing_engines(store: &Store, profile: &str, missing: &[MissingEngine]) -> bool {
+    let engines: BTreeSet<&str> = missing.iter().map(|m| m.engine.as_str()).collect();
+    let file = store.overlays_dir(profile).join(TOLD);
+    if engines.is_empty() {
+        std::fs::remove_file(file).ok();
+        return false;
+    }
+    let told: Vec<String> = crate::read_json(&file).unwrap_or_default();
+    if told.iter().map(String::as_str).eq(engines.iter().copied()) {
+        return false;
+    }
+    let text = serde_json::to_vec(&engines).unwrap_or_default();
+    std::fs::create_dir_all(store.overlays_dir(profile))
+        .and_then(|()| std::fs::write(file, text))
+        .ok();
+    true
 }
 
 /// Plans the profile's build without installing it and returns its conflicts.

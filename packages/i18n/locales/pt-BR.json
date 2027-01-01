@@ -2896,5 +2896,12 @@
   "A move of your addons and saves is not finished. Stop trying keeps both of its folders as they are.": "A mudança dos seus addons e saves não terminou. Parar de tentar mantém as duas pastas como estão.",
   "Stop trying": "Parar de tentar",
   "Stop trying to copy them?": "Parar de tentar copiá-los?",
-  "Swofty Launcher keeps what is in {to} and stops copying from {from}. Nothing is deleted in either folder. Addons and saves that are only in {from} will not be in the launcher.": "O Swofty Launcher mantém o que está em {to} e para de copiar de {from}. Nada é excluído em nenhuma das pastas. Addons e saves que estão só em {from} não estarão no launcher."
+  "Swofty Launcher keeps what is in {to} and stops copying from {from}. Nothing is deleted in either folder. Addons and saves that are only in {from} will not be in the launcher.": "O Swofty Launcher mantém o que está em {to} e para de copiar de {from}. Nada é excluído em nenhuma das pastas. Addons e saves que estão só em {from} não estarão no launcher.",
+  "A car's engine is missing": "Falta o motor de um carro",
+  "{car} ({addon}) needs the {engine} engine, which is missing.": "{car} ({addon}) precisa do motor {engine}, que está faltando.",
+  "{car} needs the {engine} engine, which is missing.": "{car} precisa do motor {engine}, que está faltando.",
+  "Turn on {name} to get it back.": "Ative {name} para recuperá-lo.",
+  "Until then the car runs with a standard engine, and engine upgrades in a career may be affected.": "Até lá o carro usa um motor padrão, e as melhorias de motor em uma carreira podem ser afetadas.",
+  "Until then these cars run with a standard engine, and engine upgrades in a career may be affected.": "Até lá esses carros usam um motor padrão, e as melhorias de motor em uma carreira podem ser afetadas.",
+  "{count} more car has a missing engine.": ["Falta o motor em mais {count} carro.", "Falta o motor em mais {count} carros.", "Falta o motor em mais {count} carros."]
 }

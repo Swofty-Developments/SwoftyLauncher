@@ -246,6 +246,7 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
                         hud_noted = true;
                         notes.push(note);
                     }
+                    notes.extend(missing_engines_note(&store, last.as_ref(), &p));
                     if let Some(note) = left_out_db_note(last.as_ref(), &p) {
                         left_out_noted = true;
                         notes.push(note);
@@ -520,6 +521,87 @@ pub(crate) fn left_out_db_text(last: &swofty_core::profile::conflicts::Report) -
             mods = names.join(", ")
         )
     })
+}
+
+pub(crate) fn missing_engines_title() -> &'static str {
+    tr("A car's engine is missing")
+}
+
+const MISSING_ENGINE_LINES: usize = 5;
+
+/// Which cars of the build in `last` name a missing engine, and what gets it back.
+pub(crate) fn missing_engines_text(last: &swofty_core::profile::conflicts::Report) -> Option<String> {
+    let missing = &last.missing_engines;
+    let mut lines: Vec<String> = missing
+        .iter()
+        .take(MISSING_ENGINE_LINES)
+        .map(|m| {
+            let mut line = match &m.addon {
+                Some(addon) => trf!(
+                    "{car} ({addon}) needs the {engine} engine, which is missing.",
+                    car = m.car,
+                    addon = addon,
+                    engine = m.engine
+                ),
+                None => trf!(
+                    "{car} needs the {engine} engine, which is missing.",
+                    car = m.car,
+                    engine = m.engine
+                ),
+            };
+            if let Some(name) = &m.turn_on {
+                line.push(' ');
+                line.push_str(&trf!("Turn on {name} to get it back.", name = name));
+            }
+            line
+        })
+        .collect();
+    let more = missing.len().saturating_sub(MISSING_ENGINE_LINES);
+    if more > 0 {
+        lines.push(trn(
+            more,
+            "{count} more car has a missing engine.",
+            "{count} more cars have a missing engine.",
+        ));
+    }
+    let until = match missing.len() {
+        0 => return None,
+        1 => tr(
+            "Until then the car runs with a standard engine, and engine upgrades in a career may be affected.",
+        ),
+        _ => tr(
+            "Until then these cars run with a standard engine, and engine upgrades in a career may be affected.",
+        ),
+    };
+    lines.push(until.to_owned());
+    Some(lines.join("\n"))
+}
+
+/// [`missing_engines_text`] the first time the profile's build has this set of missing engines.
+fn told_once(store: &Store, profile: &str, last: &swofty_core::profile::conflicts::Report) -> Option<String> {
+    swofty_core::profile::conflicts::tell_missing_engines(store, profile, &last.missing_engines)
+        .then(|| missing_engines_text(last))
+        .flatten()
+}
+
+/// The warning of the profile's last build, while the profile turns on the same addons in the same order.
+fn missing_engines_note(
+    store: &Store,
+    last: Option<&swofty_core::profile::conflicts::Report>,
+    profile: &swofty_core::profile::Profile,
+) -> Option<Note> {
+    let text = told_once(store, &profile.name, last.filter(|r| r.is_current(profile))?)?;
+    Some(Note::warning(missing_engines_title(), text))
+}
+
+/// The warning of a build made at or after `since`, unless the player was already told of these engines.
+pub(crate) fn fresh_missing_engines(
+    store: &Store,
+    profile: &str,
+    last: Option<&swofty_core::profile::conflicts::Report>,
+    since: f64,
+) -> Option<String> {
+    told_once(store, profile, last.filter(|r| r.built_at >= since)?)
 }
 
 pub(crate) fn stock_cars_title() -> &'static str {
@@ -1694,6 +1776,35 @@ mod tests {
         let text = grid_text(&BTreeSet::from(["Alex Albon, 2021".to_owned()]), &addons);
         assert!(text.starts_with("Drivers on the grid of Alex Albon, 2021 come from"));
         assert!(addons.iter().all(|a| text.contains(a.as_str())), "{text}");
+    }
+
+    #[test]
+    fn a_missing_engine_is_warned_about_once() {
+        use swofty_core::profile::conflicts::MissingEngine;
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let mut p = swofty_core::profile::Profile::new("p");
+        p.set_enabled("t.a", true).unwrap();
+        let order: Vec<String> = p.enabled().map(str::to_owned).collect();
+        let mut last = hud_report(order, 20.0, None);
+        assert!(missing_engines_note(&store, Some(&last), &p).is_none());
+        last.missing_engines = vec![MissingEngine {
+            car: "myteam_mes_toyota".into(),
+            addon: Some("Suppliers".into()),
+            engine: "mes_toyota".into(),
+            turn_on: Some("Toyota".into()),
+        }];
+        let note = missing_engines_note(&store, Some(&last), &p).expect("a note");
+        assert!(
+            note.sticky && note.body.contains("myteam_mes_toyota (Suppliers)"),
+            "{note:?}"
+        );
+        assert!(note.body.contains("Turn on Toyota"), "{note:?}");
+        assert!(missing_engines_note(&store, Some(&last), &p).is_none());
+        assert!(fresh_missing_engines(&store, "p", Some(&last), 10.0).is_none());
+        last.missing_engines[0].engine = "mes_bmw".into();
+        assert!(fresh_missing_engines(&store, "p", Some(&last), 30.0).is_none());
+        assert!(fresh_missing_engines(&store, "p", Some(&last), 10.0).is_some());
     }
 
     #[test]

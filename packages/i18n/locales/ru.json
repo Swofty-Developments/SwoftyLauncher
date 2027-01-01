@@ -2853,5 +2853,12 @@
   "A move of your addons and saves is not finished. Stop trying keeps both of its folders as they are.": "Перенос ваших аддонов и сохранений не завершён. Если прекратить попытки, обе папки останутся как есть.",
   "Stop trying": "Больше не пытаться",
   "Stop trying to copy them?": "Больше не пытаться их скопировать?",
-  "Swofty Launcher keeps what is in {to} and stops copying from {from}. Nothing is deleted in either folder. Addons and saves that are only in {from} will not be in the launcher.": "Swofty Launcher оставит то, что есть в {to}, и прекратит копирование из {from}. Ни в одной из папок ничего не удаляется. Аддоны и сохранения, которые есть только в {from}, не появятся в лаунчере."
+  "Swofty Launcher keeps what is in {to} and stops copying from {from}. Nothing is deleted in either folder. Addons and saves that are only in {from} will not be in the launcher.": "Swofty Launcher оставит то, что есть в {to}, и прекратит копирование из {from}. Ни в одной из папок ничего не удаляется. Аддоны и сохранения, которые есть только в {from}, не появятся в лаунчере.",
+  "A car's engine is missing": "У машины нет двигателя",
+  "{car} ({addon}) needs the {engine} engine, which is missing.": "Машине {car} ({addon}) нужен двигатель {engine}, а его нет.",
+  "{car} needs the {engine} engine, which is missing.": "Машине {car} нужен двигатель {engine}, а его нет.",
+  "Turn on {name} to get it back.": "Включите {name}, чтобы вернуть его.",
+  "Until then the car runs with a standard engine, and engine upgrades in a career may be affected.": "До этого машина ездит со стандартным двигателем, и это может повлиять на улучшения двигателя в карьере.",
+  "Until then these cars run with a standard engine, and engine upgrades in a career may be affected.": "До этого эти машины ездят со стандартным двигателем, и это может повлиять на улучшения двигателя в карьере.",
+  "{count} more car has a missing engine.": ["Ещё у {count} машины нет двигателя.", "Ещё у {count} машин нет двигателя.", "Ещё у {count} машин нет двигателя."]
 }
