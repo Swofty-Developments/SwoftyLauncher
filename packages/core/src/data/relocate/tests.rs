@@ -1508,6 +1508,88 @@ fn the_old_folder_stays_while_any_of_the_players_files_is_only_in_it() {
 }
 
 #[test]
+fn a_folder_nothing_knows_of_keeps_the_old_folder() {
+    let (default, to, old) = switched_move("delete-unknown-folder");
+    for file in [
+        "something-new/file.bin",
+        "shaders/mine.swfx",
+        "registry/room-ids.json",
+        "library-pins.json",
+        "games/f1_manager_24/enabled.json",
+    ] {
+        write(&old.join(file), "mine");
+        kept(&default, &old);
+        write(&to.join(file), "mine");
+    }
+    assert_eq!(finish_delete(&default), Some(None));
+    assert!(!old.exists());
+}
+
+#[test]
+fn what_is_left_out_does_not_keep_the_old_folder() {
+    let (default, _, old) = switched_move("delete-left-out");
+    for entry in compare::LEFT_OUT {
+        write(&old.join(entry).join("one"), "1");
+        write(&old.join("games/f1_manager_24").join(entry).join("one"), "1");
+    }
+    for file in [
+        "state/launcher-run.log",
+        "addon-data/a.one/half.tmp",
+        "registry/row-ids.lock",
+        "plain/steam-1/inject.json",
+        "saves/default/plain/inject.applying.json",
+    ] {
+        write(&old.join(file), "1");
+    }
+    assert_eq!(finish_delete(&default), Some(None));
+    assert!(!old.exists());
+}
+
+#[test]
+fn the_work_of_a_start_does_not_keep_the_old_folder() {
+    let (default, to, old) = switched_move("delete-after-start-work");
+    for file in [
+        "laps/one.swlap",
+        "timetrial/outbox/two.swlap",
+        "timetrial/outbox/two.json",
+        "plain/steam-1/inject.json",
+        "state/launch-stage.txt",
+    ] {
+        write(&old.join(file), "1");
+        write(&to.join(file), "1");
+    }
+    std::fs::create_dir_all(to.join("timetrial/sent")).unwrap();
+    for (from, sent) in [
+        ("laps/one.swlap", "one.swlap"),
+        ("timetrial/outbox/two.swlap", "two.swlap"),
+        ("timetrial/outbox/two.json", "two.json"),
+    ] {
+        std::fs::rename(to.join(from), to.join("timetrial/sent").join(sent)).unwrap();
+    }
+    std::fs::remove_file(to.join("plain/steam-1/inject.json")).unwrap();
+    std::fs::remove_file(to.join("state/launch-stage.txt")).unwrap();
+    write(&to.join("logs/new.zip"), "1");
+    assert_eq!(finish_delete(&default), Some(None));
+    assert!(!old.exists());
+}
+
+#[test]
+fn a_resumed_delete_does_not_ask_for_what_a_session_uses_up() {
+    let (default, _, old) = switched_move("resume-used-up");
+    for file in [
+        "laps/one.swlap",
+        "state/journal/one.json",
+        "addons/classic-seasons/old.bin",
+    ] {
+        write(&old.join(file), "1");
+    }
+    kept(&default, &old);
+    begin_delete(&default);
+    assert_eq!(finish_delete(&default), Some(None));
+    assert!(!old.exists());
+}
+
+#[test]
 fn a_later_move_notes_the_old_folder_that_was_still_waiting() {
     let (default, to, old) = switched_move("delete-replaced-record");
     let again = to.with_file_name("Again");

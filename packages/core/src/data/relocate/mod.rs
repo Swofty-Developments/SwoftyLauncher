@@ -18,6 +18,7 @@
 //! to the journal and kept for [`take_log`].
 
 mod adopt;
+mod compare;
 mod copy;
 pub mod dead;
 pub mod find;
@@ -27,8 +28,6 @@ mod trail;
 
 pub use trail::take as take_log;
 
-use std::collections::BTreeSet;
-use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -40,6 +39,7 @@ use crate::data::paths;
 use crate::launcher::Progress;
 use crate::platform::disk;
 use crate::platform::process::same_path;
+use compare::{Compared, lacking};
 
 pub use adopt::{Adoption, adopt};
 pub use copy::{Listing, listing, totals};
@@ -987,202 +987,6 @@ impl Pending {
 
 /// How many of the missing names the log gives.
 const NAMED: usize = 5;
-/// The folders whose files can't be had again, in the data folder and in each game's folder in it. What is left out
-/// is downloaded, rebuilt or logged: `cache`, `game`, `baseline`, `state`, `sessions`, `logs`, `tools/packages` and
-/// the like.
-const KEPT_FILES: [&str; 16] = [
-    "profiles",
-    crate::saves::launcher::DIR,
-    crate::saves::plain::DIR,
-    crate::saves::backup::DIR,
-    crate::games::f1_25::saves::vault::DIR,
-    "careers",
-    "career-backups",
-    crate::addons::storage::DIR,
-    crate::addons::storage::PROFILES_DIR,
-    "addon-data",
-    SET_ASIDE,
-    "dbedit",
-    "tools/workspaces",
-    "levels",
-    "mod-backups",
-    "mp",
-];
-/// The single files that can't be had again, in the same folders. Every data folder has some of them.
-const KEPT_SINGLES: [&str; 5] = [
-    "config.json",
-    "folders.json",
-    "registry/row-ids.json",
-    "track-ids.json",
-    "track-ids-given.json",
-];
-const SET_ASIDE: &str = "set-aside";
-/// Addon copies in [`SET_ASIDE`] that a start deletes once they are old.
-const REPLACED_COPIES: &str = "replaced-addons";
-
-/// What [`lacking`] found.
-struct Compared {
-    missing: Vec<String>,
-    /// A start's thinned out saves are all that is left to know the new folder by, and they are not compared.
-    blind: bool,
-}
-
-/// What of the player's `old` has that `new` doesn't, by name: [`KEPT_SINGLES`], every add-on folder, and every file
-/// at any depth of [`KEPT_FILES`]. A `resumed` delete leaves out the career vault, the save backups it takes in and
-/// the plain save generations. Contents aren't compared, since playing changes them. An error when either side can't
-/// be read in full. No link is followed.
-fn lacking(old: &Path, new: &Path, resumed: bool) -> io::Result<Compared> {
-    let mut missing = Vec::new();
-    // The single files and the plain stores don't tell one data folder from another.
-    let mut known = false;
-    let mut thinned = false;
-    let games = Path::new(crate::games::store::GAMES_DIR);
-    let bases = std::iter::once(PathBuf::new()).chain(
-        children(&old.join(games))?
-            .into_iter()
-            .map(|name| games.join(name))
-            .filter(|base| std::fs::symlink_metadata(old.join(base)).is_ok_and(|m| m.is_dir())),
-    );
-    for base in bases {
-        for single in KEPT_SINGLES {
-            let rel = base.join(single);
-            if !exists(&old.join(&rel)) {
-                continue;
-            }
-            readable(&old.join(&rel))?;
-            if exists(&new.join(&rel)) {
-                readable(&new.join(&rel))?;
-            } else {
-                missing.push(rel.display().to_string());
-            }
-        }
-        let had = addon_folders(&old.join(&base))?;
-        let has = addon_folders(&new.join(&base))?;
-        known |= !had.is_empty();
-        missing.extend(
-            had.difference(&has)
-                .map(|name| base.join("addons").join(name).display().to_string()),
-        );
-        for part in KEPT_FILES {
-            let rel = base.join(part);
-            let mut had = files(&old.join(&rel))?;
-            let has = files(&new.join(&rel))?;
-            if part == SET_ASIDE {
-                had.retain(|f| !f.starts_with(REPLACED_COPIES));
-            }
-            // A start thins these out after the comparison that let a delete begin.
-            let thins = part == crate::games::f1_25::saves::vault::DIR || part == crate::saves::backup::DIR;
-            let saves = part == crate::saves::launcher::DIR;
-            let plain = part == crate::saves::plain::DIR;
-            let in_saves = |f: &PathBuf| thins || plain || saves && plain_store(f);
-            thinned |= had.iter().any(in_saves);
-            if resumed {
-                had.retain(|f| !(thins || (saves || plain) && generation(f)));
-            }
-            known |= had.iter().any(|f| !in_saves(f));
-            missing.extend(
-                had.difference(&has)
-                    .map(|file| rel.join(file).display().to_string()),
-            );
-        }
-    }
-    Ok(Compared {
-        missing,
-        blind: resumed && thinned && !known,
-    })
-}
-
-/// Whether a file below the launcher saves is in a plain store.
-fn plain_store(file: &Path) -> bool {
-    use crate::saves::plain::{DIR, EA_DIR};
-    file.components()
-        .any(|c| c.as_os_str() == DIR || c.as_os_str() == EA_DIR)
-}
-
-/// Whether a file below the launcher saves is in a plain store's generation.
-fn generation(file: &Path) -> bool {
-    file.components()
-        .any(|c| c.as_os_str() == crate::saves::plain::GENERATIONS)
-}
-
-/// The names in `folder`, none when there is no such folder.
-fn children(folder: &Path) -> io::Result<BTreeSet<OsString>> {
-    match std::fs::read_dir(folder) {
-        Ok(read) => read.map(|e| e.map(|e| e.file_name())).collect(),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(BTreeSet::new()),
-        Err(e) => Err(named(folder, e)),
-    }
-}
-
-/// What the names of the folders an install, update or removal works in start with. A start finishes or deletes the
-/// ones left behind, so a move's new folder may well lack them.
-const SWAPS: [&str; 8] = [
-    crate::store::swap::OLD_PREFIX,
-    crate::store::swap::STAGING_PREFIX,
-    crate::store::swap::SCRATCH_PREFIX,
-    crate::games::store::folders::LEGACY,
-    crate::games::store::folders::REMOVED,
-    crate::games::store::folders::STAGING,
-    crate::games::store::folders::UNPACK,
-    crate::games::store::folders::REPLACED,
-];
-
-/// The add-on folders of the data or game folder `base`, each of which can be listed. An older launcher's add-ons are
-/// in `mods`, which this one moves to `addons`.
-fn addon_folders(base: &Path) -> io::Result<BTreeSet<OsString>> {
-    let mut out = BTreeSet::new();
-    for folder in ["addons", "mods"] {
-        let folder = base.join(folder);
-        for name in children(&folder)? {
-            if SWAPS
-                .iter()
-                .any(|p| name.as_encoded_bytes().starts_with(p.as_bytes()))
-            {
-                continue;
-            }
-            let path = folder.join(&name);
-            let kind = std::fs::symlink_metadata(&path)
-                .map_err(|e| named(&path, e))?
-                .file_type();
-            if kind.is_dir() {
-                children(&path)?;
-            }
-            if kind.is_dir() || kind.is_symlink() {
-                out.insert(name);
-            }
-        }
-    }
-    Ok(out)
-}
-
-/// The files below `folder` as a move lists them, each of which can be opened.
-fn files(folder: &Path) -> io::Result<BTreeSet<PathBuf>> {
-    if !exists(folder) {
-        return Ok(BTreeSet::new());
-    }
-    let mut out = BTreeSet::new();
-    for (rel, entry) in copy::listing(folder).map_err(|e| named(folder, e))? {
-        match entry {
-            copy::Entry::Dir => continue,
-            copy::Entry::File { .. } => readable(&folder.join(&rel))?,
-            copy::Entry::Link(_) => {}
-        }
-        out.insert(rel);
-    }
-    Ok(out)
-}
-
-fn readable(file: &Path) -> io::Result<()> {
-    // A link is a name like any other here, and is not followed.
-    if std::fs::symlink_metadata(file).is_ok_and(|m| m.is_symlink()) {
-        return Ok(());
-    }
-    std::fs::File::open(file).map(drop).map_err(|e| named(file, e))
-}
-
-fn named(path: &Path, e: io::Error) -> io::Error {
-    io::Error::new(e.kind(), format!("{}: {e}", path.display()))
-}
 
 /// Whether an old data folder is waiting to be deleted after a move.
 pub fn delete_pending(default: &Path) -> bool {
