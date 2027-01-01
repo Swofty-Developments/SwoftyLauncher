@@ -17,6 +17,7 @@ export function useActingProfile({ me, call, unsaved, reset, reload }) {
   const chosen = ref(remembered());
   const notice = ref("");
   const switching = ref(false);
+  let ticket = 0;
 
   const person = computed(() => me.value?.user.id ?? "");
   const profile = computed(() => me.value?.acting ?? null);
@@ -41,16 +42,21 @@ export function useActingProfile({ me, call, unsaved, reset, reload }) {
   const path = (base) => naming(base, chosen.value);
   const publishPath = (base) => naming(base, profiles.value.length ? id.value : null);
 
+  const abandon = () => ticket++;
+
   async function fetchMe() {
+    const mine = ++ticket;
     let out;
     try {
       out = await call(path("/v1/me"));
     } catch (e) {
+      if (mine !== ticket) return null;
       if (!chosen.value || e.body?.code !== "not_a_member") throw e;
       choose(null);
       notice.value = "You're not a member of that publisher any more. You're publishing as yourself.";
       out = await call("/v1/me");
     }
+    if (mine !== ticket) return null;
     choose(out.acting?.kind === "group" ? out.acting.id : null);
     return out;
   }
@@ -96,6 +102,6 @@ export function useActingProfile({ me, call, unsaved, reset, reload }) {
 
   return {
     id, isGroup, name, profile, profiles, notice, switching,
-    path, publishPath, fetchMe, mayLeave, switchTo, lost, refused, update,
+    path, publishPath, fetchMe, abandon, mayLeave, switchTo, lost, refused, update,
   };
 }

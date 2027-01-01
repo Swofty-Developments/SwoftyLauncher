@@ -101,12 +101,23 @@ function forgetProfile({ stay = false } = {}) {
   if (!stay && route.view === "addon") window.location.hash = "addons";
 }
 
-async function reloadProfile() {
-  try {
-    me.value = await acting.fetchMe();
-  } catch (e) {
+function fail(e) {
+  me.value = null;
+  if (e instanceof ApiError && e.status === 401) {
+    state.value = "signed-out";
+  } else {
     offlineError.value = message(e);
     state.value = "offline";
+  }
+}
+
+async function reloadProfile() {
+  try {
+    const out = await acting.fetchMe();
+    if (!out) return;
+    me.value = out;
+  } catch (e) {
+    fail(e);
     return;
   }
   if (!me.value.publisher) return;
@@ -119,15 +130,11 @@ const loadMine = () => Promise.all([store.load(), totals.load(), modPacks.reload
 async function load() {
   state.value = "loading";
   try {
-    me.value = await acting.fetchMe();
+    const out = await acting.fetchMe();
+    if (!out) return;
+    me.value = out;
   } catch (e) {
-    me.value = null;
-    if (e instanceof ApiError && e.status === 401) {
-      state.value = "signed-out";
-    } else {
-      offlineError.value = message(e);
-      state.value = "offline";
-    }
+    fail(e);
     return;
   }
   state.value = "ready";
@@ -139,7 +146,9 @@ async function load() {
 async function reloadMine() {
   const before = acting.id.value;
   try {
-    me.value = await acting.fetchMe();
+    const out = await acting.fetchMe();
+    if (!out) return;
+    me.value = out;
   } catch {
     return;
   }
@@ -151,6 +160,7 @@ async function reloadMine() {
 }
 
 function signedOut() {
+  acting.abandon();
   me.value = null;
   store.clear();
   modPacks.clear();
