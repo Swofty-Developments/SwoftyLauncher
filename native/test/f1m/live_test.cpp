@@ -2818,6 +2818,33 @@ static void blockers()
     code[0x196] = 0x90;
     asked = 0;
     expect(!has(stop(), "blockers") && asked == 0, "code that is not the known CanAdvanceDay is not called into");
+
+    code[0x196] = 0x48;
+    static int64_t now;
+    now = 100000;
+    set_clock([]() -> int64_t { return now; });
+    auto refuse = [&] {
+        lines.clear();
+        l.on_can_advance_day(false, 0x7000);
+        std::string said;
+        for (const auto &s : lines)
+            if (has(s, "CanAdvanceDay refuses day"))
+                said += s;
+        return said;
+    };
+    expect(has(refuse(), ": popup"), "outside a run a refusal names what the game waits for");
+    asked = 0;
+    expect(refuse().empty() && asked == 0, "the game is not asked again at once");
+    now += 6000;
+    expect(refuse().empty(), "a reason is said once a day");
+    mail = 1;
+    now += 6000;
+    const std::string added = refuse();
+    expect(has(added, ": mail") && !has(added, "popup"), "a new reason is said");
+    lines.clear();
+    l.on_can_advance_day(true, 0x7000);
+    expect(lines.empty(), "a day that may advance says nothing");
+    set_clock(check::test_time);
 }
 
 static void ai_base()
@@ -5232,13 +5259,17 @@ static void game_state()
                std::count_if(lines.begin(), lines.end(), [](const std::string &x) { return has(x, "state (engine tick 1)"); }) ==
                    1,
            "the first engine tick logs, reads the state and sends state_changed and career_loaded");
+    expect(day_calls == 2 &&
+               std::any_of(lines.begin(), lines.end(),
+                           [](const std::string &x) { return has(x, "state (engine tick 1)") && has(x, "\"day\":45341"); }),
+           "the first state line has the day");
     size_t events_before = ev.got.size();
     l.on_engine_tick();
     expect(ev.got.size() == events_before, "no change, no event (and the poll waits its interval)");
     Answer a;
     expect(l.game_state(a.done()).ok() && !a.called, "game.state goes through the game queue");
     game_queue().drain();
-    expect(a.called && a.status.ok() && has(a.result, "\"day\":45341") && day_calls == 2, "on the game thread it asks the day");
+    expect(a.called && a.status.ok() && has(a.result, "\"day\":45341") && day_calls == 3, "on the game thread it asks the day");
     expect(has(l.last_state(), "\"day\":45341") && has(l.last_state(), "\"team_id\":3"),
            "the last state keeps the day it learned");
     l.on_day_end(45342);

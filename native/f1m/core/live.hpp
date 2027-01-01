@@ -679,6 +679,10 @@ private:
     bool call_advance_days(uintptr_t gem, uintptr_t days, uint8_t mode);
     // What CanAdvanceDay refuses the day for, read from the functions its own code calls. Empty when unreadable.
     std::vector<std::string> day_blockers(uintptr_t dbm);
+    static constexpr int64_t REFUSAL_LOOK_MS = 5000;
+    void say_refusal(uintptr_t dbm);
+    int64_t refusal_day_ = -1, refusal_at_ms_ = -REFUSAL_LOOK_MS;
+    std::set<std::string> refusal_said_;
     void report_continue();
     std::unique_ptr<Looks> looks_;
     std::unique_ptr<RaceRules> rules_;

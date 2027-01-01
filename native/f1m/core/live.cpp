@@ -414,6 +414,17 @@ void Live::poll_state()
     last_poll_ms_ = now;
     GameState s = read_state(*p_, state_rows_, false);
     saves_of_ = s.save_handler;
+    // The day is asked of the game until it is known; day ends move it after that.
+    if (s.career_loaded && s.db_here) {
+        std::unique_lock<std::mutex> lock(m_);
+        if (!day_) {
+            lock.unlock();
+            const auto day = read_state(*p_, state_rows_, true).day;
+            lock.lock();
+            if (day && *day > 0)
+                day_ = day;
+        }
+    }
     if (s.career_loaded)
         watch_career(s.save_handler);
     if (s.career_loaded)
@@ -1813,15 +1824,52 @@ void Live::on_can_advance_day(bool can, uintptr_t dbm)
 {
     if (can)
         return;
+    bool run = false;
     {
         std::lock_guard<std::mutex> lock(m_);
-        if (!advance_.on || !advance_.stopped_by.empty())
-            return;
-        advance_.stopped_by = "blocker";
+        if (advance_.on) {
+            if (!advance_.stopped_by.empty())
+                return;
+            advance_.stopped_by = "blocker";
+            run = true;
+        }
+    }
+    if (!run) {
+        say_refusal(dbm);
+        return;
     }
     auto blockers = day_blockers(dbm);
     std::lock_guard<std::mutex> lock(m_);
     advance_.blockers = std::move(blockers);
+}
+
+// Outside a run: each reason once a day, asked again no sooner than REFUSAL_LOOK_MS.
+void Live::say_refusal(uintptr_t dbm)
+{
+    uintptr_t get_day = row("game.db.get_day"), ret = 0;
+    int64_t day = -1;
+    if (p_ && dbm && get_day && p_->call(get_day, dbm, 0, 0, &ret))
+        day = static_cast<int32_t>(ret);
+    const int64_t now = now_ms();
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        if (day == refusal_day_ && now - refusal_at_ms_ < REFUSAL_LOOK_MS)
+            return;
+        if (day != refusal_day_)
+            refusal_said_.clear();
+        refusal_day_ = day;
+        refusal_at_ms_ = now;
+    }
+    const auto blockers = day_blockers(dbm);
+    std::string line;
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        for (const auto &b : blockers)
+            if (refusal_said_.insert(b).second)
+                line += (line.empty() ? "" : ", ") + b;
+    }
+    if (!line.empty() && log_)
+        log_("career.flow: CanAdvanceDay refuses day " + std::to_string(day) + ": " + line);
 }
 
 bool Live::on_can_advance_refused(uintptr_t dbm, uintptr_t caller, const std::function<bool()> &again)
