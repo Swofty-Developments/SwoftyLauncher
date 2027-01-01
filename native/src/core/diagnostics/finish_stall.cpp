@@ -20,7 +20,7 @@
 // A race that ends or starts and then shows nothing, logged once each per session and given a load-stall report
 // (finish_stall_logic.hpp):
 //   [finish-stall]  after the flag a flow state stays Entering for 60 s with no cutscene or replay
-//   [hub-stall]     the career hub closed inside a race weekend and 60 s pass with no cutscene or driving camera
+//   [hub-stall]     the career hub closed inside a race weekend and 180 s pass with no cutscene or driving camera
 // Time counts only while frames are drawn, the game is not paused and no loading screen is up. For the three session
 // location load states the line also gives the values their update waits on; they are found by that update function, so
 // a build where it is not found exactly once gets the line without them. The first sighting of a state without a name

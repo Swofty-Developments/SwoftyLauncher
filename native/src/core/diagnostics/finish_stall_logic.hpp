@@ -13,7 +13,8 @@
 namespace runtime::finish_stall {
 
 constexpr uint64_t WAIT_MS = 60000;
-constexpr uint64_t STEP_MS = 5000; // the most counted between two polls
+constexpr uint64_t HUB_WAIT_MS = 180000; // players sit in the garage and pre-race menus for over a minute
+constexpr uint64_t STEP_MS = 5000;       // the most counted between two polls
 constexpr uint32_t ENTERING = 1, UPDATING = 2;
 constexpr size_t STATES = 32;
 
@@ -29,12 +30,12 @@ struct Timer {
 
     void restart() { last = quiet = 0; }
 
-    bool ran(uint64_t now, bool counting)
+    bool ran(uint64_t now, bool counting, uint64_t wait)
     {
         if (last && counting)
             quiet += std::min(now - last, STEP_MS);
         last = now;
-        return quiet >= WAIT_MS;
+        return quiet >= wait;
     }
 };
 
@@ -47,6 +48,8 @@ public:
             armed_ = true;
             entering_.clear();
             timer_.restart();
+        } else if (!out && out_) {
+            armed_ = false;
         }
         out_ = out;
     }
@@ -79,7 +82,7 @@ public:
             timer_.restart();
             return false;
         }
-        if (!timer_.ran(now, counting))
+        if (!timer_.ran(now, counting, WAIT_MS))
             return false;
         said_ = true;
         return true;
@@ -136,7 +139,7 @@ public:
             armed_ = false;
             return false;
         }
-        if (!timer_.ran(now, counting))
+        if (!timer_.ran(now, counting, HUB_WAIT_MS))
             return false;
         said_ = true;
         return true;

@@ -54,26 +54,36 @@ static void finish()
     g.flow(SCENE, fs::ENTERING);
     g.flow(UNLOAD, fs::ENTERING);
     CHECK(!run(g, now, 90), "the session's end disarms it");
+
+    fs::Finish r;
+    r.flag(true);
+    r.flow(SCENE, fs::ENTERING);
+    r.flag(false);
+    CHECK(!run(r, now, 90), "a restart takes the flag back in and disarms it");
 }
 
 static void hub()
 {
     uint64_t now = 1000;
     fs::Hub h;
-    CHECK(!run(h, now, 90), "a hub that never closed says nothing");
+    CHECK(!run(h, now, 200), "a hub that never closed says nothing");
     h.left();
     h.flow(HUB, 0);
     h.flow(SCENE, fs::ENTERING);
-    CHECK(run(h, now, 62) && h.latest().name == "#cd454e36", "a minute of nothing after the hub is due");
-    CHECK(!run(h, now, 90), "once a session");
+    CHECK(!run(h, now, 170) && run(h, now, 15) && h.latest().name == "#cd454e36",
+          "three minutes of nothing after the hub is due");
+    CHECK(!run(h, now, 200), "once a session");
     h.flow(LOAD, fs::ENTERING);
     h.left();
-    CHECK(!run(h, now, 10) && !run(h, now, 1, true, true) && !run(h, now, 90), "a cutscene or a driving camera ends the wait");
+    CHECK(!run(h, now, 90) && !run(h, now, 1, true, true) && !run(h, now, 200), "a scene after 90 s says nothing");
+    h.flow(LOAD, fs::ENTERING);
+    h.left();
+    CHECK(!run(h, now, 10) && !run(h, now, 1, true, true) && !run(h, now, 200), "a cutscene or a driving camera ends the wait");
     h.left();
     h.flow(HUB, fs::ENTERING);
-    CHECK(!run(h, now, 90), "so does the hub coming back");
+    CHECK(!run(h, now, 200), "so does the hub coming back");
     h.left();
-    CHECK(!run(h, now, 90, false), "paused time does not count");
+    CHECK(!run(h, now, 200, false), "paused time does not count");
 }
 
 static void fields()
