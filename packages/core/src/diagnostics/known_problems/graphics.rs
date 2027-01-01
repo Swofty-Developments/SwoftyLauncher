@@ -7,8 +7,9 @@ use crate::games::TextureFault;
 
 use super::crash_record::{NEAR_FRAMES, crash_holds, crash_line, stamp, thread};
 use super::evidence::Evidence;
+use super::hang::hang_watchdog;
 use super::memory::{KEEP_YEARS, NOT_RESPONDING, needs_all_years};
-use super::wording::{VERIFY, list, name};
+use super::wording::{SEND_LOGS, VERIFY, list, name};
 use super::{Crash, Diagnosis};
 
 pub(super) fn gpu_removed(e: &Evidence) -> bool {
@@ -224,12 +225,69 @@ pub(super) const CAR_PACK_RESOURCES: usize = 1000;
 /// Whether the game's graphics settings had frame generation on, as Swofty's
 /// overlay last read them. A crash as the graphics start leaves only the line
 /// from "at start".
-pub(super) fn frame_gen_on(loader: &str) -> bool {
+pub(crate) fn frame_gen_on(loader: &str) -> bool {
     loader
         .lines()
         .rev()
         .find(|l| l.contains("[overlay] ") && l.contains("the game's hardware settings"))
         .is_some_and(|l| l.contains("have frame generation on"))
+}
+
+/// F1 25's wait for the graphics card as a frame starts: the wait, then its caller.
+const FRAME_START_WAIT: [&str; 2] = ["fn base+0x39f6720+0xe27", "fn base+0x43d5ac0+0xb68"];
+
+/// Whether a load-stall report of a frozen session shows the game waiting for the graphics card: a thread in
+/// the frame start's wait, or Streamline's present thread stopped inside Steam's overlay.
+pub(crate) fn froze_on_graphics(report: &str) -> bool {
+    if !report.lines().any(|l| l.starts_with("the session froze: ")) {
+        return false;
+    }
+    report.split("\nthread ").skip(1).any(|block| {
+        let frames: Vec<&str> = block
+            .lines()
+            .skip(1)
+            .take_while(|l| l.trim_start().starts_with('#'))
+            .collect();
+        let frame_start = frames
+            .windows(2)
+            .any(|w| w[0].contains(FRAME_START_WAIT[0]) && w[1].contains(FRAME_START_WAIT[1]));
+        let has = |what: &str| frames.iter().any(|l| l.contains(what));
+        let pacer = block.lines().next().is_some_and(|l| l.contains("\"sl.pacer\""))
+            && has("[WaitForSingleObject")
+            && has("gameoverlayrenderer64.dll+")
+            && has("sl.dlss_g.dll+");
+        frame_start || pacer
+    })
+}
+
+/// A session that froze for good, waiting for the graphics card with frame generation on.
+pub(super) fn frame_generation_freeze(c: &Crash) -> Option<Diagnosis> {
+    let e = c.evidence;
+    let froze_for_good = e.code == Some(NOT_RESPONDING) || hang_watchdog(e, &c.fatal);
+    if !(froze_for_good
+        && frame_gen_on(&e.loader)
+        && e.stall.as_deref().is_some_and(froze_on_graphics)
+        && !MemoryEnd::read(&e.loader).refused())
+    {
+        return None;
+    }
+    let mut steps = vec![
+        "In F1 25's graphics settings, turn frame generation off, then play again. DLSS can stay on."
+            .to_owned(),
+    ];
+    if !c.mods.is_empty() {
+        steps.push(move_out(&c.mods));
+    }
+    steps.push(SEND_LOGS.to_owned());
+    Some(Diagnosis {
+        id: "frame_generation_freeze",
+        title: "F1 25 froze while frame generation was on".to_owned(),
+        what: "F1 25 stopped drawing: it was waiting for the graphics card and never got an answer. Frame \
+               generation (NVIDIA DLSS Frame Generation, or FSR's or XeSS's) is on in F1 25's graphics \
+               settings, and it may be the cause."
+            .to_owned(),
+        steps,
+    })
 }
 
 /// Two or more full car packs that replace each other's cars in the build, by name.

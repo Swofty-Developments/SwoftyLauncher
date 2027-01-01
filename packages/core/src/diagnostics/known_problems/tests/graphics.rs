@@ -729,3 +729,66 @@ fn a_cleaned_report_still_places_a_module_in_the_game_folder() {
     e.report = Some(cleaned);
     assert_eq!(diagnose(&e).unwrap().id, "graphics_mods");
 }
+
+const FG_ON: &str = "\
+2026-11-14 10:35:11.303 [12808] [overlay] at start the game's hardware settings (x.xml) have frame generation on \
+(frame_gen mode 1, multi_frame_gen 3); drawing before frame generation is on
+";
+
+const FENCE_STALL: &str = "\
+== Load stall report 1 of at most 3
+the session froze: the game has drawn no frame for 6.1 s, 911.5 s after the session started running
+
+== Threads (2; 2 unwound)
+thread 8132, priority 8, cpu 1 ms, waiting in ZwWaitForSingleObject
+  #0  00007ffd04436474 rsp=0 ntdll.dll+0x166474 .text fn +0x166460+0x14 [ZwWaitForSingleObject+0x14]
+  #1  00000001439f7547 rsp=0 F1_25.exe+0x39f7547 .tls$ fn base+0x39f6720+0xe27
+  #2  00000001443d6628 rsp=0 F1_25.exe+0x43d6628 .tls$ fn base+0x43d5ac0+0xb68
+";
+
+const OVERLAY_STALL: &str = "\
+== Load stall report 1 of at most 3
+the session froze: the game has drawn no frame for 6.1 s, 911.5 s after the session started running
+
+== Threads (2; 2 unwound)
+thread 20436 \"sl.pacer\", priority 10, cpu 1 ms, waiting in ZwWaitForSingleObject
+  #0  00007ffd04436474 rsp=0 ntdll.dll+0x166474 .text fn +0x166460+0x14 [ZwWaitForSingleObject+0x14]
+  #1  00007ffd0152427f rsp=0 KERNELBASE.dll+0x1427f .text fn +0x141d0+0xaf [WaitForSingleObjectEx+0xaf]
+  #2  00007ffc8285dcff rsp=0 gameoverlayrenderer64.dll+0x6dcff .text fn +0x6d250+0xaaf
+  #3  00007ffc8229eed4 rsp=0 sl.dlss_g.dll+0x3eed4 .text fn +0x3e260+0xc74
+";
+
+fn frozen(loader: &str, stall: &str) -> Evidence {
+    Evidence {
+        stall: Some(stall.to_owned()),
+        code: Some(0xcfff_ffff),
+        ..ev(loader, &["F1_25.exe"])
+    }
+}
+
+#[test]
+fn a_freeze_on_the_graphics_card_with_frame_generation_on_names_it() {
+    for stall in [FENCE_STALL, OVERLAY_STALL] {
+        let d = diagnose(&frozen(FG_ON, stall)).unwrap();
+        assert_eq!(d.id, "frame_generation_freeze");
+        assert!(d.what.contains("may be the cause"), "{}", d.what);
+        assert!(d.steps[0].contains("DLSS can stay on"), "{}", d.steps[0]);
+    }
+}
+
+#[test]
+fn a_freeze_without_frame_generation_does_not_name_it() {
+    let off = FG_ON.replace(
+        "frame generation on (frame_gen mode 1",
+        "frame generation off (frame_gen mode 0",
+    );
+    let named = |e: &Evidence| diagnose(e).is_some_and(|d| d.id == "frame_generation_freeze");
+    assert!(!named(&frozen(&off, FENCE_STALL)));
+    let elsewhere = FENCE_STALL.replace("0x43d5ac0+0xb68", "0x1000+0x1");
+    assert!(!named(&frozen(FG_ON, &elsewhere)));
+    let recovered = Evidence {
+        code: Some(0),
+        ..frozen(FG_ON, FENCE_STALL)
+    };
+    assert!(!named(&recovered));
+}

@@ -70,6 +70,7 @@ pub use evidence::{Evidence, copy_capped, read_capped};
 use evidence::{evidence, evidence_with};
 pub use game_version::{LATEST_GAME_VERSION, older_game, outdated_exe, outdated_game};
 use graphics::graphics_mods;
+pub(crate) use graphics::{frame_gen_on, froze_on_graphics};
 use hang::{hang, hang_watchdog};
 pub use logos::unbuilt_logos;
 pub use overlay_rival::hidden_overlay;
@@ -301,6 +302,7 @@ const RULES: &[Rule] = &[
         track_data::track_info_heap(code, &message)
             .then(|| track_data::track_info_tiles(c.evidence, Some(&c.fatal)))
     },
+    graphics::frame_generation_freeze,
     |c| hang_watchdog(c.evidence, &c.fatal).then(|| hang(c.evidence, &c.fatal, &c.mods, c.on_windows)),
     |c| pitlane_crash(c.evidence, &c.fatal).then(|| pitlane(c.evidence)),
     |c| td_wheel_off_crash(c.evidence, &c.fatal).then(|| td_wheel_off(c.evidence)),

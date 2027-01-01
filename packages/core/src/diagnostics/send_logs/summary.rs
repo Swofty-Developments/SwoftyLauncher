@@ -404,6 +404,14 @@ impl Bundle {
                 s.push_str(&format!("  {l}\n"));
             }
         }
+        let loaders: Vec<_> = self.entries.iter().map(|e| (e.path.as_str(), &e.data)).collect();
+        if frozen_with_frame_generation(&loaders) {
+            s.push_str(
+                "\n\nFreeze\n  The game may have frozen because of frame generation: it was waiting for the \
+                 graphics card with frame generation on. Turn frame generation off in the game's graphics \
+                 settings; DLSS can stay on.\n",
+            );
+        }
         let overcooked_2_section = || {
             let mut out = String::from("Overcooked 2\n");
             for l in overcooked_2.section() {
@@ -594,5 +602,50 @@ impl Bundle {
             }
         }
         s
+    }
+}
+
+/// Whether a load-stall report among `files` shows a freeze on the graphics card, and the loader log of the same
+/// folder says frame generation was on.
+fn frozen_with_frame_generation(files: &[(&str, &Vec<u8>)]) -> bool {
+    let folder = |path: &str| {
+        let dir = path.rsplit_once('/').map_or("", |(dir, _)| dir);
+        dir.strip_suffix("/game-logs").unwrap_or(dir).to_owned()
+    };
+    let name = |path: &str| path.rsplit('/').next().unwrap_or_default().to_owned();
+    files.iter().any(|(path, data)| {
+        crate::diagnostics::crash_report::is_stall_name(&name(path))
+            && crate::diagnostics::known_problems::froze_on_graphics(&String::from_utf8_lossy(data))
+            && files.iter().any(|(other, log)| {
+                name(other) == "loader.log"
+                    && folder(other) == folder(path)
+                    && crate::diagnostics::known_problems::frame_gen_on(&String::from_utf8_lossy(log))
+            })
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_freeze_with_frame_generation_is_read_from_one_folder() {
+        let stall = b"the session froze: x\n\nthread 1, waiting\n  #0 a fn base+0x39f6720+0xe27\n  #1 b fn base+0x43d5ac0+0xb68\n"
+            .to_vec();
+        let on = b"[overlay] the game's hardware settings (x) have frame generation on (frame_gen mode 1)\n"
+            .to_vec();
+        let off =
+            b"[overlay] the game's hardware settings (x) have frame generation off (frame_gen mode 0)\n"
+                .to_vec();
+        let stall = ("sessions/a/game-logs/stall-20270101-000000.txt", &stall);
+        assert!(frozen_with_frame_generation(&[
+            stall,
+            ("sessions/a/loader.log", &on)
+        ]));
+        assert!(!frozen_with_frame_generation(&[
+            stall,
+            ("sessions/a/loader.log", &off),
+            ("sessions/b/loader.log", &on),
+        ]));
     }
 }
