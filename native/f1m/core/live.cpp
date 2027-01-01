@@ -472,6 +472,25 @@ std::string Live::last_state()
     return state_json(s, build_);
 }
 
+void Live::check_render_data()
+{
+    if (!p_ || !log_ || !render_check_allowed_)
+        return;
+    if (!render_check_started_) {
+        render_check_started_ = true;
+        render_check_.start(*p_, row("ue.ism.render_data_table"), log_);
+    }
+    if (!render_check_.on())
+        return;
+    std::optional<int64_t> stage;
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        if (state_.screen == Screen::race_weekend)
+            stage = state_.weekend_stage;
+    }
+    render_check_.tick(*p_, Reflection(*p_, row("ue.guobjectarray"), row("ue.name_pool")), stage, log_);
+}
+
 void Live::on_engine_tick(float delta)
 {
     if (ticks_++ == 0 && p_) {
@@ -505,6 +524,7 @@ void Live::on_engine_tick(float delta)
     if (state_on_) {
         poll_state();
         follow_save();
+        check_render_data();
     }
     if (puppet_.finishing())
         puppet_.follow_finish(*p_, read_state(*p_, state_rows_, false).weekend, now_ms());

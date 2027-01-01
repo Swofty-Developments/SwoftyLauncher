@@ -24,6 +24,7 @@
 #include "load.hpp"
 #include "looks.hpp"
 #include "looks_guard.hpp"
+#include "render_check.hpp"
 #include "race_rules.hpp"
 #include "orders.hpp"
 #include "platform.hpp"
@@ -96,6 +97,7 @@ public:
     Status messages(bool on, uint64_t conn = 0);
     // Whether there may be any at all, whatever a room says.
     void allow_messages(bool may) { messages_allowed_ = may; }
+    void allow_render_check(bool may) { render_check_allowed_ = may; }
     // Around the game's pick of the first practice's drivers for one team (practice.hpp); `cars` are its two.
     practice::Held practice_begin(uintptr_t manager, uint8_t team);
     void practice_end(const practice::Held &held, uintptr_t manager, uintptr_t car1, uintptr_t car2);
@@ -679,6 +681,10 @@ private:
     std::unique_ptr<RaceRules> rules_;
     RaceRules *rules();
     std::unique_ptr<LooksGuard> looks_guard_;
+    // The render data check (render_check.hpp), started at the first tick that reads state.
+    RenderCheck render_check_;
+    bool render_check_allowed_ = true, render_check_started_ = false;
+    void check_render_data();
     FrameLimit frame_limit_;
     Load load_;
     // The teams players run, the ones kept or taken off the game's AI team list, and the ones the list's build asked for
