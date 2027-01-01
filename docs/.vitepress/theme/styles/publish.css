@@ -3099,6 +3099,10 @@
     outline-offset: 1px;
   }
 
+  .pub-norole + .pub-people {
+    margin-top: 1.5rem;
+  }
+
   .dash-acting,
   .dash-acting-pick {
     display: grid;
