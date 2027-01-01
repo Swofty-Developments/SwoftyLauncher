@@ -112,6 +112,7 @@ fn missing_engines(run: Run, planner: &Planner, db: &Gvdb, shipped: &Gvdb) -> Ve
     let data = &run.store.root;
     let cars = crate::row_ids::label_owners(data, missing_engines::CAR_ROWS);
     let engines = crate::row_ids::label_owners(data, missing_engines::ENGINE_ROWS);
+    let packages = crate::row_ids::label_owners(data, missing_engines::PACKAGE_ROWS);
     let installed: BTreeMap<String, PathBuf> = std::fs::read_dir(run.store.addons_dir())
         .into_iter()
         .flatten()
@@ -136,13 +137,19 @@ fn missing_engines(run: Run, planner: &Planner, db: &Gvdb, shipped: &Gvdb) -> Ve
                     owners.iter().find(|id| run.order.contains(id)).cloned()
                 })
                 .filter(|id| id != CORE_ID);
-            let adds = missing_engines::providers(&m.engine, &engines, &installed);
+            let adds = match m.car_data {
+                true => missing_engines::providers(&m.engine, &packages, &installed),
+                false => missing_engines::providers(&m.engine, &engines, &installed),
+            };
             let off = adds.iter().find(|id| !run.order.contains(id));
             let provider = off.or_else(|| adds.first());
             MissingEngine {
                 car_name: missing_engines::team_name(db, &m.car, &text),
                 addon: addon.as_deref().map(name),
-                engine_name: provider.and_then(|id| missing_engines::listed_name(&installed[id], &m.engine)),
+                engine_name: provider
+                    .filter(|_| !m.car_data)
+                    .and_then(|id| missing_engines::listed_name(&installed[id], &m.engine)),
+                car_data: m.car_data,
                 provider_on: off.is_none() && provider.is_some(),
                 provider: provider.map(|id| name(id)),
                 car: m.car,
@@ -295,6 +302,7 @@ impl Pipeline<'_, '_> {
                 &m.car,
                 m.addon.as_deref(),
                 &m.engine,
+                m.car_data,
                 m.provider.as_deref(),
             ));
         }

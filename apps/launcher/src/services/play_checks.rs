@@ -524,12 +524,36 @@ pub(crate) fn left_out_db_text(last: &swofty_core::profile::conflicts::Report) -
 }
 
 pub(crate) fn missing_engines_title() -> &'static str {
-    tr("A car's engine is missing")
+    tr("A car is missing something it needs")
 }
 
 const MISSING_ENGINE_LINES: usize = 5;
 
+fn missing_car_data_line(m: &swofty_core::profile::conflicts::MissingEngine) -> String {
+    let mut line = match (&m.car_name, &m.addon) {
+        (Some(car), Some(addon)) => trf!(
+            "{car} ({addon}) needs car data that is missing.",
+            car = car,
+            addon = addon
+        ),
+        (Some(car), None) => trf!("{car} needs car data that is missing.", car = car),
+        (None, Some(addon)) => trf!(
+            "A car from {addon} needs car data that is missing.",
+            addon = addon
+        ),
+        (None, None) => tr("A car needs car data that is missing.").to_owned(),
+    };
+    if let Some(provider) = m.provider.as_ref().filter(|_| !m.provider_on) {
+        line.push(' ');
+        line.push_str(&trf!("Turn on {name} to get it back.", name = provider));
+    }
+    line
+}
+
 fn missing_engine_line(m: &swofty_core::profile::conflicts::MissingEngine) -> String {
+    if m.car_data {
+        return missing_car_data_line(m);
+    }
     let mut line = match (&m.car_name, &m.addon, &m.engine_name) {
         (Some(car), Some(addon), Some(engine)) => trf!(
             "{car} ({addon}) needs the {engine} engine, which is missing.",
@@ -588,30 +612,42 @@ fn missing_engine_line(m: &swofty_core::profile::conflicts::MissingEngine) -> St
 /// one car of each season, are one line.
 pub(crate) fn missing_engines_text(last: &swofty_core::profile::conflicts::Report) -> Option<String> {
     let mut lines: Vec<String> = Vec::new();
-    for line in last.missing_engines.iter().map(missing_engine_line) {
+    let (mut engines, mut car_data) = (0usize, false);
+    for m in &last.missing_engines {
+        let line = missing_engine_line(m);
         if !lines.contains(&line) {
             lines.push(line);
+            match m.car_data {
+                true => car_data = true,
+                false => engines += 1,
+            }
         }
     }
-    let until = match lines.len() {
-        0 => return None,
-        1 => tr(
-            "Until then the car runs with a standard engine, and engine upgrades in a career may be affected.",
-        ),
-        _ => tr(
-            "Until then these cars run with a standard engine, and engine upgrades in a career may be affected.",
-        ),
-    };
+    if lines.is_empty() {
+        return None;
+    }
     let more = lines.len().saturating_sub(MISSING_ENGINE_LINES);
     lines.truncate(MISSING_ENGINE_LINES);
     if more > 0 {
         lines.push(trn(
             more,
-            "{count} more car has a missing engine.",
-            "{count} more cars have a missing engine.",
+            "{count} more car is missing something.",
+            "{count} more cars are missing something.",
         ));
     }
-    lines.push(until.to_owned());
+    let until = match engines {
+        0 => None,
+        1 => Some(tr(
+            "Until then the car runs with a standard engine, and engine upgrades in a career may be affected.",
+        )),
+        _ => Some(tr(
+            "Until then these cars run with a standard engine, and engine upgrades in a career may be affected.",
+        )),
+    };
+    lines.extend(until.map(str::to_owned));
+    if car_data {
+        lines.push(tr("F1 25 can crash on the start screen until the car data is back.").to_owned());
+    }
     Some(lines.join("\n"))
 }
 
@@ -1878,6 +1914,12 @@ mod tests {
         let line = missing_engine_line(&m);
         assert_eq!(line, "A car needs an engine that is missing.");
         assert!(!line.contains("mes_"));
+        m.car_data = true;
+        m.addon = Some("Suppliers".into());
+        assert_eq!(
+            missing_engine_line(&m),
+            "A car from Suppliers needs car data that is missing."
+        );
     }
 
     #[test]

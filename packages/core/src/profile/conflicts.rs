@@ -57,6 +57,9 @@ pub struct MissingEngine {
     /// The car's and the engine's database labels, for logs.
     pub car: String,
     pub engine: String,
+    /// The car misses its car package rather than its engine, and `engine` is the package's label.
+    #[serde(default)]
+    pub car_data: bool,
     /// The name of the team that enters the car.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub car_name: Option<String>,
@@ -301,14 +304,20 @@ pub fn last(store: &Store, profile: &str) -> Option<Report> {
 
 /// Whether the player has not yet been told of this set of missing engines in `profile`; remembers it as told.
 pub fn tell_missing_engines(store: &Store, profile: &str, missing: &[MissingEngine]) -> bool {
-    let engines: BTreeSet<&str> = missing.iter().map(|m| m.engine.as_str()).collect();
+    let engines: BTreeSet<String> = missing
+        .iter()
+        .map(|m| match m.car_data {
+            true => format!("package {}", m.engine),
+            false => m.engine.clone(),
+        })
+        .collect();
     let file = store.overlays_dir(profile).join(TOLD);
     if engines.is_empty() {
         std::fs::remove_file(file).ok();
         return false;
     }
     let told: Vec<String> = crate::read_json(&file).unwrap_or_default();
-    if told.iter().map(String::as_str).eq(engines.iter().copied()) {
+    if told.iter().eq(engines.iter()) {
         return false;
     }
     let text = serde_json::to_vec(&engines).unwrap_or_default();
