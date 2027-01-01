@@ -897,12 +897,46 @@ impl Pending {
             .map_err(|e| Error::io("Could not record the old folder to delete", e))
     }
 
-    fn safe(&self) -> bool {
-        matches!(spot(&self.default), Spot::Link(t) if same_path(&t, &self.to))
-            && !same_path(&self.old, &self.to)
-            && !same_path(&self.old, &self.default)
-            && !within(&self.to, &self.old)
-            && !within(&self.default, &self.old)
+    /// Whether deleting `old` would take data in use with it: it is the new folder, the default one or the one that
+    /// links to, or holds one of them. Such a record is never to be acted on.
+    fn names_data(&self) -> bool {
+        let in_use = link::target(&self.default);
+        [Some(&self.to), Some(&self.default), in_use.as_ref()]
+            .into_iter()
+            .flatten()
+            .any(|p| same_path(&self.old, p) || within(p, &self.old))
+    }
+
+    /// Why the new folder can't stand for the old one now: it can't be reached through the link, as with a drive
+    /// that is unplugged or locked, or it lacks what the old one has.
+    fn not_ready(&self) -> Option<String> {
+        if !matches!(spot(&self.default), Spot::Link(t) if same_path(&t, &self.to)) {
+            return Some(format!(
+                "{} doesn't point at {}",
+                self.default.display(),
+                self.to.display()
+            ));
+        }
+        if let Err(e) = std::fs::read_dir(&self.default) {
+            return Some(format!("{} can't be read: {e}", self.to.display()));
+        }
+        if holds(&self.old) && !holds(&self.to) {
+            return Some(format!("{} is empty", self.to.display()));
+        }
+        let has = |folder: &Path, names: &[&str]| {
+            names.iter().any(|name| {
+                let path = folder.join(name);
+                path.is_file() || holds(&path)
+            })
+        };
+        // An older launcher's addons are in `mods`, which this one moves to `addons`.
+        let parts: [&[&str]; 4] = [&["config.json"], &["profiles"], &["saves"], &["addons", "mods"]];
+        let lacks: Vec<&str> = parts
+            .into_iter()
+            .filter(|names| has(&self.old, names) && !has(&self.to, names))
+            .map(|names| names[0])
+            .collect();
+        (!lacks.is_empty()).then(|| format!("{} has no {}", self.to.display(), lacks.join(", ")))
     }
 }
 
@@ -914,7 +948,8 @@ pub fn delete_pending(default: &Path) -> bool {
 /// Deletes the old data folder a finished move left behind. `None` when nothing
 /// is waiting, `Some(None)` when it is gone, `Some(Some(old))` when it could not
 /// be deleted. The record stays until the folder is gone, so a launcher that
-/// closes part way finishes it at the next start. Never deletes the new folder.
+/// closes part way finishes it at the next start. Never deletes the new folder, and nothing while the new folder
+/// isn't there with what the old one has: the old folder and the record stay for a later start.
 pub fn finish_delete(default: &Path) -> Option<Option<PathBuf>> {
     // A move still recorded could copy from the old folder again, and take what is deleted here for deleted by the player.
     if journal_pending(default) {
@@ -926,7 +961,7 @@ pub fn finish_delete(default: &Path) -> Option<Option<PathBuf>> {
         std::fs::remove_file(&path).ok();
         return Some(None);
     };
-    if !pending.safe() {
+    if pending.names_data() {
         trail::note(
             default,
             &format!(
@@ -940,6 +975,16 @@ pub fn finish_delete(default: &Path) -> Option<Option<PathBuf>> {
     if !exists(&pending.old) {
         std::fs::remove_file(&path).ok();
         return Some(None);
+    }
+    if let Some(why) = pending.not_ready() {
+        trail::note(
+            default,
+            &format!(
+                "data move: keeping the old folder {}: {why}",
+                pending.old.display()
+            ),
+        );
+        return None;
     }
     let what = format!("deleting the old folder {}", pending.old.display());
     match trail::timed(default, &what, || copy::remove(&pending.old)) {

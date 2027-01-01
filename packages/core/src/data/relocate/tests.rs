@@ -1181,6 +1181,80 @@ fn the_deferred_delete_never_touches_the_new_folder() {
     assert!(old.exists());
 }
 
+/// A finished move whose old folder is still to be deleted.
+fn switched_move(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+    let (default, to, old) = copied_move(name);
+    recover(&default, &OTHER_DRIVE).unwrap().unwrap();
+    (default, to, old)
+}
+
+fn kept(default: &Path, old: &Path) {
+    assert_eq!(finish_delete(default), None);
+    whole(old);
+    assert!(delete_pending(default));
+}
+
+#[test]
+fn the_old_folder_stays_while_the_new_drive_is_gone_and_goes_once_it_is_back() {
+    let (default, to, old) = switched_move("delete-drive-gone");
+    let unplugged = to.with_file_name("unplugged");
+    std::fs::rename(&to, &unplugged).unwrap();
+    kept(&default, &old);
+    kept(&default, &old);
+    std::fs::rename(&unplugged, &to).unwrap();
+    assert_eq!(finish_delete(&default), Some(None));
+    assert!(!old.exists() && !delete_pending(&default));
+    whole(&to);
+}
+
+#[test]
+fn the_old_folder_stays_while_the_new_one_is_empty_and_is_offered() {
+    let (default, to, old) = switched_move("delete-new-empty");
+    write(
+        &old.join("addons/mine/swofty.json"),
+        r#"{"id":"a.mine","name":"Mine"}"#,
+    );
+    std::fs::remove_dir_all(&to).unwrap();
+    std::fs::create_dir(&to).unwrap();
+    kept(&default, &old);
+    let offered = find::candidates(&loc(&default), &[], &[]);
+    assert!(offered.iter().any(|f| same_path(&f.path, &old)), "{offered:?}");
+    let log = read(&default.with_file_name("swofty-data-move.log"));
+    assert!(log.contains("keeping the old folder"), "{log}");
+}
+
+#[test]
+fn the_old_folder_stays_while_the_new_one_lacks_the_saves() {
+    let (default, to, old) = switched_move("delete-new-incomplete");
+    std::fs::remove_dir_all(to.join("saves")).unwrap();
+    kept(&default, &old);
+    write(&to.join("saves/career/one.bin"), "back");
+    assert_eq!(finish_delete(&default), Some(None));
+    assert!(!old.exists());
+}
+
+#[test]
+fn the_old_folder_stays_while_the_default_one_points_elsewhere() {
+    let (default, to, old) = switched_move("delete-link-elsewhere");
+    link::remove(&default).unwrap();
+    std::fs::create_dir(&default).unwrap();
+    kept(&default, &old);
+    std::fs::remove_dir(&default).unwrap();
+    link::create(&to, &default).unwrap();
+    assert_eq!(finish_delete(&default), Some(None));
+    assert!(!old.exists());
+}
+
+#[test]
+fn the_old_folder_in_use_again_is_never_deleted() {
+    let (default, _, old) = switched_move("delete-old-in-use");
+    link::remove(&default).unwrap();
+    link::create(&old, &default).unwrap();
+    assert_eq!(finish_delete(&default), Some(None));
+    whole(&old);
+    assert!(!delete_pending(&default));
+}
+
 #[test]
 fn recovery_is_logged_next_to_the_journal() {
     let (default, _, _) = copied_move("logged");
