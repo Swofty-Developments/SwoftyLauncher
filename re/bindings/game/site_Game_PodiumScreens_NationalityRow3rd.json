@@ -8,7 +8,7 @@
   "type": "code",
   "level": "L2",
   "subsystem": "game",
-  "evidence": "decomp:own objdump 0x140358d80-0x140359e12;xref:0x14035a27c,0x140364c2c",
+  "evidence": "decomp:own objdump 0x140358d40-0x140359dd2;xref:0x14035a23c,0x140364bec",
   "notes": "shl rax,4 there: the same read for third place. No bounds test."
  },
  "signature": {
@@ -42,10 +42,40 @@
   "made_on_target": "0x140358e77",
   "twin": "made on steam-26566308; the target 0x140358e77 is KB 0x140358e37: Game_GarageCrewInstance_Hide (0x3553a0) and Game_Pod2019First_RequestPodiumThumbnails (0x3616b0) on either side both sit 0x40 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-02",
+   "verifier": "a4c23103a7acbe136",
+   "kind": "global",
+   "item": "site_Game_PodiumScreens_NationalityRow3rd",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:objdump 0x140358d80-0x140358e84;xref:0x14035a27c,0x140364c2c",
+   "notes": "gh:a4c23103a7acbe136 Re-derived from Steam build 46009bd3 with objdump; addresses are Steam ones (KB is 0x40 lower, KB exe not checked). Reviewer had read the PR text, so not a blind row. 0x140358e77 shl rax,4: rax = byte +0xe of the place 2 record (rax, unclobbered since its call), same rcx; no bounds test, rax overwritten by the load, no branch into the site."
+  }
+ ],
  "proofs": [
   {
    "by": "podium-nationality",
+   "date": "2027-01-02",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x140358e3c",
+    "target": "0x140358e77"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "c689857c4337e6c1403be2fb72a09a17f8bb2024b42e347ed1f580ea9540ecd6"
+  },
+  {
+   "by": "a4c23103a7acbe136",
    "date": "2027-01-02",
    "tool": "binding.py verify",
    "exe": {
