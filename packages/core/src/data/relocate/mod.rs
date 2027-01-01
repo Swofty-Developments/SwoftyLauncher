@@ -28,7 +28,6 @@ mod trail;
 
 pub use trail::take as take_log;
 
-use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
