@@ -9,6 +9,7 @@
 #include <windows.h>
 
 #include <swofty/mem.hpp>
+#include <swofty/mixin.hpp>
 
 #include <cstdint>
 #include <cstring>
