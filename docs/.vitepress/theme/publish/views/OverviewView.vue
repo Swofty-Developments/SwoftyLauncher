@@ -8,9 +8,9 @@ import { addonHref, changelogLine, date, number, statusOf, waiting } from "../fo
 import { SORTS } from "../composables/useAddonBrowsing.js";
 import { usePublish } from "../composables/context.js";
 
-const { call, route, game, account, card, store, browsing, attention: todo, reloadMine } = usePublish();
+const { route, game, account, card, store, browsing, attention: todo } = usePublish();
 const { gameInfo } = game;
-const { copublish } = account;
+const { invitable } = account;
 const { author } = card;
 const { addons, gameAddons, loading: addonsLoading } = store;
 const { elsewhere } = browsing;
@@ -60,7 +60,7 @@ const recentVersions = computed(() =>
 </script>
 
 <template>
-  <Invitations v-if="copublish" :call="call" :target="route.tab === 'invitations'" :accepted="reloadMine" />
+  <Invitations v-if="invitable" :target="route.tab === 'invitations'" />
 
   <header class="dash-head">
     <div>

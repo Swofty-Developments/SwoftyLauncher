@@ -84,8 +84,13 @@ export function usePeople({ call, me, endpoints, listed, offered = () => true, y
 
   const send = (user) => call(endpoints.invites(), json({ to: user.id }));
 
-  const invited = (user) => (out) =>
-    listed(out).some((p) => p.id === user.id) ? `Added ${user.name}.` : `Invited ${user.name}. They have 14 days to accept.`;
+  const joined = (view, id) => Boolean(view && listed(view).some((p) => p.id === id));
+
+  const invited = (user) => (out) => {
+    if (joined(out, user.id)) return `Added ${user.name}.`;
+    const who = user.kind === "group" ? "Any of its members has" : "They have";
+    return `Invited ${user.name}. ${who} 14 days to accept.`;
+  };
 
   function invite(user) {
     return act(
@@ -110,8 +115,9 @@ export function usePeople({ call, me, endpoints, listed, offered = () => true, y
     await act(
       async () => {
         const all = ((await call(`${LOOKUP}?q=${encodeURIComponent(q)}`)).users ?? []).filter(offered);
-        const users = all.filter((u) => u.id !== me().user.id);
-        if (!users.length) throw new Error(all.length || isMe(q) ? yourself : nobody);
+        const here = joined(data.value, me().user.id);
+        const users = all.filter((u) => !here || u.id !== me().user.id);
+        if (!users.length) throw new Error(all.length || (here && isMe(q)) ? yourself : nobody);
         if (users.length > 1) {
           found = users;
           return undefined;

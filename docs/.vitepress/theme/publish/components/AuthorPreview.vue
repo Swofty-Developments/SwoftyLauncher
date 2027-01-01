@@ -3,7 +3,8 @@ import { Icon } from "../parts.js";
 import { number } from "../format.js";
 import { usePublish } from "../composables/context.js";
 
-const { game, card, totals: profileTotals } = usePublish();
+const { game, card, totals: profileTotals, acting } = usePublish();
+const { isGroup } = acting;
 const { gameInfo } = game;
 const { author, avatarBroken } = card;
 const { totals } = profileTotals;
@@ -18,7 +19,7 @@ const { totals } = profileTotals;
         <span v-else class="pub-author-avatar" :style="author.tint" aria-hidden="true">{{ author.initial }}</span>
         <div>
           <p class="pub-author-name">{{ author.name }}</p>
-          <p class="pub-author-joined">Joined {{ author.joined }}</p>
+          <p v-if="author.joined" class="pub-author-joined">Joined {{ author.joined }}</p>
         </div>
       </div>
       <p v-if="author.bio" class="pub-author-bio">{{ author.bio }}</p>
@@ -33,7 +34,7 @@ const { totals } = profileTotals;
           </span>
         </li>
       </ul>
-      <dl v-if="totals" class="pub-author-totals" :title="'Totals for your listed ' + gameInfo.name + ' addons'">
+      <dl v-if="totals" class="pub-author-totals" :title="'Totals for ' + (isGroup ? 'its' : 'your') + ' listed ' + gameInfo.name + ' addons'">
         <div>
           <dt>Addons</dt>
           <dd>{{ number(totals.addons) }}</dd>

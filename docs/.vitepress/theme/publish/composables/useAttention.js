@@ -1,7 +1,7 @@
 import { computed } from "vue";
 import { addonHref, date, reviewNotes, statusOf } from "../format.js";
 
-export function useAttention({ store, form }) {
+export function useAttention({ store, form, acting }) {
   const attention = computed(() => {
     const out = [];
     for (const a of store.gameAddons.value) {
@@ -35,7 +35,7 @@ export function useAttention({ store, form }) {
         key: "bio",
         tone: "info",
         icon: "user",
-        title: "Your creator profile has no bio",
+        title: acting.isGroup.value ? "This publisher has no bio" : "Your creator profile has no bio",
         text: "Add a line or two so players know who makes these addons.",
         href: "#profile",
       });

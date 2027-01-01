@@ -1,14 +1,17 @@
 <script setup>
-import { onBeforeUnmount, onMounted, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, watch } from "vue";
 import SiteFooter from "../site/SiteFooter.vue";
 import SiteHeader from "../site/SiteHeader.vue";
 import Waves from "../site/Waves.vue";
 import { session } from "../site/account";
 import Invitations from "./Invitations.vue";
+import ProfileSwitch from "./components/ProfileSwitch.vue";
 import SideBar from "./components/SideBar.vue";
 import UnsavedBar from "./components/UnsavedBar.vue";
 import AddonView from "./views/AddonView.vue";
 import AddonsView from "./views/AddonsView.vue";
+import MembersView from "./views/MembersView.vue";
+import NewPublisherView from "./views/NewPublisherView.vue";
 import ModPacksView from "./views/ModPacksView.vue";
 import NoRoleView from "./views/NoRoleView.vue";
 import OverviewView from "./views/OverviewView.vue";
@@ -18,6 +21,7 @@ import SignedOutView from "./views/SignedOutView.vue";
 import { useLinks } from "../links";
 import { GAMES } from "./games.js";
 import { ApiError, Icon } from "./parts.js";
+import { useActingProfile } from "./composables/useActingProfile.js";
 import { providePublish } from "./composables/context.js";
 import { message, useRegistry } from "./composables/registry.js";
 import { useAddonBrowsing } from "./composables/useAddonBrowsing.js";
@@ -33,6 +37,7 @@ import { useHashRoute } from "./composables/useHashRoute.js";
 import { useLeaveGuard } from "./composables/useLeaveGuard.js";
 import { useLeftAddon } from "./composables/useLeftAddon.js";
 import { useModPacks } from "./composables/useModPacks.js";
+import { usePicture } from "./composables/usePicture.js";
 import { useNavigationSync } from "./composables/useNavigationSync.js";
 import { useProfileForm } from "./composables/useProfileForm.js";
 import { useProfileTotals } from "./composables/useProfileTotals.js";
@@ -43,33 +48,76 @@ import { useUpload } from "./composables/useUpload.js";
 const { asset } = useLinks();
 const art = { f1_25: "/games/f1-25.png", overcooked_2: "/games/overcooked-2.png", f1_manager_24: "/games/f1-manager-2024.png" };
 
-const { call, send } = useRegistry({ onSignedOut: () => (account.state.value = "signed-out") });
-const account = useSession({ call });
-const { state, offlineError, me, copublish, discordName, baseName, fetchMe } = account;
+const { call, send } = useRegistry({
+  onSignedOut: () => (account.state.value = "signed-out"),
+  onNotMember: (path) => acting.refused(path),
+});
+const account = useSession();
+const { state, offlineError, me, invitable, discordName, baseName } = account;
+const acting = useActingProfile({ me, call, unsaved, reset: forgetProfile, reload: reloadProfile });
 const game = useGame();
 const { route } = useHashRoute();
-const form = useProfileForm({ call, me, route, baseName });
-const card = useAuthorCard({ me, form, discordName });
-const totals = useProfileTotals({ call, me, game: game.game });
+const form = useProfileForm({ call, me, route, baseName, acting });
+const card = useAuthorCard({ me, form, discordName, acting });
+const totals = useProfileTotals({ call, me, game: game.game, acting });
+const picture = usePicture({ call, me, acting });
 const store = useAddonStore({ call, me, game: game.game });
 const descriptions = useDescriptions({ call, store });
 const availability = useAvailability({ call, store });
 const subcategories = useSubcategoryEdits({ call, store });
 const gallery = useGallery({ call, send, me, store });
-const upload = useUpload({ call, send, me, game: game.game, store });
-const modPacks = useModPacks({ call, game: game.game });
+const upload = useUpload({ call, send, me, game: game.game, store, acting });
+const modPacks = useModPacks({ call, game: game.game, acting });
 const browsing = useAddonBrowsing({ game: game.game, store, route });
-const attention = useAttention({ store, form });
-const leftAddon = useLeftAddon({ route, me, store, totals, reloadMine });
+const attention = useAttention({ store, form, acting });
+const leftAddon = useLeftAddon({ route, me, store, totals, reloadMine, acting });
 const creatorHref = useCreatorHref();
-const { followHash } = useNavigationSync({ route, game: game.game, store, browsing, session: account, leftAddon });
+const { followHash } = useNavigationSync({ route, game: game.game, store, browsing, session: account, leftAddon, acting });
+
+const switchBlocked = computed(
+  () =>
+    form.saving.value ||
+    picture.busy.value ||
+    upload.phase.value === "publishing" ||
+    descriptions.busy() ||
+    availability.busy() ||
+    subcategories.busy() ||
+    gallery.uploading(),
+);
+
+function unsaved() {
+  return Boolean(
+    form.dirty.value || upload.preview.value || descriptions.unsaved() || gallery.unsaved() || subcategories.unsaved(),
+  );
+}
+
+function forgetProfile() {
+  for (const part of [store, descriptions, availability, subcategories, gallery, upload, totals, picture, leftAddon]) part.clear();
+  form.fill(null);
+  card.avatarBroken.value = false;
+  browsing.query.value = "";
+  if (route.view === "addon") window.location.hash = "addons";
+}
+
+async function reloadProfile() {
+  try {
+    me.value = await acting.fetchMe();
+  } catch (e) {
+    offlineError.value = message(e);
+    state.value = "offline";
+    return;
+  }
+  if (!me.value.publisher) return;
+  form.fill(me.value.profile);
+  loadMine();
+}
 
 const loadMine = () => Promise.all([store.load(), totals.load(), modPacks.reload()]);
 
 async function load() {
   state.value = "loading";
   try {
-    me.value = await fetchMe();
+    me.value = await acting.fetchMe();
   } catch (e) {
     me.value = null;
     if (e instanceof ApiError && e.status === 401) {
@@ -87,10 +135,15 @@ async function load() {
 }
 
 async function reloadMine() {
+  const before = acting.id.value;
   try {
-    me.value = await fetchMe();
+    me.value = await acting.fetchMe();
   } catch {
     return;
+  }
+  if (acting.id.value !== before) {
+    forgetProfile();
+    form.fill(me.value.profile);
   }
   if (me.value.publisher) await loadMine();
 }
@@ -107,12 +160,12 @@ function signedOut() {
 
 providePublish({
   call, route, game, account, form, card, totals, store, descriptions, availability, subcategories, gallery, upload,
-  modPacks, browsing, attention, leftAddon, creatorHref, reloadMine,
+  modPacks, browsing, attention, leftAddon, creatorHref, reloadMine, acting, picture, switchBlocked,
 });
 
 watch(game.game, () => totals.load());
 
-useLeaveGuard({ form, upload });
+useLeaveGuard({ form, upload, acting });
 
 onMounted(() => {
   window.addEventListener("hashchange", followHash);
@@ -130,6 +183,7 @@ watch(
 );
 
 const gameState = game.game;
+const { isGroup, notice, switching, name: actingName, id: actingId } = acting;
 const profileAway = form.away;
 </script>
 
@@ -154,15 +208,24 @@ const profileAway = form.away;
 
       <template v-else-if="me">
 
-        <Invitations v-if="!me.publisher && copublish" :call="call" :target="route.tab === 'invitations'" :accepted="reloadMine" />
+        <Invitations v-if="!me.publisher && invitable" :target="route.tab === 'invitations'" />
 
         <NoRoleView v-if="!me.publisher" />
 
         <div v-else class="dash">
-          <SideBar />
+          <SideBar>
+            <ProfileSwitch />
+          </SideBar>
 
-          <div class="dash-main">
+          <div v-if="switching" class="dash-main">
+            <p class="pub-quiet" role="status">Switching publisher...</p>
+          </div>
+          <div v-else :key="actingId" class="dash-main">
+            <p v-if="notice" class="pub-ok" role="status">{{ notice }}</p>
             <OverviewView v-if="route.view === 'overview'" />
+            <MembersView v-else-if="route.view === 'members' && isGroup" />
+            <p v-else-if="route.view === 'members'" class="pub-quiet">Members belong to a publisher account. Choose one under Publishing as.</p>
+            <NewPublisherView v-else-if="route.view === 'new-publisher'" />
             <AddonsView v-else-if="route.view === 'addons'" />
             <AddonView v-else-if="route.view === 'addon'" />
             <ModPacksView v-else-if="route.view === 'modpacks'" />

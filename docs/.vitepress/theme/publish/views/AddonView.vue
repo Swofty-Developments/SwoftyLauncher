@@ -18,10 +18,6 @@ const { me, copublish } = account;
 const { errors, loading: addonsLoading } = store;
 const { addon } = browsing;
 
-const reread = (id) => {
-  store.refresh(id).catch(() => {});
-};
-
 const addonTabs = computed(() =>
   addon.value
     ? [
@@ -100,7 +96,7 @@ const addonTabs = computed(() =>
         :addon="addon"
         :me="me"
         :call="call"
-        :changed="(a) => reread(a.id)"
+        :changed="leftAddon.changed"
         :left="leftAddon.left"
         :lost="leftAddon.lost"
       />

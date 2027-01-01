@@ -6,7 +6,8 @@ import { MARKDOWN as markdown } from "../games.js";
 import { launcher, size } from "../format.js";
 import { usePublish } from "../composables/context.js";
 
-const { game: gameState, account, upload } = usePublish();
+const { game: gameState, account, upload, acting } = usePublish();
+const { isGroup, name: actingName } = acting;
 const { game, gameInfo } = gameState;
 const { me } = account;
 const {
@@ -61,7 +62,10 @@ const {
         <dt>Namespace</dt>
         <dd>
           <code>{{ preview.namespace.name }}</code>
-          <span v-if="preview.namespace.claim" class="pub-quiet">
+          <span v-if="preview.namespace.claim && isGroup" class="pub-quiet">
+            (publishing claims it for {{ actingName }}; only its members can publish new ids in it)</span
+          >
+          <span v-else-if="preview.namespace.claim" class="pub-quiet">
             (publishing claims it for your account; only you can publish new ids in it)</span
           >
         </dd>
@@ -115,6 +119,8 @@ const {
       <input v-model="rights" type="checkbox" :disabled="phase === 'publishing'" />
       <span>{{ rightsText }}</span>
     </label>
+
+    <p class="pub-hint">Publishing as <span class="pub-strong">{{ actingName }}</span>{{ isGroup ? "" : " (you)" }}.</p>
 
     <div class="pub-actions">
       <button

@@ -1,5 +1,6 @@
 import { reactive } from "vue";
 import { json, message } from "./registry.js";
+import { any, forget } from "./state.js";
 
 export function useDescriptions({ call, store }) {
   const drafts = reactive({});
@@ -30,5 +31,9 @@ export function useDescriptions({ call, store }) {
     }
   }
 
-  return { drafts, savedText, saving, savedNote, save };
+  const unsaved = () => Object.keys(drafts).some((id) => drafts[id] !== savedText[id]);
+  const busy = () => any(saving);
+  const clear = () => forget(drafts, savedText, saving, savedNote);
+
+  return { drafts, savedText, saving, savedNote, save, unsaved, busy, clear };
 }

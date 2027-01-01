@@ -2,9 +2,9 @@ import { watch } from "vue";
 import { addonGame } from "../games.js";
 import { readRoute } from "./useHashRoute.js";
 
-const VIEW_TITLES = { overview: "Overview", addons: "Addons", publish: "Publish", profile: "Creator profile", modpacks: "Mod packs" };
+const VIEW_TITLES = { overview: "Overview", addons: "Addons", publish: "Publish", profile: "Creator profile", modpacks: "Mod packs", members: "Members", "new-publisher": "Create a publisher" };
 
-export function useNavigationSync({ route, game, store, browsing, session, leftAddon }) {
+export function useNavigationSync({ route, game, store, browsing, session, leftAddon, acting }) {
   const showGameOf = (id) => {
     const found = store.addons.value.find((a) => a.id === id);
     if (found) game.value = addonGame(found);
@@ -20,9 +20,10 @@ export function useNavigationSync({ route, game, store, browsing, session, leftA
   }
 
   watch(
-    () => [route.view, browsing.addon.value?.name, session.state.value],
+    () => [route.view, browsing.addon.value?.name, session.state.value, acting.isGroup.value],
     () => {
-      const name = route.view === "addon" ? (browsing.addon.value?.name ?? route.id) : VIEW_TITLES[route.view];
+      const titles = acting.isGroup.value ? { ...VIEW_TITLES, profile: "Publisher profile" } : VIEW_TITLES;
+      const name = route.view === "addon" ? (browsing.addon.value?.name ?? route.id) : titles[route.view];
       document.title =
         session.state.value === "ready" && session.me.value?.publisher
           ? `${name} · Publishing · Swofty Launcher`

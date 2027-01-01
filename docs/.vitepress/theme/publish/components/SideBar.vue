@@ -3,7 +3,8 @@ import { computed } from "vue";
 import { Icon } from "../parts.js";
 import { usePublish } from "../composables/context.js";
 
-const { game, route, store, attention, modPacks, form, card } = usePublish();
+const { game, route, store, attention, modPacks, form, card, acting } = usePublish();
+const { isGroup } = acting;
 const { gameInfo } = game;
 const { gameAddons } = store;
 const { author, avatarBroken } = card;
@@ -15,12 +16,14 @@ const nav = computed(() => [
   { id: "addons", label: "Addons", icon: "box", on: route.view === "addons" || route.view === "addon", count: gameAddons.value.length || null },
   ...(hasModPacks.value ? [{ id: "modpacks", label: "Mod packs", icon: "layers", on: route.view === "modpacks" }] : []),
   { id: "publish", label: "Publish", icon: "upload", on: route.view === "publish" },
-  { id: "profile", label: "Creator profile", icon: "user", on: route.view === "profile", dot: profileDirty.value },
+  ...(isGroup.value ? [{ id: "members", label: "Members", icon: "users", on: route.view === "members" }] : []),
+  { id: "profile", label: isGroup.value ? "Publisher profile" : "Creator profile", icon: "user", on: route.view === "profile", dot: profileDirty.value },
 ]);
 </script>
 
 <template>
   <aside class="dash-side">
+    <slot />
     <nav class="dash-nav" aria-label="Publishing">
       <a
         v-for="n in nav"
@@ -41,7 +44,7 @@ const nav = computed(() => [
       <span v-else class="pub-avatar" :style="author.tint" aria-hidden="true">{{ author.initial }}</span>
       <span class="dash-side-who">
         <span class="dash-side-name">{{ author.name }}</span>
-        <span class="dash-side-role"><Icon name="check" />Addon Creator</span>
+        <span class="dash-side-role"><Icon name="check" />{{ isGroup ? "Publisher account" : "Addon Creator" }}</span>
       </span>
     </div>
     <a class="dash-side-doc" :href="gameInfo.docs">

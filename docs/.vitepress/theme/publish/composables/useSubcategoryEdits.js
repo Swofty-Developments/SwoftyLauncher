@@ -1,5 +1,6 @@
 import { reactive } from "vue";
 import { json, message } from "./registry.js";
+import { any, forget } from "./state.js";
 
 export function useSubcategoryEdits({ call, store }) {
   const draft = reactive({});
@@ -32,5 +33,9 @@ export function useSubcategoryEdits({ call, store }) {
     }
   }
 
-  return { saving, saved, errors, choice, dirty, applies, pick, save };
+  const unsaved = () => store.addons.value.some(dirty);
+  const busy = () => any(saving);
+  const clear = () => forget(draft, saving, saved, errors);
+
+  return { saving, saved, errors, choice, dirty, applies, pick, save, unsaved, busy, clear };
 }

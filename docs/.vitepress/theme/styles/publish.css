@@ -3088,6 +3088,22 @@
     outline-offset: 1px;
   }
 
+  .dash-acting {
+    display: grid;
+    gap: 0.35rem;
+  }
+
+  .dash-acting select {
+    appearance: auto;
+  }
+
+  .pub-picture-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.9rem;
+  }
+
   .dash-byline {
     margin: 0.35rem 0 0 3.25rem;
     color: var(--faint);

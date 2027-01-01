@@ -14,12 +14,13 @@ function localInfo(text, fallback) {
   }
 }
 
-export function useUpload({ call, send, me, game, store }) {
+export function useUpload({ call, send, me, game, store, acting }) {
   const input = ref(null);
   const file = ref(null);
   const preview = ref(null);
   const phase = ref("idle");
   const error = ref("");
+  const otherProfile = ref(null);
   const changelog = ref("");
   const rights = ref(false);
   const picked = ref([]);
@@ -50,6 +51,7 @@ export function useUpload({ call, send, me, game, store }) {
     fileInfo.value = null;
     phase.value = "idle";
     error.value = "";
+    otherProfile.value = null;
     changelog.value = "";
     rights.value = false;
     picked.value = [];
@@ -82,11 +84,11 @@ export function useUpload({ call, send, me, game, store }) {
     }
     if (listed && mine === ticket) fileInfo.value = localInfo(listed.manifest, chosen.name);
     if (listed) {
-      return call("/v1/publish?dry_run=1", json({ names: listed.names, size: chosen.size, manifest: listed.manifest }));
+      return call(acting.path("/v1/publish?dry_run=1"), json({ names: listed.names, size: chosen.size, manifest: listed.manifest }));
     }
     const form = new FormData();
     form.append("file", chosen);
-    return call("/v1/publish?dry_run=1", { method: "POST", body: form });
+    return call(acting.path("/v1/publish?dry_run=1"), { method: "POST", body: form });
   }
 
   async function choose(chosen) {
@@ -112,9 +114,19 @@ export function useUpload({ call, send, me, game, store }) {
       phase.value = "preview";
     } catch (e) {
       if (mine !== ticket) return;
-      error.value = message(e);
+      refuse(e);
       phase.value = "idle";
     }
+  }
+
+  function refuse(e) {
+    error.value = message(e);
+    if (e.body?.code === "other_profile") otherProfile.value = e.body.publisher;
+  }
+
+  async function publishAsOther() {
+    const chosen = file.value;
+    if (await acting.switchTo(otherProfile.value.id)) await choose(chosen);
   }
 
   const pick = (event) => choose(event.target.files?.[0]);
@@ -150,7 +162,7 @@ export function useUpload({ call, send, me, game, store }) {
     if (subAsk.value) form.append("subcategories", JSON.stringify(picked.value));
     form.append("file", file.value);
     try {
-      const out = await send("/v1/publish", form, (done) => {
+      const out = await send(acting.path("/v1/publish"), form, (done) => {
         if (mine === ticket) uploaded.value = done;
       });
       if (mine !== ticket) return;
@@ -165,7 +177,7 @@ export function useUpload({ call, send, me, game, store }) {
         subError.value = message(e);
         subOpen.value = true;
       } else {
-        error.value = message(e);
+        refuse(e);
       }
       phase.value = "preview";
     }
@@ -174,6 +186,6 @@ export function useUpload({ call, send, me, game, store }) {
   return {
     input, file, preview, phase, error, changelog, rights, picked, subError, dragging, published, uploaded, fileInfo,
     subAsk, maxUpload, manifest, rightsText, previewGame, wrongGame, existing,
-    reset, clear, pickSubcategories, pick, dragOver, dragLeave, drop, publish,
+    reset, clear, pickSubcategories, pick, dragOver, dragLeave, drop, publish, otherProfile, publishAsOther,
   };
 }

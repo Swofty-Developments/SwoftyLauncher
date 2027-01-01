@@ -6,6 +6,8 @@ const props = defineProps({
   people: { type: Object, required: true },
   title: { type: String, required: true },
   closed: { type: String, default: "" },
+  label: { type: String, default: "Discord username, Swofty handle or user id" },
+  hint: { type: String, default: `Type it exactly. They have to accept, and they need the ${ROLE} to do that.` },
 });
 
 const { data, refusal, busy, query, matches, openFriends, field, invite, find } = props.people;
@@ -16,10 +18,8 @@ const { data, refusal, busy, query, matches, openFriends, field, invite, find } 
   <p v-if="!data.can_invite" class="pub-hint">{{ closed }}</p>
   <template v-else>
     <form class="pub-invite" @submit.prevent="find">
-      <label class="pub-label" for="publisher-invite">Discord username, Swofty handle or user id</label>
-      <p id="publisher-invite-hint" class="pub-hint">
-        Type it exactly. They have to accept, and they need the {{ ROLE }} to do that.
-      </p>
+      <label class="pub-label" for="publisher-invite">{{ label }}</label>
+      <p id="publisher-invite-hint" class="pub-hint">{{ hint }}</p>
       <div class="pub-invite-row">
         <input
           id="publisher-invite"
@@ -40,7 +40,7 @@ const { data, refusal, busy, query, matches, openFriends, field, invite, find } 
       <p class="pub-hint" role="status">More than one account matches. Pick who to invite.</p>
       <ul class="pub-people-list">
         <PersonRow v-for="u in matches" :key="u.id" :user="u">
-          <span class="pub-person-note">{{ u.handle ? "@" + u.handle : u.id }}</span>
+          <span class="pub-person-note">{{ u.kind === "group" ? "Publisher account" : u.handle ? "@" + u.handle : u.id }}</span>
           <template #action>
             <button type="button" class="pub-btn pub-btn--small" :disabled="busy" :aria-label="`Invite ${u.name}`" @click="invite(u)">Invite</button>
           </template>

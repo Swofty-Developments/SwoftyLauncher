@@ -6,6 +6,7 @@ import PersonRow from "./components/PersonRow.vue";
 import { usePeople } from "./composables/usePeople.js";
 import { Icon } from "./parts.js";
 import { date } from "./format.js";
+import { ROLE } from "./people.js";
 
 const props = defineProps({
   addon: { type: Object, required: true },
@@ -30,11 +31,11 @@ const people = usePeople({
   yourself: "That's you. You're already a publisher of this addon.",
   nobody:
     "Nobody was found by that Discord username, Swofty handle or user id. They need to sign in once on the Publish page, then you can invite them.",
-  onChanged: () => props.changed(props.addon),
+  onChanged: (view) => props.changed(props.addon, view),
   onLeft: () => props.left(props.addon),
   onGone: () => props.lost(props.addon),
 });
-const { data, loadError, refusal, done, busy, heading, problem, load, removeMember, takeBack } = people;
+const { data, loadError, refusal, done, busy, heading, problem, load, invite, removeMember, takeBack } = people;
 
 const closed = computed(() => {
   if (props.addon.unlisted_by === "swofty") return "Swofty unlisted this addon, so nobody can be invited to it.";
@@ -86,7 +87,7 @@ onMounted(load);
       <ul class="pub-people-list">
         <PersonRow v-for="p in data.publishers" :key="p.id" :user="p">
           <span class="pub-person-note">
-            <template v-if="p.original">Original publisher · </template><template v-if="p.id === me.user.id">You · </template>Publisher since {{ date(p.joined_at) }}
+            <template v-if="p.kind === 'group'">Publisher account · </template><template v-if="p.original">Original publisher · </template><template v-if="p.id === me.user.id">You · </template>Publisher since {{ date(p.joined_at) }}
           </span>
           <template #action>
             <button
@@ -112,13 +113,30 @@ onMounted(load);
           </template>
         </PersonRow>
       </ul>
-      <p v-if="alone && !data.can_leave" class="pub-hint">You're the only publisher, so you can't leave.</p>
-      <p v-else-if="data.publishers.some((p) => p.original && p.id !== me.user.id)" class="pub-hint">
+      <p v-if="alone && !data.can_leave && data.publishers[0].id === me.user.id" class="pub-hint">You're the only publisher, so you can't leave.</p>
+      <p v-else-if="data.publishers.some((p) => p.original && !p.can_remove && p.id !== me.user.id)" class="pub-hint">
         The original publisher can't be removed. Only they can leave.
       </p>
 
       <OpenInvites :invites="data.invites" :me="me.user.id" :busy="busy" @take-back="takeBack" />
-      <InvitePeople :people="people" title="Invite a co-publisher" :closed="data.can_invite ? '' : closed" />
+      <template v-if="data.can_invite && data.can_add?.length">
+        <h3 class="pub-people-sub">Add your own</h3>
+        <ul class="pub-people-list">
+          <PersonRow v-for="u in data.can_add" :key="u.id" :user="u">
+            <span class="pub-person-note">{{ u.kind === "group" ? "Publisher account" : "You" }}</span>
+            <template #action>
+              <button type="button" class="pub-btn pub-btn--small" :disabled="busy" :aria-label="`Add ${u.name}`" @click="invite(u)">Add</button>
+            </template>
+          </PersonRow>
+        </ul>
+      </template>
+      <InvitePeople
+        :people="people"
+        title="Invite a co-publisher"
+        :closed="data.can_invite ? '' : closed"
+        label="Discord username, Swofty handle, user id or publisher name"
+        :hint="`Type it exactly. They have to accept, and they need the ${ROLE} to do that. A publisher joins when one of its members accepts.`"
+      />
     </template>
   </section>
 </template>

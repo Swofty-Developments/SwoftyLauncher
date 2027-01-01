@@ -1,5 +1,6 @@
 import { reactive } from "vue";
 import { json, message } from "./registry.js";
+import { any, forget } from "./state.js";
 
 export function useAvailability({ call, store }) {
   const yanking = reactive({});
@@ -34,5 +35,8 @@ export function useAvailability({ call, store }) {
     }
   }
 
-  return { yanking, listing, setYanked, setUnlisted };
+  const busy = () => any(yanking) || any(listing);
+  const clear = () => forget(yanking, listing);
+
+  return { yanking, listing, setYanked, setUnlisted, busy, clear };
 }

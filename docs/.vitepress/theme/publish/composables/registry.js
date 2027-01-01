@@ -12,9 +12,10 @@ export function message(e) {
   return e instanceof Error ? e.message : String(e);
 }
 
-export function useRegistry({ onSignedOut }) {
-  function failure(status, statusText, body) {
+export function useRegistry({ onSignedOut, onNotMember }) {
+  function failure(path, status, statusText, body) {
     if (status === 401) onSignedOut();
+    if (body?.code === "not_a_member") onNotMember(path);
     const error = new ApiError(status, body?.error ?? `The registry answered ${status} ${statusText}`.trim());
     error.body = body;
     return error;
@@ -28,7 +29,7 @@ export function useRegistry({ onSignedOut }) {
       throw new ApiError(0, "Couldn't reach the addon registry.");
     }
     const body = res.status === 204 ? null : await res.json().catch(() => null);
-    if (!res.ok) throw failure(res.status, res.statusText, body);
+    if (!res.ok) throw failure(path, res.status, res.statusText, body);
     return body;
   }
 
@@ -50,7 +51,7 @@ export function useRegistry({ onSignedOut }) {
           body = null;
         }
         if (xhr.status >= 200 && xhr.status < 300) resolve(body);
-        else reject(failure(xhr.status, xhr.statusText, body));
+        else reject(failure(path, xhr.status, xhr.statusText, body));
       };
       xhr.send(form);
     });

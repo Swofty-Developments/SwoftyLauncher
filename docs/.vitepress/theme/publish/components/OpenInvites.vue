@@ -15,7 +15,7 @@ defineEmits(["take-back"]);
         <span class="pub-person-note">
           Invited by {{ i.by.id === me ? "you" : i.by.name }} · open until {{ date(i.expires_at) }}
         </span>
-        <span v-if="!i.has_role" class="pub-person-warn">They need the {{ ROLE }} before they can accept.</span>
+        <span v-if="!i.has_role && i.user.kind !== 'group'" class="pub-person-warn">They need the {{ ROLE }} before they can accept.</span>
         <template #action>
           <button
             type="button"

@@ -7,10 +7,11 @@ import { Icon, plural } from "../parts.js";
 import { gameName } from "../games.js";
 import { usePublish } from "../composables/context.js";
 
-const { game: gameState, account, upload } = usePublish();
+const { game: gameState, account, upload, acting } = usePublish();
+const { isGroup, name: actingName } = acting;
 const { game, gameInfo } = gameState;
 const { me } = account;
-const { file, phase, error, fileInfo, previewGame, wrongGame, reset } = upload;
+const { file, phase, error, fileInfo, previewGame, wrongGame, reset, otherProfile, publishAsOther } = upload;
 
 const namespaceList = computed(() => {
   const ns = me.value?.namespaces;
@@ -24,7 +25,8 @@ const namespaceList = computed(() => {
     <div>
       <p class="dash-kicker">{{ gameInfo.name }}</p>
       <h1 class="dash-title">Publish</h1>
-      <p class="dash-lede">A new addon, or a new version of one of yours.</p>
+      <p class="dash-lede">A new addon, or a new version of an existing one.</p>
+      <p class="dash-lede">Publishing as <span class="pub-strong">{{ actingName }}</span>{{ isGroup ? "" : " (you)" }}.</p>
     </div>
   </header>
 
@@ -37,6 +39,7 @@ const namespaceList = computed(() => {
       <p v-if="error" class="pub-error" role="alert">
         <Icon name="alert" />
         <span><template v-if="file">{{ file.name }}: </template>{{ error }}</span>
+        <button v-if="otherProfile" type="button" class="pub-text-btn" @click="publishAsOther">Switch to {{ otherProfile.name }}</button>
       </p>
 
       <div
@@ -95,7 +98,7 @@ const namespaceList = computed(() => {
         <p class="dash-card-text">
           New addon ids are <code>namespace.name</code>.
           <template v-if="namespaceList.length">
-            Yours: <template v-for="(n, i) in namespaceList" :key="n"><template v-if="i">, </template><code>{{ n }}</code></template>.
+            {{ isGroup ? "Its namespaces" : "Yours" }}: <template v-for="(n, i) in namespaceList" :key="n"><template v-if="i">, </template><code>{{ n }}</code></template>.
           </template>
           <template v-if="me.namespaces.claims_left">
             You can claim {{ plural(me.namespaces.claims_left, "more namespace", "more namespaces") }} for a team or

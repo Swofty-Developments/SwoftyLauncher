@@ -2,6 +2,7 @@ import { computed, reactive, ref } from "vue";
 import { HOST_NAMES, MEDIA_LIMITS, mediaType, posterOf } from "../parts.js";
 import { size } from "../format.js";
 import { json, message } from "./registry.js";
+import { any, forget } from "./state.js";
 
 export const liveMedia = (addon) => (addon.media ?? []).filter((m) => m.status !== "removed");
 
@@ -164,8 +165,13 @@ export function useGallery({ call, send, me, store }) {
     });
   }
 
+  const unsaved = () =>
+    Object.keys(captions).some((id) => captions[id] !== savedCaptions[id]) || Object.values(links).some((url) => url?.trim());
+  const uploading = () => any(busy);
+  const clear = () => forget(captions, savedCaptions, busy, status, errors, links);
+
   return {
     captions, savedCaptions, busy, status, errors, links, dragging, limits,
-    pick, dragOver, dragLeave, drop, addLink, saveCaption, move, remove,
+    pick, dragOver, dragLeave, drop, addLink, saveCaption, move, remove, unsaved, uploading, clear,
   };
 }

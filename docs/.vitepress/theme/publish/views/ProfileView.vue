@@ -1,11 +1,13 @@
 <script setup>
 import AuthorPreview from "../components/AuthorPreview.vue";
 import ProfileLinks from "../components/ProfileLinks.vue";
+import PublisherPicture from "../components/PublisherPicture.vue";
 import { BIO_MAX, Icon } from "../parts.js";
 import { number } from "../format.js";
 import { usePublish } from "../composables/context.js";
 
-const { account, form } = usePublish();
+const { account, form, acting } = usePublish();
+const { isGroup, name: actingName } = acting;
 const { discordName, baseName } = account;
 const {
   draft, saving, error, savedNote, element, dirty, bioLength, errors, discard, touch, fieldError, clearName, save,
@@ -16,8 +18,11 @@ const {
   <header class="dash-head">
     <div>
       <p class="dash-kicker">All games</p>
-      <h1 class="dash-title">Creator profile</h1>
-      <p class="dash-lede">
+      <h1 class="dash-title">{{ isGroup ? "Publisher profile" : "Creator profile" }}</h1>
+      <p v-if="isGroup" class="dash-lede">
+        Players see it in Discover in the launcher: on the page of {{ actingName }}, and next to each of its addons.
+      </p>
+      <p v-else class="dash-lede">
         Players see it in Discover in the launcher: on your author page, and in the "More from" list on each of
         your addons.
       </p>
@@ -25,14 +30,17 @@ const {
   </header>
 
   <div class="dash-split dash-split--profile">
-    <section ref="element" class="pub-card dash-profile-form" aria-label="Edit your creator profile" @input="savedNote = false">
+    <section ref="element" class="pub-card dash-profile-form" :aria-label="isGroup ? 'Edit the publisher profile' : 'Edit your creator profile'" @input="savedNote = false">
+      <PublisherPicture v-if="isGroup" />
+
       <div class="pub-field-head">
-        <label class="pub-label" for="profile-name">Display name</label>
-        <button v-if="draft.name" type="button" class="pub-text-btn" @click="clearName">
+        <label class="pub-label" for="profile-name">{{ isGroup ? "Name" : "Display name" }}</label>
+        <button v-if="!isGroup && draft.name" type="button" class="pub-text-btn" @click="clearName">
           <Icon name="undo" /><span>Use my {{ baseName }}</span>
         </button>
       </div>
-      <p id="profile-name-hint" class="pub-hint">
+      <p v-if="isGroup" id="profile-name-hint" class="pub-hint">2 to 32 characters.</p>
+      <p v-else id="profile-name-hint" class="pub-hint">
         2 to 32 characters. Leave it empty to use your {{ baseName }},
         <span class="pub-strong">{{ discordName }}</span>.
       </p>
@@ -44,7 +52,7 @@ const {
         type="text"
         autocomplete="nickname"
         spellcheck="false"
-        :placeholder="discordName"
+        :placeholder="isGroup ? actingName : discordName"
         :aria-invalid="fieldError('name') ? 'true' : undefined"
         :aria-describedby="fieldError('name') ? 'profile-name-hint profile-name-error' : 'profile-name-hint'"
         @blur="touch('name')"

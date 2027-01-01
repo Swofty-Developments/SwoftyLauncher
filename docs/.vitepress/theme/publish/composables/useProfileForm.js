@@ -2,15 +2,15 @@ import { computed, nextTick, reactive, ref } from "vue";
 import { BIO_MAX, LABEL_MAX, LINKS_MAX, NAME_MAX, NAME_MIN, URL_MAX, chars, plural } from "../parts.js";
 import { json, message } from "./registry.js";
 
-function formOf(profile) {
+function formOf(profile, group) {
   return {
-    name: profile?.custom_name ? profile.name : "",
+    name: group || profile?.custom_name ? (profile?.name ?? "") : "",
     bio: profile?.bio ?? "",
     links: (profile?.links ?? []).map((l) => ({ label: l.label, url: l.url })),
   };
 }
 
-export function useProfileForm({ call, me, route, baseName }) {
+export function useProfileForm({ call, me, route, baseName, acting }) {
   const draft = reactive({ name: "", bio: "", links: [] });
   const saved = ref({ name: "", bio: "", links: [] });
   const touched = reactive({});
@@ -22,7 +22,7 @@ export function useProfileForm({ call, me, route, baseName }) {
   let linkKey = 0;
 
   function fill(profile) {
-    const form = formOf(profile);
+    const form = formOf(profile, acting.isGroup.value);
     saved.value = form;
     draft.name = form.name;
     draft.bio = form.bio;
@@ -47,7 +47,9 @@ export function useProfileForm({ call, me, route, baseName }) {
   const errors = computed(() => {
     const out = { links: {} };
     const name = chars(draft.name.trim());
-    if (name && name < NAME_MIN) out.name = `Use at least 2 characters, or leave it empty to use your ${baseName.value}.`;
+    const fallback = acting.isGroup.value ? "." : `, or leave it empty to use your ${baseName.value}.`;
+    if (acting.isGroup.value && !name) out.name = "Give the publisher a name.";
+    if (name && name < NAME_MIN) out.name = `Use at least 2 characters${fallback}`;
     if (name > NAME_MAX) out.name = `Use at most ${NAME_MAX} characters. This is ${name}.`;
     if (bioLength.value > BIO_MAX)
       out.bio = `Shorten the bio by ${plural(bioLength.value - BIO_MAX, "character")}. It can be up to ${BIO_MAX}.`;
@@ -127,7 +129,7 @@ export function useProfileForm({ call, me, route, baseName }) {
     saving.value = true;
     try {
       const out = await call(
-        "/v1/me/profile",
+        acting.path("/v1/me/profile"),
         json(
           {
             name: draft.name.trim() || null,
@@ -138,6 +140,7 @@ export function useProfileForm({ call, me, route, baseName }) {
         ),
       );
       if (me.value) me.value.profile = out;
+      if (acting.isGroup.value) acting.update({ name: out.name });
       fill(out);
       savedNote.value = true;
     } catch (err) {

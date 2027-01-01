@@ -1,6 +1,6 @@
 import { reactive } from "vue";
 
-const VIEWS = ["overview", "addons", "modpacks", "publish", "profile"];
+const VIEWS = ["overview", "addons", "modpacks", "publish", "profile", "members", "new-publisher"];
 const TABS = ["overview", "versions", "description", "gallery", "publishers"];
 
 export function readRoute() {

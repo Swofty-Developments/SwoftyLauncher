@@ -1,7 +1,7 @@
 import { nextTick, ref } from "vue";
 import { readRoute } from "./useHashRoute.js";
 
-export function useLeftAddon({ route, me, store, totals, reloadMine }) {
+export function useLeftAddon({ route, me, store, totals, reloadMine, acting }) {
   const note = ref("");
   const addonsTitle = ref(null);
 
@@ -17,12 +17,24 @@ export function useLeftAddon({ route, me, store, totals, reloadMine }) {
     addonsTitle.value?.focus();
   }
 
-  const left = (gone) => drop(gone, `You left ${gone.name}.`);
+  const noLonger = (gone) =>
+    `${acting.isGroup.value ? `${acting.name.value} is` : "You're"} no longer a publisher of ${gone.name}.`;
 
   async function lost(gone) {
     await reloadMine();
-    if (me.value && !me.value.addons.includes(gone.id)) await drop(gone, `You're no longer a publisher of ${gone.name}.`);
+    if (me.value && !me.value.addons.includes(gone.id)) await drop(gone, noLonger(gone));
   }
 
-  return { note, addonsTitle, left, lost };
+  const left = (gone) => (acting.isGroup.value ? lost(gone) : drop(gone, `You left ${gone.name}.`));
+
+  async function changed(addon, view) {
+    if (acting.isGroup.value && !view.publishers.some((p) => p.id === acting.id.value)) await drop(addon, noLonger(addon));
+    else await store.refresh(addon.id).catch(() => {});
+  }
+
+  function clear() {
+    note.value = "";
+  }
+
+  return { note, addonsTitle, left, lost, changed, clear };
 }

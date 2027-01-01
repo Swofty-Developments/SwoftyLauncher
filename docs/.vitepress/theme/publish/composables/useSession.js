@@ -1,6 +1,6 @@
 import { computed, ref } from "vue";
 
-export function useSession({ call }) {
+export function useSession() {
   const state = ref("loading");
   const offlineError = ref("");
   const me = ref(null);
@@ -10,7 +10,7 @@ export function useSession({ call }) {
   const baseName = computed(() => (emailAccount.value ? "account name" : "Discord name"));
   const copublish = computed(() => me.value?.publisher_invites !== undefined);
 
-  const fetchMe = () => call("/v1/me");
+  const invitable = computed(() => copublish.value || me.value?.group_invites !== undefined);
 
-  return { state, offlineError, me, discordName, emailAccount, baseName, copublish, fetchMe };
+  return { state, offlineError, me, discordName, emailAccount, baseName, copublish, invitable };
 }
