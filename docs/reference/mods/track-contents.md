@@ -114,6 +114,7 @@ A row in `track_data.track_layers` adds a layer for some modes, seasons and week
 
 - [Track packages](/reference/mods/tracks) for the racing line's rules and the checks of the build.
 - [Known limits](/reference/known-limits#tracks) for the sizes of a track.
+- [Measures of the game's own tracks](/reference/mods/track-measures) for the numbers of the game's tracks, to compare yours with.
 - [Track setting tables](/reference/gamedb/track-setting-tables) for laps, tyres and fuel per track.
 - [The light of a track](/reference/mods/track-lighting) for sun, fog, lamps and night light.
 - [Weather](/std/systems/weather) for the weather of a session.
