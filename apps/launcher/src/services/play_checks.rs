@@ -1297,7 +1297,7 @@ fn known_car_bindings(store: &Store, profile: &swofty_core::profile::Profile) ->
     let enabled: Vec<String> = profile.enabled().map(str::to_owned).collect();
     swofty_core::games::def(swofty_core::game::GameId::F1_25)
         .build
-        .map(|build| build.known_car_bindings(store, &enabled))
+        .map(|build| build.known_car_bindings(store, &profile.name, &enabled))
         .unwrap_or_default()
 }
 

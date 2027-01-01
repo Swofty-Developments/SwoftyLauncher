@@ -41,6 +41,7 @@ use crate::profile::Profile;
 
 mod addons;
 mod archives;
+mod car_bindings;
 mod cars;
 mod database;
 mod digests;

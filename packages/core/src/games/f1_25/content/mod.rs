@@ -1,6 +1,7 @@
 //! Content addons deliver beyond database rows: track packages, package edits, textures, shaders,
 //! post-process passes and the assets the core loads at runtime.
 
+pub mod car_bindings;
 pub mod pkg_edit;
 pub mod postfx;
 pub mod runtime_assets;

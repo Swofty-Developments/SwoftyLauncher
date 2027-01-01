@@ -3,9 +3,9 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
-use swofty_formats::emb;
 use swofty_formats::erp::ErpFile;
 
+use super::car_bindings::{self, Stamp, car_of};
 use super::texture_check::shortfall;
 use crate::erp::LeftOut;
 use crate::games::{CarBindings, ShortTexture, TextureFault};
@@ -131,9 +131,31 @@ pub fn known_short_textures(store: &Store, addons: &[String]) -> Vec<ShortTextur
 }
 
 /// The car body bindings of `addons` without a `body` slot, or unreadable, among the archives already read by
-/// [`short_textures`].
-pub fn known_car_bindings(store: &Store, addons: &[String]) -> Vec<CarBindings> {
-    scan(store, addons, false).1
+/// [`short_textures`], as the last build of `profile` used them.
+pub fn known_car_bindings(store: &Store, profile: &str, addons: &[String]) -> Vec<CarBindings> {
+    let found = scan(store, addons, false).1;
+    car_bindings::with_built(store, profile, addons, &|id| stamp(store, id), found)
+}
+
+fn roots(store: &Store, id: &str) -> [PathBuf; 4] {
+    [
+        store.addon_dir(id),
+        store.addon_data_dir(id),
+        store.root.join("addon-storage").join(id),
+        store.addon_cache_dir(id),
+    ]
+}
+
+pub fn stamp(store: &Store, id: &str) -> Stamp {
+    let mut archives = Vec::new();
+    for root in roots(store, id) {
+        find(&root, &mut archives);
+    }
+    archives
+        .iter()
+        .fold((0, 0, 0), |(n, bytes, newest), (_, len, modified)| {
+            (n + 1, bytes + len, newest.max(*modified))
+        })
 }
 
 fn scan(store: &Store, addons: &[String], reading: bool) -> (Vec<ShortTexture>, Vec<CarBindings>) {
@@ -149,12 +171,7 @@ fn scan(store: &Store, addons: &[String], reading: bool) -> (Vec<ShortTexture>, 
     let mut out = Vec::new();
     let mut bindings = Vec::new();
     for id in addons {
-        let roots = [
-            store.addon_dir(id),
-            store.addon_data_dir(id),
-            store.root.join("addon-storage").join(id),
-            store.addon_cache_dir(id),
-        ];
+        let roots = roots(store, id);
         let mut changed = false;
         let mut cars = BTreeSet::new();
         let mut unread = 0;
@@ -274,19 +291,15 @@ fn read(path: &Path, root: &Path, interrupted: &dyn Fn() -> bool) -> Option<Foun
     };
     let mut found = Found::default();
     for res in &file.erp.resources {
-        let Some(car) = car_of(&res.name).filter(|_| res.kind() == "GfxMatBindRes") else {
+        let Some(car) = car_of(&res.name).filter(|_| res.kind() == car_bindings::KIND) else {
             continue;
         };
         if interrupted() {
             return None;
         }
-        let slots = file
-            .fragment_data(&mut data, res, 0)
-            .ok()
-            .and_then(|bytes| emb::parse(&bytes).ok());
-        match slots {
-            Some(slots) if slots.iter().any(|(slot, _)| slot == "body") => {}
-            Some(_) => found.unbodied.push(car.to_owned()),
+        match car_bindings::read(&file, &mut data, res) {
+            Some(false) => {}
+            Some(true) => found.unbodied.push(car.to_owned()),
             None => found.unread += 1,
         }
     }
@@ -312,15 +325,6 @@ fn read(path: &Path, root: &Path, interrupted: &dyn Fn() -> bool) -> Option<Foun
         }
     }
     Some(found)
-}
-
-/// The team of a car's own binding, `.../teams/<team>/idf/<team>.emb?context=N`: the material the game looks its
-/// `body` slot up in.
-fn car_of(resource: &str) -> Option<&str> {
-    let (path, _) = resource.split_once("?context=")?;
-    let mut parts = path.strip_suffix(".emb")?.rsplit('/');
-    let (file, idf, team, teams) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
-    (idf == "idf" && teams == "teams" && file == team).then_some(team)
 }
 
 #[cfg(test)]

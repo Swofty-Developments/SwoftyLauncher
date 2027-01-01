@@ -27,7 +27,8 @@ use crate::activation::handling;
 use crate::activation::place::ai_file_of;
 use crate::activation::ui::Kept;
 use crate::asset::Kind;
-use crate::asset::{AssetOp, Op, Source};
+use crate::asset::{AssetOp, FileOp, Op, Source};
+use crate::content::car_bindings::Used;
 use crate::content::runtime_assets::{Prebuilt, overlay_fits};
 use crate::erp::{ErpBuild, Held, Resized, reads};
 use crate::manifest::relative_inside;
@@ -153,6 +154,7 @@ impl Pipeline<'_, '_> {
                 .warnings
                 .push(stray_asset_group_line(&run.origin_name(&id), &folder, n));
         }
+        let mut used = self.put_bindings(&file_ops);
         let original = |rel: &str| run.original(rel);
         let bases = Bases {
             staged: self.built.plan.data.clone(),
@@ -182,6 +184,7 @@ impl Pipeline<'_, '_> {
             shaders,
         };
         if erp_ops.is_empty() && puts.is_empty() {
+            self.save_bindings(used);
             return Ok(archives);
         }
         self.drop_unreadable(&mut erp_ops, &bases);
@@ -212,6 +215,12 @@ impl Pipeline<'_, '_> {
                 &carried,
             )
         })?;
+        for p in &applied.prebuilt {
+            let addon = p.origin.split(" (").next().unwrap_or(&p.origin);
+            used.file(&p.erps, addon, &p.path);
+        }
+        erps.car_bindings_written(&mut used);
+        self.save_bindings(used);
         archives.mipmaps = erps.take_mipmaps();
         let resized = crate::diagnostics::phases::time_part("build.apply.write", || {
             self.write_archives(erps, &bases.staged, applied)
@@ -228,6 +237,36 @@ impl Pipeline<'_, '_> {
         ));
         archives.built_over = self.built_over(&puts, &bases.staged);
         Ok(archives)
+    }
+
+    /// The car bindings of the archives addons put whole, the last put of each.
+    fn put_bindings(&self, file_ops: &[Op]) -> Used {
+        let mut last = BTreeMap::new();
+        for op in file_ops {
+            if let AssetOp::File(FileOp::Put { source, target }) = &op.op
+                && target.to_ascii_lowercase().ends_with(".erp")
+            {
+                last.insert(target, (&op.origin.addon, source));
+            }
+        }
+        let mut used = Used::default();
+        for (target, (addon, source)) in last {
+            if let Ok(path) = source.resolve(&source_dir(self.run.store, addon, source.root)) {
+                used.file(std::slice::from_ref(target), addon, &path);
+            }
+        }
+        used
+    }
+
+    fn save_bindings(&self, used: Used) {
+        let store = self.run.store;
+        let stamps = self
+            .run
+            .order
+            .iter()
+            .map(|id| (id.clone(), crate::content::texture_scan::stamp(store, id)))
+            .collect();
+        crate::content::car_bindings::save(&self.built.overlay, stamps, used);
     }
 
     /// The planner's file and ERP ops, and the archives addons put whole; the ERP ops an archive put
