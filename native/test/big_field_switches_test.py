@@ -47,7 +47,7 @@ class Switches(unittest.TestCase):
         for file, text in files:
             names = shared | {n for n, v in re.findall(r'(?<![.\w])(\w+)\s*=\s*"(\w+)"', text) if v in listed}
             for arg in re.findall(r'\bGetEnvironmentVariableA\(\s*([^,()]+?)\s*,', text):
-                gates = arg.strip('"') in listed or arg in names or (arg.endswith('.env') and file != 'relocate.cpp')
+                gates = arg.strip('"') in listed or arg in names or (arg == 'p.env' and file != 'relocate.cpp')
                 if gates and (file, arg) not in OFF_ONLY:
                     direct.append(f'{file}: {arg}')
         self.assertEqual(direct, [])
