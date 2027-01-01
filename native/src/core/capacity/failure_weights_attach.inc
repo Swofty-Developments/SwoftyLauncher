@@ -43,14 +43,10 @@ constexpr uint8_t SUB_R8_XMM0[] = {0xc4, 0xa1, 0x7a, 0x5c, 0x84, 0x84, 0x80, 0x0
 constexpr uint8_t STORE_R15_XMM0[] = {0xc4, 0xa1, 0x7a, 0x11, 0x84, 0xbc, 0x80, 0x00, 0x00, 0x00};
 
 constexpr Site SITES[] = {
-    {0x9b9f8f, STORE_RBX_XMM6, Op::store_xmm6, Index::rbx},
-    {0x9ba069, STORE_RBX_XMM6, Op::store_xmm6, Index::rbx},
-    {0x9ba2e6, ZERO_R14, Op::store_zero, Index::r14},
-    {0x9ba350, LOAD_R14_XMM14, Op::load_xmm14, Index::r14},
-    {0x9baa8e, STORE_R9_XMM0, Op::store_xmm0, Index::r9_bytes},
-    {0x9bab40, SUB_R8_XMM0, Op::sub_xmm0, Index::r8},
-    {0x9baed9, STORE_R15_XMM0, Op::store_xmm0, Index::r15},
-    {0x9bb034, SUB_R8_XMM0, Op::sub_xmm0, Index::r8},
+    {0x9b9f8f, STORE_RBX_XMM6, Op::store_xmm6, Index::rbx},     {0x9ba069, STORE_RBX_XMM6, Op::store_xmm6, Index::rbx},
+    {0x9ba2e6, ZERO_R14, Op::store_zero, Index::r14},           {0x9ba350, LOAD_R14_XMM14, Op::load_xmm14, Index::r14},
+    {0x9baa8e, STORE_R9_XMM0, Op::store_xmm0, Index::r9_bytes}, {0x9bab40, SUB_R8_XMM0, Op::sub_xmm0, Index::r8},
+    {0x9baed9, STORE_R15_XMM0, Op::store_xmm0, Index::r15},     {0x9bb034, SUB_R8_XMM0, Op::sub_xmm0, Index::r8},
 };
 
 uint64_t held = STOCK_WEIGHTS;
@@ -92,8 +88,8 @@ void check(uint64_t car, const safetyhook::Context &c)
     if (std::memcmp(&stack, &mine, sizeof stack)) {
         uint64_t d = differed.fetch_add(1, std::memory_order_relaxed) + 1;
         if (d <= 4)
-            swofty::log("[cap] %s check: car %llu differs: stack %g, hook %g", NAME, (unsigned long long)car,
-                        double(stack), double(mine));
+            swofty::log("[cap] %s check: car %llu differs: stack %g, hook %g", NAME, (unsigned long long)car, double(stack),
+                        double(mine));
     }
     if (n == 1 || n == 100 || n == 10000 || n == 1000000)
         swofty::log("[cap] %s check: %llu reads compared, %llu differ", NAME, (unsigned long long)n,
@@ -114,8 +110,8 @@ void run(const Site &s, safetyhook::Context &c)
     }
     const bool bounded = car < cap::VEHICLES;
     if (!bounded && !unbounded_seen.exchange(true))
-        swofty::log("[cap] %s: car %llu is past %u; its weight is left out (logged once)", NAME,
-                    (unsigned long long)car, cap::VEHICLES);
+        swofty::log("[cap] %s: car %llu is past %u; its weight is left out (logged once)", NAME, (unsigned long long)car,
+                    cap::VEHICLES);
     const float weight = bounded ? weights[car] : 0.0f;
     switch (s.op) {
     case Op::store_xmm6:
@@ -142,8 +138,7 @@ template <size_t I> void at(safetyhook::Context &c) { run(SITES[I], c); }
 
 template <size_t... I> constexpr auto exact_hooks(std::index_sequence<I...>)
 {
-    return std::array<exact_attach::ExactHook, sizeof...(I)>{
-        exact_attach::ExactHook{{SITES[I].rva, SITES[I].bytes}, at<I>}...};
+    return std::array<exact_attach::ExactHook, sizeof...(I)>{exact_attach::ExactHook{{SITES[I].rva, SITES[I].bytes}, at<I>}...};
 }
 
 bool test_cap()

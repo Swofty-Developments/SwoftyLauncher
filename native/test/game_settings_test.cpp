@@ -38,8 +38,7 @@ static void shipped_rows()
                    transition = gs::rows_of("loading_skip_session_transition"),
                    pipelines = gs::rows_of("loading_compile_missing_pipelines");
     CHECK(__builtin_popcount(minimum) == 1 && __builtin_popcount(intro) == 1 && __builtin_popcount(rundown) == 1 &&
-          __builtin_popcount(talking) == 1 && __builtin_popcount(transition) == 1 &&
-          __builtin_popcount(pipelines) == 1);
+          __builtin_popcount(talking) == 1 && __builtin_popcount(transition) == 1 && __builtin_popcount(pipelines) == 1);
     CHECK((minimum | intro | rundown | talking | transition | pipelines) == gs::rows_all());
     CHECK(!(minimum & intro) && !(intro & rundown) && !(minimum & rundown) && !(talking & (minimum | intro | rundown)) &&
           !(transition & (minimum | intro | rundown | talking)));
@@ -62,8 +61,7 @@ static void shipped_rows()
     CHECK(row && !std::strcmp(row->feature, "loading_skip_talking_points") && row->bits == 1 && row->type == Type::boolean);
     CHECK(gs::match("Game.SkipTalkingPoints", minimum | intro | rundown) == nullptr);
     row = gs::match("Renderer.Gfx.jitPsoCreation", pipelines);
-    CHECK(row && !std::strcmp(row->feature, "loading_compile_missing_pipelines") && row->bits == 1 &&
-          row->type == Type::boolean);
+    CHECK(row && !std::strcmp(row->feature, "loading_compile_missing_pipelines") && row->bits == 1 && row->type == Type::boolean);
     CHECK(gs::match("Renderer.Gfx.jitPsoCreation", gs::rows_all() & ~pipelines) == nullptr);
     CHECK(gs::match("Game.SkipCamSequence", gs::rows_all()) == nullptr);
     CHECK(gs::match("Game.SkipWinnerSequence", gs::rows_all()) == nullptr);

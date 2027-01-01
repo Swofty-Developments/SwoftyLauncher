@@ -56,8 +56,8 @@ struct SplineGridPlan {
 
 inline constexpr size_t SPLINE_GRID_STOCK_MAX = 24;
 inline constexpr size_t SPLINE_GRID_MAX_CARS = 64;
-inline constexpr float SPLINE_GRID_DEFAULT_STEP = 4.5f; // 9.0 m per column (~265.5 m for 60 cars)
-inline constexpr float SPLINE_GRID_MIN_STEP = 4.0f;     // 8.0 m per column (~236.0 m for 60 cars)
+inline constexpr float SPLINE_GRID_DEFAULT_STEP = 4.5f;    // 9.0 m per column (~265.5 m for 60 cars)
+inline constexpr float SPLINE_GRID_MIN_STEP = 4.0f;        // 8.0 m per column (~236.0 m for 60 cars)
 inline constexpr float SPLINE_GRID_TURN_RAD = 0.17453293f; // 10 deg
 inline constexpr float SPLINE_GRID_CORNER_MARGIN = 10.f;
 
@@ -115,8 +115,7 @@ inline SplineSample eval_spline_at(const SplineLane &lane, float dist)
     if (lane.nodes.empty() || !(lane.length > 0.f))
         return {};
     const float s = lane.closed ? wrap_spline_dist(dist, lane.length) : std::clamp(dist, 0.f, lane.length);
-    auto it = std::lower_bound(lane.nodes.begin(), lane.nodes.end(), s,
-                               [](const SplineNode &n, float d) { return n.d1 < d; });
+    auto it = std::lower_bound(lane.nodes.begin(), lane.nodes.end(), s, [](const SplineNode &n, float d) { return n.d1 < d; });
     if (it == lane.nodes.end())
         it = std::prev(lane.nodes.end());
     if (s < it->d0 && it != lane.nodes.begin()) {
@@ -265,11 +264,9 @@ inline float angle_xz(float ax, float az, float bx, float bz)
 inline std::optional<SplineGridPlan> build_spline_grid(const SplineLane &lane, const std::vector<Mat4> &stock_markers,
                                                        size_t total_cars, bool allow_stock_counts = false)
 {
-    if ((!allow_stock_counts && total_cars <= SPLINE_GRID_STOCK_MAX) || total_cars < 2 ||
-        total_cars > SPLINE_GRID_MAX_CARS)
+    if ((!allow_stock_counts && total_cars <= SPLINE_GRID_STOCK_MAX) || total_cars < 2 || total_cars > SPLINE_GRID_MAX_CARS)
         return std::nullopt;
-    if (!lane.closed || lane.nodes.empty() || !(lane.length >= 200.f && lane.length <= 50000.f) ||
-        stock_markers.size() < 4)
+    if (!lane.closed || lane.nodes.empty() || !(lane.length >= 200.f && lane.length <= 50000.f) || stock_markers.size() < 4)
         return std::nullopt;
 
     const auto &m0 = stock_markers[0];

@@ -418,8 +418,8 @@ static void test_named_lowering()
     automatic["world"]["auto_enable"] = true;
     content::Plan enabled;
     Value enabled_row = Value::object({{"_metadata_", "f5_1950"}});
-    content::lower_package_world("vmknolle.season-1950/f5_1950", automatic, "swofty_f1", 12, "f1_2025", enabled_row,
-                                 d.reader(), stat, enabled, false, &tracks);
+    content::lower_package_world("vmknolle.season-1950/f5_1950", automatic, "swofty_f1", 12, "f1_2025", enabled_row, d.reader(),
+                                 stat, enabled, false, &tracks);
     check(!enabled.lines.empty() && enabled.lines.back().find(bw::world_eri("e1950")) != std::string::npos,
           "an opted-in world with a track archive uses the named world with no environment flag");
 
@@ -428,8 +428,8 @@ static void test_named_lowering()
     };
     content::Plan fallback;
     Value fallback_row = Value::object({{"_metadata_", "f5_1950"}});
-    content::lower_package_world("vmknolle.season-1950/f5_1950", automatic, "swofty_f1", 12, "f1_2025", fallback_row,
-                                 d.reader(), stat, fallback, false, &missing);
+    content::lower_package_world("vmknolle.season-1950/f5_1950", automatic, "swofty_f1", 12, "f1_2025", fallback_row, d.reader(),
+                                 stat, fallback, false, &missing);
     check(fallback_row["season"].as_string() == "swofty_world_e1950s" && !fallback.lines.empty() &&
               fallback.lines.back().find("on myteam_26's world (e1950 archive unavailable)") != std::string::npos,
           "an opt-in world with no track archives retains the season and branding on the stock layer");
@@ -438,8 +438,8 @@ static void test_named_lowering()
 
     content::Plan legacy;
     Value legacy_row = Value::object({{"_metadata_", "f5_1950"}});
-    content::lower_named_world("vmknolle.season-1950/f5_1950", rec, "swofty_f1", 12, "f1_2025", legacy_row, d.reader(),
-                               stat, legacy, &missing);
+    content::lower_named_world("vmknolle.season-1950/f5_1950", rec, "swofty_f1", 12, "f1_2025", legacy_row, d.reader(), stat,
+                               legacy, &missing);
     check(legacy.ops.size() == 0 && !legacy_row["season"].is_string(),
           "a package without auto_enable keeps the existing development flag behavior when archives are missing");
 }

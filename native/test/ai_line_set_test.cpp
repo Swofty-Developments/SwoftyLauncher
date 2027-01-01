@@ -91,8 +91,8 @@ static void donor_uris()
            "the engine may already use the donor filename for brake line settings");
     expect(url::baked_track_key(uri) == "swofty.gt3.track_ai.abu_dhabi", "the marker is specific to the parsed track");
     expect(url::baked_track_key(url::parse(output)).empty(), "the stock series cannot select a GT3 marker");
-    expect(url::baked_track_key(url::parse(
-               "eaid://environment_package/tracks/abu_dhabi/ai/swy_gt3_vehicle_package/g3_amv01/g3_amv01.thmd"))
+    expect(url::baked_track_key(
+               url::parse("eaid://environment_package/tracks/abu_dhabi/ai/swy_gt3_vehicle_package/g3_amv01/g3_amv01.thmd"))
                .empty(),
            "the optional throttle mode file keeps its donor name");
     expect(url::baked_resource(uri) == input, "a baked track uses the GT3 car's own resource ID");

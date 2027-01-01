@@ -62,8 +62,7 @@ inline bool extension_place(const Extension &x, uint32_t size, uint64_t &cursor,
         return false;
     }
     if (x.step_at >= x.stride) {
-        std::snprintf(error, n, "extension %s: its step offset 0x%x is not inside a 0x%x-byte slot", x.name, x.step_at,
-                      x.stride);
+        std::snprintf(error, n, "extension %s: its step offset 0x%x is not inside a 0x%x-byte slot", x.name, x.step_at, x.stride);
         return false;
     }
     uint64_t end = uint64_t(x.base) + uint64_t(x.cap) * x.stride;
@@ -143,10 +142,7 @@ inline uint64_t scaled_base(const Extension &x, const ExtLayout &l, uint64_t r, 
 // from past every extension up to the tag, an extension walk (p past start) past the tag, inside the grown owner
 // (`need`). A new owner's ready hook zeroes those bytes, so a tag left by a freed owner whose memory it reuses is gone
 // before it is walked.
-inline uint64_t step_tag(const Extension &x, uint64_t owner, uint64_t key)
-{
-    return (owner + stock_end(x) + x.step_at) ^ key;
-}
+inline uint64_t step_tag(const Extension &x, uint64_t owner, uint64_t key) { return (owner + stock_end(x) + x.step_at) ^ key; }
 
 // The stub's result for a stepped pointer p, given the word it reads at p + tag_delta.
 inline uint64_t stepped(const ExtLayout &l, uint64_t p, uint64_t word, uint64_t key)

@@ -158,12 +158,11 @@ void install()
 {
     if (!exact_attach::switched_on("SWOFTY_CAP_RENDERER_CAR_SLOTS"))
         return;
-    const exact_attach::ExactBytes checks[] = {{FILL_COUNT_RVA, RIP_READ_OP},       {FILL_COUNT_PICK_RVA, FILL_COUNT_PICK},
-                                               {FILL_LOOP_RVA, FILL_LOOP_HEAD},     {FILL_LOOP_TAIL_RVA, FILL_LOOP_TAIL},
-                                               {CLEAR_START_RVA, CLEAR_START},      {WALK_COUNT_READ_RVA, RIP_READ_OP},
-                                               {WALK_COUNT_PICK_RVA, WALK_COUNT_PICK},
-                                               {WALK_RESERVE_RVA, WALK_RESERVE},    {WALK_NEXT_RVA, WALK_NEXT},
-                                               {WALK_SLOT_TEST_RVA, WALK_SLOT_TEST}};
+    const exact_attach::ExactBytes checks[] = {
+        {FILL_COUNT_RVA, RIP_READ_OP},          {FILL_COUNT_PICK_RVA, FILL_COUNT_PICK}, {FILL_LOOP_RVA, FILL_LOOP_HEAD},
+        {FILL_LOOP_TAIL_RVA, FILL_LOOP_TAIL},   {CLEAR_START_RVA, CLEAR_START},         {WALK_COUNT_READ_RVA, RIP_READ_OP},
+        {WALK_COUNT_PICK_RVA, WALK_COUNT_PICK}, {WALK_RESERVE_RVA, WALK_RESERVE},       {WALK_NEXT_RVA, WALK_NEXT},
+        {WALK_SLOT_TEST_RVA, WALK_SLOT_TEST}};
     const cap::VehicleTable live = cap::live_vehicle_table();
     if (runtime::build_exe_sha() == cap::placement::STEAM_SHA)
         for (const VehicleRead &r : VEHICLE_READS)

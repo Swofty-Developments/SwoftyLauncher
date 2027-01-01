@@ -235,8 +235,7 @@ static void spline_grid_tests()
     auto long_track = make_oval_track(700.f, 80.f);
     auto stock_long = stock_f1_grid_heading_neg_z(-120.f);
 
-    expect(!bg::build_spline_grid(long_track, stock_long, 22).has_value(),
-           "stock <= 24-car grids stay untouched by default");
+    expect(!bg::build_spline_grid(long_track, stock_long, 22).has_value(), "stock <= 24-car grids stay untouched by default");
 
     auto p60 = bg::build_spline_grid(long_track, stock_long, 60);
     expect(p60.has_value() && p60->slots.size() == 60, "60-car long-straight spline grid builds 60 slots");
@@ -245,8 +244,8 @@ static void spline_grid_tests()
                "60-car long-straight grid packs at 4.5 m/car (265.5 m span instead of 472 m)");
         expect(p60->curved_slots == 0, "all 60 slots fit on the long straight with 0 curved slots");
         const auto &pole = p60->slots[0];
-        expect(std::fabs(pole.m[12] - (-3.0f)) < 0.05f && std::fabs(pole.m[14] - (-120.f)) < 0.2f &&
-                   pole.m[10] < -0.99f && pole.m[0] < -0.99f,
+        expect(std::fabs(pole.m[12] - (-3.0f)) < 0.05f && std::fabs(pole.m[14] - (-120.f)) < 0.2f && pole.m[10] < -0.99f &&
+                   pole.m[0] < -0.99f,
                "slot 0 anchors directly on pole with matching right-handed basis");
         const auto &last = p60->slots[59];
         const float expected_last_z = -120.f + 59.f * 4.5f; // +145.5 m (wraps cleanly across z = 0 / s = 0!)
@@ -267,8 +266,7 @@ static void spline_grid_tests()
         const float rot_det = tail.m[0] * (tail.m[5] * tail.m[10] - tail.m[6] * tail.m[9]) -
                               tail.m[1] * (tail.m[4] * tail.m[10] - tail.m[6] * tail.m[8]) +
                               tail.m[2] * (tail.m[4] * tail.m[9] - tail.m[5] * tail.m[8]);
-        expect(tail.m[12] > 10.f && std::fabs(tail.m[8]) > 0.25f && tail.m[13] > -14.9f &&
-                   std::fabs(rot_det - 1.f) < 1e-2f,
+        expect(tail.m[12] > 10.f && std::fabs(tail.m[8]) > 0.25f && tail.m[13] > -14.9f && std::fabs(rot_det - 1.f) < 1e-2f,
                "corner-placed tail car follows track curve, elevation climb, and keeps an orthonormal right-handed matrix");
     }
 }

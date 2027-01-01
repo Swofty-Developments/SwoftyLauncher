@@ -98,7 +98,13 @@ inline std::string baked_track_key(const Uri &uri)
 
 inline std::string baked_resource(const Uri &uri)
 {
-    return std::string(PREFIX).append(uri.track).append(GT3_AI).append(uri.asset).append("/").append(uri.asset).append(".")
+    return std::string(PREFIX)
+        .append(uri.track)
+        .append(GT3_AI)
+        .append(uri.asset)
+        .append("/")
+        .append(uri.asset)
+        .append(".")
         .append(uri.suffix);
 }
 

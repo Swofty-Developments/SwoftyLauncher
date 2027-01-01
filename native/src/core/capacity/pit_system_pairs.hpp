@@ -90,8 +90,7 @@ struct PairAllocator {
 inline bool system_owner_extent(std::span<const std::byte> owner)
 {
     const auto start = reinterpret_cast<uintptr_t>(owner.data());
-    return start && start % alignof(SystemPair) == 0 && owner.size() >= SYSTEM_PAIRS_END &&
-           start <= UINTPTR_MAX - owner.size();
+    return start && start % alignof(SystemPair) == 0 && owner.size() >= SYSTEM_PAIRS_END && start <= UINTPTR_MAX - owner.size();
 }
 
 inline bool system_tail(std::span<std::byte> owner, const PairAllocator &allocator)
@@ -271,7 +270,6 @@ inline bool release_system_pairs(std::span<std::byte> owner, const PairAllocator
     }
     return true;
 }
-
 
 // A future ordinary allocator-ready caller provides the proven extent and saves this proof until native release.
 // Keep the lifetime slot alive across address reuse. Calls must run on the native owner's serialized lifecycle path.

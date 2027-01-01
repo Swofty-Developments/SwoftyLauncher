@@ -57,8 +57,8 @@ void on_apply(uintptr_t self, uint32_t car_id, uint8_t flag, uint8_t extra)
     if (id >= cap::VEHICLES || !ported_fn)
         return;
     if (!said.exchange(true))
-        swofty::log("[cap] %s: routed vehicle %u past the stock %zu-slot table to the 64-slot copy (logged once)", NAME,
-                    id, STOCK_SLOTS);
+        swofty::log("[cap] %s: routed vehicle %u past the stock %zu-slot table to the 64-slot copy (logged once)", NAME, id,
+                    STOCK_SLOTS);
     ported_fn(self, car_id, flag, extra);
 }
 
@@ -106,8 +106,8 @@ void install()
     auto release = [&] { VirtualFree(reinterpret_cast<void *>(page), 0, MEM_RELEASE); };
     std::memset(reinterpret_cast<void *>(page), 0xcc, PAGE);
     auto *out = reinterpret_cast<uint8_t *>(page);
-    const cap::port::Built cloned = cap::port::clone(reinterpret_cast<const uint8_t *>(from), BODY_LEN, from, out, page,
-                                                     {}, {}, nullptr, 0);
+    const cap::port::Built cloned =
+        cap::port::clone(reinterpret_cast<const uint8_t *>(from), BODY_LEN, from, out, page, {}, {}, nullptr, 0);
     if (!cloned.ok || !cap::port::put_rel32(out, TABLE_LEA_OFF + 3, live_table, page + TABLE_LEA_OFF + TABLE_LEA_LEN)) {
         swofty::log("[cap] %s refused: clone failed (%s)", NAME, cloned.ok ? "table out of rip reach" : cloned.error);
         release();
@@ -131,8 +131,8 @@ void install()
     ported_fn = reinterpret_cast<ApplyFn>(page);
     thunk_hook = new safetyhook::InlineHook(std::move(*hook));
     claims().add(NAME, "exact Steam difficulty car table thunk", extent);
-    swofty::log("[cap] %s attached: thunk 0x%llx routes vehicles %zu..%u to cloned body 0x%llx on live table 0x%llx",
-                NAME, (unsigned long long)extent.at, STOCK_SLOTS, cap::VEHICLES - 1, (unsigned long long)page,
+    swofty::log("[cap] %s attached: thunk 0x%llx routes vehicles %zu..%u to cloned body 0x%llx on live table 0x%llx", NAME,
+                (unsigned long long)extent.at, STOCK_SLOTS, cap::VEHICLES - 1, (unsigned long long)page,
                 (unsigned long long)live_table);
 }
 

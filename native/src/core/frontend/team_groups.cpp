@@ -752,8 +752,8 @@ bool commit_piece(void *vm)
     const Member &member = group.members[tile.members[tile.current]];
     const bool outside = tile.handles[tile.current] == OUTSIDE_HANDLE;
     if (auto n = confirm_lines.note())
-        swofty::log("[team select] confirm tile %zu member %zu: %s (%s the grid)%s", ti, tile.current + 1,
-                    member.label.c_str(), outside ? "outside" : "in", n.tail ? n.tail : "");
+        swofty::log("[team select] confirm tile %zu member %zu: %s (%s the grid)%s", ti, tile.current + 1, member.label.c_str(),
+                    outside ? "outside" : "in", n.tail ? n.tail : "");
     if (!outside)
         return true;
     auto *teams = at<uint32_t *>(vm, VM_TILE_TEAMS), *end = at<uint32_t *>(vm, VM_TILE_TEAMS_END);

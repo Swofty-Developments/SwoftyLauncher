@@ -119,10 +119,7 @@ constexpr ListBounds list_bounds(uintptr_t begin, uintptr_t end)
     return {(end - begin) / stride, true};
 }
 
-constexpr uint64_t vehicle_bit(uint8_t id)
-{
-    return id < MAX_LIST ? uint64_t{1} << id : 0;
-}
+constexpr uint64_t vehicle_bit(uint8_t id) { return id < MAX_LIST ? uint64_t{1} << id : 0; }
 
 constexpr uint32_t LEARN_CALLS = 1000;
 

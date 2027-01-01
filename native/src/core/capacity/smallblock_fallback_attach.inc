@@ -50,8 +50,7 @@ void commit_read(safetyhook::Context &c)
     if (!said_fallback.exchange(true))
         swofty::log("[cap] %s: pool 0x%llx reached its %llu MiB capacity (%llu MiB committed); returning null so caller "
                     "heaps fall back to their main blocks (logged once)",
-                    NAME, (unsigned long long)c.rcx, (unsigned long long)(capacity >> 20),
-                    (unsigned long long)(committed >> 20));
+                    NAME, (unsigned long long)c.rcx, (unsigned long long)(capacity >> 20), (unsigned long long)(committed >> 20));
 }
 
 void install()
@@ -63,8 +62,7 @@ void install()
     const exact_attach::ExactHook hooks[] = {{{COMMIT_READ_RVA, COMMIT_READ}, commit_read}};
     if (!exact_attach::attach(NAME, checks, hooks, "exact Steam smallblock lockfree capacity fallback"))
         return;
-    swofty::log("[cap] %s attached: a full lockfree smallblock pool returns null to fall back to the caller's main heap",
-                NAME);
+    swofty::log("[cap] %s attached: a full lockfree smallblock pool returns null to fall back to the caller's main heap", NAME);
 }
 
 } // namespace smallblock_fallback_attach

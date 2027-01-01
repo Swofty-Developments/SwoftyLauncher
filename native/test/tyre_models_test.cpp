@@ -120,8 +120,8 @@ int main()
     constexpr size_t stride = sizeof(uintptr_t);
     constexpr auto large = tmod::list_bounds(base, base + 61 * stride);
     CHECK(large.valid && large.count == 61, "the 60 racers and safety car fit the tyre list");
-    CHECK(tmod::list_bounds(0, 0).valid && tmod::list_bounds(0, 0).count == 0 &&
-              tmod::list_bounds(base, base).valid && tmod::list_bounds(base, base).count == 0,
+    CHECK(tmod::list_bounds(0, 0).valid && tmod::list_bounds(0, 0).count == 0 && tmod::list_bounds(base, base).valid &&
+              tmod::list_bounds(base, base).count == 0,
           "unallocated and allocated empty tyre lists have zero entries");
     CHECK(!tmod::list_bounds(0, stride).valid && !tmod::list_bounds(base, base - stride).valid &&
               !tmod::list_bounds(base, base + 1).valid && !tmod::list_bounds(base + 1, base + stride + 1).valid &&

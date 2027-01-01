@@ -809,8 +809,8 @@ inline void lower_named_world(const std::string &id, const Value &rec, const std
     bw::Named c = bw::choose_named(teams, list_season(row, list_from, read), own, read, tracks ? *tracks : bw::WorldTracks());
     if (!c.line.empty())
         plan.lines.push_back("content.package " + id + ": " + c.line);
-    const bool archive_missing = archive && c.checked && c.tracks.empty() &&
-                                 rec["world"]["auto_enable"].as_bool() && season_without_archive(rec["world"]);
+    const bool archive_missing =
+        archive && c.checked && c.tracks.empty() && rec["world"]["auto_enable"].as_bool() && season_without_archive(rec["world"]);
     if (archive_missing) {
         archive = false;
         c = bw::choose_named(teams, list_season(row, list_from, read), own, read, {});
@@ -906,8 +906,7 @@ inline void lower_package_world(const std::string &id, const Value &rec, const s
     const Value &world = rec["world"];
     bool use_archive = own_worlds || world["auto_enable"].as_bool();
     if (world.is_object() && (use_archive || season_without_archive(world)))
-        lower_named_world(id, rec, mode, teams, list_from, row, read, stat, plan, use_archive ? tracks : nullptr,
-                          use_archive);
+        lower_named_world(id, rec, mode, teams, list_from, row, read, stat, plan, use_archive ? tracks : nullptr, use_archive);
 }
 
 // A season can publish a second list with one driver per team for Time Trial. When both

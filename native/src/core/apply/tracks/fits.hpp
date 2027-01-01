@@ -502,11 +502,10 @@ inline BoxInfo box_from_package(const std::string &id, const Value &pkg, const L
         // An opt-in box can carry the named season even when its archive is absent and its layer is stock.
         bool uses_archive = true;
         if (pkg["world"]["auto_enable"].as_bool()) {
-            auto layer = live.row ? live.row(std::string(bw::LAYERS) + "#" + bw::LAYER_ROW, b.season + "_world")
-                                  : std::nullopt;
-            uses_archive = layer && live.text &&
-                           db_text(live.text, db_row_path(bw::LAYERS, bw::LAYER_ROW, *layer) + ".worldEri") ==
-                               bw::world_eri(name);
+            auto layer = live.row ? live.row(std::string(bw::LAYERS) + "#" + bw::LAYER_ROW, b.season + "_world") : std::nullopt;
+            uses_archive =
+                layer && live.text &&
+                db_text(live.text, db_row_path(bw::LAYERS, bw::LAYER_ROW, *layer) + ".worldEri") == bw::world_eri(name);
         }
         if (uses_archive) {
             b.own_world = std::move(name);

@@ -79,13 +79,10 @@ void install()
         swofty::log("[cap] %s stands down: the misconduct pair matrix plan holds %u cars", NAME, cap::VEHICLES);
         return;
     }
-    const exact_attach::ExactBytes checks[] = {{ROW_DONE_RVA, ROW_DONE},
-                                               {PAIR_SECOND_RVA, PAIR_SECOND},
-                                               {PAIR_NEXT_RVA, PAIR_NEXT},
-                                               {BATCH_ADVANCE_RVA, BATCH_ADVANCE}};
-    const exact_attach::ExactHook hooks[] = {{{COLUMN_RVA, COLUMN}, column},
-                                             {{BATCH_STORE_RVA, BATCH_STORE}, batch_store},
-                                             {{PAIR_READ_RVA, PAIR_READ}, pair_read}};
+    const exact_attach::ExactBytes checks[] = {
+        {ROW_DONE_RVA, ROW_DONE}, {PAIR_SECOND_RVA, PAIR_SECOND}, {PAIR_NEXT_RVA, PAIR_NEXT}, {BATCH_ADVANCE_RVA, BATCH_ADVANCE}};
+    const exact_attach::ExactHook hooks[] = {
+        {{COLUMN_RVA, COLUMN}, column}, {{BATCH_STORE_RVA, BATCH_STORE}, batch_store}, {{PAIR_READ_RVA, PAIR_READ}, pair_read}};
     if (!exact_attach::attach(NAME, checks, hooks, "exact Steam misconduct pair matrix"))
         return;
     swofty::log("[cap] %s attached: the pair matrix keeps the cars below %llu and the batch start below %llu", NAME,

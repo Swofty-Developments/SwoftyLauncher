@@ -364,8 +364,7 @@ uintptr_t placement_request(uintptr_t placement, uint8_t kind, uint32_t slot)
     if (slot < PLACE_SLOTS)
         return rd<uintptr_t>(placement + PLACE_REQUESTS + size_t(kind) * PLACE_TYPE_STRIDE + size_t(slot) * 8);
     if (slot < PLACE_MAX_SLOTS && swofty_core::capacity::placement_grown(placement))
-        return rd<uintptr_t>(placement + PLACE_HIGH_REQUESTS + size_t(kind) * PLACE_TYPE_STRIDE +
-                             size_t(slot - PLACE_SLOTS) * 8);
+        return rd<uintptr_t>(placement + PLACE_HIGH_REQUESTS + size_t(kind) * PLACE_TYPE_STRIDE + size_t(slot - PLACE_SLOTS) * 8);
     return 0;
 }
 
@@ -520,8 +519,8 @@ void ensure_spline_grid(uintptr_t pl)
         applied_spline_grid = {};
     }
 
-    if (applied_spline_grid.placement == pl && applied_spline_grid.slot0 == t0_0 &&
-        applied_spline_grid.slots_count == count && applied_spline_grid.lane != 0) {
+    if (applied_spline_grid.placement == pl && applied_spline_grid.slot0 == t0_0 && applied_spline_grid.slots_count == count &&
+        applied_spline_grid.lane != 0) {
         uintptr_t check_lane = applied_spline_grid.lane;
         if (find_main_spline_lane(0.f, 0.f, check_lane, nullptr))
             return;

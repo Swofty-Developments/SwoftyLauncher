@@ -111,14 +111,11 @@ constexpr Extension EXTENSIONS[] = {EXTENSION};
 
 // VehicleSystem vtable slot 25 is a leaf with no unwind entry. Its verified binding points at the count load.
 constexpr uint8_t CARS_STATE_BIT_LEAF[] = {
-    0x48, 0x8b, 0x81, 0x80, 0x01, 0x00, 0x00, 0x48, 0x85, 0xc0, 0x74, 0x5a, 0x48, 0x8b,
-    0x51, 0x78, 0x8b, 0x92, 0xe8, 0x01, 0x00, 0x00, 0x48, 0xc1, 0xe0, 0x03, 0x45, 0x31,
-    0xc0, 0xeb, 0x1c, 0x90, 0x41, 0x83, 0xe3, 0x04, 0x41, 0x83, 0xe2, 0xfb, 0x45, 0x09,
-    0xda, 0x45, 0x89, 0x91, 0xa8, 0x9e, 0x00, 0x00, 0x49, 0x83, 0xc0, 0x08, 0x4c, 0x39,
-    0xc0, 0x74, 0x2b, 0x4e, 0x8b, 0x8c, 0x01, 0xb0, 0x00, 0x00, 0x00, 0x4d, 0x8b, 0x49,
-    0x58, 0x45, 0x8b, 0x91, 0xa8, 0x9e, 0x00, 0x00, 0x45, 0x8b, 0x99, 0xb0, 0x9e, 0x00,
-    0x00, 0x83, 0xfa, 0x04, 0x74, 0xc6, 0x45, 0x31, 0xda, 0x41, 0x83, 0xca, 0x04, 0x45,
-    0x31, 0xda, 0xeb, 0xc5, 0xc3,
+    0x48, 0x8b, 0x81, 0x80, 0x01, 0x00, 0x00, 0x48, 0x85, 0xc0, 0x74, 0x5a, 0x48, 0x8b, 0x51, 0x78, 0x8b, 0x92, 0xe8, 0x01, 0x00,
+    0x00, 0x48, 0xc1, 0xe0, 0x03, 0x45, 0x31, 0xc0, 0xeb, 0x1c, 0x90, 0x41, 0x83, 0xe3, 0x04, 0x41, 0x83, 0xe2, 0xfb, 0x45, 0x09,
+    0xda, 0x45, 0x89, 0x91, 0xa8, 0x9e, 0x00, 0x00, 0x49, 0x83, 0xc0, 0x08, 0x4c, 0x39, 0xc0, 0x74, 0x2b, 0x4e, 0x8b, 0x8c, 0x01,
+    0xb0, 0x00, 0x00, 0x00, 0x4d, 0x8b, 0x49, 0x58, 0x45, 0x8b, 0x91, 0xa8, 0x9e, 0x00, 0x00, 0x45, 0x8b, 0x99, 0xb0, 0x9e, 0x00,
+    0x00, 0x83, 0xfa, 0x04, 0x74, 0xc6, 0x45, 0x31, 0xda, 0x41, 0x83, 0xca, 0x04, 0x45, 0x31, 0xda, 0xeb, 0xc5, 0xc3,
 };
 constexpr LeafSpan LEAVES[] = {{"site_Game_VehicleSystem_CarsStateBitCount", CARS_STATE_BIT_LEAF}};
 
@@ -184,8 +181,7 @@ void snapshot_track_slots(uint64_t owner, uint64_t total)
         track_snapshot.slots[id] = track_slot(uintptr_t(ext::slot(plan, EXT_VEHICLES, owner, id)));
     track_deadline.store(GetTickCount64() + TRACK_TRACE_MS, std::memory_order_release);
     swofty::log("[cap] tyre track: generation %llu snapshot owner 0x%llx, %llu entries, thread %lu",
-                (unsigned long long)generation, (unsigned long long)owner, (unsigned long long)total,
-                GetCurrentThreadId());
+                (unsigned long long)generation, (unsigned long long)owner, (unsigned long long)total, GetCurrentThreadId());
 }
 
 // The verified reader's first argument holds the VehicleSystem at +0xd8. Capture that exact owner, not just the global
@@ -225,8 +221,7 @@ bool track_read_seen(void *system, uint8_t id)
                 (unsigned long long)snap.generation, unsigned(id), system, (unsigned long long)owner, unsigned(owner_read),
                 (unsigned long long)snap.owner, (unsigned long long)at, (unsigned long long)now.component,
                 unsigned(now.component_read), (unsigned long long)now.car, unsigned(now.car_read),
-                (unsigned long long)before.component, (unsigned long long)before.car, unsigned(changed),
-                GetCurrentThreadId());
+                (unsigned long long)before.component, (unsigned long long)before.car, unsigned(changed), GetCurrentThreadId());
     return true;
 }
 
@@ -235,8 +230,7 @@ float track_factor(void *system, uint8_t id)
     const bool traced = track_read_seen(system, id);
     float factor = track_hook->unsafe_call<float>(system, id);
     if (traced)
-        swofty::log("[cap] tyre track: returned id %u value %.9g thread %lu", unsigned(id), double(factor),
-                    GetCurrentThreadId());
+        swofty::log("[cap] tyre track: returned id %u value %.9g thread %lu", unsigned(id), double(factor), GetCurrentThreadId());
     return factor;
 }
 
@@ -444,9 +438,8 @@ void place_track_trace()
         return;
     }
     auto *h = new safetyhook::InlineHook;
-    ::runtime::loader::Installed r = ::runtime::loader::install(*h, uintptr_t(at), TRACK_FACTOR,
-                                                               reinterpret_cast<void *>(&track_factor),
-                                                               safetyhook::InlineHook::StartDisabled);
+    ::runtime::loader::Installed r = ::runtime::loader::install(
+        *h, uintptr_t(at), TRACK_FACTOR, reinterpret_cast<void *>(&track_factor), safetyhook::InlineHook::StartDisabled);
     if (!r) {
         swofty::log("[cap] tyre track: %s; trace disabled", r.why.c_str());
         delete h;

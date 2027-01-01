@@ -73,23 +73,20 @@ void assign(void *out, void *entrants, void *garages, void *order, void *fixed)
     GameVector<const uint8_t *> in{};
     GameVector<uint32_t> teams{};
     GameVector<void *> bays{}, assignments{};
-    if (!mem::read(reinterpret_cast<uintptr_t>(entrants), in) ||
-        !mem::read(reinterpret_cast<uintptr_t>(order), teams) ||
-        !mem::read(reinterpret_cast<uintptr_t>(garages), bays) ||
-        !mem::read(reinterpret_cast<uintptr_t>(out), assignments))
+    if (!mem::read(reinterpret_cast<uintptr_t>(entrants), in) || !mem::read(reinterpret_cast<uintptr_t>(order), teams) ||
+        !mem::read(reinterpret_cast<uintptr_t>(garages), bays) || !mem::read(reinterpret_cast<uintptr_t>(out), assignments))
         return keep_stock("an assignment vector is unreadable");
     if (assignments.begin != assignments.end)
         return keep_stock("fixed assignments are already present");
     uint64_t bay_count = 0;
     void *first_bay = nullptr;
-    if (!gs::count_of(reinterpret_cast<uintptr_t>(bays.begin), reinterpret_cast<uintptr_t>(bays.end), &bay_count) ||
-        !bay_count || !mem::read(reinterpret_cast<uintptr_t>(bays.begin), first_bay) || !first_bay)
+    if (!gs::count_of(reinterpret_cast<uintptr_t>(bays.begin), reinterpret_cast<uintptr_t>(bays.end), &bay_count) || !bay_count ||
+        !mem::read(reinterpret_cast<uintptr_t>(bays.begin), first_bay) || !first_bay)
         return keep_stock("the first garage is unavailable");
 
     uint64_t count = 0;
     const auto begin = reinterpret_cast<uintptr_t>(in.begin), end = reinterpret_cast<uintptr_t>(in.end);
-    if (!gs::count_of(begin, end, &count) || !count || count > 64 ||
-        !mem::readable(in.begin, size_t(count) * sizeof(*in.begin)))
+    if (!gs::count_of(begin, end, &count) || !count || count > 64 || !mem::readable(in.begin, size_t(count) * sizeof(*in.begin)))
         return keep_stock("the eligible entrant range is invalid");
 
     const uint32_t selected_team = uint32_t(player >> 32), selected_vehicle = uint32_t(player);
@@ -105,8 +102,8 @@ void assign(void *out, void *entrants, void *garages, void *order, void *fixed)
         uint32_t team = 0, vehicle = 0;
         std::memcpy(&team, r + TEAM_REF, sizeof team);
         std::memcpy(&vehicle, r + VEHICLE_REF, sizeof vehicle);
-        if (!(r[runtime::era::ENTRANT_HUMAN_BYTE] & runtime::era::ENTRANT_HUMAN) ||
-            ((team ^ selected_team) & IDENTITY) || ((vehicle ^ selected_vehicle) & IDENTITY))
+        if (!(r[runtime::era::ENTRANT_HUMAN_BYTE] & runtime::era::ENTRANT_HUMAN) || ((team ^ selected_team) & IDENTITY) ||
+            ((vehicle ^ selected_vehicle) & IDENTITY))
             continue;
         if (human)
             return keep_stock("more than one human entrant matches the selected team and car");
@@ -135,11 +132,11 @@ void assign(void *out, void *entrants, void *garages, void *order, void *fixed)
         }
     }
     if (assigned_bay == first_bay && seat < 2)
-        swofty::log("[garage] Time Trial: assigned selected human team %08x and vehicle %08x to garage 0 seat %u",
-                    human_team, selected_vehicle, unsigned(seat));
+        swofty::log("[garage] Time Trial: assigned selected human team %08x and vehicle %08x to garage 0 seat %u", human_team,
+                    selected_vehicle, unsigned(seat));
     else
-        swofty::log("[garage] Time Trial: selected human team %08x and vehicle %08x did not receive a garage 0 seat",
-                    human_team, selected_vehicle);
+        swofty::log("[garage] Time Trial: selected human team %08x and vehicle %08x did not receive a garage 0 seat", human_team,
+                    selected_vehicle);
 }
 
 void garage_load(SwoftyContext *c)
@@ -167,8 +164,7 @@ void garage_probe(SwoftyContext *c)
     const uint64_t begin = c->rcx, requested = c->rax;
     auto read_probe_name = [begin](uint64_t index, uintptr_t &name) {
         uintptr_t row = 0;
-        return mem::read(begin + index * sizeof(uintptr_t), row) && gs::user_pointer(row) &&
-               mem::read(row + 0x10, name);
+        return mem::read(begin + index * sizeof(uintptr_t), row) && gs::user_pointer(row) && mem::read(row + 0x10, name);
     };
     if (mem::read(c->r15 + 0x30, end) && gs::count_of(begin, end, &count) && count <= 128) {
         uintptr_t name = 0;

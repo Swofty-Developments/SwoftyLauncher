@@ -100,8 +100,8 @@ inline bool parse(const char *text, Spec &out, char *error, size_t n)
                 uint64_t link = 0;
                 p++;
                 if (!w.deref || w.link_count == MAX_LINKS || !number(p, link) || link >= MAX_SPAN) {
-                    std::snprintf(error, n, "watch %s: a link follows *address, at most %zu links below 0x%x", w.name,
-                                  MAX_LINKS, MAX_SPAN);
+                    std::snprintf(error, n, "watch %s: a link follows *address, at most %zu links below 0x%x", w.name, MAX_LINKS,
+                                  MAX_SPAN);
                     return false;
                 }
                 w.links[w.link_count++] = uint32_t(link);

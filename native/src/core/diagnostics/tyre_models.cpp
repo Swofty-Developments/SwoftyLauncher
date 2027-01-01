@@ -136,8 +136,7 @@ void update_vehicle_hook(void *system, uint8_t idx, float dt, void *camera, floa
     if (sampled) {
         uintptr_t begin = 0;
         const auto list = read_update_list(uintptr_t(system), begin);
-        swofty::log("[tyres] native update enter: index %u, list valid %d, %zu entries", unsigned(idx), list.valid,
-                    list.count);
+        swofty::log("[tyres] native update enter: index %u, list valid %d, %zu entries", unsigned(idx), list.valid, list.count);
     }
     update_hook_handle.call<void>(system, idx, dt, camera, scale, cam);
     if (sampled)
