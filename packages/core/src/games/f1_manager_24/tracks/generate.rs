@@ -913,15 +913,15 @@ impl Reach {
         };
         let along = line.arc(idx(m.track_node), m.track_distance as f64, false);
         let lane = line.arc(idx(m.pit_node), m.pit_distance as f64, false);
-        let reach = width_at(&self.lap, along, Some(line.lap), track, 6.0)
-            + width_at(&self.pit, lane, None, pit, 2.0);
+        let reach = edge_width(&self.lap, along, Some(line.lap), track, 6.0)
+            + edge_width(&self.pit, lane, None, pit, 2.0);
         (away < reach) as u8
     }
 }
 
 /// The width on `side` at `s` metres, between the edges either side of it: round the lap when `lap` gives its
 /// length, else held past the first and last edge; `usual` where there are no edges.
-fn width_at(rows: &[(f64, [f64; 2])], s: f64, lap: Option<f64>, side: usize, usual: f64) -> f64 {
+fn edge_width(rows: &[(f64, [f64; 2])], s: f64, lap: Option<f64>, side: usize, usual: f64) -> f64 {
     let (Some(&first), Some(&last)) = (rows.first(), rows.last()) else {
         return usual;
     };
