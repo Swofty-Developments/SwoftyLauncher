@@ -11,13 +11,16 @@ use gpui_kit::component::{Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use semver::Version;
+use swofty_core::catalog;
 use swofty_core::online::server::design::{self, Invite};
 use swofty_core::platform::app_control::Block;
 use swofty_core::platform::run_as_admin;
 use swofty_core::store::Store;
-use swofty_core::updates::managed;
+use swofty_core::updates::managed::{self, Managed};
 use swofty_core::updates::release::{self as update, Channel, Install, Release};
-use swofty_core::updates::updater::{self, Catalog, Gate, Part, Phase, Plan, Ran, Track};
+use swofty_core::updates::updater::{
+    self, CHECK_INTERVAL, Catalog, Gate, Part, Phase, Plan, RELEASE_RECHECK, Ran, Track,
+};
 
 use crate::features::sections::{Reporter, Shared};
 use crate::shell::games::SideState;
@@ -44,6 +47,8 @@ pub struct Updates {
     pub copy: Result<Install, String>,
     pub launcher: Track,
     pub addon: Catalog,
+    /// The managed add-ons the launcher does not offer: each is checked and updated only once the player has it.
+    pub sides: Vec<Side>,
     pub addon_installed: Option<Version>,
     pub phase: Phase,
     pub checking: bool,
@@ -60,6 +65,117 @@ pub struct Updates {
     pub trial: Trial,
     /// The player asked to change lines now, so the update runs as soon as the check finds it.
     pub switch_now: bool,
+}
+
+/// A managed add-on the launcher does not offer, and what the last look at it found.
+#[derive(Debug, Clone)]
+pub struct Side {
+    pub catalog: Catalog,
+    pub installed: Option<Version>,
+    /// Whether the copy came from Discover, whose updates are Discover's alone.
+    pub from_discover: bool,
+    pub installing: bool,
+    pub failed_at: Option<u64>,
+    /// When the copy is next looked at, so no request or store read happens on every tick.
+    pub next_look: u64,
+}
+
+impl Side {
+    fn of(m: &'static Managed) -> Self {
+        Self {
+            catalog: Catalog::of(m),
+            installed: None,
+            from_discover: false,
+            installing: false,
+            failed_at: None,
+            next_look: 0,
+        }
+    }
+}
+
+/// How many seconds pass before a release that waits for the game or a build is tried again.
+const SIDE_WAIT: u64 = 30;
+
+/// What the launcher does for a managed add-on it does not offer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SideStep {
+    Skip,
+    Check,
+    Install,
+    Wait,
+}
+
+/// What is known about a managed add-on the launcher does not offer, when its step is decided.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SideFacts {
+    pub installed: bool,
+    pub from_discover: bool,
+    pub updates_on: bool,
+    pub installing: bool,
+    pub busy: bool,
+    pub due: bool,
+    pub release: bool,
+    pub failed_at: Option<u64>,
+    pub now: u64,
+}
+
+/// The step for a managed add-on the launcher does not offer. It is only looked at once installed, and never when
+/// Discover installed it or updates are off. A failure waits [`RELEASE_RECHECK`]. A release waits while something
+/// is busy, and is installed after.
+pub(crate) fn side_step(f: SideFacts) -> SideStep {
+    let retry_later = f
+        .failed_at
+        .is_some_and(|at| f.now < at + RELEASE_RECHECK.as_secs());
+    if !f.installed || f.from_discover || !f.updates_on || f.installing || retry_later {
+        return SideStep::Skip;
+    }
+    match (f.release, f.busy, f.due) {
+        (true, true, _) => SideStep::Wait,
+        (true, false, _) => SideStep::Install,
+        (false, _, true) => SideStep::Check,
+        (false, _, false) => SideStep::Skip,
+    }
+}
+
+/// One side's result after its step was decided: the copy as found now, and the release to install if any.
+struct SideRun {
+    side: Side,
+    step: SideStep,
+    release: Option<swofty_core::updates::release::Release>,
+}
+
+fn side_run(store: &Store, mut side: Side, manual: bool, busy: bool, current: &Version, now: u64) -> SideRun {
+    let m = side.catalog.managed;
+    let manifest = store.addons().ok().and_then(|mut all| all.remove(m.id));
+    side.installed = manifest.as_ref().map(|a| a.version.clone());
+    side.from_discover = manifest
+        .as_ref()
+        .is_some_and(|a| catalog::installed_from(store, a).is_some());
+    let facts = |side: &Side, due: bool| SideFacts {
+        installed: side.installed.is_some(),
+        from_discover: side.from_discover,
+        updates_on: true,
+        installing: side.installing,
+        busy,
+        due,
+        release: side.catalog.choose(current, side.installed.as_ref()).is_some(),
+        failed_at: side.failed_at,
+        now,
+    };
+    let mut step = side_step(facts(&side, manual || side.catalog.probe_due(now)));
+    if step == SideStep::Check {
+        side.catalog.check(store, side.installed.as_ref(), current, now);
+        side.failed_at = side.catalog.error.is_some().then_some(now);
+        step = side_step(facts(&side, false));
+    }
+    side.next_look = match step {
+        SideStep::Wait => now + SIDE_WAIT,
+        _ => now + CHECK_INTERVAL.as_secs(),
+    };
+    let release = (step == SideStep::Install)
+        .then(|| side.catalog.choose(current, side.installed.as_ref()).cloned())
+        .flatten();
+    SideRun { side, step, release }
 }
 
 /// The server's last word on the redesign trial, and when to ask again.
@@ -93,6 +209,11 @@ impl Updates {
             copy,
             launcher: Track::default(),
             addon: Catalog::default(),
+            sides: managed::ALL
+                .into_iter()
+                .filter(|m| !m.offered)
+                .map(Side::of)
+                .collect(),
             addon_installed: None,
             phase: Phase::Idle,
             checking: false,
@@ -273,6 +394,15 @@ fn log_change(part: Part, before: &Option<String>, after: &Option<String>) {
     {
         eprintln!("swofty-launcher: {} update check: {e}", part.name());
         crate::app::app_log::note(&format!("update: {} update check: {e}", part.name()));
+    }
+}
+
+fn log_side(m: &Managed, before: &Option<String>, after: &Option<String>) {
+    if before != after
+        && let Some(e) = after
+    {
+        eprintln!("swofty-launcher: {} update check: {e}", m.name);
+        crate::app::app_log::note(&format!("update: {} update check: {e}", m.name));
     }
 }
 
@@ -750,6 +880,8 @@ pub(crate) struct UpdatesNeeds<'a> {
     pub(crate) locked: bool,
     /// The game or a launch holds updates back.
     pub(crate) busy: bool,
+    /// The launcher is building mods, so a managed add-on waits for it too.
+    pub(crate) building: bool,
     /// The signed-in session's token, for the redesign trial's question.
     pub(crate) token: Option<String>,
     /// What a launcher that starts again opens to bring the player back into their room.
@@ -770,12 +902,14 @@ impl Host<Updates> for Shell {
     fn split(&mut self) -> (&mut Updates, UpdatesNeeds<'_>) {
         let locked = self.data_move_locked();
         let busy = self.updates_held(&self.play_state());
+        let building = matches!(self.play_state(), PlayState::Building);
         (
             &mut self.updates,
             UpdatesNeeds {
                 store: &self.store,
                 locked,
                 busy,
+                building,
                 token: self.account.session.as_ref().map(|s| s.token.clone()),
                 room: self.rooms.kept_across_restart(),
             },
@@ -808,9 +942,10 @@ impl Updates {
         let check_launcher = needs.store.config().updates.check;
         let addon_due = !manual && u.addon.probe_due(now);
         let launcher_due = manual || ((check_launcher || u.switch_now) && u.launcher.probe_due(now));
+        let sides_due = check_launcher && u.sides.iter().any(|s| manual || now >= s.next_look);
         if u.checking
             || matches!(u.phase, Phase::Installing | Phase::Restarting)
-            || !(addon_due || launcher_due)
+            || !(addon_due || launcher_due || sides_due)
             || needs.locked
         {
             return;
@@ -818,12 +953,14 @@ impl Updates {
         u.checking = true;
         cx.notify();
         let (mut addon, mut launcher) = (u.addon.clone(), u.launcher.clone());
+        let sides = if sides_due { u.sides.clone() } else { Vec::new() };
+        let busy = needs.busy || needs.building;
         let store = needs.store.clone();
         cx.spawn(async move |this, cx| {
-            let (addon, launcher, installed) = cx
+            let (addon, launcher, installed, runs) = cx
                 .background_executor()
                 .spawn(async move {
-                    let installed = managed::installed(&store);
+                    let installed = managed::installed(&store, &managed::SIMPLIFIED);
                     let current = update::current_version();
                     if launcher_due {
                         launcher.check(Part::Launcher, Some(&update::current_build()), true, now);
@@ -831,11 +968,17 @@ impl Updates {
                     if addon_due {
                         addon.check(&store, installed.as_ref(), &current, now);
                     }
-                    (addon, launcher, installed)
+                    let runs: Vec<SideRun> = sides
+                        .into_iter()
+                        .map(|side| side_run(&store, side, manual, busy, &current, now))
+                        .collect();
+                    (addon, launcher, installed, runs)
                 })
                 .await;
-            this.update(cx, |host, cx| Self::checked(host, addon, launcher, installed, cx))
-                .ok();
+            this.update(cx, |host, cx| {
+                Self::checked(host, addon, launcher, installed, runs, cx)
+            })
+            .ok();
         })
         .detach();
     }
@@ -891,10 +1034,14 @@ impl Updates {
         addon: Catalog,
         launcher: Track,
         installed: Option<Version>,
+        runs: Vec<SideRun>,
         cx: &mut Context<H>,
     ) {
         if let Some(release) = host.split().0.took_check(addon, launcher, installed) {
             Self::add_missing(host, release, cx);
+        }
+        for (index, release) in Self::took_sides(host, runs) {
+            Self::side_install(host, index, release, cx);
         }
         let (u, needs) = host.split();
         let plan = match u.switch_now && !u.plan().is_empty() && u.gate(needs.busy) == Gate::Update {
@@ -915,6 +1062,78 @@ impl Updates {
         cx.notify();
     }
 
+    /// Takes the managed add-ons the launcher does not offer, and returns the ones to install now with their index.
+    fn took_sides<H: Host<Self>>(host: &mut H, runs: Vec<SideRun>) -> Vec<(usize, Release)> {
+        let (u, needs) = host.split();
+        // The game or a build can have started since the step was decided.
+        let busy = needs.busy || needs.building || needs.locked;
+        let mut installs = Vec::new();
+        for (index, run) in runs.into_iter().enumerate() {
+            let before = u.sides[index].clone();
+            log_side(
+                before.catalog.managed,
+                &before.catalog.error,
+                &run.side.catalog.error,
+            );
+            let mut side = run.side;
+            side.installing = before.installing;
+            side.failed_at = side.failed_at.max(before.failed_at);
+            if busy && run.step == SideStep::Install {
+                side.next_look = update::now_secs() + SIDE_WAIT;
+            }
+            u.sides[index] = side;
+            if busy {
+                continue;
+            }
+            if let (SideStep::Install, Some(release)) = (run.step, run.release) {
+                installs.push((index, release));
+            }
+        }
+        installs
+    }
+
+    fn side_install<H: Host<Self>>(host: &mut H, index: usize, release: Release, cx: &mut Context<H>) {
+        let (u, needs) = host.split();
+        let side = &mut u.sides[index];
+        side.installing = true;
+        let m = side.catalog.managed;
+        let store = needs.store.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    managed::install_release(
+                        &store,
+                        m,
+                        &release,
+                        &update::current_version(),
+                        &Reporter(Shared::default()),
+                    )
+                })
+                .await;
+            this.update(cx, |host, cx| {
+                let side = &mut host.split().0.sides[index];
+                side.installing = false;
+                match result {
+                    Ok(version) => {
+                        eprintln!("swofty-launcher: installed {} {version}", m.id);
+                        crate::app::app_log::note(&format!("update: installed {} {version}", m.id));
+                        side.installed = Some(version);
+                        side.failed_at = None;
+                        host.changed(UpdatesChange::Installed, cx);
+                    }
+                    Err(e) => {
+                        eprintln!("swofty-launcher: could not install {}: {e}", m.id);
+                        crate::app::app_log::action("update").addon(m.id).failed(&e);
+                        side.failed_at = Some(update::now_secs());
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn add_missing<H: Host<Self>>(host: &mut H, release: Release, cx: &mut Context<H>) {
         let (u, needs) = host.split();
         u.adding = true;
@@ -924,7 +1143,13 @@ impl Updates {
                 .background_executor()
                 .spawn(async move {
                     let launcher = update::current_version();
-                    managed::install_release(&store, &release, &launcher, &Reporter(Shared::default()))
+                    managed::install_release(
+                        &store,
+                        &managed::SIMPLIFIED,
+                        &release,
+                        &launcher,
+                        &Reporter(Shared::default()),
+                    )
                 })
                 .await;
             this.update(cx, |host, cx| {
@@ -1314,5 +1539,152 @@ mod tests {
         assert!(!u.checking);
         assert_eq!(u.addon_installed, Some(Version::new(1, 0, 0)));
         assert!(u.follow_up(false).is_none());
+    }
+}
+
+#[cfg(test)]
+mod side_tests {
+    use super::*;
+    use core::prelude::v1::test;
+
+    fn facts() -> SideFacts {
+        SideFacts {
+            installed: true,
+            from_discover: false,
+            updates_on: true,
+            installing: false,
+            busy: false,
+            due: true,
+            release: false,
+            failed_at: None,
+            now: 10_000,
+        }
+    }
+
+    #[test]
+    fn a_copy_nobody_has_is_never_looked_at() {
+        let f = SideFacts {
+            installed: false,
+            release: true,
+            ..facts()
+        };
+        assert_eq!(side_step(f), SideStep::Skip);
+        assert_eq!(
+            side_step(SideFacts {
+                installed: false,
+                ..facts()
+            }),
+            SideStep::Skip
+        );
+    }
+
+    #[test]
+    fn a_copy_from_discover_is_left_to_discover() {
+        let f = SideFacts {
+            from_discover: true,
+            release: true,
+            ..facts()
+        };
+        assert_eq!(side_step(f), SideStep::Skip);
+        assert_eq!(
+            side_step(SideFacts {
+                from_discover: true,
+                ..facts()
+            }),
+            SideStep::Skip
+        );
+    }
+
+    #[test]
+    fn nothing_happens_while_updates_are_off() {
+        let f = SideFacts {
+            updates_on: false,
+            due: true,
+            release: true,
+            ..facts()
+        };
+        assert_eq!(side_step(f), SideStep::Skip);
+    }
+
+    #[test]
+    fn nothing_starts_while_an_install_of_it_runs() {
+        let f = SideFacts {
+            installing: true,
+            release: true,
+            ..facts()
+        };
+        assert_eq!(side_step(f), SideStep::Skip);
+    }
+
+    #[test]
+    fn a_failure_waits_the_release_recheck() {
+        let recheck = RELEASE_RECHECK.as_secs();
+        let recent = SideFacts {
+            failed_at: Some(10_000 - recheck + 1),
+            release: true,
+            ..facts()
+        };
+        assert_eq!(side_step(recent), SideStep::Skip);
+        let due_again = SideFacts {
+            failed_at: Some(10_000 - recheck),
+            release: true,
+            ..facts()
+        };
+        assert_eq!(side_step(due_again), SideStep::Install);
+    }
+
+    #[test]
+    fn a_release_waits_while_busy_and_installs_after() {
+        let release = SideFacts {
+            release: true,
+            ..facts()
+        };
+        assert_eq!(
+            side_step(SideFacts {
+                busy: true,
+                ..release
+            }),
+            SideStep::Wait
+        );
+        assert_eq!(side_step(release), SideStep::Install);
+    }
+
+    #[test]
+    fn without_a_release_the_copy_is_checked_only_when_due() {
+        assert_eq!(side_step(facts()), SideStep::Check);
+        assert_eq!(
+            side_step(SideFacts {
+                due: false,
+                ..facts()
+            }),
+            SideStep::Skip
+        );
+    }
+
+    #[test]
+    fn a_side_run_for_a_copy_nobody_has_makes_no_request() {
+        let store = Store::new(std::env::temp_dir().join(format!("swofty-side-none-{}", std::process::id())));
+        let side = Side::of(&managed::CAR_DESIGNER);
+        let current = update::current_version();
+        let run = side_run(&store, side, true, false, &current, 100);
+        assert_eq!(run.step, SideStep::Skip);
+        assert!(run.release.is_none());
+        assert_eq!(
+            run.side.catalog.latest.probe_at, 0,
+            "no probe of its repository was made"
+        );
+        assert_eq!(run.side.catalog.error, None);
+        assert_eq!(run.side.installed, None);
+    }
+
+    #[test]
+    fn only_the_offered_and_not_offered_split_is_wired() {
+        let u = Updates::new();
+        let ids: Vec<&str> = u.sides.iter().map(|s| s.catalog.managed.id).collect();
+        assert_eq!(ids, [managed::CAR_DESIGNER.id]);
+        assert_eq!(
+            [managed::SIMPLIFIED.offered, managed::CAR_DESIGNER.offered],
+            [true, false]
+        );
     }
 }

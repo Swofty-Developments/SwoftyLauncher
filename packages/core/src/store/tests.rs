@@ -2227,3 +2227,108 @@ fn an_uninstall_onto_another_disk_keeps_a_whole_copy_or_leaves_the_addon_install
     assert_eq!(files(kept), whole);
     std::fs::remove_dir_all(&root).ok();
 }
+
+#[test]
+fn car_designer_installs_from_a_file_over_an_older_copy_and_can_be_removed() {
+    use crate::updates::managed::{self, CAR_DESIGNER, testing::Helper};
+    let root = tmp("car-file");
+    let store = Store::new(root.join("data"));
+    let old = root.join("car-old.swoftyaddon");
+    managed::testing::package_for(&old, &CAR_DESIGNER, "0.1.0", ">=0.0.1", Helper::None);
+    store.install_addon(&old).unwrap();
+    let new = root.join("car-new.swoftyaddon");
+    managed::testing::package_for(&new, &CAR_DESIGNER, "0.2.0", ">=0.0.1", Helper::None);
+    store.install_addon(&new).unwrap();
+    assert_eq!(
+        managed::installed(&store, &CAR_DESIGNER),
+        Some(semver::Version::new(0, 2, 0))
+    );
+    store.remove_addon(CAR_DESIGNER.id).unwrap();
+    assert!(!store.addons().unwrap().contains_key(CAR_DESIGNER.id));
+    store.install_addon(&old).unwrap();
+    store.discard_addon(CAR_DESIGNER.id).unwrap();
+    assert!(!store.addons().unwrap().contains_key(CAR_DESIGNER.id));
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn car_designer_update_keeps_each_profiles_setting() {
+    use crate::updates::managed::{self, CAR_DESIGNER, testing::Helper};
+    let root = tmp("car-profiles");
+    let store = Store::new(root.join("data"));
+    let v1 = managed::testing::seed_for(&store, &CAR_DESIGNER, "0.1.0", ">=0.0.1", Helper::None);
+    managed::install_release(
+        &store,
+        &CAR_DESIGNER,
+        &v1,
+        &semver::Version::new(1, 0, 0),
+        &managed::testing::Quiet,
+    )
+    .unwrap();
+    let on_in = |name: &str| {
+        store
+            .profile(name)
+            .unwrap()
+            .enabled()
+            .any(|id| id == CAR_DESIGNER.id)
+    };
+    let before = (
+        on_in(DEFAULT_PROFILE),
+        on_in(crate::online::multiplayer::matching::CAREER_PROFILE),
+    );
+    let v2 = managed::testing::seed_for(&store, &CAR_DESIGNER, "0.2.0", ">=0.0.1", Helper::None);
+    managed::install_release(
+        &store,
+        &CAR_DESIGNER,
+        &v2,
+        &semver::Version::new(1, 0, 0),
+        &managed::testing::Quiet,
+    )
+    .unwrap();
+    assert_eq!(
+        managed::installed(&store, &CAR_DESIGNER),
+        Some(semver::Version::new(0, 2, 0))
+    );
+    let after = (
+        on_in(DEFAULT_PROFILE),
+        on_in(crate::online::multiplayer::matching::CAREER_PROFILE),
+    );
+    assert_eq!(before, after, "an update keeps every profile as it was");
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn simplified_is_refused_from_a_file_and_on_every_removal() {
+    use crate::updates::managed::{SIMPLIFIED, testing::Helper};
+    let root = tmp("simplified-refused");
+    let store = Store::new(root.join("data"));
+    let pkg = root.join("simplified.swoftyaddon");
+    crate::updates::managed::testing::package_for(&pkg, &SIMPLIFIED, "0.5.0", ">=0.0.1", Helper::None);
+    let err = store.install_addon(&pkg).unwrap_err().to_string();
+    assert!(err.contains("managed by the launcher"), "{err}");
+    let seeded =
+        crate::updates::managed::testing::seed_for(&store, &SIMPLIFIED, "0.5.0", ">=0.0.1", Helper::None);
+    crate::updates::managed::install_release(
+        &store,
+        &SIMPLIFIED,
+        &seeded,
+        &semver::Version::new(1, 0, 0),
+        &crate::updates::managed::testing::Quiet,
+    )
+    .unwrap();
+    assert!(
+        store
+            .remove_addon(SIMPLIFIED.id)
+            .unwrap_err()
+            .to_string()
+            .contains("managed")
+    );
+    assert!(
+        store
+            .discard_addon(SIMPLIFIED.id)
+            .unwrap_err()
+            .to_string()
+            .contains("managed")
+    );
+    std::fs::remove_dir_all(&root).ok();
+}

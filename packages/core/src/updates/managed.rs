@@ -12,9 +12,39 @@ use crate::store::Store;
 use crate::updates::release::{self, Asset, Failure, Release};
 use crate::{Error, Result, io_err};
 
-pub const ID: &str = "teamsimplified.mods";
-pub const NAME: &str = "Simplified for Swofty";
-pub const ASSET: &str = "teamsimplified.mods.swoftyaddon";
+/// An add-on whose GitHub releases the launcher installs and keeps up to date.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Managed {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub asset: &'static str,
+    /// The GitHub repository that publishes the releases, as `owner/repo`.
+    pub repo: &'static str,
+    /// Whether the launcher offers it to players who do not have it. When false it is only updated once installed.
+    pub offered: bool,
+}
+
+pub const SIMPLIFIED: Managed = Managed {
+    id: "teamsimplified.mods",
+    name: "Simplified for Swofty",
+    asset: "teamsimplified.mods.swoftyaddon",
+    repo: "TeamSimplified/simplified-swofty-addon",
+    offered: true,
+};
+
+pub const CAR_DESIGNER: Managed = Managed {
+    id: "swofty.car-designer",
+    name: "Car Designer",
+    asset: "swofty.car-designer.swoftyaddon",
+    repo: "Swofty-Developments/CarDesignerEditorAddon",
+    offered: false,
+};
+
+pub const ALL: [&Managed; 2] = [&SIMPLIFIED, &CAR_DESIGNER];
+
+pub const ID: &str = SIMPLIFIED.id;
+pub const NAME: &str = SIMPLIFIED.name;
+pub const ASSET: &str = SIMPLIFIED.asset;
 pub const MANIFEST_ASSET: &str = MANIFEST_FILE;
 pub const LATEST_URL: &str =
     "https://api.github.com/repos/TeamSimplified/simplified-swofty-addon/releases/latest";
@@ -24,6 +54,12 @@ pub const RELEASES_URL: &str = "https://github.com/TeamSimplified/simplified-swo
 const SUMS_TIMEOUT: Duration = Duration::from_secs(60);
 const CACHE_DIR: &str = "cache/managed";
 
+/// The managed add-on with this id, if there is one.
+pub fn of(id: &str) -> Option<&'static Managed> {
+    ALL.into_iter().find(|m| m.id == id)
+}
+
+/// Whether `id` is Simplified itself, which the multiplayer and load-order rules name.
 pub fn is_managed(id: &str) -> bool {
     id == ID
 }
@@ -32,28 +68,43 @@ pub fn newer(installed: Option<&Version>, release: &Version) -> bool {
     installed.is_none_or(|current| release > current)
 }
 
-pub fn installed(store: &Store) -> Option<Version> {
-    store.addons().ok()?.get(ID).map(|m| m.version.clone())
+pub fn installed(store: &Store, m: &Managed) -> Option<Version> {
+    store.addons().ok()?.get(m.id).map(|a| a.version.clone())
 }
 
-pub fn fetch_latest(timeout: Duration) -> std::result::Result<Release, Failure> {
-    release::fetch_release(LATEST_URL, timeout)
+/// The GitHub API address of the newest release of `m`.
+pub fn latest_url(m: &Managed) -> String {
+    format!("https://api.github.com/repos/{}/releases/latest", m.repo)
 }
 
-pub fn fetch_releases(timeout: Duration) -> std::result::Result<Vec<Release>, Failure> {
-    release::fetch_json(LIST_URL, timeout)
+/// The GitHub API address of the newest releases of `m`, twenty to a page.
+pub fn list_url(m: &Managed) -> String {
+    format!("https://api.github.com/repos/{}/releases?per_page=20", m.repo)
 }
 
-pub fn package_asset(release: &Release) -> Result<&Asset> {
+/// The page on GitHub that lists the releases of `m`.
+pub fn releases_url(m: &Managed) -> String {
+    format!("https://github.com/{}/releases", m.repo)
+}
+
+pub fn fetch_latest(m: &Managed, timeout: Duration) -> std::result::Result<Release, Failure> {
+    release::fetch_release(&latest_url(m), timeout)
+}
+
+pub fn fetch_releases(m: &Managed, timeout: Duration) -> std::result::Result<Vec<Release>, Failure> {
+    release::fetch_json(&list_url(m), timeout)
+}
+
+pub fn package_asset<'a>(m: &Managed, release: &'a Release) -> Result<&'a Asset> {
     release
         .assets
         .iter()
-        .find(|a| a.name == ASSET)
-        .ok_or_else(|| Error::Other(format!("release {} has no {ASSET}", release.tag_name)))
+        .find(|a| a.name == m.asset)
+        .ok_or_else(|| Error::Other(format!("release {} has no {}", release.tag_name, m.asset)))
 }
 
-pub fn ready(release: &Release) -> bool {
-    package_asset(release).is_ok_and(|a| release::verifiable(release, a))
+pub fn ready(m: &Managed, release: &Release) -> bool {
+    package_asset(m, release).is_ok_and(|a| release::verifiable(release, a))
 }
 
 fn cache_name(tag: &str) -> String {
@@ -65,12 +116,14 @@ fn cache_name(tag: &str) -> String {
         .collect()
 }
 
-fn cached(store: &Store, release: &Release) -> PathBuf {
-    store
-        .root
-        .join(CACHE_DIR)
+fn cache_dir(store: &Store, m: &Managed) -> PathBuf {
+    store.root.join(CACHE_DIR).join(cache_name(m.id))
+}
+
+fn cached(store: &Store, m: &Managed, release: &Release) -> PathBuf {
+    cache_dir(store, m)
         .join(cache_name(&release.tag_name))
-        .join(ASSET)
+        .join(m.asset)
 }
 
 fn hash_file(path: &Path) -> Option<(u64, String)> {
@@ -84,12 +137,17 @@ fn hash_file(path: &Path) -> Option<(u64, String)> {
 
 static PARTS: AtomicUsize = AtomicUsize::new(0);
 
-pub fn fetch_package(store: &Store, release: &Release, progress: &dyn Progress) -> Result<PathBuf> {
-    let asset = package_asset(release)?;
+pub fn fetch_package(
+    store: &Store,
+    m: &Managed,
+    release: &Release,
+    progress: &dyn Progress,
+) -> Result<PathBuf> {
+    let asset = package_asset(m, release)?;
     if !release::verifiable(release, asset) {
         return Err(Error::Other(format!(
-            "release {} has no SHA-256 for {ASSET}",
-            release.tag_name
+            "release {} has no SHA-256 for {}",
+            release.tag_name, m.asset
         )));
     }
     let sums = match release.sums() {
@@ -99,7 +157,7 @@ pub fn fetch_package(store: &Store, release: &Release, progress: &dyn Progress) 
         )?)),
         None => None,
     };
-    let file = cached(store, release);
+    let file = cached(store, m, release);
     if hash_file(&file)
         .is_some_and(|(len, sha)| release::check_download(asset, len, &sha, sums.as_ref()).is_ok())
     {
@@ -108,7 +166,8 @@ pub fn fetch_package(store: &Store, release: &Release, progress: &dyn Progress) 
     let dir = file.parent().expect("under the cache folder");
     std::fs::create_dir_all(dir).map_err(io_err(dir))?;
     let part = dir.join(format!(
-        "{ASSET}.{}-{}.part",
+        "{}.{}-{}.part",
+        m.asset,
         std::process::id(),
         PARTS.fetch_add(1, Ordering::Relaxed)
     ));
@@ -121,63 +180,86 @@ pub fn fetch_package(store: &Store, release: &Release, progress: &dyn Progress) 
     fetched.map(|()| file)
 }
 
-fn launcher_needs(manifest: &AddonManifest) -> Result<VersionReq> {
-    if manifest.id != ID {
+fn launcher_needs(m: &Managed, manifest: &AddonManifest) -> Result<VersionReq> {
+    if manifest.id != m.id {
         return Err(Error::Other(format!(
-            "the manifest is for {}, not {ID}",
-            manifest.id
+            "the manifest is for {}, not {}",
+            manifest.id, m.id
         )));
     }
     Ok(manifest.compat.launcher.clone().unwrap_or(VersionReq::STAR))
 }
 
-struct Quiet;
+pub(crate) struct Quiet;
 
 impl Progress for Quiet {
     fn report(&self, _: f32, _: &str) {}
 }
 
-pub fn requirement(store: &Store, release: &Release) -> Result<VersionReq> {
+pub fn requirement(store: &Store, m: &Managed, release: &Release) -> Result<VersionReq> {
     let published = release
         .assets
         .iter()
         .find(|a| a.name == MANIFEST_ASSET)
         .and_then(|a| release::get_text(&a.browser_download_url, release::CHECK_TIMEOUT).ok())
         .and_then(|text| AddonManifest::parse(&text).ok())
-        .and_then(|m| launcher_needs(&m).ok());
+        .and_then(|manifest| launcher_needs(m, &manifest).ok());
     match published {
         Some(needs) => Ok(needs),
-        None => launcher_needs(&crate::addons::package::manifest(&fetch_package(
-            store, release, &Quiet,
-        )?)?),
+        None => launcher_needs(
+            m,
+            &crate::addons::package::manifest(&fetch_package(store, m, release, &Quiet)?)?,
+        ),
     }
 }
 
-pub fn prune(store: &Store, keep: &[&str]) {
+/// Deletes the cached packages of `m` whose tags are not in `keep`. The Simplified pass also clears downloads left
+/// in the old flat layout, which no other managed add-on uses.
+pub fn prune(store: &Store, m: &Managed, keep: &[&str]) {
     let keep: Vec<String> = keep.iter().map(|t| cache_name(t)).collect();
-    let dir = store.root.join(CACHE_DIR);
-    for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-        let path = entry.path();
+    let remove = |path: PathBuf| match path.is_dir() {
+        true => std::fs::remove_dir_all(&path).ok(),
+        false => std::fs::remove_file(&path).ok(),
+    };
+    for entry in std::fs::read_dir(cache_dir(store, m))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
         if keep.iter().any(|k| entry.file_name() == k.as_str()) {
             continue;
         }
-        match path.is_dir() {
-            true => std::fs::remove_dir_all(&path).ok(),
-            false => std::fs::remove_file(&path).ok(),
-        };
+        remove(entry.path());
+    }
+    if m.id != SIMPLIFIED.id {
+        return;
+    }
+    for entry in std::fs::read_dir(store.root.join(CACHE_DIR))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let named = entry.file_name();
+        if ALL.iter().any(|a| named.to_str() == Some(a.id)) {
+            continue;
+        }
+        remove(entry.path());
     }
 }
 
 pub fn install_release(
     store: &Store,
+    m: &Managed,
     release: &Release,
     launcher: &Version,
     progress: &dyn Progress,
 ) -> Result<Version> {
-    let file = fetch_package(store, release, progress)?;
-    compatible(&file, release, launcher)?;
+    let file = fetch_package(store, m, release, progress)?;
+    compatible(&file, m, release, launcher)?;
     progress.report(0.95, &format!("Installing {}", release.tag_name));
-    let installed = store.install_managed_release(&file, launcher).map(|m| m.version);
+    let installed = store
+        .install_managed_release(&file, launcher)
+        .map(|manifest| manifest.version);
     if installed.is_ok()
         && let Some(dir) = file.parent()
     {
@@ -195,17 +277,17 @@ pub fn on_in(store: &Store, profile: &str) -> bool {
 
 /// The files the installed copy declares that are gone, as an antivirus removes them: its DLLs, its data and its
 /// program.
-pub fn missing(store: &Store) -> Vec<String> {
-    let Some(m) = store.addons().ok().and_then(|mut all| all.remove(ID)) else {
+pub fn missing(store: &Store, m: &Managed) -> Vec<String> {
+    let Some(found) = store.addons().ok().and_then(|mut all| all.remove(m.id)) else {
         return Vec::new();
     };
-    let dir = store.addons_dir().join(ID);
-    let mut gone: Vec<String> = files::check(&dir, &m)
+    let dir = store.addons_dir().join(m.id);
+    let mut gone: Vec<String> = files::check(&dir, &found)
         .into_iter()
         .filter(|d| d.stops && d.problem == Problem::Missing)
         .map(|d| d.path)
         .collect();
-    let program = m.launcher.as_ref().and_then(|l| l.program());
+    let program = found.launcher.as_ref().and_then(|l| l.program());
     gone.extend(
         program
             .filter(|rel| !dir.join(rel).is_file() && !gone.iter().any(|g| g == rel))
@@ -214,23 +296,26 @@ pub fn missing(store: &Store) -> Vec<String> {
     gone
 }
 
-pub fn broken(store: &Store) -> Option<Version> {
-    (!missing(store).is_empty()).then(|| installed(store)).flatten()
+pub fn broken(store: &Store, m: &Managed) -> Option<Version> {
+    (!missing(store, m).is_empty())
+        .then(|| installed(store, m))
+        .flatten()
 }
 
 /// The release of `version`, else the newest one `fits` accepts.
 fn pick<'a>(
+    m: &Managed,
     releases: &'a [Release],
     version: &Version,
     fits: impl Fn(&Release) -> bool,
 ) -> Option<&'a Release> {
     releases
         .iter()
-        .find(|r| r.version().as_ref() == Some(version) && ready(r))
+        .find(|r| r.version().as_ref() == Some(version) && ready(m, r))
         .or_else(|| {
             let mut newest: Vec<&Release> = releases
                 .iter()
-                .filter(|r| !r.draft && !r.prerelease && ready(r) && r.version().is_some())
+                .filter(|r| !r.draft && !r.prerelease && ready(m, r) && r.version().is_some())
                 .collect();
             newest.sort_by_key(|r| std::cmp::Reverse(r.version()));
             newest.into_iter().find(|r| fits(r))
@@ -244,59 +329,67 @@ fn launcher_version() -> Version {
 /// The release to install `version` again from: its own, or the newest this launcher can run when it is gone.
 pub fn release_of(
     store: &Store,
+    m: &Managed,
     version: &Version,
     timeout: Duration,
 ) -> std::result::Result<Release, Failure> {
-    let releases = fetch_releases(timeout)?;
+    let releases = fetch_releases(m, timeout)?;
     let launcher = launcher_version();
-    pick(&releases, version, |r| {
-        requirement(store, r).is_ok_and(|needs| needs.matches(&launcher))
+    pick(m, &releases, version, |r| {
+        requirement(store, m, r).is_ok_and(|needs| needs.matches(&launcher))
     })
     .cloned()
-    .ok_or_else(|| Failure::Failed(format!("no release of {NAME} can be installed again")))
+    .ok_or_else(|| Failure::Failed(format!("no release of {} can be installed again", m.name)))
 }
 
 /// The release of `version`, asked for in a single try, for Play, which waits on it.
-pub fn release_now(version: &Version, timeout: Duration) -> Result<Release> {
-    let text = release::get_once(LIST_URL, timeout)?
+pub fn release_now(m: &Managed, version: &Version, timeout: Duration) -> Result<Release> {
+    let url = list_url(m);
+    let text = release::get_once(&url, timeout)?
         .read_to_string()
-        .map_err(|e| Error::Other(format!("{LIST_URL}: {e}")))?;
+        .map_err(|e| Error::Other(format!("{url}: {e}")))?;
     let releases: Vec<Release> =
-        serde_json::from_str(&text).map_err(|e| Error::Other(format!("{LIST_URL}: {e}")))?;
-    pick(&releases, version, |_| false)
+        serde_json::from_str(&text).map_err(|e| Error::Other(format!("{url}: {e}")))?;
+    pick(m, &releases, version, |_| false)
         .cloned()
-        .ok_or_else(|| Error::Other(format!("there is no release {version} of {NAME}")))
+        .ok_or_else(|| Error::Other(format!("there is no release {version} of {}", m.name)))
 }
 
-/// Installs `release` over the installed copy, and says which of its files are gone again straight after.
+/// Installs `release` of `m` over the installed copy, and says which of its files are gone again straight after.
+pub fn install_again_for(store: &Store, m: &Managed, release: &Release) -> Result<(Version, Vec<String>)> {
+    let version = install_release(store, m, release, &launcher_version(), &Quiet)?;
+    Ok((version, missing(store, m)))
+}
+
+/// [`install_again_for`] for Simplified.
 pub fn install_again(store: &Store, release: &Release) -> Result<(Version, Vec<String>)> {
-    let version = install_release(store, release, &launcher_version(), &Quiet)?;
-    Ok((version, missing(store)))
+    install_again_for(store, &SIMPLIFIED, release)
 }
 
-pub fn repair(store: &Store, release: &Release) -> Result<Version> {
-    let (version, gone) = install_again(store, release)?;
+pub fn repair(store: &Store, m: &Managed, release: &Release) -> Result<Version> {
+    let (version, gone) = install_again_for(store, m, release)?;
     if gone.is_empty() {
         return Ok(version);
     }
     Err(Error::Other(format!(
-        "{} is still missing after installing {NAME} {version}; an antivirus most likely removes it. \
+        "{} is still missing after installing {} {version}; an antivirus most likely removes it. \
          Allow {} in your antivirus, then press Play again",
         gone.join(", "),
-        store.addons_dir().join(ID).display()
+        m.name,
+        store.addons_dir().join(m.id).display()
     )))
 }
 
 // Checked before installing, because a launcher only checks an addon's
 // launcher requirement when it loads it: installing first would replace a
 // working copy with one the launcher then refuses to load.
-fn compatible(package: &Path, release: &Release, launcher: &Version) -> Result<()> {
-    let needs = launcher_needs(&crate::addons::package::manifest(package)?)?;
+fn compatible(package: &Path, m: &Managed, release: &Release, launcher: &Version) -> Result<()> {
+    let needs = launcher_needs(m, &crate::addons::package::manifest(package)?)?;
     match needs.matches(launcher) {
         true => Ok(()),
         false => Err(Error::Other(format!(
-            "{NAME} {} needs Swofty Launcher {needs}, not {launcher}",
-            release.tag_name
+            "{} {} needs Swofty Launcher {needs}, not {launcher}",
+            m.name, release.tag_name
         ))),
     }
 }
@@ -304,6 +397,8 @@ fn compatible(package: &Path, release: &Release, launcher: &Version) -> Result<(
 #[cfg(test)]
 pub(crate) mod testing {
     use super::*;
+
+    pub(crate) use super::Quiet;
 
     pub const PROGRAM: &str = "bin/helper";
 
@@ -323,6 +418,10 @@ pub(crate) mod testing {
     pub const DLL: &str = "native/simplified.dll";
 
     pub fn package_with(path: &Path, version: &str, launcher: &str, program: Helper) {
+        package_for(path, &SIMPLIFIED, version, launcher, program);
+    }
+
+    pub fn package_for(path: &Path, m: &Managed, version: &str, launcher: &str, program: Helper) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let helper = match matches!(program, Helper::Declared | Helper::Shipped) {
             true => format!(
@@ -335,7 +434,8 @@ pub(crate) mod testing {
             false => String::new(),
         };
         let manifest = format!(
-            r#"{{"schema_version":1,"id":"{ID}","name":"{NAME}","version":"{version}","author":"t","compat":{{"game":"f1_25","launcher":"{launcher}"}}{helper}}}"#
+            r#"{{"schema_version":1,"id":"{}","name":"{}","version":"{version}","author":"t","compat":{{"game":"f1_25","launcher":"{launcher}"}}{helper}}}"#,
+            m.id, m.name
         );
         let mut z = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
         z.start_file(MANIFEST_FILE, zip::write::SimpleFileOptions::default())
@@ -359,17 +459,21 @@ pub(crate) mod testing {
     }
 
     pub fn seed_with(store: &Store, version: &str, launcher: &str, program: Helper) -> Release {
+        seed_for(store, &SIMPLIFIED, version, launcher, program)
+    }
+
+    pub fn seed_for(store: &Store, m: &Managed, version: &str, launcher: &str, program: Helper) -> Release {
         let mut release = Release {
             tag_name: format!("v{version}"),
             ..Default::default()
         };
-        let file = cached(store, &release);
-        package_with(&file, version, launcher, program);
+        let file = cached(store, m, &release);
+        package_for(&file, m, version, launcher, program);
         let (size, sha) = hash_file(&file).unwrap();
         release.assets.push(Asset {
-            name: ASSET.into(),
+            name: m.asset.into(),
             size,
-            browser_download_url: format!("https://example.invalid/{version}/{ASSET}"),
+            browser_download_url: format!("https://example.invalid/{version}/{}", m.asset),
             digest: Some(format!("sha256:{sha}")),
         });
         release
@@ -420,6 +524,26 @@ mod tests {
     }
 
     #[test]
+    fn lists_car_designer_as_managed_but_not_offered() {
+        assert_eq!(of("swofty.car-designer"), Some(&CAR_DESIGNER));
+        assert!(
+            !is_managed("swofty.car-designer"),
+            "the multiplayer exemptions stay Simplified's"
+        );
+        assert_eq!([SIMPLIFIED.offered, CAR_DESIGNER.offered], [true, false]);
+        assert_eq!(CAR_DESIGNER.repo, "Swofty-Developments/CarDesignerEditorAddon");
+        assert_eq!(CAR_DESIGNER.asset, "swofty.car-designer.swoftyaddon");
+        assert_eq!(CAR_DESIGNER.name, "Car Designer");
+    }
+
+    #[test]
+    fn simplified_urls_are_the_same_as_before() {
+        assert_eq!(latest_url(&SIMPLIFIED), LATEST_URL);
+        assert_eq!(list_url(&SIMPLIFIED), LIST_URL);
+        assert_eq!(releases_url(&SIMPLIFIED), RELEASES_URL);
+    }
+
+    #[test]
     fn installs_only_a_newer_release() {
         assert!(newer(None, &v("0.5.0")));
         assert!(newer(Some(&v("0.4.0")), &v("0.5.0")));
@@ -431,7 +555,7 @@ mod tests {
     fn selects_the_package_asset_and_verifies_its_sum() {
         let r = release("v0.5.0");
         assert_eq!(r.version(), Some(v("0.5.0")));
-        let picked = package_asset(&r).unwrap();
+        let picked = package_asset(&SIMPLIFIED, &r).unwrap();
         assert_eq!(picked.name, ASSET);
         let good = "a".repeat(64);
         let bad = "b".repeat(64);
@@ -443,17 +567,17 @@ mod tests {
             assets: vec![asset(SUMS_FILE, 98)],
             ..release("v0.5.0")
         };
-        assert!(package_asset(&empty).is_err());
+        assert!(package_asset(&SIMPLIFIED, &empty).is_err());
     }
 
     #[test]
     fn offers_only_a_release_it_can_verify() {
-        assert!(ready(&release("v0.5.0")));
+        assert!(ready(&SIMPLIFIED, &release("v0.5.0")));
         let unsummed = Release {
             assets: vec![asset(ASSET, 10)],
             ..release("v0.5.0")
         };
-        assert!(!ready(&unsummed));
+        assert!(!ready(&SIMPLIFIED, &unsummed));
         let digested = Release {
             assets: vec![Asset {
                 digest: Some(format!("sha256:{}", "a".repeat(64))),
@@ -461,12 +585,12 @@ mod tests {
             }],
             ..release("v0.5.0")
         };
-        assert!(ready(&digested));
+        assert!(ready(&SIMPLIFIED, &digested));
         let empty = Release {
             assets: vec![asset(SUMS_FILE, 98)],
             ..release("v0.5.0")
         };
-        assert!(!ready(&empty));
+        assert!(!ready(&SIMPLIFIED, &empty));
     }
 
     #[test]
@@ -476,9 +600,11 @@ mod tests {
             .join(format!("swofty-managed-compat-{}", std::process::id()))
             .join(ASSET);
         testing::package(&pkg, "0.7.0", ">=1.3.0");
-        assert!(compatible(&pkg, &r, &v("1.3.0")).is_ok());
-        assert!(compatible(&pkg, &r, &v("1.4.2")).is_ok());
-        let err = compatible(&pkg, &r, &v("1.2.6")).unwrap_err().to_string();
+        assert!(compatible(&pkg, &SIMPLIFIED, &r, &v("1.3.0")).is_ok());
+        assert!(compatible(&pkg, &SIMPLIFIED, &r, &v("1.4.2")).is_ok());
+        let err = compatible(&pkg, &SIMPLIFIED, &r, &v("1.2.6"))
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("needs Swofty Launcher >=1.3.0, not 1.2.6"), "{err}");
         std::fs::remove_dir_all(pkg.parent().unwrap()).ok();
     }
@@ -488,25 +614,25 @@ mod tests {
         let store = testing::store("next");
         let release = testing::seed(&store, "0.7.0", ">=1.3.0");
         let quiet = Quiet;
-        let err = install_release(&store, &release, &v("1.2.6"), &quiet)
+        let err = install_release(&store, &SIMPLIFIED, &release, &v("1.2.6"), &quiet)
             .unwrap_err()
             .to_string();
         assert!(err.contains("needs Swofty Launcher >=1.3.0"), "{err}");
         assert!(
-            installed(&store).is_none(),
+            installed(&store, &SIMPLIFIED).is_none(),
             "nothing is installed for a launcher it refuses"
         );
         assert!(
-            cached(&store, &release).is_file(),
+            cached(&store, &SIMPLIFIED, &release).is_file(),
             "the download is kept for later"
         );
         assert_eq!(
-            install_release(&store, &release, &v("1.3.0"), &quiet).unwrap(),
+            install_release(&store, &SIMPLIFIED, &release, &v("1.3.0"), &quiet).unwrap(),
             v("0.7.0")
         );
-        assert_eq!(installed(&store), Some(v("0.7.0")));
+        assert_eq!(installed(&store, &SIMPLIFIED), Some(v("0.7.0")));
         assert!(
-            !cached(&store, &release).exists(),
+            !cached(&store, &SIMPLIFIED, &release).exists(),
             "an installed download is removed"
         );
         std::fs::remove_dir_all(&store.root).ok();
@@ -516,11 +642,14 @@ mod tests {
     fn reads_the_launcher_requirement_before_installing() {
         let store = testing::store("needs");
         let release = testing::seed(&store, "0.7.0", ">=1.3.0");
-        assert_eq!(requirement(&store, &release).unwrap(), ">=1.3.0".parse().unwrap());
-        let file = cached(&store, &release);
+        assert_eq!(
+            requirement(&store, &SIMPLIFIED, &release).unwrap(),
+            ">=1.3.0".parse().unwrap()
+        );
+        let file = cached(&store, &SIMPLIFIED, &release);
         std::fs::write(&file, b"tampered").unwrap();
         assert!(
-            requirement(&store, &release).is_err(),
+            requirement(&store, &SIMPLIFIED, &release).is_err(),
             "a cached package that fails its SHA-256 is fetched again"
         );
         std::fs::remove_dir_all(&store.root).ok();
@@ -529,21 +658,32 @@ mod tests {
     #[test]
     fn installs_again_a_copy_that_lost_its_program() {
         let store = testing::store("repair");
-        assert_eq!(broken(&store), None);
+        assert_eq!(broken(&store, &SIMPLIFIED), None);
         let release = testing::seed_with(&store, "0.7.0", ">=1.3.0", Helper::Shipped);
-        assert_eq!(repair(&store, &release).unwrap(), v("0.7.0"));
+        assert_eq!(repair(&store, &SIMPLIFIED, &release).unwrap(), v("0.7.0"));
         let program = store.addons_dir().join(ID).join(testing::PROGRAM);
         assert!(program.is_file());
-        assert_eq!(broken(&store), None);
+        assert_eq!(broken(&store, &SIMPLIFIED), None);
         std::fs::remove_file(&program).unwrap();
-        assert_eq!(broken(&store), Some(v("0.7.0")));
+        assert_eq!(broken(&store, &SIMPLIFIED), Some(v("0.7.0")));
         let release = testing::seed_with(&store, "0.7.0", ">=1.3.0", Helper::Shipped);
-        assert_eq!(repair(&store, &release).unwrap(), v("0.7.0"));
+        assert_eq!(repair(&store, &SIMPLIFIED, &release).unwrap(), v("0.7.0"));
         assert!(program.is_file());
-        assert_eq!(broken(&store), None);
+        assert_eq!(broken(&store, &SIMPLIFIED), None);
         let without = testing::seed_with(&store, "0.7.1", ">=1.3.0", Helper::None);
-        install_release(&store, &without, &v(env!("CARGO_PKG_VERSION")), &Quiet).unwrap();
-        assert_eq!(broken(&store), None, "a copy with no program is not broken");
+        install_release(
+            &store,
+            &SIMPLIFIED,
+            &without,
+            &v(env!("CARGO_PKG_VERSION")),
+            &Quiet,
+        )
+        .unwrap();
+        assert_eq!(
+            broken(&store, &SIMPLIFIED),
+            None,
+            "a copy with no program is not broken"
+        );
         std::fs::remove_dir_all(&store.root).ok();
     }
 
@@ -551,7 +691,7 @@ mod tests {
     fn says_when_the_program_is_still_missing() {
         let store = testing::store("still");
         let release = testing::seed_with(&store, "0.7.0", ">=1.3.0", Helper::Declared);
-        let err = repair(&store, &release).unwrap_err().to_string();
+        let err = repair(&store, &SIMPLIFIED, &release).unwrap_err().to_string();
         assert!(err.contains("an antivirus most likely removes it"), "{err}");
         std::fs::remove_dir_all(&store.root).ok();
     }
@@ -563,12 +703,12 @@ mod tests {
         assert_eq!(install_again(&store, &release).unwrap(), (v("0.7.0"), Vec::new()));
         let dll = store.addons_dir().join(ID).join(testing::DLL);
         std::fs::remove_file(&dll).unwrap();
-        assert_eq!(missing(&store), [testing::DLL]);
-        assert_eq!(broken(&store), Some(v("0.7.0")));
+        assert_eq!(missing(&store, &SIMPLIFIED), [testing::DLL]);
+        assert_eq!(broken(&store, &SIMPLIFIED), Some(v("0.7.0")));
         let release = testing::seed_with(&store, "0.7.0", ">=1.3.0", Helper::Native);
-        assert_eq!(repair(&store, &release).unwrap(), v("0.7.0"));
+        assert_eq!(repair(&store, &SIMPLIFIED, &release).unwrap(), v("0.7.0"));
         assert!(dll.is_file());
-        assert_eq!(broken(&store), None);
+        assert_eq!(broken(&store, &SIMPLIFIED), None);
         std::fs::remove_dir_all(&store.root).ok();
     }
 
@@ -576,7 +716,7 @@ mod tests {
     fn takes_the_installed_release_else_the_newest_that_fits() {
         let releases = [release("v0.8.0"), release("v0.7.0"), release("v0.9.0")];
         let tag = |version: &str, fits: fn(&Release) -> bool| {
-            pick(&releases, &v(version), fits).map(|r| r.tag_name.as_str())
+            pick(&SIMPLIFIED, &releases, &v(version), fits).map(|r| r.tag_name.as_str())
         };
         assert_eq!(tag("0.7.0", |_| true), Some("v0.7.0"));
         assert_eq!(tag("0.6.0", |_| true), Some("v0.9.0"));
@@ -601,10 +741,48 @@ mod tests {
         let keep = testing::seed(&store, "0.8.0", ">=1.4.0");
         let gone = testing::seed(&store, "0.7.0", ">=1.3.0");
         std::fs::write(store.root.join(CACHE_DIR).join(ASSET), b"left by 1.3.0").unwrap();
-        prune(&store, &[keep.tag_name.as_str()]);
-        assert!(cached(&store, &keep).is_file());
-        assert!(!cached(&store, &gone).exists());
+        prune(&store, &SIMPLIFIED, &[keep.tag_name.as_str()]);
+        assert!(cached(&store, &SIMPLIFIED, &keep).is_file());
+        assert!(!cached(&store, &SIMPLIFIED, &gone).exists());
         assert!(!store.root.join(CACHE_DIR).join(ASSET).exists());
+        std::fs::remove_dir_all(&store.root).ok();
+    }
+
+    #[test]
+    fn keeps_each_managed_addon_downloads_apart_by_id_and_tag() {
+        let store = testing::store("apart");
+        let simplified = testing::seed(&store, "0.7.0", ">=1.3.0");
+        let car = testing::seed_for(&store, &CAR_DESIGNER, "0.7.0", ">=1.3.0", Helper::None);
+        assert_eq!(simplified.tag_name, car.tag_name, "the two share a tag");
+        assert_ne!(
+            cached(&store, &SIMPLIFIED, &simplified),
+            cached(&store, &CAR_DESIGNER, &car)
+        );
+        assert!(cached(&store, &SIMPLIFIED, &simplified).is_file());
+        assert!(cached(&store, &CAR_DESIGNER, &car).is_file());
+        std::fs::remove_dir_all(&store.root).ok();
+    }
+
+    #[test]
+    fn prune_never_deletes_another_managed_addons_downloads() {
+        let store = testing::store("prune-apart");
+        let simplified = testing::seed(&store, "0.7.0", ">=1.3.0");
+        let car = testing::seed_for(&store, &CAR_DESIGNER, "0.3.0", ">=1.3.0", Helper::None);
+        prune(&store, &CAR_DESIGNER, &[]);
+        assert!(!cached(&store, &CAR_DESIGNER, &car).exists());
+        assert!(cached(&store, &SIMPLIFIED, &simplified).is_file());
+        prune(&store, &SIMPLIFIED, &[]);
+        assert!(!cached(&store, &SIMPLIFIED, &simplified).exists());
+        std::fs::remove_dir_all(&store.root).ok();
+    }
+
+    #[test]
+    fn a_car_designer_package_is_refused_as_simplified() {
+        let store = testing::store("wrong-id");
+        let car = testing::seed_for(&store, &CAR_DESIGNER, "0.3.0", ">=1.3.0", Helper::None);
+        assert!(requirement(&store, &SIMPLIFIED, &car).is_err());
+        assert!(install_release(&store, &SIMPLIFIED, &car, &v("1.3.0"), &Quiet).is_err());
+        assert_eq!(installed(&store, &SIMPLIFIED), None);
         std::fs::remove_dir_all(&store.root).ok();
     }
 }

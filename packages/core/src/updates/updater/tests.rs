@@ -412,6 +412,7 @@ fn the_incident_updates_the_launcher_and_the_importer_in_one_run() {
     let store = managed::testing::store("incident");
     managed::install_release(
         &store,
+        &managed::SIMPLIFIED,
         &managed::testing::seed(&store, "0.6.0", ">=1.0.4"),
         &v("1.2.6"),
         &Log(Mutex::default()),
@@ -421,10 +422,10 @@ fn the_incident_updates_the_launcher_and_the_importer_in_one_run() {
     c.latest.on_probe(Probe::Tag("v0.7.0".into()), 0);
     let newest = managed::testing::seed(&store, "0.7.0", ">=1.3.0");
     c.on_list(Ok(vec![newest, addon_release("v0.6.0")]), 0);
-    let (current, installed) = (v("1.2.6"), managed::installed(&store));
+    let (current, installed) = (v("1.2.6"), managed::installed(&store, &managed::SIMPLIFIED));
     assert_eq!(installed, Some(v("0.6.0")));
     c.learn(installed.as_ref(), &current, 0, |r| {
-        managed::requirement(&store, r)
+        managed::requirement(&store, &managed::SIMPLIFIED, r)
     });
     assert_eq!(c.releases[0].needs, Some(">=1.3.0".parse().unwrap()));
 
@@ -445,7 +446,7 @@ fn the_incident_updates_the_launcher_and_the_importer_in_one_run() {
         seen.push((part, next.clone()));
         match part {
             Part::Launcher => Ok(release.version().unwrap()),
-            Part::Addon => managed::install_release(&store, release, next, progress),
+            Part::Addon => managed::install_release(&store, &managed::SIMPLIFIED, release, next, progress),
         }
     });
     assert_eq!(
@@ -459,8 +460,14 @@ fn the_incident_updates_the_launcher_and_the_importer_in_one_run() {
         [(Part::Launcher, v("1.3.0")), (Part::Addon, v("0.7.0"))]
     );
     assert!(ran.restart(), "one restart, into 1.3.0");
-    assert_eq!(managed::installed(&store), Some(v("0.7.0")));
-    let after = plan(&c, managed::installed(&store).as_ref(), None, &v("1.3.0"), None);
+    assert_eq!(managed::installed(&store, &managed::SIMPLIFIED), Some(v("0.7.0")));
+    let after = plan(
+        &c,
+        managed::installed(&store, &managed::SIMPLIFIED).as_ref(),
+        None,
+        &v("1.3.0"),
+        None,
+    );
     assert!(after.is_empty(), "nothing is left after the restart");
     let log = log.0.into_inner().unwrap();
     assert!(
@@ -821,4 +828,68 @@ fn a_launcher_update_waits_for_an_open_f1_manager() {
             windows
         );
     }
+}
+
+fn car_release(tag: &str) -> Release {
+    Release {
+        tag_name: tag.into(),
+        assets: vec![asset(managed::CAR_DESIGNER.asset), asset(SUMS_FILE)],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_managed_addon_not_offered_is_not_checked_unless_installed() {
+    let store = managed::testing::store("not-offered");
+    let mut car = Catalog::of(&managed::CAR_DESIGNER);
+    car.check(&store, None, &v("1.3.0"), 100);
+    assert_eq!(car.latest.probe_at, 0, "no probe of its repository was made");
+    assert_eq!(car.error, None);
+    assert_eq!(car.listed_for, None);
+    assert!(car.releases.is_empty());
+    assert!(!car.wanted(None));
+    assert!(car.wanted(Some(&v("0.1.0"))), "an installed copy is updated");
+    assert!(
+        Catalog::default().wanted(None),
+        "Simplified is offered to everyone"
+    );
+    std::fs::remove_dir_all(&store.root).ok();
+}
+
+#[test]
+fn car_designer_is_planned_only_once_installed() {
+    let mut car = Catalog::of(&managed::CAR_DESIGNER);
+    car.on_list(Ok(vec![car_release("v0.2.0")]), 0);
+    assert_eq!(car.releases.len(), 1, "its release is listed");
+    car.releases[0].needs = Some(">=1.0.0".parse().unwrap());
+    let current = v("1.3.0");
+    assert!(
+        plan(&car, None, None, &current, None).addon.is_none(),
+        "a copy nobody has is never offered"
+    );
+    let installed = plan(&car, Some(&v("0.1.0")), None, &current, None);
+    assert_eq!(
+        installed.addon.as_ref().map(|r| r.tag_name.as_str()),
+        Some("v0.2.0")
+    );
+}
+
+#[test]
+fn one_managed_addon_failing_leaves_the_other_and_names_itself() {
+    let mut simplified = Catalog::default();
+    simplified.on_list(Ok(vec![addon_release("v0.6.0")]), 0);
+    simplified.learn(Some(&v("0.5.0")), &v("1.3.0"), 0, |_| {
+        Err(Error::Other("offline".into()))
+    });
+    assert_eq!(
+        simplified.error.as_deref(),
+        Some("Simplified for Swofty v0.6.0: offline")
+    );
+    let mut car = Catalog::of(&managed::CAR_DESIGNER);
+    car.on_list(Ok(vec![car_release("v0.2.0")]), 0);
+    car.learn(Some(&v("0.1.0")), &v("1.3.0"), 0, |_| {
+        Err(Error::Other("offline".into()))
+    });
+    assert_eq!(car.error.as_deref(), Some("Car Designer v0.2.0: offline"));
+    assert_eq!(simplified.releases.len(), 1, "the other keeps its releases");
 }

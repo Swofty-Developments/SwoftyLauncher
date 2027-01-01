@@ -4,12 +4,12 @@ use std::time::Duration;
 
 use semver::{Version, VersionReq};
 
-use super::probe::{Part, probe};
+use super::probe::probe_url;
 use super::track::Track;
 use super::{CHECK_INTERVAL, RELEASE_RECHECK};
 use crate::Result;
 use crate::store::Store;
-use crate::updates::managed;
+use crate::updates::managed::{self, Managed, SIMPLIFIED};
 use crate::updates::release::{self, Failure, Release};
 
 pub const LIST_RECHECK: Duration = Duration::from_secs(15 * 60);
@@ -26,15 +26,11 @@ impl Candidate {
     pub fn accepts(&self, launcher: &Version) -> bool {
         self.needs.as_ref().is_some_and(|r| r.matches(launcher))
     }
-
-    fn same_package(&self, release: &Release) -> bool {
-        self.release.tag_name == release.tag_name
-            && managed::package_asset(&self.release).ok() == managed::package_asset(release).ok()
-    }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Catalog {
+    pub managed: &'static Managed,
     pub latest: Track,
     pub releases: Vec<Candidate>,
     pub listed_for: Option<String>,
@@ -43,7 +39,36 @@ pub struct Catalog {
     pub error: Option<String>,
 }
 
+impl Default for Catalog {
+    fn default() -> Self {
+        Self::of(&SIMPLIFIED)
+    }
+}
+
 impl Catalog {
+    pub fn of(managed: &'static Managed) -> Self {
+        Self {
+            managed,
+            latest: Track::default(),
+            releases: Vec::new(),
+            listed_for: None,
+            list_at: 0,
+            wait_until: 0,
+            error: None,
+        }
+    }
+
+    fn same_package(&self, known: &Candidate, release: &Release) -> bool {
+        known.release.tag_name == release.tag_name
+            && managed::package_asset(self.managed, &known.release).ok()
+                == managed::package_asset(self.managed, release).ok()
+    }
+
+    /// Whether a check asks the network for `self`: an offered add-on always, any other only once installed.
+    pub fn wanted(&self, installed: Option<&Version>) -> bool {
+        self.managed.offered || installed.is_some()
+    }
+
     pub fn probe_due(&self, now: u64) -> bool {
         self.latest.probe_due(now)
     }
@@ -72,11 +97,11 @@ impl Catalog {
             let Some(version) = release.version() else {
                 continue;
             };
-            if !managed::ready(&release) {
+            if !managed::ready(self.managed, &release) {
                 unfinished = unfinished.max(Some(version));
                 continue;
             }
-            let known = self.releases.iter().find(|c| c.same_package(&release));
+            let known = self.releases.iter().find(|c| self.same_package(c, &release));
             next.push(Candidate {
                 needs: known.and_then(|c| c.needs.clone()),
                 learn_at: known.map_or(0, |c| c.learn_at),
@@ -136,7 +161,7 @@ impl Catalog {
                 }
                 Err(e) => {
                     c.learn_at = now + RELEASE_RECHECK.as_secs();
-                    self.error = Some(format!("{} {}: {e}", managed::NAME, release.tag_name));
+                    self.error = Some(format!("{} {}: {e}", self.managed.name, release.tag_name));
                 }
             }
         }
@@ -167,14 +192,19 @@ impl Catalog {
     /// Probes the importer's latest release, lists the releases when due, learns which launcher each
     /// newer one needs, and removes the cached packages of releases that are not newer than `installed`.
     pub fn check(&mut self, store: &Store, installed: Option<&Version>, launcher: &Version, now: u64) {
-        self.latest
-            .on_probe(probe(Part::Addon, release::CHECK_TIMEOUT), now);
-        if self.list_due(now) {
-            self.on_list(managed::fetch_releases(release::CHECK_TIMEOUT), now);
+        if !self.wanted(installed) {
+            return;
         }
-        self.learn(installed, launcher, now, |r| managed::requirement(store, r));
+        let m = self.managed;
+        let probe_address = format!("{}/latest", managed::releases_url(m));
+        self.latest
+            .on_probe(probe_url(&probe_address, release::CHECK_TIMEOUT), now);
+        if self.list_due(now) {
+            self.on_list(managed::fetch_releases(m, release::CHECK_TIMEOUT), now);
+        }
+        self.learn(installed, launcher, now, |r| managed::requirement(store, m, r));
         if !self.releases.is_empty() {
-            managed::prune(store, &self.keep(installed));
+            managed::prune(store, m, &self.keep(installed));
         }
     }
 }

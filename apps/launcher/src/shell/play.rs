@@ -838,7 +838,7 @@ impl Shell {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    let release = managed::release_of(&store, &version, std::time::Duration::from_secs(60))
+                    let release = managed::release_of(&store, &managed::SIMPLIFIED, &version, std::time::Duration::from_secs(60))
                         .map_err(|e| e.to_string())?;
                     managed::install_again(&store, &release).map_err(|e| e.to_string())
                 })
