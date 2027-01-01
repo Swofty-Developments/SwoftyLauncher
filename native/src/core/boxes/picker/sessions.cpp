@@ -929,6 +929,8 @@ void session_load_held(LoadSeen &seen)
                                     .c_str());
 }
 
+}
+
 using namespace era_picker;
 
 namespace runtime {
