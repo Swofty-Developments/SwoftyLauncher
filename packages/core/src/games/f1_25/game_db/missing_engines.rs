@@ -317,7 +317,7 @@ mod tests {
     fn the_line_leaves_out_what_is_not_known() {
         assert_eq!(
             line("car", Some("Suppliers"), "mes_toyota", false, Some("Suppliers")),
-            "car (Suppliers) needs the mes_toyota engine, which is missing. Check Suppliers to get it back. Until then \\
+            "car (Suppliers) needs the mes_toyota engine, which is missing. Check Suppliers to get it back. Until then \
              the car runs with a standard engine, and engine upgrades in a career may be affected."
         );
         assert!(!line("car", None, "x", false, None).contains("Check"));
