@@ -91,6 +91,18 @@ fn migrate(store: &Store) {
     }
 }
 
+/// A data folder whose link points nowhere fails every write with an error that names neither.
+fn refuse_dead_link(store: &Store) -> Result<()> {
+    if let Some(target) = swofty_core::data::relocate::dead::find(&store.root) {
+        anyhow::bail!(
+            "your addons and saves were in {}, but that folder isn't there. If it is on a drive that isn't connected, \
+             connect it. If it was deleted, look in the Recycle Bin, or open Swofty Launcher to find it or start fresh.",
+            target.display()
+        );
+    }
+    Ok(())
+}
+
 fn run_cli(store: &Store, mut args: Vec<OsString>) -> Result<ExitCode> {
     let addons = AddonCommands::load(store);
     if addons.provides("mods") {
@@ -103,6 +115,7 @@ fn run_cli(store: &Store, mut args: Vec<OsString>) -> Result<ExitCode> {
         args = forwarded;
     }
     let matches = addons.command().get_matches_from(args);
+    refuse_dead_link(store)?;
     migrate(store);
     if let Some((name, sub)) = matches.subcommand()
         && let Some((id, spec)) = addons.find(name)

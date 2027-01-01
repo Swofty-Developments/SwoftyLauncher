@@ -2885,5 +2885,14 @@
   "Accepted your invitation to join {group}": "Hat deine Einladung zu {group} angenommen",
   "Declined your invitation to join {group}": "Hat deine Einladung zu {group} abgelehnt",
   "Removed you from {group}": "Hat dich aus {group} entfernt",
-  "Left {group}": "Hat {group} verlassen"
+  "Left {group}": "Hat {group} verlassen",
+  "Your addons and saves were in {folder}, but that folder isn't there any more.": "Deine Add-ons und Spielstände waren in {folder}, aber diesen Ordner gibt es nicht mehr.",
+  "If it is on a drive that isn't connected, connect it. If it was deleted, look in the Recycle Bin.": "Liegt er auf einem Laufwerk, das nicht angeschlossen ist, schließe es an. Wurde er gelöscht, sieh im Papierkorb nach.",
+  "Start with an empty folder? The launcher stops pointing at {folder}. Nothing in it is deleted.": "Mit einem leeren Ordner neu beginnen? Der Launcher verweist dann nicht mehr auf {folder}. Darin wird nichts gelöscht.",
+  "That folder is still not there.": "Der Ordner ist noch immer nicht da.",
+  "A move of your addons and saves is not finished. Connect the drive and try again.": "Ein Umzug deiner Add-ons und Spielstände ist nicht abgeschlossen. Schließe das Laufwerk an und versuche es erneut.",
+  "Could not start fresh: {error}": "Neubeginn nicht möglich: {error}",
+  "Close Swofty Launcher and open it again. ({error})": "Schließe Swofty Launcher und öffne ihn erneut. ({error})",
+  "Find…": "Suchen…",
+  "Start fresh": "Neu beginnen"
 }

@@ -18,6 +18,7 @@
 
 mod adopt;
 mod copy;
+pub mod dead;
 pub mod find;
 pub mod history;
 pub mod link;

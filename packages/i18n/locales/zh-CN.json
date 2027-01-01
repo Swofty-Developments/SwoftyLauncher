@@ -2836,5 +2836,14 @@
   "Accepted your invitation to join {group}": "接受了你加入 {group} 的邀请",
   "Declined your invitation to join {group}": "拒绝了你加入 {group} 的邀请",
   "Removed you from {group}": "已将你从 {group} 中移除",
-  "Left {group}": "退出了 {group}"
+  "Left {group}": "退出了 {group}",
+  "Your addons and saves were in {folder}, but that folder isn't there any more.": "你的插件和存档原来在 {folder}，但该文件夹已经不在了。",
+  "If it is on a drive that isn't connected, connect it. If it was deleted, look in the Recycle Bin.": "如果它位于未连接的驱动器上，请连接该驱动器。如果已被删除，请到回收站中查找。",
+  "Start with an empty folder? The launcher stops pointing at {folder}. Nothing in it is deleted.": "要从空文件夹重新开始吗？启动器将不再指向 {folder}。其中的内容不会被删除。",
+  "That folder is still not there.": "该文件夹仍然不存在。",
+  "A move of your addons and saves is not finished. Connect the drive and try again.": "插件和存档的移动尚未完成。请连接驱动器后重试。",
+  "Could not start fresh: {error}": "无法重新开始：{error}",
+  "Close Swofty Launcher and open it again. ({error})": "请关闭 Swofty Launcher 后重新打开。（{error}）",
+  "Find…": "查找…",
+  "Start fresh": "重新开始"
 }

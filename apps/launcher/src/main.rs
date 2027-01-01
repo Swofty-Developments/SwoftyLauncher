@@ -38,7 +38,15 @@ fn main() {
         app::one_launcher::Taken::Elsewhere => return,
     };
     swofty_core::data::relocate::recover_at_start();
+    let data = swofty_core::data::paths::data_dir();
+    if let Some(target) = swofty_core::data::relocate::dead::find(&data) {
+        dialogs::dead_link::run(data, target);
+        return;
+    }
     app_log::start();
+    if let Ok(line) = std::env::var(dialogs::dead_link::LOG_LINE) {
+        app_log::note(&line);
+    }
     if let Some(why) = unguarded {
         app_log::note(&format!("a second launcher can't be kept from opening: {why}"));
     }
