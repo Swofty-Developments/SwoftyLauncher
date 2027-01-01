@@ -509,36 +509,6 @@ fn main() {
     }
 }
 
-#[cfg(test)]
-mod regression_helper_items {
-    use super::*;
-    #[test]
-    fn helper_items() {
-        let dir = std::env::temp_dir().join(format!(
-            "example-{}-{}",
-            module_path!().replace(':', "_"),
-            std::process::id()
-        ));
-        let addon = Addon {
-            data_dir: dir.clone(),
-            cache_dir: dir.clone(),
-            vanilla: false,
-            seen: None,
-            running: false,
-            tab: String::new(),
-            colours: false,
-        };
-        std::fs::create_dir_all(addon.items_dir()).unwrap();
-        let file = addon.items_dir().join("track.EXMOD");
-        std::fs::write(&file, b"data").unwrap();
-        std::fs::create_dir(addon.items_dir().join("folder.exmod")).unwrap();
-        std::fs::write(addon.items_dir().join("README"), b"other").unwrap();
-        let names = addon.items();
-        std::fs::remove_dir_all(dir).unwrap();
-        assert_eq!(names, ["track.EXMOD"]);
-    }
-}
-
 fn is_item(path: &Path) -> bool {
     path.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION))
@@ -576,5 +546,35 @@ mod regression_helper_reimport {
         std::fs::remove_dir_all(dir).unwrap();
         assert_eq!(result.unwrap(), ["Already imported track.EXMOD"]);
         assert_eq!(data, b"data");
+    }
+}
+
+#[cfg(test)]
+mod regression_helper_items {
+    use super::*;
+    #[test]
+    fn helper_items() {
+        let dir = std::env::temp_dir().join(format!(
+            "example-{}-{}",
+            module_path!().replace(':', "_"),
+            std::process::id()
+        ));
+        let addon = Addon {
+            data_dir: dir.clone(),
+            cache_dir: dir.clone(),
+            vanilla: false,
+            seen: None,
+            running: false,
+            tab: String::new(),
+            colours: false,
+        };
+        std::fs::create_dir_all(addon.items_dir()).unwrap();
+        let file = addon.items_dir().join("track.EXMOD");
+        std::fs::write(&file, b"data").unwrap();
+        std::fs::create_dir(addon.items_dir().join("folder.exmod")).unwrap();
+        std::fs::write(addon.items_dir().join("README"), b"other").unwrap();
+        let names = addon.items();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(names, ["track.EXMOD"]);
     }
 }
