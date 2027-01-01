@@ -109,6 +109,10 @@ enum class Hook {
     // career.season_rollover.settings_call: the rel32 call in it that builds the game's settings, pointed at a relay
     // that hands the built settings to Live::on_preseason_settings.
     preseason_settings,
+    // career.season_rollover.sponsor_reset and .sponsor_reset_quiet: its two rel32 calls that remake the sponsor
+    // packages, pointed at a relay that asks Live::on_preseason_sponsors for the flag.
+    preseason_sponsors,
+    preseason_sponsors_quiet,
     heap_pop_rax,
     heap_pop_rsi,
     heap_owner,
@@ -152,7 +156,7 @@ public:
     virtual int64_t process_cpu_us() { return -1; }
     // The bytes the game's process has committed; 0 when that does not read.
     virtual uint64_t committed() { return 0; }
-    // Puts a hook in at `at` (a function, or for controller_for, ai_team_filter, team_data_build, team_row_copy, preseason_settings and car_da_load the instruction's site with
+    // Puts a hook in at `at` (a function, or for controller_for, ai_team_filter, team_data_build, team_row_copy, preseason_settings, preseason_sponsors, preseason_sponsors_quiet and car_da_load the instruction's site with
     // `target` the function it reaches, or for track_guard the instruction it guards); "" once it is in, else why not.
     virtual std::string hook(Hook which, uintptr_t at, uintptr_t target, bool thunk) = 0;
     // For the ue and mixin tables: points the function at `at` to `detour` for the rest of the process. `*original` is what

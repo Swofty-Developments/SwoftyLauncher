@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "../common/track_guard.h"
+#include "season_rollover.h"
 #include "capabilities.hpp"
 #include "career.hpp"
 #include "frame_limit.hpp"
@@ -157,7 +158,10 @@ public:
     bool string_callers_wanted() const;
     uint32_t string_guard_repairs() const { return string_repairs_.load(); }
     // career.season_rollover: the pre-season start built the game's settings at `settings`, for the career behind `dbm`.
-    void on_preseason_settings(uintptr_t dbm, uintptr_t settings);
+    // True once the first season was set aside: the career's season is before 2024.
+    bool on_preseason_settings(uintptr_t dbm, uintptr_t settings);
+    // The flag the pre-season start gives the sponsor reset for `dbm`: `flag`, unless `run` says it must be cleared.
+    bool on_preseason_sponsors(const Preseason &run, uintptr_t dbm, bool flag);
     uint32_t sql_guard_repairs() const { return sql_repairs_.load(); }
     void on_heap_guard(uintptr_t site, int kind);
     uint32_t heap_guard_repairs() const { return heap_repairs_.load(); }

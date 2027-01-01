@@ -3082,8 +3082,9 @@ static void season_rollover()
                capability_def("career.season_rollover") &&
                capability_def("career.season_rollover")->rows ==
                    std::vector<std::string>{"career.season_rollover.preseason", "career.season_rollover.settings_call",
-                                            "career.season_rollover.current_season"},
-           "career.season_rollover needs its three rows and nothing of the running game, and is no file guard");
+                                            "career.season_rollover.current_season", "career.season_rollover.sponsor_reset",
+                                            "career.season_rollover.sponsor_reset_quiet"},
+           "career.season_rollover needs its five rows and nothing of the running game, and is no file guard");
     static constexpr uintptr_t DBM = 0x7000;
     Fake p;
     int64_t season = 2023, first = 2024;
@@ -3099,21 +3100,55 @@ static void season_rollover()
     auto t = table(arm_of({"career.season_rollover"}));
     std::vector<std::string> lines;
     l.start(&p, rows, t, nullptr, [&](const std::string &s) { lines.push_back(s); });
-    expect(t.status("career.season_rollover").ok() && p.hooks.size() == 2 && p.hooked(Hook::preseason_start) &&
-               p.hooked(Hook::preseason_settings),
-           "armed alone, the pre-season start and its settings call are hooked");
+    expect(t.status("career.season_rollover").ok() && p.hooks.size() == 4 && p.hooked(Hook::preseason_start) &&
+               p.hooked(Hook::preseason_settings) && p.hooked(Hook::preseason_sponsors) &&
+               p.hooked(Hook::preseason_sponsors_quiet),
+           "armed alone, the pre-season start, its settings call and its two sponsor resets are hooked");
+    bool aside = false;
     auto run = [&](int64_t current, int64_t games) {
         season = current;
         first = games;
         std::memcpy(settings + 8, &first, sizeof first);
         lines.clear();
-        l.on_preseason_settings(DBM, reinterpret_cast<uintptr_t>(settings));
+        aside = l.on_preseason_settings(DBM, reinterpret_cast<uintptr_t>(settings));
         std::memcpy(&first, settings + 8, sizeof first);
         return first;
     };
     expect(run(2023, 2024) == 0 && asked == DBM && lines.size() == 1 && has(lines[0], "season 2023"),
            "a career of an earlier season has the game's first season set aside, with one line");
-    expect(run(2008, 2024) == 0, "so has one of any earlier season");
+    expect(run(2008, 2024) == 0 && aside, "so has one of any earlier season");
+    Preseason now;
+    {
+        PreseasonScope outer(now, DBM);
+        run(2023, 2024);
+        now.earlier = aside;
+        lines.clear();
+        expect(!l.on_preseason_sponsors(now, DBM, true) && lines.size() == 1 && has(lines[0], "custom team"),
+               "reaching 2024 from 2023, the sponsor reset is told it is not the first season");
+        expect(!l.on_preseason_sponsors(now, DBM, false), "a flag that was not set stays so");
+        expect(l.on_preseason_sponsors(now, DBM + 8, true), "another database's reset is left alone");
+        {
+            PreseasonScope inner(now, DBM);
+            expect(l.on_preseason_sponsors(now, DBM, true), "a run starts knowing nothing of the one around it");
+        }
+        expect(!l.on_preseason_sponsors(now, DBM, true), "and gives it back when it ends");
+    }
+    expect(now.dbm == 0 && !now.earlier && l.on_preseason_sponsors(now, DBM, true), "after the pre-season start nothing is kept");
+    try {
+        PreseasonScope left(now, DBM);
+        now.earlier = true;
+        throw 1;
+    } catch (int) {
+    }
+    expect(now.dbm == 0 && !now.earlier, "nor after a run left early");
+    for (int64_t current : {2024, 2025, 0, -1}) {
+        PreseasonScope stock(now, DBM);
+        run(current, 2024);
+        now.earlier = aside;
+        expect(l.on_preseason_sponsors(now, DBM, true) &&
+                   l.on_preseason_settings(DBM, reinterpret_cast<uintptr_t>(settings)) == false,
+               "a career that started in 2024 keeps the game's own flag");
+    }
     for (int64_t current : {2024, 2025, 2031, 0, -1})
         expect(run(current, 2024) == 2024 && lines.empty(),
                "a career that started in 2024, and a season that could not be read, are left as the game has them");

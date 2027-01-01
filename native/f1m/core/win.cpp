@@ -100,8 +100,8 @@ safetyhook::InlineHook g_engine_tick, g_race_tick, g_sim_step, g_car_update, g_p
     g_track_fallback_autogen, g_car_setup, g_string_guard, g_preseason;
 std::vector<safetyhook::Allocation> g_relays;
 uintptr_t g_controller_leaf = 0, g_first_tyre = 0, g_practice_setup = 0, g_release_card = 0, g_ers_limit = 0, g_warned_limit = 0,
-          g_team_filter = 0, g_team_build = 0, g_team_copy = 0, g_tryload = 0, g_preseason_settings = 0;
-thread_local uintptr_t t_preseason_dbm = 0;
+          g_team_filter = 0, g_team_build = 0, g_team_copy = 0, g_tryload = 0, g_preseason_settings = 0, g_preseason_sponsors = 0;
+thread_local f1m::Preseason t_preseason;
 
 struct EngineTickTag;
 struct RaceTickTag;
@@ -307,19 +307,23 @@ uintptr_t team_row_copy(void *to, const void *from)
 
 uintptr_t preseason_start(uintptr_t dbm, uintptr_t b, uintptr_t c)
 {
-    uintptr_t outer = t_preseason_dbm;
-    t_preseason_dbm = dbm;
-    uintptr_t r = g_preseason.call<uintptr_t>(dbm, b, c);
-    t_preseason_dbm = outer;
-    return r;
+    f1m::PreseasonScope run(t_preseason, dbm);
+    return g_preseason.call<uintptr_t>(dbm, b, c);
 }
 
 uintptr_t preseason_settings(uintptr_t out, uintptr_t b, uintptr_t c, uintptr_t d)
 {
     auto r = reinterpret_cast<uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t)>(g_preseason_settings)(out, b, c, d);
-    if (t_preseason_dbm)
-        f1m::live().on_preseason_settings(t_preseason_dbm, out);
+    if (t_preseason.dbm)
+        t_preseason.earlier = f1m::live().on_preseason_settings(t_preseason.dbm, out);
     return r;
+}
+
+uintptr_t preseason_sponsors(uintptr_t dbm, uintptr_t flag)
+{
+    if (!f1m::live().on_preseason_sponsors(t_preseason, dbm, (flag & 0xff) != 0))
+        flag = 0;
+    return reinterpret_cast<uintptr_t (*)(uintptr_t, uintptr_t)>(g_preseason_sponsors)(dbm, flag);
 }
 
 // GetTeamData's fill of the FTeamData (the out) from the team row and the season; skipped for a row the getter found no
@@ -687,6 +691,10 @@ public:
         case f1m::Hook::preseason_settings:
             g_preseason_settings = target;
             return redirect(at, 1, 5, reinterpret_cast<void *>(&preseason_settings));
+        case f1m::Hook::preseason_sponsors:
+        case f1m::Hook::preseason_sponsors_quiet:
+            g_preseason_sponsors = target;
+            return redirect(at, 1, 5, reinterpret_cast<void *>(&preseason_sponsors));
         case f1m::Hook::controller_for:
             g_controller_leaf = target;
             return redirect(at, 1, 5, reinterpret_cast<void *>(&controller_for));

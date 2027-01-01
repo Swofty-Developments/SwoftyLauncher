@@ -954,6 +954,14 @@
   "career.season_rollover.current_season": {
    "match": "0x141ffde46",
    "target": "0x141f7a960"
+  },
+  "career.season_rollover.sponsor_reset": {
+   "match": "0x141ffde5e",
+   "target": "0x142026e50"
+  },
+  "career.season_rollover.sponsor_reset_quiet": {
+   "match": "0x141ffde88",
+   "target": "0x142026e50"
   }
  },
  "unresolvable": {},

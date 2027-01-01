@@ -5956,6 +5956,60 @@
    "used_by": [],
    "capability": "career.season_rollover",
    "match_count": 1
+  },
+  {
+   "id": "career.season_rollover.sponsor_reset",
+   "section": ".udata",
+   "pattern": "48 81 7C 24 48 E8 07 00 00 48 8B 4C 24 38 0F 94 C2 E8 ?? ?? ?? ?? E9",
+   "match": "0x141fa625e",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "rel32",
+    "insn": 17
+   },
+   "target": "0x141fcf250",
+   "kind": "func_start",
+   "names": [
+    "Career_PreSeasonStart_SponsorResetCall"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2027-01-02",
+     "by": "f1m-season-rollover",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "career.season_rollover",
+   "match_count": 1
+  },
+  {
+   "id": "career.season_rollover.sponsor_reset_quiet",
+   "section": ".udata",
+   "pattern": "48 81 7C 24 48 E8 07 00 00 48 8B 4C 24 38 0F 94 C2 E8 ?? ?? ?? ?? 4D 3B EC 75",
+   "match": "0x141fa6288",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "rel32",
+    "insn": 17
+   },
+   "target": "0x141fcf250",
+   "kind": "func_start",
+   "names": [
+    "Career_PreSeasonStart_SponsorResetCallQuiet"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2027-01-02",
+     "by": "f1m-season-rollover",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "career.season_rollover",
+   "match_count": 1
   }
  ]
 }

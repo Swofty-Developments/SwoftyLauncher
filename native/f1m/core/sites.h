@@ -448,6 +448,8 @@ static const SwoftyF1mSiteRow SWOFTY_F1M_SITE_ROWS[] = {
     {"career.season_rollover.preseason", "func_start", ".udata", "48 89 5C 24 18 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? FF FF 48 81 EC ?? ?? 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 85 ?? ?? 00 00 4C 8B F2 48 89 4C 24 38", 0, 0, 0, 0, NULL, 0},
     {"career.season_rollover.settings_call", "func_start", ".udata", "33 D2 4C 63 E8 41 B8 38 ?? 00 00 48 8D 4D F0 E8 ?? ?? ?? ?? 48 8D 4D F0 E8 ?? ?? ?? ??", 2, 24, 5, 0, NULL, 0},
     {"career.season_rollover.current_season", "func_start", ".udata", "C6 45 D0 0B E8 ?? ?? ?? ?? 48 8B 54 24 38 48 8D 4C 24 48 E8 ?? ?? ?? ?? 48 81 7C 24 48 E8 07 00 00", 2, 19, 5, 0, NULL, 0},
+    {"career.season_rollover.sponsor_reset", "func_start", ".udata", "48 81 7C 24 48 E8 07 00 00 48 8B 4C 24 38 0F 94 C2 E8 ?? ?? ?? ?? E9", 2, 17, 5, 0, NULL, 0},
+    {"career.season_rollover.sponsor_reset_quiet", "func_start", ".udata", "48 81 7C 24 48 E8 07 00 00 48 8B 4C 24 38 0F 94 C2 E8 ?? ?? ?? ?? 4D 3B EC 75", 2, 17, 5, 0, NULL, 0},
     {"race.read.debug", "pending", NULL, NULL, 0, 0, 0, 0, NULL, 0},
     {"race.incidents", "pending", NULL, NULL, 0, 0, 0, 0, NULL, 0},
     {"race.cmd.args", "pending", NULL, NULL, 0, 0, 0, 0, NULL, 0},
@@ -498,7 +500,7 @@ static const SwoftyF1mCapRow SWOFTY_F1M_CAP_ROWS[] = {
     {"track.fallback", "-", "track.fallback.trackdata,track.fallback.autogen"},
     {"career.advance_lock", "-", "career.flow.can_advance_day,game.db.get_day,career.advance.player_team,career.advance.deadline_today,career.advance.lock_check,career.advance.lock_write,career.advance.day_body"},
     {"string.guard", "-", "string.guard.variant_fstring"},
-    {"career.season_rollover", "-", "career.season_rollover.preseason,career.season_rollover.settings_call,career.season_rollover.current_season"},
+    {"career.season_rollover", "-", "career.season_rollover.preseason,career.season_rollover.settings_call,career.season_rollover.current_season,career.season_rollover.sponsor_reset,career.season_rollover.sponsor_reset_quiet"},
 };
 
 static const SwoftyF1mMethodRow SWOFTY_F1M_METHOD_ROWS[] = {

@@ -20,4 +20,32 @@ inline bool season_rollover_off(const char *value)
     return value && (std::strcmp(value, "0") == 0 || std::strcmp(value, "off") == 0);
 }
 
+// What the pre-season start running on this thread is working on: its database, and whether its career's season was
+// before 2024 when the season change was let through.
+struct Preseason {
+    uintptr_t dbm = 0;
+    bool earlier = false;
+};
+
+// Holds `now` for one run of the pre-season start and puts back what it was, however the run is left.
+class PreseasonScope {
+public:
+    PreseasonScope(Preseason &now, uintptr_t dbm) : now_(now), outer_(now) { now_ = {dbm, false}; }
+    ~PreseasonScope() { now_ = outer_; }
+    PreseasonScope(const PreseasonScope &) = delete;
+    PreseasonScope &operator=(const PreseasonScope &) = delete;
+
+private:
+    Preseason &now_;
+    Preseason outer_;
+};
+
+// The flag the pre-season start gives ResetAvailableSponsorPackages: "the season is 2024", read after the change, which
+// makes it leave team 32 without packages because a new career made them just before. A career that reaches 2024 from an
+// earlier season has none made, so for it the flag is cleared.
+inline bool keep_first_season_flag(const Preseason &run, uintptr_t dbm, bool flag)
+{
+    return flag && !(run.earlier && run.dbm == dbm);
+}
+
 } // namespace f1m

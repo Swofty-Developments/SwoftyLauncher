@@ -126,6 +126,8 @@ const std::vector<Need> &needs()
         {Hook::string_guard, "string.guard.variant_fstring", {"string.guard"}},
         {Hook::preseason_start, "career.season_rollover.preseason", {"career.season_rollover"}},
         {Hook::preseason_settings, "career.season_rollover.settings_call", {"career.season_rollover"}},
+        {Hook::preseason_sponsors, "career.season_rollover.sponsor_reset", {"career.season_rollover"}},
+        {Hook::preseason_sponsors_quiet, "career.season_rollover.sponsor_reset_quiet", {"career.season_rollover"}},
         {Hook::heap_pop_rax, "heap.guard.pop_rax", {"heap.guard"}},
         {Hook::heap_pop_rsi, "heap.guard.pop_rsi", {"heap.guard"}},
         {Hook::heap_owner, "heap.guard.owner", {"heap.guard"}},
@@ -141,6 +143,8 @@ bool at_site(Hook h)
 {
     switch (h) {
     case Hook::preseason_settings:
+    case Hook::preseason_sponsors:
+    case Hook::preseason_sponsors_quiet:
     case Hook::controller_for:
     case Hook::start_tyre:
     case Hook::practice_setup:
@@ -240,6 +244,10 @@ const char *hook_name(Hook h)
         return "the pre-season start";
     case Hook::preseason_settings:
         return "the settings of the pre-season start";
+    case Hook::preseason_sponsors:
+        return "the sponsor reset of the pre-season start";
+    case Hook::preseason_sponsors_quiet:
+        return "the sponsor reset of a pre-season start without its popup";
     case Hook::heap_pop_rax:
         return "the allocator's first free-list pop";
     case Hook::heap_pop_rsi:
@@ -2166,26 +2174,35 @@ void Live::on_string_guard(int32_t num, const char *callers)
          (n == TRACK_GUARD_LOGGED ? " (not logged again)" : ""));
 }
 
-void Live::on_preseason_settings(uintptr_t dbm, uintptr_t settings)
+bool Live::on_preseason_settings(uintptr_t dbm, uintptr_t settings)
 {
     auto say = [&](const std::string &s) {
         if (log_)
             log_("career.season_rollover: " + s);
     };
     if (season_rollover_off(std::getenv("SWOFTY_F1M_SEASON_ROLLOVER")))
-        return say("off (SWOFTY_F1M_SEASON_ROLLOVER); nothing changed");
+        return say("off (SWOFTY_F1M_SEASON_ROLLOVER); nothing changed"), false;
     uintptr_t get = row("career.season_rollover.current_season"), ret = 0;
     int64_t season = 0;
     if (!p_ || !get || !p_->call(get, reinterpret_cast<uintptr_t>(&season), dbm, 0, &ret))
-        return say("the current season could not be read; nothing changed");
+        return say("the current season could not be read; nothing changed"), false;
     if (!season_before_game(season))
-        return;
+        return false;
     int64_t first = 0, none = 0;
     uintptr_t at = settings + SETTINGS_FIRST_SEASON;
     if (!p_->read(at, &first, sizeof first) || first != GAME_FIRST_SEASON || !p_->write(at, &none, sizeof none))
-        return say("the game's first season is not where it was; nothing changed");
+        return say("the game's first season is not where it was; nothing changed"), false;
     say("pre-season start of a career in season " + std::to_string(season) +
         ": the game's first season (2024) is set aside, so the season changes");
+    return true;
+}
+
+bool Live::on_preseason_sponsors(const Preseason &run, uintptr_t dbm, bool flag)
+{
+    bool keep = keep_first_season_flag(run, dbm, flag);
+    if (keep != flag && log_)
+        log_("career.season_rollover: sponsor packages are made for the custom team too, as in any later season");
+    return keep;
 }
 
 void Live::on_heap_guard(uintptr_t site, int kind)
