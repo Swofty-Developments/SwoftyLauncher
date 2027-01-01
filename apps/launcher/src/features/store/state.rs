@@ -24,7 +24,10 @@ pub(super) struct Inputs {
 pub(crate) struct StorePage {
     pub supporters: Load<Vec<Supporter>>,
     pub previews: Vec<Preview>,
+    previews_asked: bool,
     pub me: Load<Me>,
+    /// Whether the user was a Supporter+ before the status that is loading now.
+    was_plus: bool,
     /// The session `me` belongs to, so a switch to another account fetches it again.
     me_for: Option<String>,
     pub(super) inputs: Option<Inputs>,
@@ -44,7 +47,9 @@ impl Default for StorePage {
         Self {
             supporters: Load::Idle,
             previews: Vec::new(),
+            previews_asked: false,
             me: Load::Idle,
+            was_plus: false,
             me_for: None,
             inputs: None,
             bio_synced: false,
@@ -139,6 +144,50 @@ impl StorePage {
         )
     }
 
+    /// Fetches the previews for Discover, once. A failure shows nothing and is tried again the next time.
+    pub(crate) fn fetch_previews<H: Host<Self>>(host: &mut H, cx: &mut Context<H>) {
+        let (page, needs) = host.split();
+        if !page.ask_previews() {
+            return;
+        }
+        let api = needs.api();
+        cx.spawn(async move |this, cx| {
+            let got = cx
+                .background_executor()
+                .spawn(async move { api.support_previews() })
+                .await;
+            this.update(cx, |host, cx| {
+                let images = host.split().0.take_previews(got);
+                host.changed(StoreChange::Images(images), cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Whether the user is a Supporter+. A status that is loading again keeps the last answer.
+    pub(crate) fn plus(&self) -> bool {
+        match &self.me {
+            Load::Ready(me) => me.active && me.tier.as_deref() == Some("supporter_plus"),
+            Load::Loading => self.was_plus,
+            _ => false,
+        }
+    }
+
+    fn ask_previews(&mut self) -> bool {
+        !std::mem::replace(&mut self.previews_asked, true)
+    }
+
+    /// Takes the fetched previews, and gives back their pictures.
+    fn take_previews(&mut self, got: Result<Vec<Preview>, ApiError>) -> Vec<String> {
+        match got {
+            Ok(previews) => self.previews = previews,
+            Err(_) => self.previews_asked = false,
+        }
+        self.previews.iter().filter_map(|p| p.icon.clone()).collect()
+    }
+
     /// Loads the page when it opens, unless what it shows is already loaded or loading.
     pub(crate) fn open<H: Host<Self>>(host: &mut H, cx: &mut Context<H>) {
         let (page, needs) = host.split();
@@ -158,6 +207,7 @@ impl StorePage {
     fn fetch_me<H: Host<Self>>(host: &mut H, cx: &mut Context<H>) {
         let (page, needs) = host.split();
         let api = needs.api();
+        page.was_plus = page.plus();
         page.me = Load::Loading;
         cx.spawn(async move |this, cx| {
             let me = cx
@@ -341,11 +391,13 @@ impl StorePage {
         let Some(who) = who else {
             self.me = Load::Idle;
             self.me_for = None;
+            self.was_plus = false;
             return false;
         };
         if self.me_for.as_deref() != Some(who) {
             self.me_for = Some(who.to_owned());
             self.me = Load::Idle;
+            self.was_plus = false;
         }
         matches!(self.me, Load::Idle | Load::Failed(_))
     }
@@ -353,6 +405,7 @@ impl StorePage {
     fn reloading(&mut self, signed_in: bool) {
         self.stale = false;
         self.supporters = Load::Loading;
+        self.was_plus = signed_in && self.plus();
         self.me = if signed_in { Load::Loading } else { Load::Idle };
     }
 
@@ -364,6 +417,7 @@ impl StorePage {
         previews: Result<Vec<Preview>, ApiError>,
         me: Option<Result<Me, ApiError>>,
     ) -> Vec<String> {
+        self.previews_asked = previews.is_ok();
         self.previews = previews.unwrap_or_default();
         let supporters = supporters.map(|mut all| {
             all.sort_by_key(|x| !x.plus());
@@ -651,6 +705,49 @@ mod tests {
         assert!(page.previews.is_empty());
         page.take_reload(Ok(Vec::new()), Ok(Vec::new()), None);
         assert!(page.previews.is_empty());
+    }
+
+    #[test]
+    fn discover_asks_for_the_previews_once_and_again_only_after_a_failure() {
+        let mut page = StorePage::default();
+        assert!(page.ask_previews());
+        assert!(!page.ask_previews());
+        assert!(page.take_previews(Err(error("down"))).is_empty());
+        assert!(page.previews.is_empty());
+        assert!(page.ask_previews());
+        let images = page.take_previews(Ok(vec![preview("a", Some("https://a/a.png"))]));
+        assert_eq!(images, ["https://a/a-icon.png"]);
+        assert_eq!(page.previews.len(), 1);
+        assert!(!page.ask_previews());
+    }
+
+    #[test]
+    fn a_supporter_plus_stays_one_while_the_status_loads_again_and_no_one_else_is() {
+        let me = |tier: &str, active: bool| {
+            Load::Ready(
+                serde_json::from_value(serde_json::json!({ "active": active, "tier": tier })).unwrap(),
+            )
+        };
+        let mut page = StorePage::default();
+        assert!(!page.plus());
+        page.follow_sign_in(Some("a"));
+        page.me = Load::Loading;
+        assert!(!page.plus());
+        page.me = me("supporter", true);
+        assert!(!page.plus());
+        page.me = me("supporter_plus", false);
+        assert!(!page.plus());
+        page.me = me("supporter_plus", true);
+        assert!(page.plus());
+        page.reloading(true);
+        assert!(page.plus());
+        page.me = Load::Failed("down".to_owned());
+        assert!(!page.plus());
+        page.me = me("supporter_plus", true);
+        page.reloading(true);
+        page.follow_sign_in(Some("b"));
+        page.me = Load::Loading;
+        assert!(!page.plus());
     }
 
     #[test]

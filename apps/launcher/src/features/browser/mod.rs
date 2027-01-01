@@ -3,6 +3,7 @@
 
 mod authors;
 mod bar;
+mod beta;
 mod card;
 mod detail;
 mod detail_cards;
