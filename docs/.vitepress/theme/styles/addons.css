@@ -412,10 +412,11 @@
   color: var(--sw-text);
 }
 
-.ab-members {
+.tt .ab-members {
   display: flex;
   flex-wrap: wrap;
   gap: 12px 28px;
+  margin-bottom: 36px;
   padding: 0;
   list-style: none;
 }
