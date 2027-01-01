@@ -13,7 +13,7 @@ The numbers say how many of the game's own rows stand in a table. A full count, 
 - **All of them** in both years: the safe way is a row for yours. **Some of them**: the game itself has drivers or teams without one, so the row is probably optional. **None in 2026**: the newest teams or cars of the game have no row there.
 - **Made for you** says yes where a page of the [standard library](/std/) says that one of its records writes the row. A dash means that no page says so.
 
-The search finds exact names only. It can't see a name put together from parts, a number such as `stat_id`, or a field whose name nobody knows yet. Those are 23 percent of the database, and some of them hold such names too. The list isn't complete: story mode and some more tables are left out. One is `beta.team_colours.teamColours`, which has all 10 teams of 2025 under old row labels such as `racing_point`, and none of 2026.
+The search finds exact names only. It can't see a name put together from parts, a number such as `stat_id`, or a field whose name nobody knows yet. Those are 19 percent of the database, and some of them hold such names too. The list isn't complete: story mode and some more tables are left out. One is `beta.team_colours.teamColours`, which has all 10 teams of 2025 under old row labels such as `racing_point`, and none of 2026.
 
 ## Let the tools do the work
 
@@ -24,7 +24,6 @@ The search finds exact names only. It can't see a name put together from parts, 
 | suits for a team | [`wearable.season_set`](/std/systems/wearables#readiness-and-limits) | the kit of the team for a season |
 | a car | [`vehicle` and `vehicle.package`](/std/systems/cars#a-car-of-your-own) | the car, its package and the setups of the package |
 | a special livery for a car | [`livery`](/std/systems/liveries) | the row of the livery |
-| an engine | [`engine.supplier`](/std/systems/power-units#the-header) | the row of the engine |
 | a track | [a track package or `track`](/std/systems/tracks) | the track, its data in every data set and [every table per track](/reference/gamedb/recipes#adding-a-track) |
 | a line-up | [`content.package`](/std/content) | the line-up with its seats, the order of the teams, the scenario and the leaderboard |
 | who retires, who is fired and the rating a team wants | [`career.market`](/std/systems/career#the-driver-market) | the rows of the driver market |
