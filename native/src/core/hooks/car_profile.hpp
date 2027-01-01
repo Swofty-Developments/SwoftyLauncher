@@ -336,6 +336,7 @@ struct Memo {
 struct Report {
     size_t layers = 0, matched = 0;
     std::vector<std::string> waiting, refused, misplaced, applied;
+    std::vector<swofty::cars::MovingPart> parts; // one per node; a later profile's replaces an earlier one's
 };
 
 template <class Ops> struct Applier {
@@ -368,6 +369,10 @@ template <class Ops> struct Applier {
                 continue;
             r.matched++;
             r.applied.push_back(e.id);
+            for (const auto &part : e.profile.moving_parts) {
+                std::erase_if(r.parts, [&](const auto &have) { return have.node == part.node; });
+                r.parts.push_back(part);
+            }
             std::vector<std::string> keep, bad;
             auto list = specs(e.profile, keep, &bad);
             for (const auto &b : bad)

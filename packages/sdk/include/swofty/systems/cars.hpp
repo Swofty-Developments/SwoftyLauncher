@@ -360,8 +360,23 @@ SWOFTY_RECORD(CarSelect, indices, vehicle_package, vehicle, team, driver)
 enum class ProfileScope { automatic, global };
 SWOFTY_ENUM(ProfileScope, automatic, global)
 
+// A part of the car model that moves with the car (car.profile moving_parts, experimental). node: a node of the car
+// model, whose place is the part's pivot. axis: the axis it turns about or slides along, in the car's axes (+x left,
+// +y up, +z forward); with reach it is the line from the pivot to that wheel. The values add up.
+struct MovingPart {
+    std::string node;
+    std::vector<float> axis;
+    std::string reach;                         // bl, br, fl or fr: the far end follows this wheel up and down
+    std::string wheel;                         // the wheel of wheel_spin; without it reach's, or both rear wheels
+    float engine_spin = 0, wheel_spin = 0;     // turns per turn of the engine or the wheel
+    float throttle_angle = 0;                  // radians at full throttle
+    float throttle_slide = 0;                  // metres along the axis at full throttle
+    float shake_angle = 0;                     // radians at idle, fading with the revs
+};
+SWOFTY_RECORD(MovingPart, node, axis, reach, wheel, engine_spin, wheel_spin, throttle_angle, throttle_slide, shake_angle)
+
 struct Profile {
-    static constexpr Version version{1, 1};
+    static constexpr Version version{1, 2};
     json::Value within;
     std::vector<events::SessionType> when;
     CarSelect cars;
@@ -371,10 +386,11 @@ struct Profile {
     float grip_scale = 1, ai_grip_scale = 1;
     std::optional<uint32_t> fuel_modes;
     ProfileScope scope = ProfileScope::automatic;
+    std::vector<MovingPart> moving_parts;
     json::Value extra;
 };
 SWOFTY_RECORD(Profile, within, when, cars, ai_only, player_only, priority, power_scale, limiter_offset_rpm, lift_scale,
-              drag_scale, grip_scale, ai_grip_scale, fuel_modes, scope)
+              drag_scale, grip_scale, ai_grip_scale, fuel_modes, scope, moving_parts)
 
 // One row of a setup screen layout (setup.layout 1.2, experimental): the slider, as an SDK SetupSlider name or the
 // stock database label, with its own name, unit, displayed range and step count, and its own value and range text
