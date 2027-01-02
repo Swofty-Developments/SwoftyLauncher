@@ -7,6 +7,7 @@ mod codec;
 mod compact;
 pub mod deform;
 mod geom;
+mod model;
 mod parts;
 mod rays;
 mod read;
@@ -27,6 +28,7 @@ use crate::{Error, Result};
 
 pub use compact::{INDEX_LIMIT, compact, index_counts};
 pub use deform::{Dab, Reach, Step, Tool};
+pub use model::{Corner, ModelPart, ModelTri, fit_model};
 pub use parts::refresh_parts;
 pub use repaint::{Layout, repaint};
 pub use shape::reshape;

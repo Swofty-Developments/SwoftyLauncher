@@ -15,7 +15,7 @@ use crate::planner::car_target;
 use crate::{Error, Result};
 
 /// Bumped whenever what a car's composed archive depends on changes, so a cached one is never taken for it.
-const VERSION: u32 = 5;
+const VERSION: u32 = 6;
 
 /// What a `car.*` op does to a car's resources: the real swap and removal, or a stand-in in tests.
 pub trait CarSwap {
@@ -223,7 +223,7 @@ pub fn apply(
     for (rel, mut group) in cars.into_values() {
         group.sort_by_key(|op| match &op.op {
             AssetOp::Car(CarOp::Remove { .. }) => 0,
-            AssetOp::Car(CarOp::Part { .. }) => 1,
+            AssetOp::Car(CarOp::Part { .. } | CarOp::Model { .. }) => 1,
             AssetOp::Car(CarOp::Wheel { .. }) => 2,
             AssetOp::Car(CarOp::Texture { .. }) => 3,
             AssetOp::Car(CarOp::Paint { .. } | CarOp::Wing { .. }) => 4,
@@ -472,12 +472,15 @@ fn apply_op(
         return Ok(Vec::new());
     };
     let slot_name = |slot: CarSlot| format!("slot {}", slot.name());
-    if let (Role::Special, CarOp::Part { .. } | CarOp::Remove { .. }) = (role, c)
+    if let (Role::Special, CarOp::Part { .. } | CarOp::Model { .. } | CarOp::Remove { .. }) = (role, c)
         && !CarModel::is_in(&*car)
     {
         return Ok(Vec::new());
     }
-    if let (Role::Car { model_in: Some(home) }, CarOp::Part { .. } | CarOp::Remove { .. }) = (role, c)
+    if let (
+        Role::Car { model_in: Some(home) },
+        CarOp::Part { .. } | CarOp::Model { .. } | CarOp::Remove { .. },
+    ) = (role, c)
         && !CarModel::is_in(&*car)
     {
         return Err(format!("this archive has no car model; the model is in {home}"));
@@ -571,6 +574,16 @@ fn apply_op(
             wheel::apply(car, &made, &commons_of(rel, job))
                 .map(|()| Vec::new())
                 .map_err(|e| format!("the steering wheel can't be used: {e}"))
+        }
+        CarOp::Model { slot, model, .. } => {
+            if !CarModel::is_in(&*car) {
+                return no_model(role);
+            }
+            let bytes = read_source(op, model, job)?;
+            let part = car_model::ModelPart::parse(&bytes).map_err(|e| e.to_string())?;
+            car_model::fit_model(car, model_slot(*slot), &part)
+                .map(|_| Vec::new())
+                .map_err(|e| format!("{}: the model can't be used: {e}", slot_name(*slot)))
         }
         CarOp::Shape { recipe, .. } => {
             if !CarModel::is_in(&*car) {

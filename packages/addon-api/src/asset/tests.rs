@@ -204,7 +204,17 @@ fn car_ops_parse_with_their_defaults_and_round_trip() {
     ))
     .unwrap();
     assert!(shape.refusal().is_none());
-    for op in [part, texture, remove, part_from_source, paint, shape] {
+    let model = car_op(&format!(
+        r#"{{"op":"car.model","car":"{CAR}","slot":"camera-wing","model":{{"root":"data","path":"model/model-camera-wing.bin"}}}}"#
+    ))
+    .unwrap();
+    assert!(model.refusal().is_none());
+    let wheel = car_op(&format!(
+        r#"{{"op":"car.model","car":"{CAR}","slot":"steering-wheel","model":"m.bin"}}"#
+    ))
+    .unwrap();
+    assert!(wheel.refusal().unwrap().contains("car.wheel"));
+    for op in [part, texture, remove, part_from_source, paint, shape, model] {
         let json = serde_json::to_value(&op).unwrap();
         assert!(json["op"].as_str().unwrap().starts_with("car."), "{json}");
         let back: AssetOp = serde_json::from_value(json).unwrap();

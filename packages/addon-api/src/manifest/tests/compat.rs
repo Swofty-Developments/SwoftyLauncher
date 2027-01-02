@@ -104,6 +104,19 @@ fn car_ops_need_a_launcher_that_reads_them() {
             .check_car_launcher(std::slice::from_ref(&shape))
             .is_ok()
     );
+    let model = op(
+        r#"{"op":"car.model","car":"2025_asset_groups/f1_2025_vehicle_package/teams/mclaren/wep/mclaren.erp","slot":"camera-wing","model":"m.bin"}"#,
+    );
+    assert!(
+        with(">=1.13.111")
+            .check_car_launcher(std::slice::from_ref(&model))
+            .is_err()
+    );
+    assert!(
+        with(">=1.13.112")
+            .check_car_launcher(std::slice::from_ref(&model))
+            .is_ok()
+    );
     assert!(
         with("")
             .check_car_launcher(&[AssetOp::Warn { message: "hi".into() }])

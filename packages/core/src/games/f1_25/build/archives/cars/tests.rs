@@ -2,7 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use swofty_formats::car_model::{CarFile, Part, Slot};
+use swofty_formats::car_model::{CarFile, ModelPart, Part, Slot};
 use swofty_formats::erp::{Erp, Fragment, HEADER_LEN, MAGIC, Resource, ZSTD, compress, kind};
 
 use super::*;
@@ -1474,6 +1474,168 @@ fn a_recipe_from_the_data_folder_reshapes_its_slot_on_every_level_and_nothing_el
             }
             let total = |m: &BTreeMap<String, usize>| m.values().sum::<usize>();
             assert_eq!(total(&now) - total(&kept), moved.len(), "level {level}");
+        }
+    });
+}
+
+#[test]
+fn a_model_on_a_car_with_no_model_is_a_warning_that_names_the_add_on() {
+    let game = Dir::new("model-no-model");
+    game.put(MCLAREN, &car(b"mclaren"));
+    let model = op(
+        "addon.m",
+        &format!(r#"{{"op":"car.model","car":"{MCLAREN}","slot":"camera-wing","model":"model/m.bin"}}"#),
+    );
+    let fake = Fake::new(Vec::new());
+    let mut warnings = Vec::new();
+    let cache = game.0.join("cache");
+    run(&game, &cache, &[model], &fake, &all, &mut warnings);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].starts_with("addon.m:"), "{warnings:?}");
+    assert!(warnings[0].contains("no car model"), "{warnings:?}");
+}
+
+#[test]
+fn a_model_shares_its_slot_with_the_part_and_remove_that_it_replaces() {
+    let car_op = |json: String| match serde_json::from_str::<AssetOp>(&json).unwrap() {
+        AssetOp::Car(c) => c,
+        other => panic!("not a car op: {other:?}"),
+    };
+    let model = car_op(format!(
+        r#"{{"op":"car.model","car":"{MCLAREN}","slot":"camera-wing","model":"m.bin"}}"#
+    ));
+    let part = car_op(part_from(MCLAREN, "camera-wing", FERRARI));
+    let remove = car_op(format!(
+        r#"{{"op":"car.remove","car":"{MCLAREN}","slot":"camera-wing"}}"#
+    ));
+    let shape = car_op(format!(
+        r#"{{"op":"car.shape","car":"{MCLAREN}","recipe":"r.json"}}"#
+    ));
+    assert_eq!(
+        crate::planner::car_target(&model),
+        crate::planner::car_target(&part)
+    );
+    assert_eq!(
+        crate::planner::car_target(&model),
+        crate::planner::car_target(&remove)
+    );
+    assert_ne!(
+        crate::planner::car_target(&model),
+        crate::planner::car_target(&shape)
+    );
+}
+
+const REAL_MERCEDES: &str = "2025_asset_groups/f1_2026_vehicle_package/teams/mercedes/wep/mercedes.erp";
+
+/// The slots a `car.model` or `car.shape` leaves alone when it is on the camera-wing.
+const OTHER_SLOTS: [&str; 14] = [
+    "nose",
+    "front-wing",
+    "sidepods",
+    "engine-cover",
+    "floor",
+    "diffuser",
+    "rear-wing",
+    "halo",
+    "mirrors",
+    "wheels",
+    "brakes",
+    "suspension",
+    "chassis",
+    "steering-wheel",
+];
+
+#[test]
+#[ignore = "reads the stock F1 25 folder in SWOFTY_REAL_GAME and the editor's night002 data in SWOFTY_NIGHT_DATA"]
+fn a_model_with_paint_and_a_shape_on_the_2026_mercedes_camera_wing_is_on_every_level() {
+    let data = PathBuf::from(std::env::var_os("SWOFTY_NIGHT_DATA").expect("SWOFTY_NIGHT_DATA"));
+    let made = data.join("game/night002.654bad2065392047");
+    let design: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(data.join("designs/night002.json")).unwrap()).unwrap();
+    let scratch = Dir::new("real-night");
+    let steps = serde_json::json!({ "version": 1, "steps": design["project"]["shape"] });
+    let recipe = scratch.put("recipe.json", &serde_json::to_vec(&steps).unwrap());
+    let src = |p: PathBuf| format!(r#"{{"root":"data","path":"{}"}}"#, p.to_str().unwrap());
+    let model_file = made.join("model-camera-wing.bin");
+    let model = ModelPart::parse(&std::fs::read(&model_file).unwrap()).unwrap();
+    assert_eq!(model.tris.len(), 14);
+    let model_op = op(
+        "a.b",
+        &format!(
+            r#"{{"op":"car.model","car":"{REAL_MERCEDES}","slot":"camera-wing","model":{}}}"#,
+            src(model_file)
+        ),
+    );
+    let paint_op = op(
+        "a.b",
+        &format!(
+            r#"{{"op":"car.paint","car":"{REAL_MERCEDES}","layout":{},"colour":{},"surface":{}}}"#,
+            src(made.join("layout.bin")),
+            src(made.join("colour.png")),
+            src(made.join("surface.png"))
+        ),
+    );
+    let shape_op = op(
+        "a.b",
+        &format!(
+            r#"{{"op":"car.shape","car":"{REAL_MERCEDES}","recipe":{}}}"#,
+            src(recipe)
+        ),
+    );
+    let stock = CarResources::open(&real_game().join(REAL_MERCEDES)).unwrap();
+    let before = CarModel::read(&stock).unwrap();
+    with_stock(&[model_op, paint_op, shape_op], |erps, warnings| {
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(changed_cars(erps), [REAL_MERCEDES]);
+        let car = erps.edit_car(REAL_MERCEDES, "check", &mut |_| Ok(())).unwrap();
+        let after = CarModel::read(&car).unwrap();
+        assert_eq!(after.lods.len(), before.lods.len());
+        let total = |m: &CarModel, level: usize| -> usize {
+            (0..m.lods[level].records.len())
+                .map(|r| {
+                    m.triangles(level, r)
+                        .unwrap()
+                        .iter()
+                        .filter(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2])
+                        .count()
+                })
+                .sum()
+        };
+        for level in 0..before.lods.len() {
+            assert_eq!(
+                car_model::select(&after, level, Slot::CameraWing)
+                    .unwrap()
+                    .tris
+                    .len(),
+                model.tris.len(),
+                "level {level}: the camera-wing slot does not select the model's triangles"
+            );
+            let stock_wing = car_model::select(&before, level, Slot::CameraWing)
+                .unwrap()
+                .tris
+                .len();
+            assert_eq!(
+                total(&after, level),
+                total(&before, level) - stock_wing + model.tris.len(),
+                "level {level}: the model's triangles are not all on the level"
+            );
+            for slot in OTHER_SLOTS {
+                let slot: Slot = slot.parse().unwrap();
+                assert_eq!(
+                    car_model::select(&after, level, slot).unwrap().tris.len(),
+                    car_model::select(&before, level, slot).unwrap().tris.len(),
+                    "level {level}: the count of {slot:?} changed"
+                );
+            }
+            for rec in 0..after.lods[level].records.len() {
+                let verts = after.record_vertices(level, rec).unwrap();
+                for t in after.triangles(level, rec).unwrap() {
+                    assert!(
+                        t.iter().all(|&c| (c as usize) < verts.len()),
+                        "level {level}: index out of range"
+                    );
+                }
+            }
         }
     });
 }

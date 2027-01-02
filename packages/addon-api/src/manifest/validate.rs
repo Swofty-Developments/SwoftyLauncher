@@ -128,7 +128,9 @@ impl AddonManifest {
                 "car.paint, car.wing, car.wheel and replace-texture",
                 CAR_PAINT_LAUNCHER,
             )),
-            AssetOp::Car(CarOp::Shape { .. }) => Some(("car.shape", CAR_SHAPE_LAUNCHER)),
+            AssetOp::Car(CarOp::Shape { .. } | CarOp::Model { .. }) => {
+                Some(("car.shape and car.model", CAR_SHAPE_LAUNCHER))
+            }
             AssetOp::Display(_) => Some(("car.display", DISPLAY_LAUNCHER)),
             AssetOp::Car(_) => Some(("car.*", CAR_OPS_LAUNCHER)),
             _ => None,

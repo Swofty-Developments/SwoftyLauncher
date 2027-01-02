@@ -827,7 +827,7 @@ fn layout_of(model: &CarModel, level: usize, record: usize) -> Result<Vec<(u32, 
 }
 
 /// Whether a record called `name` is the game's tiled carbon. A season car keeps it under its own prefix.
-fn is_carbon(name: &str) -> bool {
+pub(super) fn is_carbon(name: &str) -> bool {
     name.starts_with("carbon_tile") || (name.starts_with("swofty_") && name.contains("_carbon_tile"))
 }
 

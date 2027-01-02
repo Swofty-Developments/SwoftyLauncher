@@ -1390,3 +1390,149 @@ fn shape_everything_moves_all_pieces_but_the_steering_wheel() {
         }
     }
 }
+
+fn swmd(tris: &[([[f32; 6]; 3], bool)]) -> Vec<u8> {
+    let painted = tris.iter().filter(|t| t.1).count();
+    let mut out = b"SWMD".to_vec();
+    out.extend(1u32.to_le_bytes());
+    out.extend((tris.len() as u32).to_le_bytes());
+    out.extend((painted as u32).to_le_bytes());
+    for (corners, _) in tris {
+        for corner in corners {
+            for v in corner {
+                out.extend(v.to_le_bytes());
+            }
+        }
+    }
+    out
+}
+
+/// A small triangle at `at` with its corners' normals up, so its winding faces up too.
+fn flat_tri(at: [f32; 3]) -> [[f32; 6]; 3] {
+    let up = [0.0, 1.0, 0.0];
+    [
+        [at[0], at[1], at[2], up[0], up[1], up[2]],
+        [at[0] + 0.1, at[1], at[2], up[0], up[1], up[2]],
+        [at[0], at[1], at[2] + 0.1, up[0], up[1], up[2]],
+    ]
+}
+
+/// The standard car with a carbon record of one triangle, on the safety cell's bone.
+fn carbon_lod() -> SynthLod {
+    let mut lod = standard_lod(0.0);
+    let base = lod.verts.len() as u32;
+    lod.verts.extend([
+        vertex([0.2, 0.4, 0.2], SAFETY),
+        vertex([0.3, 0.4, 0.2], SAFETY),
+        vertex([0.2, 0.4, 0.3], SAFETY),
+    ]);
+    lod.records
+        .push(("carbon_tile_1".into(), vec![[base, base + 1, base + 2]]));
+    lod
+}
+
+fn near_tri(tris: &[[[f64; 3]; 3]], want: &[[f64; 3]; 3]) -> bool {
+    tris.iter().any(|t| {
+        t.iter()
+            .all(|c| want.iter().any(|w| (0..3).all(|k| (c[k] - w[k]).abs() < 1e-5)))
+    })
+}
+
+#[test]
+fn model_file_is_read_and_its_refusals_are_in_words() {
+    let good = swmd(&[
+        (flat_tri([0.0, 0.5, 0.0]), true),
+        (flat_tri([0.2, 0.5, 0.0]), false),
+    ]);
+    let part = ModelPart::parse(&good).unwrap();
+    assert_eq!(part.tris.len(), 2);
+    assert!(part.tris[0].painted && !part.tris[1].painted);
+    let refuse = |bytes: &[u8]| ModelPart::parse(bytes).unwrap_err().to_string();
+    let mut magic = good.clone();
+    magic[0] = b'X';
+    assert!(refuse(&magic).contains("is not a model file"));
+    let mut version = good.clone();
+    version[4] = 2;
+    assert!(refuse(&version).contains("is version 2, not 1"));
+    assert!(refuse(&swmd(&[])).contains("has 0 triangles"));
+    let mut over = good.clone();
+    over[12..16].copy_from_slice(&3u32.to_le_bytes());
+    assert!(refuse(&over).contains("at most all of them"));
+    assert!(refuse(&good[..good.len() - 4]).contains("is 156 bytes, where 2 triangles take 160"));
+    let mut nan = good.clone();
+    nan[16..20].copy_from_slice(&f32::NAN.to_le_bytes());
+    assert!(refuse(&nan).contains("not finite"));
+    let mut far = flat_tri([0.0, 0.5, 0.0]);
+    far[1][0] = 11.0;
+    assert!(refuse(&swmd(&[(far, false)])).contains("beyond 10 m"));
+    let mut skew = flat_tri([0.0, 0.5, 0.0]);
+    skew[2][4] = 2.0;
+    assert!(refuse(&swmd(&[(skew, false)])).contains("not of unit length"));
+}
+
+#[test]
+fn model_takes_its_slot_on_every_level_with_paint_and_carbon_where_they_belong() {
+    let mut car = build(&[carbon_lod(), carbon_lod()]);
+    let before = CarModel::read(&car).unwrap();
+    let painted = flat_tri([0.0, 0.5, 0.0]);
+    let bare = flat_tri([0.2, 0.5, 0.0]);
+    let part = ModelPart::parse(&swmd(&[(painted, true), (bare, false)])).unwrap();
+    assert_eq!(fit_model(&mut car, Slot::FrontWing, &part).unwrap(), 2);
+    let after = CarModel::read(&car).unwrap();
+    let place = |t: [[f32; 6]; 3]| t.map(|c| [c[0] as f64, c[1] as f64, c[2] as f64]);
+    for level in 0..2 {
+        assert!(world_tris(&after, level, "wing").is_empty(), "level {level}");
+        assert_eq!(
+            select(&after, level, Slot::FrontWing).unwrap().tris.len(),
+            2,
+            "level {level}"
+        );
+        assert_eq!(
+            world_tris(&after, level, "wheel"),
+            world_tris(&before, level, "wheel")
+        );
+        assert_eq!(
+            world_tris(&after, level, "rear"),
+            world_tris(&before, level, "rear")
+        );
+        let body = world_tris(&after, level, "body");
+        assert_eq!(body.len(), world_tris(&before, level, "body").len() + 1);
+        assert!(
+            near_tri(&body, &place(painted)),
+            "level {level}: painted triangle not placed"
+        );
+        let carbon = world_tris(&after, level, "carbon_tile_1");
+        assert_eq!(
+            carbon.len(),
+            world_tris(&before, level, "carbon_tile_1").len() + 1
+        );
+        assert!(
+            near_tri(&carbon, &place(bare)),
+            "level {level}: bare triangle not placed"
+        );
+        for want in [place(painted), place(bare)] {
+            let t = body
+                .iter()
+                .chain(&carbon)
+                .find(|t| near_tri(std::slice::from_ref(t), &want))
+                .unwrap();
+            let n = geom::cross(geom::sub(t[1], t[0]), geom::sub(t[2], t[0]));
+            assert!(
+                n[1] > 0.0,
+                "level {level}: the model's triangle faces down, {t:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn model_needing_carbon_the_car_lacks_is_refused_and_nothing_is_written() {
+    let mut car = build(&[standard_lod(0.0)]);
+    let before = snapshot(&car);
+    let part = ModelPart::parse(&swmd(&[(flat_tri([0.2, 0.5, 0.0]), false)])).unwrap();
+    let err = fit_model(&mut car, Slot::FrontWing, &part)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("has no carbon record"), "{err}");
+    assert_eq!(snapshot(&car), before);
+}
