@@ -5,6 +5,7 @@ use swofty_formats::pkg::{Node, Pkg, Value};
 
 use super::ops::{replaces, whole_write};
 use super::pack;
+use super::texture;
 use super::{ErpBuild, SCENE, checked, fail, mipmap_path, overlay_names, unread, unsupported};
 use crate::addons::builtin::loader_files;
 use crate::asset::Source;
@@ -183,7 +184,8 @@ impl ErpBuild<'_> {
             ErpOp::PatchPkg { erp, resource, .. }
             | ErpOp::ReplaceResource { erp, resource, .. }
             | ErpOp::AddResource { erp, resource, .. }
-            | ErpOp::SetMaterial { erp, resource, .. } => Some((erp, resource.as_str())),
+            | ErpOp::SetMaterial { erp, resource, .. }
+            | ErpOp::ReplaceTexture { erp, resource, .. } => Some((erp, resource.as_str())),
             ErpOp::CopyResource {
                 erp,
                 resource,
@@ -331,6 +333,31 @@ impl ErpBuild<'_> {
                         .map_err(|err| fail(format!("{erp}: {resource}: {err}")))?;
                 }
                 pack::set_fragment(&packer, res, 0, &body).map_err(|err| fail(format!("{erp}: {err}")))
+            }
+            ErpOp::ReplaceTexture {
+                erp,
+                resource,
+                source,
+            } => {
+                let png = read(&resolve(source)?)?;
+                let view = texture::view_of(resource).ok_or_else(|| {
+                    fail(format!(
+                        "{erp}: {resource} is not a texture: its name ends in .image"
+                    ))
+                })?;
+                let e = self.erp(erp)?;
+                let i = e.find(erp, resource)?;
+                let j = e.find(erp, view)?;
+                let mut surface = e.owned(i)?.clone();
+                let mut srv = e.owned(j)?.clone();
+                let (w, h, format) = texture::replace(&packer, &mut surface, &mut srv, &png)
+                    .map_err(|err| fail(format!("{erp}: {resource}: {err}")))?;
+                *e.owned(i)? = surface;
+                *e.owned(j)? = srv;
+                self.notes.push(format!(
+                    "{erp}: {resource} is now {w}x{h} (format {format:#x}), with all its mip levels in the archive"
+                ));
+                Ok(())
             }
             ErpOp::ReplaceResource {
                 erp,

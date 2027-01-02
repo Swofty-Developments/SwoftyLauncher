@@ -34,7 +34,7 @@ use crate::asset::{AssetOp, Op, Source};
 use crate::content::runtime_assets::{Prebuilt, overlay_fits};
 use crate::erp::{ErpBuild, Held, Resized, reads};
 use crate::manifest::relative_inside;
-use crate::ops::ErpOp;
+use crate::ops::{CarOp, ErpOp};
 use crate::planner::Route;
 use crate::{Error, Result};
 
@@ -260,6 +260,8 @@ impl Pipeline<'_, '_> {
         let file_ops = planner.take_files();
         let mut erp_ops = planner.take_erp();
         let mut car_ops = planner.take_cars();
+        // The handling step has set the wings' opening.
+        car_ops.retain(|op| !matches!(op.op, AssetOp::Car(CarOp::Wing { .. })));
         cars::spell_cars(&run.game.dir, &mut car_ops);
         let edits = cars::car_edits(&run.game.dir, &car_ops, &file_ops);
         let puts = archive_puts(run.store, &file_ops, &erp_ops, &edits, &|o| run.rank(o))?;

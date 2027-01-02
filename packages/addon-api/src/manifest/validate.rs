@@ -17,6 +17,7 @@ use crate::manifest::postfx::{
 };
 use crate::manifest::shader::{Shader, Strength};
 use crate::manifest::{AddonManifest, SCHEMA_VERSION};
+use crate::ops::{CarOp, ErpOp};
 use crate::{Error, Result};
 
 pub fn valid_screen_name(name: &str) -> bool {
@@ -107,26 +108,34 @@ fn validate_mfd_page(page: Option<&HudMfdPage>, rows: &[HudMfdRow]) -> std::resu
     }
 }
 
-/// The oldest launcher that reads the `car.*` ops.
+/// The oldest launcher that reads `car.part`, `car.texture` and `car.remove`.
 pub const CAR_OPS_LAUNCHER: Version = Version::new(1, 13, 110);
+/// The oldest launcher that reads `car.paint`, `car.wing`, `car.wheel` and `replace-texture`.
+pub const CAR_PAINT_LAUNCHER: Version = Version::new(1, 13, 111);
 
 impl AddonManifest {
-    /// Refuses `car.*` ops without a `compat.launcher` that rejects 1.13.109, the last launcher without them, so an older
-    /// launcher never loads the add-on. A requirement that names no version up to 1000.0.0 is refused as well.
+    /// Refuses `car.*` ops and `replace-texture` ops without a `compat.launcher` that rejects the last launcher without
+    /// them, so an older launcher never loads the add-on. A requirement that names no version up to 1000.0.0 is refused
+    /// as well.
     pub fn check_car_launcher(&self, ops: &[AssetOp]) -> Result<()> {
-        if !ops.iter().any(|op| matches!(op, AssetOp::Car(_))) {
+        let needs = ops.iter().filter_map(|op| match op {
+            AssetOp::Car(CarOp::Paint { .. } | CarOp::Wing { .. } | CarOp::Wheel { .. })
+            | AssetOp::Erp(ErpOp::ReplaceTexture { .. }) => Some((
+                "car.paint, car.wing, car.wheel and replace-texture",
+                CAR_PAINT_LAUNCHER,
+            )),
+            AssetOp::Car(_) => Some(("car.*", CAR_OPS_LAUNCHER)),
+            _ => None,
+        });
+        let Some((what, oldest)) = needs.max_by(|a, b| a.1.cmp(&b.1)) else {
             return Ok(());
-        }
-        let floor = Version::new(
-            CAR_OPS_LAUNCHER.major,
-            CAR_OPS_LAUNCHER.minor,
-            CAR_OPS_LAUNCHER.patch - 1,
-        );
+        };
+        let floor = Version::new(oldest.major, oldest.minor, oldest.patch - 1);
         let admits = |r: &VersionReq| !r.matches(&floor) && r.matches(&Version::new(1000, 0, 0));
         match &self.compat.launcher {
             Some(r) if admits(r) => Ok(()),
             _ => Err(Error::Manifest(format!(
-                "{}: its car.* ops need compat.launcher >= {CAR_OPS_LAUNCHER}, so older launchers refuse the add-on",
+                "{}: its {what} ops need compat.launcher >= {oldest}, so older launchers refuse the add-on",
                 self.id
             ))),
         }

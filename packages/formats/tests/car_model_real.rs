@@ -9,8 +9,8 @@ use std::process::Command;
 use std::time::Instant;
 
 use swofty_formats::car_model::{
-    CarFile, CarModel, Finish, Found, INDEX_LIMIT, Part, Report, Slot, compact, index_counts, refresh_parts,
-    remove, select, swap,
+    CarFile, CarModel, Finish, Found, INDEX_LIMIT, Part, Report, Slot, WheelModel, compact, fit_wheel,
+    index_counts, refresh_parts, remove, select, swap,
 };
 use swofty_formats::erp::Erp;
 
@@ -916,5 +916,56 @@ fn the_game_s_own_part_meshes_are_left_as_they_are() {
                 }
             });
         }
+    }
+}
+
+/// A wheel from the editor (`SWOFTY_WHEEL`, a `wheel.bin`) goes on every car of the game, in the place of its own.
+#[test]
+#[ignore]
+fn an_editors_wheel_goes_on_every_car() {
+    let (Some(root), Some(file)) = (assets(), std::env::var_os("SWOFTY_WHEEL")) else {
+        return;
+    };
+    let wheel = &WheelModel::parse(&std::fs::read(file).unwrap()).unwrap();
+    let mut cars = Vec::new();
+    for year in ["2025", "2026"] {
+        let teams = root.join(format!("f1_{year}_vehicle_package/teams"));
+        for team in std::fs::read_dir(&teams).unwrap() {
+            let team = team.unwrap().file_name().into_string().unwrap();
+            cars.push((
+                teams.join(format!("{team}/wep/{team}.erp")),
+                format!("{team}{year}"),
+            ));
+        }
+        cars.push((teams.join("common_fom.erp"), format!("common_fom{year}")));
+    }
+    cars.sort();
+    for some in cars.chunks(6) {
+        std::thread::scope(|s| {
+            for (path, name) in some.iter().filter(|(path, _)| path.is_file()) {
+                s.spawn(move || {
+                    let mut car = load(path);
+                    if !CarModel::is_in(&car) {
+                        return;
+                    }
+                    let tris = |car: &Erp| -> Vec<usize> {
+                        let m = CarModel::read(car).unwrap();
+                        (0..m.lods.len())
+                            .map(|l| select(&m, l, Slot::SteeringWheel).unwrap().tris.len())
+                            .collect()
+                    };
+                    let (before, stock) = (tris(&car), index_counts(&car).unwrap());
+                    let added = fit_wheel(&mut car, wheel).unwrap_or_else(|e| panic!("{name}: {e}"));
+                    compact(&mut car, &stock).unwrap();
+                    let cut = refresh_parts(&mut car).unwrap();
+                    let after = tris(&car);
+                    println!("{name}: wheel {before:?} now {after:?}, {cut} part meshes");
+                    CarModel::read(&car).unwrap().check_rays().unwrap();
+                    assert_eq!(after[0], added, "{name}");
+                    let drawn = |t: &[usize]| t.iter().map(|&n| n > 0).collect::<Vec<_>>();
+                    assert_eq!(drawn(&after), drawn(&before), "{name}");
+                });
+            }
+        });
     }
 }

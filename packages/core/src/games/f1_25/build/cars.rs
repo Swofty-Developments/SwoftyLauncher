@@ -5,7 +5,20 @@ use super::Pipeline;
 use super::inputs::Inputs;
 use crate::activation::ers::{self, ErsMap, build_ers};
 use crate::activation::handling;
+use crate::asset::{AssetOp, Op};
+use crate::ops::CarOp;
 use crate::{Error, Result};
+
+/// The `car.wing` op of each car that wins: the one of the last add-on in load order.
+pub(super) fn last_wings(ops: &[Op]) -> Vec<&Op> {
+    let mut last: BTreeMap<String, &Op> = BTreeMap::new();
+    for op in ops {
+        if let AssetOp::Car(CarOp::Wing { car, .. }) = &op.op {
+            last.insert(car.to_ascii_lowercase(), op);
+        }
+    }
+    last.into_values().collect()
+}
 
 impl Pipeline<'_, '_> {
     /// Gives the stock car archives the handling records' changes and the tracks' ERS settings; the

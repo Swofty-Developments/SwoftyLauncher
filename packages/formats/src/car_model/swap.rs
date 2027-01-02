@@ -80,7 +80,7 @@ pub struct Report {
 /// The most triangles a game car has on each detail level, 0 to 6.
 pub const BUDGET: [usize; 7] = [252_000, 158_000, 118_000, 52_000, 25_500, 12_000, 13_500];
 
-const MAX_PIECE: usize = 65_535;
+pub(super) const MAX_PIECE: usize = 65_535;
 
 /// Puts `parts` of `source` onto `target`, changing only the records and buffers of those parts. The target's
 /// slot triangles are dropped on every detail level, the source's are added at the anchor of the slot, and
@@ -352,7 +352,7 @@ fn note_emptied(report: &mut Report, level0_has: bool, sel: &Selection, slot: Sl
 /// Drops the selected triangles of `level` from their records. Each record keeps its place and gets its kept
 /// triangles appended to the index buffer. Its ray tracing ranges follow the triangles they held. A range left with
 /// none points at a degenerate triangle, which is appended when needed.
-fn remove_tris(model: &mut CarModel, level: usize, sel: &Selection) -> Result<usize> {
+pub(super) fn remove_tris(model: &mut CarModel, level: usize, sel: &Selection) -> Result<usize> {
     let mut by_record: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
     for t in &sel.tris {
         by_record.entry(t.record).or_default().insert(t.index);
@@ -626,9 +626,9 @@ impl Vertex {
 
 /// A record being filled: the vertices of one piece of a part, and its triangles into them.
 #[derive(Default)]
-struct Piece {
-    verts: Vec<Vertex>,
-    tris: Vec<[u32; 3]>,
+pub(super) struct Piece {
+    pub verts: Vec<Vertex>,
+    pub tris: Vec<[u32; 3]>,
     local: HashMap<(usize, u32), u32>,
 }
 
@@ -867,7 +867,7 @@ fn resolve_dest(
 }
 
 /// Writes a piece as a new record of `dest` and empties the piece. Returns the number of records written.
-fn flush(
+pub(super) fn flush(
     model: &mut CarModel,
     level: usize,
     dest: &str,

@@ -139,6 +139,7 @@ See [Removing resources](#removing-resources).
 - `add-mipmaps`: [Mip files](#mip-files).
 - `patch-pkg`: [Editing `!pkg` resources](#editing-pkg-resources).
 - `set-material`: [Materials](#materials).
+- `replace-texture`: [Replacing a texture](#replacing-a-texture).
 - `warn` takes `message` and prints it when the addon is built. It takes no `erp.` prefix.
 
 ## Copying resources
@@ -243,6 +244,27 @@ On the runtime route an `overlay` archive that carries a resource other addons r
 Bridge addons that only exist to splice two addons' copies of a template together, such as "Project Halo + Planked + Brake Check Panel", are not needed: enable the two addons.
 
 An addon with nothing to merge against, such as a resource the game does not have, or a file that is not a valid `!pkg`, still replaces the earlier one whole.
+
+## Replacing a texture
+
+```json
+{ "op": "replace-texture",
+  "erp": "2025_asset_groups/character_package/team_livery/2026-ferrari/2026-ferrari.erp",
+  "resource": "eaid://character_package/team_livery/2026-ferrari/textures/2026-ferrari_livery_v2_d.tif.image",
+  "source": "textures/livery.png" }
+```
+
+`replace-texture` puts a PNG in a texture that the game already has, keeping its format. The texture keeps its format family (BC1, BC3, BC5 or BC7), and its size becomes the PNG's. Each side must be a power of two from 4 to 4096. The build writes every mip level inline in the archive, so the texture no longer reads a loose `.mipmaps` file. Its view (the resource without `.image`) is updated to match. The build log names the new size and format.
+
+The op refuses, and the build stops with a message, when the resource is not a texture, is in a format outside those four, is a texture array, or when the PNG's sides are not powers of two from 4 to 4096. A refused op changes nothing. It needs `compat.launcher` of `>=1.13.111`.
+
+```text
+eaid://.../livery_v2_d.tif.image is format 0x5a; a replacement keeps BC1, BC3, BC5 or BC7 only
+eaid://.../livery_v2_d.tif.image is a texture array of 4 slices; replace-texture takes one texture
+the PNG is 1000x1000; each side must be a power of two from 4 to 4096
+```
+
+The PNG is compressed by the build, so a picture with fine detail loses some of it. Make the source the size you want in the game.
 
 ## Mip files
 

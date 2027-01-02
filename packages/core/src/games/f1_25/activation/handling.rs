@@ -907,6 +907,39 @@ pub struct HandlingMap {
     pub base: Option<String>,
 }
 
+/// The change to a stock car's handling a `car.wing` op of `addon` asks for. The angle is in degrees.
+pub fn wing_map(
+    addon: &str,
+    car: &str,
+    angle: f32,
+    speed: Option<f32>,
+    actuator: Option<f32>,
+) -> HandlingMap {
+    // F1 25 works the handbrake from the DRS button when the angle is exactly 0.
+    let radians = match f64::from(angle).to_radians() {
+        a if a.abs() < 0.001 => 0.001,
+        a => (a * 1e4).round() / 1e4,
+    };
+    let mut drs = serde_json::json!({ "angle": radians });
+    let round = |v: f32| (f64::from(v) * 1e4).round() / 1e4;
+    if let Some(speed) = speed {
+        drs["open_close_speed"] = serde_json::json!(round(speed));
+    }
+    let mut edits = Vec::new();
+    if let Some(share) = actuator {
+        edits.push(serde_json::json!({
+            "path": "f1_aero.DRSRotationJointAngleRatio", "op": "set", "value": round(share)
+        }));
+    }
+    HandlingMap {
+        id: format!("{addon}/car.wing"),
+        target: Target::Stock(car.to_owned()),
+        plan: Plan::from_record(&serde_json::json!({ "f1_aero": { "drs": drs }, "edits": edits })),
+        resources: None,
+        base: None,
+    }
+}
+
 const BASE_KEY: &str = "baseVtfAsset";
 const CAR_LAYER: &str = "-carmodel.layer";
 
@@ -2150,6 +2183,7 @@ mod tests {
                     &[],
                     vec![
                         lf("DRSRotationAngleRadians", "3.857"),
+                        lf("DRSRotationJointAngleRatio", "0.5"),
                         lf("DRSOpenCloseSpeed", "5"),
                         lf("DRSFailTimeMin", "300"),
                         lf("m_aero_wing_front_drag", "0.41"),
@@ -2806,6 +2840,27 @@ mod tests {
             );
             assert_eq!(value(&root, "F1Aero", "m_aero_wing_front_drag"), "1.0");
         }
+    }
+
+    #[test]
+    fn a_wing_op_sets_how_far_and_how_fast_the_flap_opens() {
+        for (angle, speed, want) in [
+            (45.0, Some(12.5), ("0.7854", "12.5")),
+            (-30.0, None, ("-0.5236", "5")),
+            (0.0, None, ("0.001", "5")),
+        ] {
+            let mut root = car();
+            let map = wing_map("a.b", "x.erp", angle, speed, None);
+            assert!(map.plan.notes.is_empty(), "{:?}", map.plan.notes);
+            map.plan.apply(&mut root);
+            let got = |key| value(&root, "F1Aero", key);
+            assert_eq!((got(DRS_ANGLE).as_str(), got("DRSOpenCloseSpeed").as_str()), want);
+        }
+        let mut root = car();
+        wing_map("a.b", "x.erp", 221.0, None, Some(1.57))
+            .plan
+            .apply(&mut root);
+        assert_eq!(value(&root, "F1Aero", "DRSRotationJointAngleRatio"), "1.57");
     }
 
     #[test]

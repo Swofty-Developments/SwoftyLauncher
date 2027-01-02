@@ -1083,6 +1083,66 @@ fn an_index_stride_other_than_two_or_four_is_an_error_not_a_panic() {
     assert!(model.check_rays().is_err());
 }
 
+/// `standard_lod`'s body, its two triangles on separate halves of a sheet.
+fn layout_file() -> Vec<u8> {
+    let tris = [
+        (
+            [[-0.5, 0.5, -1.0], [0.5, 0.5, -1.0], [0.5, 0.5, 1.0]],
+            [[0.0, 0.0], [0.4, 0.0], [0.4, 0.8]],
+        ),
+        (
+            [[-0.5, 0.5, -1.0], [0.5, 0.5, 1.0], [-0.5, 0.5, 1.0]],
+            [[0.5, 0.0], [0.9, 0.8], [0.5, 0.8]],
+        ),
+    ];
+    let mut out = b"SWPL".to_vec();
+    out.extend(1u32.to_le_bytes());
+    out.extend(2u32.to_le_bytes());
+    for (p, uv) in tris {
+        out.extend(
+            p.iter()
+                .flatten()
+                .chain(uv.iter().flatten())
+                .flat_map(|v: &f32| v.to_le_bytes()),
+        );
+    }
+    out
+}
+
+#[test]
+fn repaint_lays_the_painted_body_out_anew_and_keeps_its_shape() {
+    let mut car = build(&[standard_lod(0.0)]);
+    let before = CarModel::read(&car).unwrap();
+    let laid = repaint(&mut car, &Layout::parse(&layout_file()).unwrap(), [0.125, 0.25]).unwrap();
+    assert_eq!(laid, 2);
+    let after = CarModel::read(&car).unwrap();
+    assert_eq!(real_tris(&after, 0), real_tris(&before, 0));
+    let record = after.lods[0].records.len() - 1;
+    assert_eq!(after.lods[0].records[record].name, "body");
+    let verts = after.record_vertices(0, record).unwrap();
+    assert_eq!(verts.len(), 6, "the shared edge is split between the two halves");
+    for (tri, half) in after.triangles(0, record).unwrap().iter().zip([0.0f32, 0.5]) {
+        for &v in tri {
+            let v = verts[v as usize];
+            let want = [half + (v.pos[0] + 0.5) * 0.4, (v.pos[2] + 1.0) * 0.4, 0.125, 0.25];
+            for (got, want) in v.uv.iter().zip(want) {
+                assert!((got - want).abs() < 1e-3, "{:?} for {:?}", v.uv, v.pos);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_damaged_paint_layout_is_refused() {
+    let good = layout_file();
+    assert!(Layout::parse(&good).is_ok());
+    assert!(Layout::parse(&good[..good.len() - 1]).is_err());
+    assert!(Layout::parse(b"SWPL").is_err());
+    let mut endless = good.clone();
+    endless[12..16].copy_from_slice(&f32::NAN.to_le_bytes());
+    assert!(Layout::parse(&endless).is_err());
+}
+
 #[test]
 fn compacting_takes_out_what_swaps_left_and_draws_the_same_car() {
     let lods = [standard_lod(0.0), standard_lod(0.0)];

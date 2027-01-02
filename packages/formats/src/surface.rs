@@ -15,8 +15,7 @@
 //! assert_eq!(res.surface_fragments[0].len(), 40);
 //! ```
 
-use crate::bc7_enc;
-use crate::{Error, Result};
+use crate::{Error, Result, bc_enc, bc7_enc};
 
 /// The format ids of `GfxSurfaceRes` headers (the engine's own numbering, not DXGI).
 pub const FMT_BC1: u32 = 52;
@@ -70,6 +69,26 @@ impl Surface {
     /// padded by repeating the edge texels, as the native build does. The bytes equal what the
     /// native core's garage build writes.
     pub fn from_rgba(rgba: &[u8], width: u32, height: u32, srgb: bool, mips: bool) -> Result<Self> {
+        Self::encode(
+            if srgb { FMT_BC7_SRGB } else { FMT_BC7 },
+            rgba,
+            width,
+            height,
+            mips,
+        )
+    }
+
+    /// [`Surface::from_rgba`] in any of the formats the writer makes: BC1, BC3, BC5 or BC7, sRGB or not, as
+    /// the format id says.
+    pub fn encode(format: u32, rgba: &[u8], width: u32, height: u32, mips: bool) -> Result<Self> {
+        if !matches!(
+            format,
+            FMT_BC1 | FMT_BC1_SRGB | FMT_BC3 | FMT_BC3_SRGB | FMT_BC5 | FMT_BC7 | FMT_BC7_SRGB
+        ) {
+            return Err(Error::Format(format!(
+                "format {format} is not one the writer makes"
+            )));
+        }
         if width == 0 || height == 0 || width > 8192 || height > 8192 {
             return Err(Error::Format(format!(
                 "the size {width}x{height} is not supported"
@@ -101,7 +120,12 @@ impl Surface {
                     padded[(y * pw + x) * 4..][..4].copy_from_slice(&level[at..at + 4]);
                 }
             }
-            pixels.extend(bc7_enc::encode_rgba(&padded, pw, ph)?);
+            pixels.extend(match format {
+                FMT_BC1 | FMT_BC1_SRGB => bc_enc::bc1(&padded, pw, ph)?,
+                FMT_BC3 | FMT_BC3_SRGB => bc_enc::bc3(&padded, pw, ph)?,
+                FMT_BC5 => bc_enc::bc5(&padded, pw, ph)?,
+                _ => bc7_enc::encode_rgba(&padded, pw, ph)?,
+            });
             if i + 1 == levels {
                 break;
             }
@@ -128,7 +152,7 @@ impl Surface {
             lh = nh;
         }
         Ok(Surface {
-            format: if srgb { FMT_BC7_SRGB } else { FMT_BC7 },
+            format,
             width,
             height,
             levels,

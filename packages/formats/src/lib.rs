@@ -1,5 +1,6 @@
 pub mod animclip;
 pub mod bc7_enc;
+pub mod bc_enc;
 pub mod bxml;
 pub mod car_model;
 pub mod cube;

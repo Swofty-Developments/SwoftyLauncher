@@ -19,6 +19,7 @@ mod short;
 mod slices;
 mod stats;
 mod templates;
+mod texture;
 mod ui_merge;
 mod view;
 mod write;

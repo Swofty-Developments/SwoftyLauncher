@@ -15,7 +15,7 @@ use crate::planner::car_target;
 use crate::{Error, Result};
 
 /// Bumped whenever what a car's composed archive depends on changes, so a cached one is never taken for it.
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 
 /// What a `car.*` op does to a car's resources: the real swap and removal, or a stand-in in tests.
 pub trait CarSwap {
@@ -200,7 +200,7 @@ fn digest(path: &Path) -> String {
     }
 }
 
-/// Applies the winning `car.*` ops of `ops` to their cars: per car, removes, then parts, then textures, with the
+/// Applies the winning `car.*` ops of `ops` to their cars: per car, removes, then parts, then textures, then paint, with the
 /// car's specials getting the removes and parts. Each op is atomic, so a failing one leaves its car as it was and
 /// gives a warning; `winner` says which ops the conflicts left in.
 pub fn apply(
@@ -224,12 +224,14 @@ pub fn apply(
         group.sort_by_key(|op| match &op.op {
             AssetOp::Car(CarOp::Remove { .. }) => 0,
             AssetOp::Car(CarOp::Part { .. }) => 1,
-            _ => 2,
+            AssetOp::Car(CarOp::Wheel { .. }) => 2,
+            AssetOp::Car(CarOp::Texture { .. }) => 3,
+            _ => 4,
         });
         let structural: Vec<&Op> = group
             .iter()
             .copied()
-            .filter(|op| !matches!(op.op, AssetOp::Car(CarOp::Texture { .. })))
+            .filter(|op| !matches!(op.op, AssetOp::Car(CarOp::Texture { .. } | CarOp::Paint { .. })))
             .collect();
         let model_in = model_home_of(&rel).filter(|home| erps.holds(home, FOM_MODEL));
         let mut archives = vec![(rel.clone(), Role::Car { model_in })];
@@ -355,6 +357,14 @@ fn cache_key(
             for rel in c.archives() {
                 h.update(digest(&(job.archives)(rel)));
             }
+            if let CarOp::Wheel {
+                car, lights: Some(_), ..
+            } = c
+            {
+                for common in commons_of(car, job) {
+                    h.update(digest(&common));
+                }
+            }
         }
     }
     Ok(h.finalize())
@@ -386,8 +396,8 @@ fn compose(
             let before = car.clone();
             let who = (job.name)(&op.origin);
             let done = apply_op(car, op, role, job).and_then(|lines| {
-                if let (Some(stock), AssetOp::Car(CarOp::Part { .. } | CarOp::Remove { .. })) =
-                    (&stock, &op.op)
+                if let Some(stock) = &stock
+                    && !matches!(op.op, AssetOp::Car(CarOp::Texture { .. } | CarOp::Wing { .. }))
                 {
                     job.swap.compact(car, stock).map_err(|e| e.to_string())?;
                 }
@@ -416,6 +426,34 @@ fn compose(
         }
         Ok(())
     })
+}
+
+/// What an op that changes the car's shape leaves on an archive without a car model.
+fn no_model(role: &Role) -> std::result::Result<Vec<String>, String> {
+    match role {
+        Role::Car { model_in: Some(home) } => {
+            Err(format!("this archive has no car model; the model is in {home}"))
+        }
+        Role::Car { model_in: None } => Err("this archive has no car model".to_owned()),
+        _ => Ok(Vec::new()),
+    }
+}
+
+fn read_source(op: &Op, source: &Source, job: &Job) -> std::result::Result<Vec<u8>, String> {
+    let path = (job.source)(op, source).map_err(|e| e.to_string())?;
+    std::fs::read(&path).map_err(|e| format!("{}: {e}", source.path))
+}
+
+/// The shared archives that may hold the rev lights of the car `rel`: its own teams folder's, then the game's.
+fn commons_of(rel: &str, job: &Job) -> Vec<PathBuf> {
+    let own = rel
+        .split_once("/teams/")
+        .map(|(package, _)| format!("{package}/teams/common.erp"));
+    let game = ["2026", "2025"].map(|y| format!("2025_asset_groups/f1_{y}_vehicle_package/teams/common.erp"));
+    own.into_iter()
+        .chain(game)
+        .map(|rel| (job.archives)(&rel))
+        .collect()
 }
 
 fn apply_op(
@@ -502,6 +540,46 @@ fn apply_op(
             car.put_resource(res)
                 .map(|()| Vec::new())
                 .map_err(|e| e.to_string())
+        }
+        // The handling step sets it, before the archives are composed.
+        CarOp::Wing { .. } => Ok(Vec::new()),
+        CarOp::Wheel {
+            car: rel,
+            model,
+            colour,
+            surface,
+            lights,
+        } => {
+            if !CarModel::is_in(&*car) {
+                return no_model(role);
+            }
+            let read = |s: &Source| read_source(op, s, job);
+            let (model, colour, surface) = (read(model)?, read(colour)?, read(surface)?);
+            let made = wheel::Made {
+                car: rel,
+                model: &model,
+                colour: &colour,
+                surface: &surface,
+                lights: lights.as_deref(),
+            };
+            wheel::apply(car, &made, &commons_of(rel, job))
+                .map(|()| Vec::new())
+                .map_err(|e| format!("the steering wheel can't be used: {e}"))
+        }
+        CarOp::Paint {
+            layout,
+            colour,
+            surface,
+            ..
+        } => {
+            if !CarModel::is_in(&*car) {
+                return no_model(role);
+            }
+            let read = |s: &Source| read_source(op, s, job);
+            let surface = surface.as_ref().map(read).transpose()?;
+            paint::apply(car, &read(layout)?, &read(colour)?, surface.as_deref())
+                .map(|()| Vec::new())
+                .map_err(|e| format!("the paint can't be used: {e}"))
         }
     }
 }
@@ -613,5 +691,7 @@ pub(in crate::games::f1_25::build) fn spelled_cars(game_dir: &Path, cars: &[Op])
     out
 }
 
+mod paint;
 #[cfg(test)]
 mod tests;
+mod wheel;
