@@ -9,7 +9,9 @@ use crate::games::TextureFault;
 use super::crash_record::{NEAR_FRAMES, crash_holds, crash_line, stamp, thread};
 use super::evidence::Evidence;
 use super::hang::{hang_watchdog, renders_on_amd, stuck_in_fsr_frame_gen, stuck_in_smooth_motion};
-use super::memory::{KEEP_YEARS, NOT_RESPONDING, froze_nearly_full, needs_all_years};
+use super::memory::{
+    KEEP_YEARS, NOT_RESPONDING, froze_nearly_full, needs_all_years, used_up_at_end, windows_memory,
+};
 use super::wording::{SEND_LOGS, VERIFY, list, name};
 use super::{Crash, Diagnosis};
 
@@ -469,6 +471,9 @@ pub(super) fn device_removed(c: &Crash) -> Option<Diagnosis> {
             steps,
         });
     }
+    if let Some(free) = used_up_at_end(&e.loader) {
+        return Some(graphics_without_windows_memory(e, invalid, free));
+    }
     if invalid {
         return Some(invalid_graphics_call(e, mods));
     }
@@ -510,6 +515,21 @@ pub(super) fn device_removed(c: &Crash) -> Option<Diagnosis> {
         ),
         steps,
     })
+}
+
+/// A removed device or a rejected call with Windows' memory used up, which says nothing about the graphics card.
+fn graphics_without_windows_memory(e: &Evidence, invalid: bool, free: u64) -> Diagnosis {
+    let error = if invalid {
+        "DXGI_ERROR_INVALID_CALL"
+    } else {
+        "DXGI_ERROR_DEVICE_REMOVED"
+    };
+    let mut d = windows_memory(e);
+    d.what = format!(
+        "Windows had only {free} MiB of memory left to give when F1 25's graphics failed ({error}). That is very \
+         likely why it closed. This is your PC's memory (RAM and the page file), not the graphics card's."
+    );
+    d
 }
 
 fn invalid_graphics_call(e: &Evidence, mods: &[(&'static str, Vec<String>)]) -> Diagnosis {
