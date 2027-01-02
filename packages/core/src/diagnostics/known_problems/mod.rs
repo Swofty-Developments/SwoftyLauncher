@@ -11,6 +11,7 @@ mod career;
 mod coop_list;
 mod crash_record;
 mod dll_blocked;
+mod driver_look;
 mod dropped_addons;
 mod evidence;
 mod game_version;
@@ -319,6 +320,7 @@ const RULES: &[Rule] = &[
     |c| td_wheel_off_anim_crash(c.evidence, &c.fatal).then(|| td_wheel_off_anim(c.evidence)),
     |c| anim_clip_crash(c.evidence, &c.fatal).then(anim_clip_nan),
     |c| unloaded_ai_line_crash(&c.fatal).then(|| unloaded_ai_line(c.evidence, &c.fatal)),
+    |c| driver_look::driver_look_crash(&c.fatal).then(driver_look::driver_look),
     |c| sound_bundle::sound_bundle_crash(&c.fatal).then(|| sound_bundle::sound_bundle(c.evidence)),
     |c| track_data::track_data_crash(&c.fatal).map(|t| track_data::track_data(c.evidence, &c.fatal, t)),
     |c| marshal_lights_crash(c.evidence, &c.fatal).then(|| marshal_lights(c.evidence, &c.fatal)),
