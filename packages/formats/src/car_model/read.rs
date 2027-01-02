@@ -138,6 +138,31 @@ fn read_buffer(car: &dyn CarFile, name: &str) -> Result<Buffer> {
     })
 }
 
+/// The buffers that the levels use, each read once, checked to be the kind of buffer its place in a mesh needs.
+pub(super) fn read_buffers(car: &dyn CarFile, lods: &[Lod]) -> Result<BTreeMap<String, Buffer>> {
+    let mut buffers = BTreeMap::new();
+    for lod in lods {
+        for r in &lod.refs {
+            if !buffers.contains_key(r) {
+                buffers.insert(r.clone(), read_buffer(car, r)?);
+            }
+        }
+    }
+    for lod in lods {
+        for r in &lod.refs {
+            let head = buffers.get(r).map(|b| b.head[0]).unwrap_or(0);
+            let is_index = lod.refs.last().is_some_and(|last| last == r);
+            let want = if is_index { INDEX_MARKER } else { VERTEX_MARKER };
+            if head != want {
+                return Err(Error::Format(format!(
+                    "{r}: a buffer of the wrong kind for this mesh"
+                )));
+            }
+        }
+    }
+    Ok(buffers)
+}
+
 pub(super) fn read_lod(car: &dyn CarFile, level: usize, name: &str) -> Result<Lod> {
     let d = car.fragment(name, 0)?;
     let h = words(&d, 0, 19)?;
@@ -323,26 +348,7 @@ impl CarModel {
             let name = lod_name(&names, &stem, level)?;
             lods.push(read_lod(car, level, &name)?);
         }
-        let mut buffers = BTreeMap::new();
-        for lod in &lods {
-            for r in &lod.refs {
-                if !buffers.contains_key(r) {
-                    buffers.insert(r.clone(), read_buffer(car, r)?);
-                }
-            }
-        }
-        for lod in &lods {
-            for r in &lod.refs {
-                let head = buffers.get(r).map(|b| b.head[0]).unwrap_or(0);
-                let is_index = lod.refs.last().is_some_and(|last| last == r);
-                let want = if is_index { INDEX_MARKER } else { VERTEX_MARKER };
-                if head != want {
-                    return Err(Error::Format(format!(
-                        "{r}: a buffer of the wrong kind for this mesh"
-                    )));
-                }
-            }
-        }
+        let buffers = read_buffers(car, &lods)?;
         Ok(Self {
             stem,
             nodes,
@@ -350,6 +356,27 @@ impl CarModel {
             lods,
             buffers,
             model,
+            model_dirty: false,
+        })
+    }
+
+    /// The detail levels of a mesh that is not a car's own model, such as the shared tyres: the first `levels` levels of
+    /// the mesh `stem` (its name without `?lod=`), with their buffers. The model has no nodes or bones.
+    pub fn read_meshes(car: &dyn CarFile, stem: &str, levels: usize) -> Result<Self> {
+        let names = car.names();
+        let mut lods = Vec::with_capacity(levels);
+        for level in 0..levels {
+            let name = lod_name(&names, stem, level)?;
+            lods.push(read_lod(car, level, &name)?);
+        }
+        let buffers = read_buffers(car, &lods)?;
+        Ok(Self {
+            stem: stem.to_owned(),
+            nodes: Vec::new(),
+            bones: Vec::new(),
+            lods,
+            buffers,
+            model: Vec::new(),
             model_dirty: false,
         })
     }
