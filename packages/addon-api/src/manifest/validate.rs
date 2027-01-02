@@ -111,7 +111,7 @@ fn validate_mfd_page(page: Option<&HudMfdPage>, rows: &[HudMfdRow]) -> std::resu
 pub const CAR_OPS_LAUNCHER: Version = Version::new(1, 13, 108);
 
 impl AddonManifest {
-    /// Refuses `car.*` ops without a `compat.launcher` that rejects 1.13.101, the last launcher without them, so an older
+    /// Refuses `car.*` ops without a `compat.launcher` that rejects 1.13.107, the last launcher without them, so an older
     /// launcher never loads the add-on. A requirement that names no version up to 1000.0.0 is refused as well.
     pub fn check_car_launcher(&self, ops: &[AssetOp]) -> Result<()> {
         if !ops.iter().any(|op| matches!(op, AssetOp::Car(_))) {
