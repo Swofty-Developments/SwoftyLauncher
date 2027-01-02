@@ -810,8 +810,6 @@ bool stall_report(int index, int max, const char *why, const char *state)
         t.n += runtime::asset_loader_report(t.b + t.n, t.cap - t.n);
     if (t.n + 1 < t.cap)
         t.n += runtime::core_locks_report(t.b + t.n, t.cap - t.n);
-    if (t.n + 1 < t.cap)
-        t.n += render::d3d12::fences::fence_report(t.b + t.n, t.cap - t.n);
     if (n < 0)
         t.put("\n== Threads\n  the thread list is not available (error %lu)\n", GetLastError());
     else {
@@ -881,6 +879,15 @@ bool stall_report(int index, int max, const char *why, const char *state)
         if (f != INVALID_HANDLE_VALUE)
             WriteFile(f, t.b + report_end, DWORD(t.n - report_end), &wrote, nullptr);
         report_text::each_line(t.b + report_end, log_line);
+    }
+    // Last, with the rest on disk and logged: it asks the graphics driver, which may never answer when it is hung.
+    const size_t fences_at = t.n;
+    if (t.n + 1 < t.cap)
+        t.n += render::d3d12::fences::fence_report(t.b + t.n, t.cap - t.n);
+    if (t.n > fences_at) {
+        if (f != INVALID_HANDLE_VALUE)
+            WriteFile(f, t.b + fences_at, DWORD(t.n - fences_at), &wrote, nullptr);
+        report_text::each_line(t.b + fences_at, log_line);
     }
     if (f != INVALID_HANDLE_VALUE)
         CloseHandle(f);

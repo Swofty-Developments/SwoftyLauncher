@@ -170,7 +170,10 @@ int main(int argc, char **argv)
                                  "report_text::each_line(t.b, log_line)",
                                  "stall_samples_text(n)",
                                  "WriteFile(f, t.b + report_end",
-                                 "report_text::each_line(t.b + report_end, log_line)"};
+                                 "report_text::each_line(t.b + report_end, log_line)",
+                                 "fences::fence_report(",
+                                 "WriteFile(f, t.b + fences_at",
+                                 "report_text::each_line(t.b + fences_at, log_line)"};
     for (size_t i = 0, at = 0; i < sizeof order / sizeof *order; i++) {
         at = report.find(order[i], at);
         if (at == std::string::npos) {
