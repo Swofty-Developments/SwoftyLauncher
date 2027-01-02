@@ -263,6 +263,7 @@ pub fn car_target(op: &CarOp) -> Target {
         }
         CarOp::Wheel { .. } => "slot steering-wheel".to_owned(),
         CarOp::Paint { .. } => "paint".to_owned(),
+        CarOp::Shape { .. } => "shape".to_owned(),
         CarOp::Wing { .. } => "rear wing opening".to_owned(),
     };
     Target::Car {

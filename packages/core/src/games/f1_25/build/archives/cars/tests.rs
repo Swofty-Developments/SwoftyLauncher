@@ -1383,3 +1383,97 @@ fn the_build_puts_a_wheel_from_the_editor_on_a_car() {
         }
     });
 }
+
+#[test]
+fn the_last_shape_on_a_car_is_the_one_that_is_taken() {
+    let game = Dir::new("shape-winner");
+    game.put(MCLAREN, &car(b"mclaren"));
+    let shape = |addon: &str| {
+        op(
+            addon,
+            &format!(r#"{{"op":"car.shape","car":"{MCLAREN}","recipe":"shape/recipe.json"}}"#),
+        )
+    };
+    let ops = vec![shape("a"), shape("b")];
+    let fake = Fake::new(Vec::new());
+    let mut warnings = Vec::new();
+    let cache = game.0.join("cache");
+    let winner = |o: &Op| o.origin.addon == "b";
+    run(&game, &cache, &ops, &fake, &winner, &mut warnings);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].starts_with("b:"), "{warnings:?}");
+    assert!(warnings[0].contains("no car model"), "{warnings:?}");
+}
+
+/// Every non-degenerate triangle of `model` on `level`, as rounded world corners, counted by value.
+fn tri_counts(model: &CarModel, level: usize, skip: &[(usize, usize)]) -> BTreeMap<String, usize> {
+    let mut out = BTreeMap::new();
+    for (record, _) in model.lods[level].records.iter().enumerate() {
+        let verts = model.record_vertices(level, record).unwrap();
+        for (index, t) in model.triangles(level, record).unwrap().into_iter().enumerate() {
+            if skip.contains(&(record, index)) || t[0] == t[1] || t[1] == t[2] || t[0] == t[2] {
+                continue;
+            }
+            let key = t
+                .map(|c| {
+                    let v = &verts[c as usize];
+                    let p = model.world_point(v.bone as usize, v.pos).unwrap();
+                    format!("{:.4},{:.4},{:.4}", p[0], p[1], p[2])
+                })
+                .join(" ");
+            *out.entry(key).or_default() += 1;
+        }
+    }
+    out
+}
+
+#[test]
+#[ignore = "reads the stock F1 25 folder in SWOFTY_REAL_GAME"]
+fn a_recipe_from_the_data_folder_reshapes_its_slot_on_every_level_and_nothing_else() {
+    let tmp = Dir::new("real-shape");
+    let recipe = tmp.put(
+        "recipe.json",
+        br#"{"version":1,"steps":[{"tool":"place","slot":"front-wing","pivot":[0,0,0],"move":[0,0.02,0.05],"turn":[0,0,0],"scale":[1,1,1]},
+            {"tool":"taper","slot":"rear-wing","axis":0,"pivot":[0,0,0],"length":0.5,"strength":0.3}]}"#,
+    );
+    let shape = op(
+        "a.b",
+        &format!(
+            r#"{{"op":"car.shape","car":"{REAL_MCLAREN}","recipe":"{}"}}"#,
+            recipe.to_str().unwrap()
+        ),
+    );
+    let stock = CarResources::open(&real_game().join(REAL_MCLAREN)).unwrap();
+    let before = CarModel::read(&stock).unwrap();
+    with_stock(&[shape], |erps, warnings| {
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(changed_cars(erps), [REAL_MCLAREN]);
+        let car = erps.edit_car(REAL_MCLAREN, "check", &mut |_| Ok(())).unwrap();
+        let after = CarModel::read(&car).unwrap();
+        for level in 0..before.lods.len() {
+            let front = car_model::select(&before, level, Slot::FrontWing).unwrap();
+            let rear = car_model::select(&before, level, Slot::RearWing).unwrap();
+            let moved: Vec<(usize, usize)> = front
+                .tris
+                .iter()
+                .chain(&rear.tris)
+                .map(|t| (t.record, t.index))
+                .collect();
+            let kept = tri_counts(&before, level, &moved);
+            let now = tri_counts(&after, level, &[]);
+            assert_ne!(
+                now,
+                tri_counts(&before, level, &[]),
+                "level {level} did not change"
+            );
+            for (tri, n) in &kept {
+                assert!(
+                    now.get(tri).is_some_and(|m| m >= n),
+                    "level {level}: {tri} is not kept"
+                );
+            }
+            let total = |m: &BTreeMap<String, usize>| m.values().sum::<usize>();
+            assert_eq!(total(&now) - total(&kept), moved.len(), "level {level}");
+        }
+    });
+}

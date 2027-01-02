@@ -15,7 +15,7 @@ use crate::planner::car_target;
 use crate::{Error, Result};
 
 /// Bumped whenever what a car's composed archive depends on changes, so a cached one is never taken for it.
-const VERSION: u32 = 4;
+const VERSION: u32 = 5;
 
 /// What a `car.*` op does to a car's resources: the real swap and removal, or a stand-in in tests.
 pub trait CarSwap {
@@ -226,12 +226,18 @@ pub fn apply(
             AssetOp::Car(CarOp::Part { .. }) => 1,
             AssetOp::Car(CarOp::Wheel { .. }) => 2,
             AssetOp::Car(CarOp::Texture { .. }) => 3,
-            _ => 4,
+            AssetOp::Car(CarOp::Paint { .. } | CarOp::Wing { .. }) => 4,
+            _ => 5,
         });
         let structural: Vec<&Op> = group
             .iter()
             .copied()
-            .filter(|op| !matches!(op.op, AssetOp::Car(CarOp::Texture { .. } | CarOp::Paint { .. })))
+            .filter(|op| {
+                !matches!(
+                    op.op,
+                    AssetOp::Car(CarOp::Texture { .. } | CarOp::Paint { .. } | CarOp::Shape { .. })
+                )
+            })
             .collect();
         let model_in = model_home_of(&rel).filter(|home| erps.holds(home, FOM_MODEL));
         let mut archives = vec![(rel.clone(), Role::Car { model_in })];
@@ -566,6 +572,15 @@ fn apply_op(
                 .map(|()| Vec::new())
                 .map_err(|e| format!("the steering wheel can't be used: {e}"))
         }
+        CarOp::Shape { recipe, .. } => {
+            if !CarModel::is_in(&*car) {
+                return no_model(role);
+            }
+            let bytes = read_source(op, recipe, job)?;
+            shape::apply(car, &bytes)
+                .map(|()| Vec::new())
+                .map_err(|e| format!("the shape can't be used: {e}"))
+        }
         CarOp::Paint {
             layout,
             colour,
@@ -692,6 +707,7 @@ pub(in crate::games::f1_25::build) fn spelled_cars(game_dir: &Path, cars: &[Op])
 }
 
 mod paint;
+mod shape;
 #[cfg(test)]
 mod tests;
 mod wheel;

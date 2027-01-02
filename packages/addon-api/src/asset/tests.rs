@@ -199,7 +199,12 @@ fn car_ops_parse_with_their_defaults_and_round_trip() {
     ))
     .unwrap();
 
-    for op in [part, texture, remove, part_from_source, paint] {
+    let shape = car_op(&format!(
+        r#"{{"op":"car.shape","car":"{CAR}","recipe":{{"root":"data","path":"shape/recipe.json"}}}}"#
+    ))
+    .unwrap();
+    assert!(shape.refusal().is_none());
+    for op in [part, texture, remove, part_from_source, paint, shape] {
         let json = serde_json::to_value(&op).unwrap();
         assert!(json["op"].as_str().unwrap().starts_with("car."), "{json}");
         let back: AssetOp = serde_json::from_value(json).unwrap();

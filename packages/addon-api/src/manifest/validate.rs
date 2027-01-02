@@ -112,6 +112,8 @@ fn validate_mfd_page(page: Option<&HudMfdPage>, rows: &[HudMfdRow]) -> std::resu
 pub const CAR_OPS_LAUNCHER: Version = Version::new(1, 13, 110);
 /// The oldest launcher that reads `car.paint`, `car.wing`, `car.wheel` and `replace-texture`.
 pub const CAR_PAINT_LAUNCHER: Version = Version::new(1, 13, 111);
+/// The oldest launcher that reads `car.shape`.
+pub const CAR_SHAPE_LAUNCHER: Version = Version::new(1, 13, 112);
 /// The oldest launcher that reads `car.display`.
 pub const DISPLAY_LAUNCHER: Version = Version::new(1, 13, 111);
 
@@ -126,6 +128,7 @@ impl AddonManifest {
                 "car.paint, car.wing, car.wheel and replace-texture",
                 CAR_PAINT_LAUNCHER,
             )),
+            AssetOp::Car(CarOp::Shape { .. }) => Some(("car.shape", CAR_SHAPE_LAUNCHER)),
             AssetOp::Display(_) => Some(("car.display", DISPLAY_LAUNCHER)),
             AssetOp::Car(_) => Some(("car.*", CAR_OPS_LAUNCHER)),
             _ => None,
