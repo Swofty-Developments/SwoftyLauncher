@@ -19,7 +19,8 @@ use crate::helper::{
 };
 use crate::launcher::{
     Addon, AddonInfo, AddonStore, BuildCx, Claim, Cx, GameFiles, GameStatus, LauncherAccount, LauncherCalls,
-    LauncherUser, ProfileHeads, ProfileInfo, ProfileTracks, Progress, StateStore, TaskList, Tasks,
+    LauncherUser, ProfileCars, ProfileHeads, ProfileInfo, ProfileTracks, Progress, StateStore, TaskList,
+    Tasks,
 };
 use crate::social::{ApiError, ErrorCode};
 use crate::{Error, Result};
@@ -360,6 +361,15 @@ impl GameFiles for Host {
             v => serde_json::from_value(v)
                 .map(Some)
                 .map_err(|e| Error::Other(format!("the host sent bad heads: {e}"))),
+        }
+    }
+
+    fn profile_cars(&self, _profile: &str) -> Result<Option<ProfileCars>> {
+        match self.call(HostCall::ProfileCars).map_err(Error::Other)? {
+            Value::Null => Ok(None),
+            v => serde_json::from_value(v)
+                .map(Some)
+                .map_err(|e| Error::Other(format!("the host sent bad cars: {e}"))),
         }
     }
 }

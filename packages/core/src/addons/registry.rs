@@ -411,6 +411,15 @@ impl GameFiles for GameDir {
             .map(Some)
             .map_err(other)
     }
+
+    fn profile_cars(
+        &self,
+        profile: &str,
+    ) -> swofty_addon::Result<Option<swofty_addon::launcher::ProfileCars>> {
+        crate::game_db::cars::for_profile(&Store::new(self.data.clone()), &self.game, profile)
+            .map(Some)
+            .map_err(other)
+    }
 }
 
 pub struct Host {

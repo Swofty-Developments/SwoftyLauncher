@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 use swofty_addon::helper::{
-    ADDON_CALLS, Call, HostCall, LAUNCHER_API, MOVE_ADDON, PROFILE_HEADS, SAVE_DIR, TASKS, USER,
+    ADDON_CALLS, Call, HostCall, LAUNCHER_API, MOVE_ADDON, PROFILE_CARS, PROFILE_HEADS, SAVE_DIR, TASKS, USER,
 };
 use swofty_addon::launcher::Cx;
 use swofty_addon::social::{ApiError, ErrorCode};
@@ -23,6 +23,7 @@ pub(super) fn host_calls(cx: &Cx) -> Vec<String> {
     calls.push(TASKS);
     if cx.game.is_some() {
         calls.push(PROFILE_HEADS);
+        calls.push(PROFILE_CARS);
     }
     calls.push(SAVE_DIR);
     calls.push(USER);
@@ -78,6 +79,10 @@ pub(super) fn host_call(cx: &Cx, call: HostCall) -> std::result::Result<Value, S
         },
         HostCall::ProfileHeads => match cx.game {
             Some(g) => g.profile_heads(&cx.profile.name).and_then(to_value),
+            None => Ok(Value::Null),
+        },
+        HostCall::ProfileCars => match cx.game {
+            Some(g) => g.profile_cars(&cx.profile.name).and_then(to_value),
             None => Ok(Value::Null),
         },
         HostCall::User => cx.user().and_then(to_value),

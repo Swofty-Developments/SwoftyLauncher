@@ -34,6 +34,7 @@ pub enum HostCall {
     SaveDir,
     ProfileTracks,
     ProfileHeads,
+    ProfileCars,
     User,
     Friends,
     Player {

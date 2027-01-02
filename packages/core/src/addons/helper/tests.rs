@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
-use swofty_addon::helper::{API_VERSION, HostCall, PROFILE_HEADS, RESTART, SAVE_DIR, USER};
+use swofty_addon::helper::{API_VERSION, HostCall, PROFILE_CARS, PROFILE_HEADS, RESTART, SAVE_DIR, USER};
 use swofty_addon::launcher::{Addon, BuildCx, Claim, Cx, Importer, ProfileInfo, Progress};
 use swofty_addon::manifest::AddonManifest;
 use swofty_addon::view::{Body, Effect, Event};
@@ -586,7 +586,7 @@ fn ticks_invalidates_and_answers_the_game_host_calls() {
     assert_eq!(received[0]["params"]["launcher"], env!("CARGO_PKG_VERSION"));
     assert_eq!(
         received[0]["params"]["host_calls"],
-        serde_json::json!(["tasks", PROFILE_HEADS, SAVE_DIR, USER])
+        serde_json::json!(["tasks", PROFILE_HEADS, PROFILE_CARS, SAVE_DIR, USER])
     );
     let game_dir = root.join("F1 25");
     assert_eq!(received[2]["result"], game_dir.to_string_lossy().as_ref());

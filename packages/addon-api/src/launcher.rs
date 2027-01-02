@@ -165,6 +165,63 @@ pub trait GameFiles: Send + Sync {
         let _ = profile;
         Ok(None)
     }
+
+    fn profile_cars(&self, profile: &str) -> Result<Option<ProfileCars>> {
+        let _ = profile;
+        Ok(None)
+    }
+}
+
+/// The cars the profile has: the game's own and every one an addon adds or replaces, from the profile's last build.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ProfileCars {
+    pub built: bool,
+    #[serde(default)]
+    pub cars: Vec<ProfileCar>,
+}
+
+/// One car row of the profile's database, with the archive that holds its model.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ProfileCar {
+    /// The entrants.vehicles row's `_metadata_`, such as `ferrari_2025`.
+    pub label: String,
+    /// The game-relative path of the car's `.erp` under `2025_asset_groups`.
+    pub archive: String,
+    /// Where that archive can be read now: the add-on's file or the stock original.
+    #[serde(default)]
+    pub file: Option<PathBuf>,
+    /// The game-relative path of the archive that holds the car's model: `archive` itself, or the shared
+    /// `common_fom.erp` of its `teams` folder; None when neither has one.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// Where `model` can be read now, by the same rules as `file`.
+    #[serde(default)]
+    pub model_file: Option<PathBuf>,
+    /// The vehicle package row's label.
+    pub package: String,
+    /// The team row label the line-ups give the car: the team with more than half of the line-up rows that name the
+    /// car. None when no team has more than half of them, as for a car shared by several teams, and when no line-up
+    /// names the car.
+    #[serde(default)]
+    pub team: Option<String>,
+    /// The English name of `team`, when the database gives one. None when `team` is None.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// The row's `performance_class` as stored.
+    #[serde(default)]
+    pub class: String,
+    #[serde(default)]
+    pub addon: Option<String>,
+    #[serde(default)]
+    pub addon_name: Option<String>,
+    #[serde(default)]
+    pub addon_version: Option<String>,
+    /// Whether the archive is the game's own, unchanged.
+    #[serde(default)]
+    pub stock: bool,
+    /// The game-relative paths of the car's special livery archives.
+    #[serde(default)]
+    pub specials: Vec<String>,
 }
 
 /// The driver heads the profile's addons put that drivers can wear: ones an

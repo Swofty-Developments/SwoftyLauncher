@@ -11,10 +11,11 @@ pub fn served_at_runtime(rel: &str) -> bool {
     rel.starts_with(ASSET_GROUPS)
 }
 
-/// The raw index of the archive at `path`, without reading its resources.
+/// The raw index of the archive at `path`, without reading its resources; None when the index runs past the end of the file.
 pub fn index_of(path: &Path) -> Option<Vec<u8>> {
     use std::io::{Read, Seek, SeekFrom};
     let mut f = std::fs::File::open(path).ok()?;
+    let size = f.metadata().ok()?.len();
     let mut head = [0u8; 0x30];
     f.read_exact(&mut head).ok()?;
     if &head[..4] != b"ERPK" {
@@ -22,7 +23,7 @@ pub fn index_of(path: &Path) -> Option<Vec<u8>> {
     }
     let at = u64::from_le_bytes(head[0x10..0x18].try_into().ok()?);
     let len = u64::from_le_bytes(head[0x18..0x20].try_into().ok()?);
-    if len > 1 << 28 {
+    if len > 1 << 28 || at.checked_add(len)? > size {
         return None;
     }
     let mut index = vec![0; len as usize];
@@ -119,6 +120,21 @@ mod tests {
         index
             .windows(needle.len())
             .any(|w| w[0] == needle[0] && w == needle.as_slice())
+    }
+
+    #[test]
+    fn an_index_that_runs_past_the_end_of_the_file_is_not_read() {
+        let dir = std::env::temp_dir().join(format!("swofty-index-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("damaged.erp");
+        let mut head = vec![0u8; 0x30];
+        head[..4].copy_from_slice(b"ERPK");
+        head[0x10..0x18].copy_from_slice(&0x30u64.to_le_bytes());
+        head[0x18..0x20].copy_from_slice(&((1u64 << 28) - 1).to_le_bytes());
+        std::fs::write(&path, &head).unwrap();
+        let read = index_of(&path);
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(read, None);
     }
 
     #[test]

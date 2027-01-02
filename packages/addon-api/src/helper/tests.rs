@@ -287,6 +287,7 @@ fn helper_messages_round_trip() {
         (SAVE_DIR, HostCall::SaveDir),
         ("profile_tracks", HostCall::ProfileTracks),
         (PROFILE_HEADS, HostCall::ProfileHeads),
+        (PROFILE_CARS, HostCall::ProfileCars),
         (USER, HostCall::User),
         ("addons", HostCall::Addons),
     ] {
