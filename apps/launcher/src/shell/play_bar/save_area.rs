@@ -10,6 +10,25 @@ pub(crate) struct Line {
     pub warn: bool,
 }
 
+impl Line {
+    /// The line for a Play with `SWOFTY_CORE` off, which loads the game copy's own save whatever `profile` is
+    /// set to.
+    pub(crate) fn without_core(self, core_off: bool, profile: &Profile, source: Source) -> Line {
+        if !core_off || profile.is_vanilla() {
+            return self;
+        }
+        Line {
+            headline: match source == Source::EaApp {
+                true => tr("Saves: EA app"),
+                false => tr("Saves: Steam"),
+            }
+            .to_owned(),
+            reason: Some(tr("SWOFTY_CORE is off: your saves are not protected")),
+            warn: true,
+        }
+    }
+}
+
 /// The menu item and link that run one session on the game copy's own save.
 pub(crate) fn play_once_label(source: Option<Source>) -> &'static str {
     match source {
@@ -75,6 +94,22 @@ mod tests {
         assert_eq!(l.headline, "Saves: grid launcher save");
         assert_eq!(l.reason, None);
         assert!(!l.warn);
+    }
+
+    #[test]
+    fn with_the_core_off_a_launcher_save_profile_shows_the_steam_save() {
+        let p = profile("grid");
+        let l = line(&p, Source::Steam, None, false).without_core(true, &p, Source::Steam);
+        assert_eq!(
+            (l.headline.as_str(), l.reason, l.warn),
+            (
+                STEAM_OWN,
+                Some("SWOFTY_CORE is off: your saves are not protected"),
+                true
+            )
+        );
+        let l = line(&p, Source::Steam, None, false).without_core(false, &p, Source::Steam);
+        assert_eq!(l.headline, "Saves: grid launcher save");
     }
 
     #[test]

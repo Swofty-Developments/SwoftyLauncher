@@ -1344,6 +1344,27 @@ static void finish_batch(int first)
     slog("addons: done, %d addon(s) loaded, %d initialised", addons_loaded, addons_ready);
 }
 
+static int core_switched_off(char *value, DWORD cap)
+{
+    DWORD n = GetEnvironmentVariableA("SWOFTY_CORE", value, cap);
+    return n && n < cap && (!strcmp(value, "0") || !_stricmp(value, "off"));
+}
+
+/* SWOFTY_CORE=0 bisects a fault: the game runs with the loader and this one file of the launcher's, nothing else. */
+static void load_without_core(const char *value)
+{
+    wchar_t dir[MAX_PATH * 2], path[MAX_PATH * 2];
+    swprintf(dir, MAX_PATH * 2, L"%ls\\swofty\\mods\\core", game_dir);
+    swprintf(path, MAX_PATH * 2, L"%ls\\f1op_hook.dll", dir);
+    slog("core off (SWOFTY_CORE=%s): swofty_core, other core DLLs, plugins and add-ons are skipped, only "
+         "swofty\\mods\\core\\f1op_hook.dll loads where it is present",
+         value);
+    if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES)
+        return;
+    load_addon(dir, L"f1op_hook.dll", 0);
+    finish_batch(0);
+}
+
 static void load_addons_once(const char *why, LPCWSTR detail, int stage)
 {
     if (InterlockedCompareExchange(&load_state, 1, 0) != 0)
@@ -1372,16 +1393,21 @@ static void load_addons_once(const char *why, LPCWSTR detail, int stage)
     if (loaded_early)
         arm_filled_iat();
     LoaderMemory start = memory_now();
-    load_dir(L"core", 1, PICK_ALL);
-    LoaderMemory core = memory_now();
-    register_pass(core_module);
-    load_plugins(loaded_early ? PICK_EARLY : PICK_ALL);
-    load_dir(L"", 0, loaded_early ? PICK_EARLY : PICK_ALL);
-    LoaderMemory addons = memory_now();
-    finish_batch(0);
-    char memory[256];
-    loader_memory_line(memory, sizeof memory, start, core, addons, memory_now());
-    slog("%s", memory);
+    char core_value[8];
+    if (core_switched_off(core_value, sizeof core_value)) {
+        load_without_core(core_value);
+    } else {
+        load_dir(L"core", 1, PICK_ALL);
+        LoaderMemory core = memory_now();
+        register_pass(core_module);
+        load_plugins(loaded_early ? PICK_EARLY : PICK_ALL);
+        load_dir(L"", 0, loaded_early ? PICK_EARLY : PICK_ALL);
+        LoaderMemory addons = memory_now();
+        finish_batch(0);
+        char memory[256];
+        loader_memory_line(memory, sizeof memory, start, core, addons, memory_now());
+        slog("%s", memory);
+    }
     if (!loaded_early)
         unhook_iat(0);
     InterlockedExchange(&load_state, 2);
@@ -1391,7 +1417,8 @@ static void load_addons_once(const char *why, LPCWSTR detail, int stage)
 
 static void load_rest(void)
 {
-    if (build_blocked)
+    char core_value[8];
+    if (build_blocked || core_switched_off(core_value, sizeof core_value))
         return;
     int first = deferred_count;
     slog("addons: loading the addons without \"early\": true at the window stage");

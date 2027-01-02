@@ -2631,6 +2631,8 @@
   "This room starts F1 25 with Swofty's loader and without EA AntiCheat. Your addons stay off, and your Vanilla profile isn't changed.": "此房间将使用 Swofty 的加载器启动 F1 25，且不使用 EA AntiCheat。你的插件会保持关闭，Vanilla 配置不会改变。",
   "F1 25 can't start for this room without Swofty's loader. Pick another profile and try again.": "没有 Swofty 的加载器，就无法为此房间启动 F1 25。请选择其他配置，然后重试。",
   "This version of F1 25 isn't supported in rooms yet.": "房间暂不支持此版本的 F1 25。",
+  "F1 25 can't start for this room with SWOFTY_CORE off. Remove the variable and try again.": "SWOFTY_CORE 关闭时，F1 25 无法为此房间启动。请删除该变量后重试。",
+  "SWOFTY_CORE is off: your saves are not protected": "SWOFTY_CORE 已关闭：你的存档不受保护",
   "Your careers race tracks the game won't have": "你的生涯中有游戏将缺少的赛道",
   "If you play one of these rounds without its track, the game puts another track there, and the career keeps it for good. Go back to put the track right first, or play anyway. A later round is safe if you stop before the career reaches it, but not the weekend the career is at now.": "如果在缺少对应赛道时进行其中一站，游戏会换上另一条赛道，并永久保留在该生涯中。请返回并先处理好该赛道，或仍然开始游戏。只要在生涯到达之前停下，之后的分站就是安全的，但生涯当前所在的比赛周末不是。",
   "{career}, round {round}: {track}, {why}": "{career}，第 {round} 站：{track}，{why}",

@@ -6,7 +6,7 @@ use swofty_core::install::Game;
 use swofty_core::saves::plain::{Plain, inject};
 use swofty_core::saves::vault::Reason;
 
-use super::session::before_session_at;
+use super::session::{CORE_OFF_PIN, before_session_at};
 use super::*;
 
 const DATA: &str = "savegame@profile#NXDSMWW.BWW";
@@ -168,6 +168,30 @@ fn a_profile_with_launcher_saves_off_leaves_an_after_play_version_of_the_steam_s
     let last = snaps.iter().find(|s| s.reason == Reason::AfterSession).unwrap();
     assert_eq!(last.layout, vault::Layout::Steam);
     assert_eq!(last.session_id.as_deref(), Some("s1"));
+    std::fs::remove_dir_all(&f.root).ok();
+}
+
+#[test]
+fn a_session_without_the_core_plays_on_steam_saves_and_pins_the_copy() {
+    let f = fixture("core-off");
+    let asked = Asked {
+        core_off: true,
+        ..Asked::default()
+    };
+    let b = before_session_at(
+        &f.store,
+        "default",
+        &f.game,
+        "s1",
+        None,
+        asked,
+        Some(f.steam.clone()),
+    )
+    .unwrap();
+    assert_eq!(b.loc.layout, vault::Layout::Steam);
+    assert!(!launcher_saves::root(&f.store.root).exists());
+    let snaps = Vault::of(&f.store.root, &f.steam).unwrap().list().unwrap();
+    assert!(snaps.iter().any(|s| s.pinned.iter().any(|p| p == CORE_OFF_PIN)));
     std::fs::remove_dir_all(&f.root).ok();
 }
 

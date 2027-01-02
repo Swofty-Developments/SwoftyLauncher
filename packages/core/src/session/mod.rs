@@ -669,6 +669,20 @@ pub fn game_env(
     env
 }
 
+/// `0` or `off` starts the game without swofty_core, plugins and add-ons; native/src/loader/version.c reads it.
+pub const CORE_ENV: &str = "SWOFTY_CORE";
+
+/// Whether a game started from a shell that has [`CORE_ENV`] as `shell`, with `overrides` from the launch settings,
+/// runs without swofty_core.
+pub fn core_off(shell: Option<&str>, overrides: &BTreeMap<String, String>) -> bool {
+    overrides
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(CORE_ENV))
+        .map(|(_, v)| v.as_str())
+        .or(shell)
+        .is_some_and(|v| v == "0" || v.eq_ignore_ascii_case("off"))
+}
+
 /// The variable Windows reads a process's compatibility layers from, and
 /// hands on to the programs that process starts.
 pub const COMPAT_LAYER: &str = "__COMPAT_LAYER";

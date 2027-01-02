@@ -128,9 +128,12 @@ pub(super) fn show_launch_failed(
         launch::Cause::EaFileOut { repair } => {
             (tr("F1 25 was not started"), ea_file_out_text(*repair).to_owned())
         }
-        launch::Cause::RoomWithoutLoader { unsupported } => (
+        launch::Cause::RoomWithoutLoader {
+            unsupported,
+            core_off,
+        } => (
             tr("F1 25 was not started"),
-            room_without_loader_text(*unsupported).to_owned(),
+            room_without_loader_text(*unsupported, *core_off).to_owned(),
         ),
         _ => (f.title(), f.text()),
     };
@@ -236,7 +239,12 @@ fn ea_file_out_text(repair: bool) -> &'static str {
 }
 
 /// Why a room's start was stopped before F1 25 opened, and what to do.
-fn room_without_loader_text(unsupported: bool) -> &'static str {
+fn room_without_loader_text(unsupported: bool, core_off: bool) -> &'static str {
+    if core_off {
+        return tr(
+            "F1 25 can't start for this room with SWOFTY_CORE off. Remove the variable and try again.",
+        );
+    }
     match unsupported {
         false => {
             tr("F1 25 can't start for this room without Swofty's loader. Pick another profile and try again.")
@@ -255,7 +263,10 @@ pub(super) fn launch_headline(f: &launch::Failure) -> String {
         launch::Cause::EaFileOut { .. } => {
             tr("F1 25 was not started: EA AntiCheat's own file isn't back in the game folder").to_owned()
         }
-        launch::Cause::RoomWithoutLoader { unsupported } => room_without_loader_text(*unsupported).to_owned(),
+        launch::Cause::RoomWithoutLoader {
+            unsupported,
+            core_off,
+        } => room_without_loader_text(*unsupported, *core_off).to_owned(),
         _ => f.headline(),
     }
 }
@@ -363,9 +374,12 @@ mod tests {
 
     #[test]
     fn a_rooms_stopped_start_says_what_the_cli_says() {
-        for unsupported in [false, true] {
-            let f = Failure::new(Cause::RoomWithoutLoader { unsupported });
-            assert_eq!(room_without_loader_text(unsupported), f.text());
+        for (unsupported, core_off) in [(false, false), (true, false), (false, true)] {
+            let f = Failure::new(Cause::RoomWithoutLoader {
+                unsupported,
+                core_off,
+            });
+            assert_eq!(room_without_loader_text(unsupported, core_off), f.text());
             assert_eq!(launch_headline(&f), f.headline());
         }
     }

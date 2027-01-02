@@ -11,6 +11,26 @@ use swofty_core::store::Store;
 
 use crate::console::output::say;
 
+/// The pin of the copy taken before a session that runs without swofty_core.
+pub(super) const CORE_OFF_PIN: &str = "core-off";
+
+/// What one Play asks of its save besides the profile's own setting.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Asked {
+    pub steam_saves_once: bool,
+    /// The game runs without swofty_core, so it loads and writes the copy's own save.
+    pub core_off: bool,
+}
+
+impl From<bool> for Asked {
+    fn from(steam_saves_once: bool) -> Self {
+        Self {
+            steam_saves_once,
+            core_off: false,
+        }
+    }
+}
+
 /// What a session's after-session snapshot needs from its start.
 pub struct Before {
     pub(super) vault: Vault,
@@ -63,7 +83,7 @@ pub fn before_session(
     g: &Game,
     session: &str,
     build_blocked: Option<&str>,
-    steam_saves_once: bool,
+    asked: Asked,
 ) -> Option<Before> {
     before_session_at(
         store,
@@ -71,7 +91,7 @@ pub fn before_session(
         g,
         session,
         build_blocked,
-        steam_saves_once,
+        asked,
         Location::for_game(g),
     )
 }
@@ -82,9 +102,10 @@ pub(super) fn before_session_at(
     g: &Game,
     session: &str,
     build_blocked: Option<&str>,
-    steam_saves_once: bool,
+    asked: impl Into<Asked>,
     game_loc: Option<Location>,
 ) -> Option<Before> {
+    let asked = asked.into();
     match migrate::migrate(&store.root) {
         Ok(notes) => report(notes),
         Err(e) => say(
@@ -101,6 +122,16 @@ pub(super) fn before_session_at(
         swofty_core::saves::plain::remember_copy_source(&store.root, &l.source);
     }
     let p = store.profile(profile);
+    let core_off = asked.core_off && p.as_ref().is_ok_and(|p| !p.is_vanilla());
+    let steam_saves_once = asked.steam_saves_once || core_off;
+    if core_off {
+        say(
+            "warning",
+            "saves: SWOFTY_CORE is off, so F1 25 loads and writes its own save, not launcher saves, and nothing \
+             protects it: add-on career content can be dropped when the game saves. Don't load a career you care \
+             about, and remove SWOFTY_CORE afterwards",
+        );
+    }
     let copy = swofty_core::install::Source::detect(&g.dir);
     let redirected = p
         .as_ref()
@@ -145,7 +176,7 @@ pub(super) fn before_session_at(
             "info",
             "saves: no profile save folder found for this copy of F1 25; nothing to snapshot",
         );
-        let core_runs = build_blocked.is_none() && p.as_ref().is_ok_and(|p| !p.is_vanilla());
+        let core_runs = !core_off && build_blocked.is_none() && p.as_ref().is_ok_and(|p| !p.is_vanilla());
         let root = (core_runs && !(redirected && steam_saves_once))
             .then(|| swofty_core::saves::plain::root_of_session(&store.root, profile, redirected, copy))
             .flatten();
@@ -187,8 +218,12 @@ pub(super) fn before_session_at(
         meta = meta.pin("vanilla-session");
     }
     let plain = Plain::of_source(&store.root, &loc.source);
-    let restores =
-        p.as_ref().is_ok_and(|p| !p.is_vanilla()) && plain.pending().iter().any(Request::is_restore);
+    let restores = !core_off
+        && p.as_ref().is_ok_and(|p| !p.is_vanilla())
+        && plain.pending().iter().any(Request::is_restore);
+    if core_off {
+        meta = meta.pin(CORE_OFF_PIN);
+    }
     if restores {
         meta = meta.pin(vault::BEFORE_RESTORE);
     }
@@ -235,7 +270,23 @@ pub(super) fn before_session_at(
             ),
         );
     }
-    if p.as_ref().is_ok_and(|p| !p.is_vanilla()) {
+    if core_off {
+        match &snapshot {
+            Some(s) => say(
+                "warning",
+                &format!(
+                    "saves: snapshot {} holds the save from before this session; to put it back, run `swofty saves \
+                     restore {} --source {}`",
+                    s.id, s.id, loc.source
+                ),
+            ),
+            None => say(
+                "warning",
+                "saves: no copy of the save was taken before this session",
+            ),
+        }
+    }
+    if !core_off && p.as_ref().is_ok_and(|p| !p.is_vanilla()) {
         map_moved_ids(store, profile, g, &loc, snapshot.as_ref().map(|s| s.id.as_str()));
     }
     Some(Before {

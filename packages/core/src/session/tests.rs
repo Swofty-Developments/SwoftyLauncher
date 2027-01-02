@@ -748,3 +748,16 @@ fn takes_the_fallback_loader_log_only_for_this_session() {
     assert_eq!(log("abc").current(), Some(live));
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn the_core_is_off_only_for_0_or_off_and_the_launch_settings_win() {
+    let set = |v: &str| BTreeMap::from([(CORE_ENV.to_owned(), v.to_owned())]);
+    let none = BTreeMap::new();
+    assert!(core_off(None, &set("0")));
+    assert!(core_off(None, &set("OFF")));
+    assert!(core_off(Some("off"), &none));
+    assert!(!core_off(None, &none));
+    assert!(!core_off(None, &set("1")));
+    assert!(!core_off(Some("0"), &set("1")));
+    assert!(core_off(Some("1"), &set("0")));
+}

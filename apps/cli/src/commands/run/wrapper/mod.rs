@@ -126,7 +126,11 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
     let store = scoped.as_ref().unwrap_or(store);
     let stock = build_blocked.is_some();
     let (profile, request) = gate_unsupported_build(build_blocked.clone(), profile, request);
-    refuse_unmodded_room(store, &launch_path, stock, &profile, &request)?;
+    let core_off = swofty_core::session::core_off(
+        std::env::var(swofty_core::session::CORE_ENV).ok().as_deref(),
+        &config.launch.env,
+    );
+    refuse_unmodded_room(store, &launch_path, stock, core_off, &profile, &request)?;
     if let (Ok(p), Ok(installed)) = (store.profile(&profile), store.addons()) {
         let catalog = swofty_core::catalog::cached(&store.root).unwrap_or_default();
         for (base, family) in swofty_core::profile::resolver::lonely_bases(&p, &installed, &catalog) {
@@ -233,7 +237,10 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
         g,
         &request.id,
         build_blocked.as_deref(),
-        request.steam_saves_once,
+        crate::commands::saves::Asked {
+            steam_saves_once: request.steam_saves_once,
+            core_off,
+        },
     );
     let result = run_loop(store, args, &config, &request, &profile, g, installed);
     let quit = store
@@ -268,16 +275,20 @@ fn refuse_unmodded_room(
     store: &Store,
     path: &Path,
     unsupported: bool,
+    core_off: bool,
     profile: &str,
     request: &LaunchRequest,
 ) -> Result<()> {
-    if request.netplay.is_none() || !(unsupported || store.profile(profile)?.is_vanilla()) {
+    if request.netplay.is_none() || !(unsupported || core_off || store.profile(profile)?.is_vanilla()) {
         return Ok(());
     }
     let mut disarmed = request.clone();
     age_out(&mut disarmed, false);
     swofty_core::write_json(path, &disarmed)?;
-    let failure = launch::Failure::new(launch::Cause::RoomWithoutLoader { unsupported });
+    let failure = launch::Failure::new(launch::Cause::RoomWithoutLoader {
+        unsupported,
+        core_off,
+    });
     failure.write(&store.root)?;
     bail!("{}", failure.text())
 }
@@ -799,7 +810,7 @@ mod tests {
             (&room, false, "-room"),
             (&room, false, "mine"),
         ] {
-            refuse_unmodded_room(&store, &path, unsupported, profile, request).unwrap();
+            refuse_unmodded_room(&store, &path, unsupported, false, profile, request).unwrap();
             assert_eq!(launch::Failure::read(&root), None, "{profile} {unsupported}");
         }
         assert!(!path.exists());
@@ -812,18 +823,26 @@ mod tests {
                 VANILLA.to_owned(),
                 room.clone(),
             );
-            let err = refuse_unmodded_room(&store, &path, unsupported, &profile, &request)
+            let err = refuse_unmodded_room(&store, &path, unsupported, false, &profile, &request)
                 .unwrap_err()
                 .to_string();
             assert!(err.contains(says), "{err}");
             assert_eq!(
                 launch::Failure::read(&root).unwrap().cause,
-                launch::Cause::RoomWithoutLoader { unsupported }
+                launch::Cause::RoomWithoutLoader {
+                    unsupported,
+                    core_off: false
+                }
             );
             let left: LaunchRequest = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
             assert_eq!(left.netplay, None);
-            refuse_unmodded_room(&store, &path, unsupported, &profile, &left).unwrap();
+            refuse_unmodded_room(&store, &path, unsupported, false, &profile, &left).unwrap();
         }
+        refuse_unmodded_room(&store, &path, false, true, "mine", &alone).unwrap();
+        let err = refuse_unmodded_room(&store, &path, false, true, "mine", &room)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("SWOFTY_CORE"), "{err}");
         std::fs::remove_dir_all(&root).ok();
     }
 
