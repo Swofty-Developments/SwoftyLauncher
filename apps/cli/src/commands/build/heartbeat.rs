@@ -5,7 +5,11 @@ use std::time::{Duration, Instant};
 use swofty_core::game_folder::busy::{Busy, Step};
 
 #[derive(Default)]
-pub(super) struct Copied(pub(super) AtomicU64, pub(super) AtomicU64);
+pub(super) struct Copied {
+    pub(super) done: AtomicU64,
+    pub(super) total: AtomicU64,
+    pub(super) checking: AtomicBool,
+}
 
 /// While a build and install run, a line every 30 s that they moved, and one
 /// a minute while a single step runs long, so the launcher's ten-minute limit
@@ -85,13 +89,15 @@ impl Beat {
 }
 
 pub(super) fn track(b: &mut Busy, work: u64, copied: &Copied) {
-    let total = copied.1.load(Ordering::Relaxed);
-    if total == 0 {
+    let total = copied.total.load(Ordering::Relaxed);
+    if copied.checking.load(Ordering::Relaxed) {
+        b.step = Step::Checking;
+    } else if total == 0 {
         b.step = Step::Building;
         b.done = work;
     } else {
         b.step = Step::Copying;
-        b.done = copied.0.load(Ordering::Relaxed);
+        b.done = copied.done.load(Ordering::Relaxed);
         b.total = total;
     }
 }

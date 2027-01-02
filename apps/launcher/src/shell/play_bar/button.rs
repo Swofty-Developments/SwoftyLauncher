@@ -200,7 +200,16 @@ impl Shell {
             ),
             PlayState::Building => (
                 IconName::LoaderCircle,
-                tr("Building…"),
+                if self
+                    .game
+                    .build
+                    .as_ref()
+                    .is_some_and(|b| b.step == swofty_core::game_folder::busy::Step::Checking)
+                {
+                    tr("Checking…")
+                } else {
+                    tr("Building…")
+                },
                 p.elevated,
                 p.accent,
                 true,
