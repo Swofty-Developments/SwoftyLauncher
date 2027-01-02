@@ -14,6 +14,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 
 // The grid portrait timeout (grid_portrait_logic.hpp). It runs inside the session loader probe on Sess_Loader_Update,
 // so on the thread and at the point where the game itself releases these ids. SWOFTY_GRID_PORTRAIT_GUARD=0 turns it off.
@@ -42,6 +43,8 @@ constinit Watch watch{};
 constinit sl::LoadWait wait{};
 constinit uint64_t polled = 0;
 constinit std::atomic<uint32_t> released_count{0};
+std::mutex unrendered_mu;
+std::vector<uint32_t> unrendered;
 
 bool read_game(uint64_t at, void *out, size_t n)
 {
@@ -114,6 +117,10 @@ void drop(uint64_t loader, const bool (&out_of_list)[sl::kShownIds], const char 
         uint8_t state = task_of(wait.grid.id[i]);
         char who[640];
         entrants_of(loader, i, wait.grid.total, who, sizeof who);
+        if (const auto driver = sole_entrant(read_game, loader, i, wait.grid.total); driver && never_rendered(state)) {
+            std::lock_guard guard(unrendered_mu);
+            unrendered.push_back(*driver);
+        }
         call(thumbnails, wait.grid.id[i].id);
         released_count++;
         swofty::log("[load] grid portrait %zu of %zu (id 0x%x, task state %u %s, entrant driver id %s) released after "
@@ -157,6 +164,12 @@ void release_early(uint64_t loader)
 
 uint32_t released() { return released_count.load(); }
 
+std::vector<uint32_t> unrendered_drivers()
+{
+    std::lock_guard guard(unrendered_mu);
+    return unrendered;
+}
+
 void setup(const char *unavailable)
 {
     char v[16] = {};
@@ -191,6 +204,10 @@ void tick(uint64_t loader, uint64_t load)
 {
     if (!release.load())
         return;
+    if (watch.loader != loader || watch.load != load) {
+        std::lock_guard guard(unrendered_mu);
+        unrendered.clear();
+    }
     follow(watch, loader, load);
     uint64_t now = GetTickCount64();
     if (test == Test::none && (watch.fired || now - polled < kPollMs))

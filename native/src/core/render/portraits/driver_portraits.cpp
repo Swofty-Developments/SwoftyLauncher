@@ -3,6 +3,7 @@
 #include "core/render/badges/badge_images.hpp"
 #include "core/frontend/player_name/copies.hpp"
 #include "core/frontend/ui_registry_walk.hpp"
+#include "core/guards/session/grid_portrait_guard.hpp"
 #include "core/live/entrant_ids.hpp"
 #include "core/render/d3d12_hooks.hpp"
 #include "core/render/readback/pixels.hpp"
@@ -365,7 +366,7 @@ struct Mapped {
     uint64_t at = 0, serial = 0;
     int status = SWOFTY_ASSET_UNAVAILABLE;
     std::string reference, why;
-    uint32_t driver = 0;
+    std::optional<uint32_t> driver;
     bool absent = false;
 };
 std::mutex map_mu;
@@ -401,9 +402,10 @@ void lookup(uint32_t vehicle, Mapped &m)
         m.why = car.driver_read ? "its session entrant names no driver" : "its entrant's driver is not read on this build";
         return;
     }
-    m.driver = uint32_t(car.driver_domain) | uint32_t(car.driver) << 16;
+    const uint32_t packed = uint32_t(car.driver_domain) | uint32_t(car.driver) << 16;
+    m.driver = packed;
     char key[16];
-    std::snprintf(key, sizeof key, "0x%08x", m.driver);
+    std::snprintf(key, sizeof key, "0x%08x", packed);
     if (!runtime::proven(VM_GATE) || !swofty::game::g_Vm_Registry.address()) {
         m.why = std::string("driver ") + key + ": the view model lookup is not proven on this build";
         return;
@@ -455,7 +457,7 @@ void lookup(uint32_t vehicle, Mapped &m)
     }
     m.status = SWOFTY_ASSET_OK;
     m.reference = *use.name;
-    const uint32_t driver_key = m.driver;
+    const uint32_t driver_key = packed;
     std::lock_guard guard(map_mu);
     auto &said = map_logged[uint64_t(vehicle) << 32 | driver_key];
     if (said != *use.name && map_logged.size() < 256) {
@@ -540,13 +542,14 @@ void eliminate(uint32_t vehicle, Mapped &m, uint64_t now, uint64_t serial)
         const Mapped o = v == vehicle ? m : current(v, now, serial);
         if (o.absent)
             continue;
-        data::Car c{v, std::nullopt};
+        data::Car c{v, std::nullopt, o.driver};
         if (o.status == SWOFTY_ASSET_OK)
             c.reference = o.reference;
         cars.push_back(std::move(c));
     }
     std::string why;
-    const auto found = data::by_elimination(vehicle, cars, shots, ELIMINATION_MARGIN_MS, why);
+    const auto found =
+        data::by_elimination(vehicle, cars, shots, ELIMINATION_MARGIN_MS, why, runtime::grid_portraits::unrendered_drivers());
     std::lock_guard guard(map_mu);
     if (found) {
         if (eliminated_serial != serial) {
