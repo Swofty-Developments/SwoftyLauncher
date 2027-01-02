@@ -15,6 +15,9 @@ mod cadillac;
 mod cadillac_tests;
 pub mod custom_team;
 pub mod dates;
+mod departed;
+#[cfg(test)]
+mod departed_tests;
 pub mod engineers;
 #[cfg(test)]
 mod engineers_tests;

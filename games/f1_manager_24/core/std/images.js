@@ -14,6 +14,7 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
     let stockFlag = null;
     let gate = () => true;
     let movedStaff = () => null;
+    let kept = null;
     let none = null;
 
     function texture(url) {
@@ -178,9 +179,18 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
         movedStaff = typeof fn === "function" ? fn : () => null;
     }
 
+    // `fn(id, part)` gives the picture of someone the current season lacks: undefined for anyone else, null where the
+    // picture is gone. Either way the current season's records under their id are someone else's.
+    function setKept(fn) {
+        kept = typeof fn === "function" ? fn : null;
+    }
+
     function staffImage(id, part) {
         const key = (n) => "staff." + n + "." + part;
         let entry = images.get(key(id));
+        const theirOwn = kept ? kept(Number(id), part) : undefined;
+        if (theirOwn !== undefined)
+            return entry && !entry.seasonal ? entry : theirOwn || undefined;
         for (const [old, now] of movedStaff() || []) {
             if (now === Number(id)) {
                 const theirs = images.get(key(old));
@@ -237,7 +247,7 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
         if (typeof original !== "function" || original.__swoftyStaff)
             return false;
         const wrapped = function (props, state, context) {
-            if (images.size && props && props.staffId !== undefined && props.staffId !== null && props.staffId !== -1) {
+            if ((images.size || kept) && props && props.staffId !== undefined && props.staffId !== null && props.staffId !== -1) {
                 try {
                     const face = staffImage(props.staffId, "face");
                     const body = staffImage(props.staffId, "body");
@@ -307,6 +317,7 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
     exports.installInboxTeamLogos = installInboxTeamLogos;
     exports.installStaff = installStaff;
     exports.setMovedStaff = setMovedStaff;
+    exports.setKept = setKept;
     exports.set = set;
     exports.flagFrom = flagFrom;
     exports.photosFrom = photosFrom;

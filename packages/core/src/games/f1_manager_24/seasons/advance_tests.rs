@@ -373,7 +373,7 @@ fn staff_tables() -> String {
         .collect()
 }
 
-fn world(c: &Connection) {
+pub(super) fn world(c: &Connection) {
     c.execute_batch(FEEDER_SCHEMA).unwrap();
     c.execute_batch(&staff_tables()).unwrap();
     c.execute_batch(
@@ -383,7 +383,7 @@ fn world(c: &Connection) {
     .unwrap();
 }
 
-fn person(c: &Connection, id: i64, name: &str, born: i64) {
+pub(super) fn person(c: &Connection, id: i64, name: &str, born: i64) {
     c.execute(
         "INSERT INTO Staff_BasicData (StaffID, FirstName, LastName, DOB, DOB_ISO, IsGeneratedStaff) VALUES (?1, ?2, 'Driver', ?3, ?3, 0)",
         rusqlite::params![id, name, born],

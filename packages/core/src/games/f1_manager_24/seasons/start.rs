@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 
-use super::{advance, dates, history, juniors, shift};
+use super::{advance, dates, departed, history, juniors, shift};
 use crate::games::f1_manager_24::build::careers::TABLE as MARKER;
 use crate::games::f1_manager_24::career::db::Db;
 use crate::games::f1_manager_24::career::describe;
@@ -506,6 +506,7 @@ pub fn repair_feeder(root: &Path, path: &Path) -> Result<bool> {
     repair_feeder_noted(
         root,
         path,
+        &departed::installed(root),
         &saves::game_running,
         &mut Vec::new(),
         &mut Vec::new(),
@@ -522,6 +523,7 @@ fn quick_check(db: &Db) -> Result<String> {
 fn repair_feeder_noted(
     root: &Path,
     path: &Path,
+    words: &dyn Fn(i64) -> Option<departed::Words>,
     running: &dyn Fn() -> bool,
     skipped: &mut Vec<String>,
     done: &mut Vec<&'static str>,
@@ -546,6 +548,14 @@ fn repair_feeder_noted(
                 facts.extend(history::summary(&db.conn)?);
             }
             Err(e) => skipped.push(format!("{}: {e}", history::PREVIOUS_STANDINGS)),
+        }
+        match departed::repair(&db.conn, &packs, words) {
+            Ok(0) => {}
+            Ok(n) => {
+                ran.push(departed::NAME);
+                mended += n;
+            }
+            Err(e) => skipped.push(format!("{}: {e}", departed::NAME)),
         }
         if mended > 0 {
             if sound == "ok" && quick_check(&db)? != "ok" {
@@ -716,6 +726,7 @@ fn repair_listed(
         by_repair.push((JUNIORS, mended));
     }
     let packs = advance::built_packs(root);
+    let words = departed::installed(root);
     for (s, of) in listed.into_iter().filter_map(|s| {
         let of = saves::read(&s.path).ok().and_then(|r| career_of(&r).ok())?;
         (of.career != "stock").then_some((s, of))
@@ -732,7 +743,7 @@ fn repair_listed(
                 s.name
             )),
         }
-        let saved = repair_feeder_noted(root, &s.path, running, &mut notes, &mut done, &mut facts);
+        let saved = repair_feeder_noted(root, &s.path, &words, running, &mut notes, &mut done, &mut facts);
         seen.push(format!("{} ({}): {}", s.name, of.career, facts.join(" | ")));
         skipped.extend(notes.into_iter().map(|why| format!("{}: {why}", s.name)));
         if let Err(e) = saved {
@@ -762,6 +773,9 @@ pub(super) fn repair_notice(by_repair: &[(&'static str, Vec<String>)], skipped: 
         }
         history::PREVIOUS_STANDINGS => {
             "put the real championship results of the season before your career back, in place of a table with no points and the wrong champion"
+        }
+        departed::NAME => {
+            "gave the drivers your current season doesn't include their names and pictures back"
         }
         shift::FEEDER => {
             "gave last season's Formula 2 and 3 standings their positions, so the scouting email on 21 April and 13 September no longer hangs the game"
