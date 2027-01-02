@@ -8,6 +8,7 @@ use crate::asset::{AssetOp, FileKind, FileOp, OpFile};
 use crate::dbedit::driver_manager;
 use crate::erp::unsupported;
 use crate::manifest::AddonManifest;
+use crate::ops::ErpOp;
 use crate::profile::Profile;
 use crate::store::Store;
 use crate::{Error, Result, io_err};
@@ -109,18 +110,14 @@ pub(super) fn refuse_car_launcher<T>(
     op: impl Fn(&T) -> &AssetOp,
     warnings: &mut Vec<String>,
 ) {
-    let cars: Vec<AssetOp> = ops
-        .iter()
-        .map(&op)
-        .filter(|o| matches!(o, AssetOp::Car(_)))
-        .cloned()
-        .collect();
+    let new_ops = |o: &AssetOp| matches!(o, AssetOp::Car(_) | AssetOp::Erp(ErpOp::ReplaceTexture { .. }));
+    let cars: Vec<AssetOp> = ops.iter().map(&op).filter(|o| new_ops(o)).cloned().collect();
     if cars.is_empty() {
         return;
     }
     if let Err(why) = m.check_car_launcher(&cars) {
         warnings.push(format!("{}: {at}: refused: {why}", m.id));
-        ops.retain(|o| !matches!(op(o), AssetOp::Car(_)));
+        ops.retain(|o| !new_ops(op(o)));
     }
 }
 
