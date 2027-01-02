@@ -73,10 +73,13 @@ def _sets(args, entries, launcher):
     sets = []
 
     def make(name, roots):
+        roots = [e for e in roots if e.id not in excluded]
         notes, chosen = [], []
         for e in roots:
             deps, unresolved, outside = catalog.requirements(e, entries, launcher)
             for d in deps:
+                if d.id in excluded:
+                    continue
                 if d.label not in {c.label for c in chosen} and d.id not in {r.id for r in roots}:
                     chosen.append(d)
             for addon_id, req in unresolved:
