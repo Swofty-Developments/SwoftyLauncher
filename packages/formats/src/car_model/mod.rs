@@ -4,6 +4,8 @@
 
 mod carry;
 mod codec;
+
+pub use codec::f16_to_f32;
 mod compact;
 pub mod deform;
 mod geom;

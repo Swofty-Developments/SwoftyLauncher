@@ -503,7 +503,7 @@ A **career content** is a tile in the Addons row of the career menu, under the s
 - **Required.** `suffix`, and a data group, save container and title from the content or its mode.
 - **Not read for the tile:** `tile`. `calendar` and `after_last` are read by the career itself, not the tile: see [Data careers](#data-careers).
 - **Layers.** The tile shows the effective record, so another addon's layer on its title, description, badge or careers shows on the tile.
-- **With a call.** When the addon's DLL also calls `career::content::add` with the record's key, the call's content replaces the record's before its first tile. Calls and records share the core's 8 contents.
+- **With a call.** When the addon's DLL also calls `career::content::add` with the record's key, the call's content replaces the record's before its first tile. Calls and records share the core's 32 contents.
 
 The tile needs the same game data as a call's tile. The 1.6 core makes none of it from records. The addon's database operations add it:
 

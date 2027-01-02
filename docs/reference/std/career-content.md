@@ -147,7 +147,7 @@ In C, `careers` is a mask of `SWOFTY_CAREER_CONTENT_DRIVER` (1) and `SWOFTY_CARE
 - `invalid` for a bad or duplicate descriptor (another content with the same `id`, `data_group` or `suffix`); the log names the field.
 - `unavailable` on an older core, with the `career` feature off, or when the hooks could not be installed.
 
-Up to 8 contents can be registered; their tiles fill the Addons row in registration order.
+Up to 32 contents can be registered, across every addon; their tiles fill the Addons row in registration order. A row of more than 7 tiles scrolls (see [The Addons row](#the-addons-row)). Every content takes its own entrant list `stat_id`, below 256 and shared with every other addon, so the real ceiling on an install is the ids left in `entrants.entrant_lists` (see [Data your addon must provide](#data-your-addon-must-provide)).
 
 ```text
 [career] content 'f1-1990' from swofty.f1-1990 refused: suffix 26 is a stock career's
@@ -160,6 +160,7 @@ The content select lists the stock tiles under a red **Built In** label and the 
 
 - The labels and the row show only when at least one content is ready for the career on screen. With none, the screen is the stock one.
 - Down from the last Built In tile moves into the Addons row, and Up from its first tile moves back. The description under the rows follows the focused tile.
+- A row of more than 7 tiles shows 7 at a time and scrolls with the focus: the tiles outside the window are hidden and the rows close up. The window keeps one tile in view above and below the focused one, so Up and Down always land on a tile that is shown, and Down from the last tile stops. A row of 7 or fewer shows every tile.
 - The core takes the career from the route the career type screen ran to open the content select: `career_dlc_select_my_team` is My Team and `career_dlc_select_driver` is Driver Career (the `career.starting` pick, see [events](./events#flow-and-career-events)).
 
 The core names the career and counts the tiles on each build:
@@ -172,7 +173,7 @@ The core names the career and counts the tiles on each build:
 The row comes from the launcher's UI build, all in `flow_frontend.erp`:
 
 - `fe_career_dlc_select.ui` and its scene get a second spawner (`addon_buttons`, raising `addon_select_pressed` and `addon_focus_changed`) and the two labels.
-- `fe_home.ui` gets the tile template `addon_tile_button_default`, a copy of `fe_tile_button_default` laid out in `addon_stacker_items`.
+- `fe_home.ui` gets the tile template `addon_tile_button_default`, a copy of `fe_tile_button_default` laid out in `addon_stacker_items`, with its `visible` property bound to the tile's `row_shown` leaf, which the core sets to scroll the row.
 
 A game run without that build (an addon that owns those resources, or an older launcher) gets no Addons row, and the content tiles follow the stock tiles in the one list:
 

@@ -9,6 +9,7 @@ use swofty_formats::material::Material;
 use swofty_formats::pkg::{Node, Pkg, Val, Value};
 use swofty_formats::surface::{Surface, TextureResources};
 
+use super::scene::{SURFACE_H, SURFACE_W};
 use crate::games::f1_25::hud::textures::material_with;
 use crate::{Error, Result};
 
@@ -41,21 +42,21 @@ pub fn read_fragments(path: &Path, resource: &str) -> Result<Vec<Vec<u8>>> {
         .collect()
 }
 
-/// The picture as a surface and its view: the resource names are `<PICTURE>.tif.image` and `<PICTURE>.tif`.
-pub fn picture_textures(rgba: &[u8]) -> Result<TextureResources> {
-    let surface =
-        Surface::from_rgba(rgba, 1024, 576, true, false).map_err(|e| err(format!("picture: {e}")))?;
-    Ok(TextureResources::new(&format!("{TEXS}{PICTURE}"), &surface))
+/// A picture as a surface and its view: the resource names are `<name>.tif.image` and `<name>.tif`.
+pub fn picture_textures(rgba: &[u8], name: &str) -> Result<TextureResources> {
+    let surface = Surface::from_rgba(rgba, SURFACE_W as u32, SURFACE_H as u32, true, false)
+        .map_err(|e| err(format!("picture: {e}")))?;
+    Ok(TextureResources::new(&format!("{TEXS}{name}"), &surface))
 }
 
-/// The picture's view name, as the material links it.
-pub fn picture_view() -> String {
-    format!("{TEXS}{PICTURE}.tif")
+/// A picture's view name, as its material links it.
+pub fn picture_view(name: &str) -> String {
+    format!("{TEXS}{name}.tif")
 }
 
-/// The picture's background material, the stock gradient with its diffuse texture set to the picture.
-pub fn picture_material(stock: &[u8]) -> Result<Vec<u8>> {
-    material_with(stock, &picture_view(), None).map_err(|e| err(format!("picture material: {e}")))
+/// A picture's background material, the stock gradient with its diffuse texture set to the picture.
+pub fn picture_material(stock: &[u8], name: &str) -> Result<Vec<u8>> {
+    material_with(stock, &picture_view(name), None).map_err(|e| err(format!("picture material: {e}")))
 }
 
 /// A bar's fill material: the stock bar material with its colour set to `rgb`, alpha 1.
@@ -96,7 +97,9 @@ pub fn names_in_table(stock: &[u8], names: &[String]) -> Result<(Vec<u8>, Vec<i3
 }
 
 /// A bar's clip, from the stock `harv_anim` clip: the channels name the bar, the position key at `syst` offset 16 is
-/// the fill's origin, and the scale keys at 32 and 44 run from a sliver to the full fill `full` (x and z at full).
+/// the fill's origin, the scale keys at 32 and 44 run from a sliver to the full fill `full` (x and z at full), and the
+/// key at 64 is the rotation. The game puts all of them on the node, so the clip must turn the bar to the camera too:
+/// the stock clip moves an unturned parent, and its bar would stand edge on and not be seen.
 /// The stock packets hold two channels each, which the clip reader does not take, so the stock bytes are edited.
 pub fn bar_clip(
     stock_temp: &[u8],
@@ -104,6 +107,7 @@ pub fn bar_clip(
     node: &str,
     name_index: i32,
     origin: [f32; 3],
+    rotation: [f32; 4],
     full: [f32; 3],
 ) -> Result<(Vec<u8>, Vec<u8>)> {
     let mut p = Pkg::parse(stock_temp).map_err(|e| err(format!("clip: {e}")))?;
@@ -138,17 +142,18 @@ pub fn bar_clip(
     }
     let temp = p.to_bytes().map_err(|e| err(format!("clip: {e}")))?;
     let mut syst = stock_syst.to_vec();
-    let put = |syst: &mut Vec<u8>, at: usize, v: [f32; 3]| -> Result<()> {
+    let put = |syst: &mut Vec<u8>, at: usize, v: &[f32]| -> Result<()> {
         let dst = syst
-            .get_mut(at..at + 12)
+            .get_mut(at..at + v.len() * 4)
             .ok_or_else(|| err("the stock bar clip's syst is shorter than its keys"))?;
         for (i, f) in v.iter().enumerate() {
             dst[i * 4..i * 4 + 4].copy_from_slice(&f.to_le_bytes());
         }
         Ok(())
     };
-    put(&mut syst, 16, origin)?;
-    put(&mut syst, 32, [0.001, 1.0, full[2]])?;
-    put(&mut syst, 44, [full[0], 1.0, full[2]])?;
+    put(&mut syst, 16, &origin)?;
+    put(&mut syst, 32, &[0.001, 1.0, full[2]])?;
+    put(&mut syst, 44, &[full[0], 1.0, full[2]])?;
+    put(&mut syst, 64, &rotation)?;
     Ok((temp, syst))
 }

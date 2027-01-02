@@ -45,6 +45,18 @@ impl Val {
         }
     }
 
+    /// A short name (`shnm`), such as a scene node's `typeName`: up to 16 bytes padded with zeros. `as_str` reads only
+    /// the strings of the string table and gives nothing for these.
+    pub fn as_short_name(&self) -> Option<&str> {
+        match &self.value {
+            Value::Raw(b) if self.ty == *b"shnm" => {
+                let end = b.iter().position(|c| *c == 0).unwrap_or(b.len());
+                std::str::from_utf8(&b[..end]).ok()
+            }
+            _ => None,
+        }
+    }
+
     pub fn as_u32(&self) -> Option<u32> {
         match &self.value {
             Value::Raw(b) if b.len() >= 4 => Some(u32::from_le_bytes(b[..4].try_into().ok()?)),

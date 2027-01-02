@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand};
 
 use crate::commands::{
-    addons, build, career, db, dev, game, games, hud, laps, levels, logs, offline, play, postfx, profile,
-    registry, run, saves, settings, setup, shaders, steam, testing, tools, uninstall, update, usage,
+    addons, build, car_export, career, db, dev, game, games, hud, laps, levels, logs, offline, play, postfx,
+    profile, registry, run, saves, settings, setup, shaders, steam, testing, tools, uninstall, update, usage,
 };
 
 #[derive(Parser)]
@@ -161,6 +161,10 @@ pub(crate) enum Command {
         about = "The HUD composer: check the stock dial facts and compose an addon's hud.element records"
     )]
     Hud(hud::HudCommand),
+    #[command(
+        about = "Make the car editor's folder from your own F1 25 (swofty car-export --out <dir> stock)"
+    )]
+    CarExport(car_export::CarExportArgs),
     #[command(about = "List every career in the career index, the profile that started it and what it needs")]
     Careers,
     #[command(about = "Check for a new release and install it into this copy")]

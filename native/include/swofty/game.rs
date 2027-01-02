@@ -2267,6 +2267,13 @@ const _: () = assert!(core::mem::offset_of!(F1SeasonStandings, results_begin) ==
 const _: () = assert!(core::mem::offset_of!(F1SeasonStandings, results_end) == 0xd8);
 
 #[repr(C)]
+pub struct FECareerDLCSelectViewModel {
+    _pad_0x0: [u8; 0x390],
+    pub focused_id_hash: u32,
+}
+const _: () = assert!(core::mem::offset_of!(FECareerDLCSelectViewModel, focused_id_hash) == 0x390);
+
+#[repr(C)]
 pub struct FacilityNode {
     pub vtable: *mut *mut c_void,
     pub state: u8,

@@ -194,13 +194,16 @@ impl Pipeline<'_, '_> {
             let inputs: Vec<crate::games::f1_25::display::Input> = displays
                 .iter()
                 .filter_map(|op| match &op.op {
-                    AssetOp::Display(DisplayOp::Display { layout, picture }) => {
-                        Some(crate::games::f1_25::display::Input {
-                            origin: op.origin.clone(),
-                            layout: layout.clone(),
-                            picture: picture.clone(),
-                        })
-                    }
+                    AssetOp::Display(DisplayOp::Display {
+                        layout,
+                        picture,
+                        pictures,
+                    }) => Some(crate::games::f1_25::display::Input {
+                        origin: op.origin.clone(),
+                        layout: layout.clone(),
+                        picture: picture.clone(),
+                        pictures: pictures.clone(),
+                    }),
                     _ => None,
                 })
                 .collect();

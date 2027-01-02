@@ -17,6 +17,7 @@
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 // The career contents' tiles (career_content.cpp registers the contents and places the hooks).
 //
@@ -63,18 +64,19 @@ struct Row {
     TileList *list = nullptr;
     void *vm = nullptr;
     uint8_t *addon = nullptr;
-    size_t stock = 0, tiles = 0;
+    size_t stock = 0, tiles = 0, top = 0;
     uint32_t career = content::CAREER_DRIVER;
+    std::vector<HomeItem *> items;
 };
 
 std::atomic<TileList *> last_list{nullptr};
 std::mutex row_lock;
 Row row;
 constinit swofty_core::guards::LogFirst<LOG_FIRST> row_lines, rowless_lines, refused_lines, other_lines, record_lines,
-    image_lines, image_miss_lines;
+    image_lines, image_miss_lines, scroll_lines, focus_miss_lines, hidden_lines;
 
 struct RecordTile {
-    std::string title, route;
+    std::string id, title, route;
     bool localised = true, in_row = false;
     uint32_t model = content::MODEL_2026;
     frontend::tile_image::Plan image;
@@ -96,6 +98,42 @@ bool record_of(const HomeItem *item, RecordTile &out)
 }
 
 void *registry() { return *reinterpret_cast<void **>(b.vm_registry); }
+
+void set_shown(const HomeItem *item, bool on)
+{
+    auto *vm = item ? static_cast<uint8_t *>(item->button_node.node) : nullptr;
+    if (!vm || !b.set_bool)
+        return;
+    uint8_t value = on;
+    reinterpret_cast<swofty::game::Vm_Set_Bool_t *>(b.set_bool)(registry(), vm + 8, content::ROW_SHOWN_KEY, &value, 1);
+    if (!on && hidden_lines.note())
+        swofty::log("[career] Addons row: a tile outside the window of %zu is marked hidden (%s = false)", content::ROW_VISIBLE,
+                    content::ROW_SHOWN_KEY);
+}
+
+bool shown_in_row(const HomeItem *item)
+{
+    std::lock_guard<std::mutex> g(row_lock);
+    for (size_t i = 0; i < row.items.size(); i++)
+        if (row.items[i] == item)
+            return content::row_shown(row.items.size(), row.top, i);
+    return true;
+}
+
+void apply_window(const Row &r)
+{
+    for (size_t i = 0; i < r.items.size(); i++)
+        set_shown(r.items[i], content::row_shown(r.items.size(), r.top, i));
+}
+
+std::vector<HomeItem *> row_items(const TileList *list, size_t stock, size_t tiles)
+{
+    std::vector<HomeItem *> out;
+    size_t n = list->items_begin ? size_t(list->items_end - list->items_begin) : 0;
+    for (size_t i = stock; i < stock + tiles && i < n; i++)
+        out.push_back(list->items_begin[i].tile ? list->items_begin[i].tile->item : nullptr);
+    return out;
+}
 
 void set_field(void *field, const char *text)
 {
@@ -148,6 +186,8 @@ void populate(HomeItem *item, void *node, uint32_t a7)
         set_text(vm + 8, "type", content::ADDON_TEMPLATE);
     set_text(vm + 8, "title", s->desc.title.c_str());
     set_text(vm + 8, "description", s->desc.description.c_str());
+    if (s->in_row)
+        set_shown(item, shown_in_row(item));
     if (model == content::MODEL_2026 || s->desc.badge) {
         auto **vt = *reinterpret_cast<void ***>(item);
         reinterpret_cast<void (*)(HomeItem *, int)>(vt[content::ITEM_NOTIFICATION_SLOT])(item, int(s->desc.badge));
@@ -226,14 +266,17 @@ void **copy_vtable(HomeItem *model, void *populate_fn, void *press_fn)
     return copy + 1;
 }
 
-HomeItem *build_item(NeAllocator *alloc, HomeItem *model, Slot &s, uint32_t career)
+HomeItem *build_item(NeAllocator *alloc, HomeItem *model, Slot &s, uint32_t career, const std::string &row_id)
 {
     bool y25 = s.desc.model == content::MODEL_2025;
     const char *id = nestr(model->id);
     const char *route = nestr(content::at<const NeStr *>(model, content::ITEM_ROUTE));
     const char *ent = y25 ? nullptr : nestr(content::at<const NeStr *>(model, content::ITEM_ENTITLEMENT_NAME));
     HomeItem *item = make_item(alloc, y25,
-                               {id ? id : (y25 ? "career_default_content" : "career_dlc_content"),
+                               {!row_id.empty() ? row_id.c_str()
+                                : id            ? id
+                                : y25           ? content::ITEM_ID_2025
+                                                : content::ITEM_ID_2026,
                                 route && *route ? route : content::tile_kind(career, s.desc.careers), s.desc.data_group.c_str(),
                                 s.desc.suffix.c_str(),
                                 !s.desc.entitlement.empty() ? s.desc.entitlement.c_str()
@@ -263,6 +306,8 @@ void record_populate(HomeItem *item, void *node, uint32_t a7)
         set_text(vm + 8, "type", content::ADDON_TEMPLATE);
     set_text(vm + 8, "title", rec.title.c_str());
     set_text(vm + 8, "description", "");
+    if (rec.in_row)
+        set_shown(item, shown_in_row(item));
     if (image && !frontend::tile_image::set(vm, rec.image.path))
         if (auto n = image_miss_lines.note())
             swofty::log("[ui.tile] career: image %s resolves to no node in the game; the tile shows without it%s",
@@ -282,8 +327,10 @@ Action *record_press(HomeItem *item, Action *out)
         out->str = nullptr;
         return out;
     }
-    swofty::log("[ui.tile] career: tile %s pressed: route %s", nestr(item->id), rec.route.c_str());
-    return reinterpret_cast<Route *>(b.route)(item, out);
+    swofty::log("[ui.tile] career: tile %s pressed: route %s", rec.id.c_str(), rec.route.c_str());
+    Action *routed = reinterpret_cast<Route *>(b.route)(item, out);
+    record_routed(item, routed);
+    return routed;
 }
 
 template <class Build> HomeItem *place_item(TileList *list, uint8_t index, bool in_row, const char *who, Build build)
@@ -324,7 +371,9 @@ void add_tile(TileList *list, Slot &s, uint8_t index, bool in_row, uint32_t care
     }
     size_t before = size_t(list->items_end - list->items_begin);
     s.in_row = in_row;
-    if (place_item(list, index, in_row, s.desc.id.c_str(), [&](NeAllocator *a) { return build_item(a, model, s, career); }) &&
+    std::string row_id = in_row ? content::row_tile_id(index) : std::string();
+    if (place_item(list, index, in_row, s.desc.id.c_str(),
+                   [&](NeAllocator *a) { return build_item(a, model, s, career, row_id); }) &&
         s.tiles++ < LOG_FIRST)
         swofty::log("[career] content '%s': tile added as button_%u (items %zu -> %zu, route %s)", s.desc.id.c_str(),
                     unsigned(index), before, before + 1, content::tile_kind(career, s.desc.careers));
@@ -378,9 +427,10 @@ size_t add_record_tiles(TileList *list, uint8_t stock_index, size_t content_tile
     auto provided = tr::store_provided();
     for (auto &t : found.tiles) {
         bool y25 = model_kind == content::MODEL_2025;
+        std::string item_id = in_row ? content::row_tile_id(stock_index + added) : t.route;
         HomeItem *item = place_item(list, uint8_t(stock_index + added), in_row, t.id.c_str(), [&](NeAllocator *a) {
             const char *ent = y25 ? nullptr : nestr(content::at<const NeStr *>(model, content::ITEM_ENTITLEMENT_NAME));
-            HomeItem *made = make_item(a, y25, {t.route.c_str(), "", "", "", ent && *ent ? ent : "f1_2026"});
+            HomeItem *made = make_item(a, y25, {item_id.c_str(), "", "", "", ent && *ent ? ent : "f1_2026"});
             if (made) {
                 if (!record_vt)
                     record_vt =
@@ -413,7 +463,7 @@ size_t add_record_tiles(TileList *list, uint8_t stock_index, size_t content_tile
             case frontend::tile_image::Step::none:
                 break;
             }
-            record_items[item] = RecordTile{title.text, t.route, title.localised, in_row, model_kind, std::move(image)};
+            record_items[item] = RecordTile{t.id, title.text, t.route, title.localised, in_row, model_kind, std::move(image)};
         }
         added++;
         swofty::log("[ui.tile] career: tile %s added as button_%u (route %s)", t.id.c_str(), unsigned(stock_index + added - 1),
@@ -492,6 +542,16 @@ bool content_select(TileList *list, void *vm, uintptr_t &vt)
 
 }
 
+void record_routed(const HomeItem *item, Action *out)
+{
+    RecordTile rec;
+    if (!out || out->type != 1 || !record_of(item, rec))
+        return;
+    const char *routed = nestr(out->str);
+    if (content::record_route_for(routed, nestr(item->id), rec.route.c_str()) != routed)
+        set_field(&out->str, rec.route.c_str());
+}
+
 void site_entry(SwoftyContext *c)
 {
     auto *list = reinterpret_cast<TileList *>(c->r14);
@@ -533,10 +593,12 @@ void site_entry(SwoftyContext *c)
         reinterpret_cast<swofty::game::Vm_Set_Bool_t *>(b.set_bool)(registry(), root + 8, content::ADDON_BUTTONS_VISIBLE,
                                                                     &visible, 1);
     }
+    Row built = addon ? Row{list, vm, addon, stock, tiles, 0, career, row_items(list, stock, tiles)} : Row{};
     {
         std::lock_guard<std::mutex> g(row_lock);
-        row = addon ? Row{list, vm, addon, stock, tiles, career} : Row{};
+        row = built;
     }
+    apply_window(built);
     if (addon && row_lines.note())
         swofty::log("[career] %s content select: %zu stock tile(s), %zu content tile(s) in the Addons row",
                     content::career_name(career), stock, tiles);
@@ -547,6 +609,40 @@ void site_entry(SwoftyContext *c)
                     : !vm         ? "its view model was not found on the stack"
                                   : "the view model root is not the buttons list's parent",
                     tiles);
+}
+
+static void scroll_row(const Row &r)
+{
+    auto *at_vm = static_cast<const uint8_t *>(r.vm) + content::VM_FOCUSED_ID;
+    if (!mem::readable(at_vm, sizeof(uint32_t)))
+        return;
+    uint32_t focused = content::at<uint32_t>(r.vm, content::VM_FOCUSED_ID);
+    size_t at = content::row_focus(r.items.size(), focused, [&](size_t i) {
+        const HomeItem *item = r.items[i];
+        return item && mem::readable(item->id, sizeof(uint32_t)) ? content::at<uint32_t>(item->id, 0) : ~focused;
+    });
+    if (at == r.items.size()) {
+        if (focus_miss_lines.note())
+            swofty::log("[career] Addons row: the focused id hash 0x%08x names none of the row's %zu tile(s); the row stays "
+                        "where it is",
+                        focused, r.items.size());
+        return;
+    }
+    Row now;
+    {
+        std::lock_guard<std::mutex> g(row_lock);
+        if (row.list != r.list || row.vm != r.vm)
+            return;
+        size_t top = content::row_window_top(row.items.size(), at, row.top);
+        if (top == row.top)
+            return;
+        row.top = top;
+        now = row;
+    }
+    apply_window(now);
+    if (scroll_lines.note())
+        swofty::log("[career] Addons row: tile %zu focused, tiles %zu to %zu shown of %zu", at + 1, now.top + 1,
+                    now.top + content::ROW_VISIBLE, now.items.size());
 }
 
 // vt_Game_CareerDLCSelectViewModel slot 10. An Addons row command runs as the stock select_pressed or
@@ -592,6 +688,8 @@ void command_entry(void *vm, void *cmd, void *data)
     hooks.select_command(vm, &fake_cmd, data);
     set_buttons(list, buttons);
     list->items_begin = begin;
+    if (stock_hash == content::FOCUS_CHANGED && r.tiles > content::ROW_VISIBLE)
+        scroll_row(r);
 }
 
 }

@@ -218,6 +218,7 @@ Action *route_entry(HomeItem *item, Action *out)
         runtime::events_fire(SWOFTY_EVENT_CAREER_CONTENT_PRESSED, s ? int64_t(s - slots) : -1, 0, g.c_str());
     runtime::career_calendar_pressed(g);
     Action *r = route.route_item(item, out);
+    record_routed(item, r);
     runtime::wizard_tile_routed(g, out);
     note_tile_wizard(item, g);
     redirect_resume(out);
