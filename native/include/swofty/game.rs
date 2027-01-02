@@ -153,6 +153,11 @@ pub struct ExpectedGear {
 }
 
 #[repr(C)]
+pub struct FECareerDLCSelectViewModel {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
 pub struct FEHomeViewModel {
     _opaque: [u8; 0],
 }

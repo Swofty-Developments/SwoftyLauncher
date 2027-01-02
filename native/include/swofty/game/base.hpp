@@ -129,6 +129,7 @@ struct EntrantsSystem;
 struct EvolutionCurve;
 struct ExpectedGear;
 struct F1SeasonStandings;
+struct FECareerDLCSelectViewModel;
 struct FEHomeViewModel;
 struct FacilityNode;
 struct FacilityPerkTree;
