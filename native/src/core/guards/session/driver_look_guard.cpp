@@ -42,10 +42,11 @@ void look_returned(SwoftyContext *c)
     c->rax = reinterpret_cast<uint64_t>(record);
     if (!missing.note())
         return;
-    swofty::log("[session] driver look guard: driver %u has look id %u of domain %u, which the game has no look for, "
-                "so the driver of the day screen %s (further ones are not logged)",
-                driver, dl::stat_id(look), dl::domain(look),
-                record ? "gets one of the game's own looks" : "gets none, as the game has no look of its own loaded");
+    swofty::log(
+        "[session] driver look guard: driver %u of domain %u has look id %u of domain %u, which the game has no look for, "
+        "so the driver of the day screen %s (further ones are not logged)",
+        dl::stat_id(driver), dl::domain(driver), dl::stat_id(look), dl::domain(look),
+        record ? "gets one of the game's own looks" : "gets none, as the game has no look of its own loaded");
 }
 
 guards::SiteGuard guard{
