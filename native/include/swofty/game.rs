@@ -14909,6 +14909,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Game_SceneSpawnParams_CopyConstruct: Binding = Binding {
+        id: "Game_SceneSpawnParams_CopyConstruct",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Game_Scene_FindByName: Binding = Binding {
         id: "Game_Scene_FindByName",
         kind: "func",
