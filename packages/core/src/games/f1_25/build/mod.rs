@@ -3,6 +3,7 @@ mod ahead;
 mod archives;
 mod broadcast;
 mod buildhash;
+mod car_decals;
 mod career_tracks;
 mod cars;
 mod database;
