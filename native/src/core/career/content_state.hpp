@@ -115,6 +115,7 @@ inline const char *nestr(const NeStr *s)
     return s && mem::readable(s, content::NESTR_CHARS + 1) ? reinterpret_cast<const char *>(s) + content::NESTR_CHARS : nullptr;
 }
 
+void record_routed(const HomeItem *item, Action *out);
 void site_entry(SwoftyContext *c);
 void command_entry(void *vm, void *cmd, void *data);
 

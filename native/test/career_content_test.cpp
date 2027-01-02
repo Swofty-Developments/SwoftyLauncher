@@ -175,6 +175,16 @@ int main()
                "focus: a stock tile's id names no row tile");
         expect(content::row_focus(0, ids[0], at) == 0, "focus: an empty row names no tile");
     }
+    {
+        auto pressed = [](const std::string &routed, const std::string &id) {
+            return std::string(content::record_route_for(routed.c_str(), id.c_str(), "career_wizard_record"));
+        };
+        std::string id = content::row_tile_id(3);
+        expect(pressed(id, id) == "career_wizard_record", "press: a record tile in the row opens its record's route, not its id");
+        expect(pressed("career_resume_list", id) == "career_resume_list", "press: a route rewritten on the way is kept");
+        expect(pressed("career_wizard_record", "career_wizard_record") == "career_wizard_record",
+               "press: a record tile outside the row keeps its route");
+    }
     auto none = [](const char *, const std::string &) { return false; };
     {
         content::Desc d = desc1990();

@@ -325,7 +325,9 @@ Action *record_press(HomeItem *item, Action *out)
         return out;
     }
     swofty::log("[ui.tile] career: tile %s pressed: route %s", rec.id.c_str(), rec.route.c_str());
-    return reinterpret_cast<Route *>(b.route)(item, out);
+    Action *routed = reinterpret_cast<Route *>(b.route)(item, out);
+    record_routed(item, routed);
+    return routed;
 }
 
 template <class Build> HomeItem *place_item(TileList *list, uint8_t index, bool in_row, const char *who, Build build)
@@ -535,6 +537,16 @@ bool content_select(TileList *list, void *vm, uintptr_t &vt)
     return content::content_select(vt, b.select_vt, ids, n);
 }
 
+}
+
+void record_routed(const HomeItem *item, Action *out)
+{
+    RecordTile rec;
+    if (!out || out->type != 1 || !record_of(item, rec))
+        return;
+    const char *routed = nestr(out->str);
+    if (content::record_route_for(routed, nestr(item->id), rec.route.c_str()) != routed)
+        set_field(&out->str, rec.route.c_str());
 }
 
 void site_entry(SwoftyContext *c)

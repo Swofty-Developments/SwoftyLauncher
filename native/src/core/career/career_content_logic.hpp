@@ -85,6 +85,13 @@ inline bool row_shown(size_t tiles, size_t top, size_t index, size_t visible = R
 // which the focused one is told apart.
 inline std::string row_tile_id(size_t button) { return "swofty_row_tile_" + std::to_string(button); }
 
+// A ui.tile record's item has no career kind, so the router (FeTile_Route_CareerItem) answers with the item id as the
+// route. A row tile's id is not its record's route; a route something else has already rewritten is kept.
+inline const char *record_route_for(const char *routed, const char *item_id, const char *record_route)
+{
+    return routed && item_id && !std::strcmp(routed, item_id) ? record_route : routed;
+}
+
 template <class IdHash> size_t row_focus(size_t tiles, uint32_t focused, IdHash &&id_hash)
 {
     for (size_t i = 0; i < tiles; i++)
