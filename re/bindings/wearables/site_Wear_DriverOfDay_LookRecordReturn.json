@@ -38,7 +38,18 @@
   ],
   "expect": "48 89 DA C6 84 24 E0 01 00 00 00"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-03",
+   "verifier": "rev-a36c",
+   "kind": "global",
+   "item": "site_Wear_DriverOfDay_LookRecordReturn",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm of 0x141cb863d-0x141cb86f5 (KB) and 0x141cba23d-0x141cba2ee (26566308), call 0x14246d940 returns to 0x141cb8652 and rax+0xc540 is read at 0x141cb86e8 with no null test;decomp:own capstone disasm of 0x14caf39c0, the lookup returns 0 on a bad domain or list or index;xref:0x141cb864d",
+   "notes": "gh:rev-a36c Signature matches once on Steam 1.0.141 and 26566308. EA file is packed, so not checked there."
+  }
+ ],
  "proofs": [
   {
    "by": "dotd-0d14",
@@ -77,6 +88,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "36cc4afa4827edb98c2cda2d292f0e5c67e04acced9dd2fc2cebf55253b0783a"
+  },
+  {
+   "by": "rev-a36c",
+   "date": "2027-01-03",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x141cb863d",
+    "target": "0x141cb8652"
+   },
+   "sigcheck": "passed",
+   "digest": "3eb4707791ac9225794c9739e09044400ac14b4a58c56549df7ccbacd128a4d9"
   }
  ]
 }
