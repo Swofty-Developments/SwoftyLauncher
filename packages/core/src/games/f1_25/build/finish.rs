@@ -48,6 +48,7 @@ impl Pipeline<'_, '_> {
             missing_entrants,
             missing_engines,
             row_ids_unsaved,
+            car_decals,
             ..
         } = edits;
         let features = &setup.features;
@@ -60,6 +61,7 @@ impl Pipeline<'_, '_> {
                 |op: &Op, s: &Source| Ok(s.resolve(&source_dir(store, &op.origin.addon, s.root))?);
             runtime.push(op, &resolve)?;
         }
+        super::car_decals::add(&car_decals, &mut built, &mut runtime, &|id| run.name(id))?;
         if let Some(runtime) = runtime.finish(&built.overlay)? {
             built.lines.push(runtime.summary());
             for (rel, src) in runtime.files {
