@@ -1,11 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+mod cars;
 mod merges;
 mod puts;
 mod shaders;
 mod warnings;
 
+pub(super) use self::cars::{car_edits, shared_model_homes, spelled_cars};
 #[cfg(test)]
 pub(super) use self::merges::kept_menus_line;
 pub(super) use self::merges::{carries_handling, merged_later, slice_merges};
@@ -77,6 +79,16 @@ struct Applied {
     prebuilt: Vec<Prebuilt>,
 }
 
+/// The ops that change archives, and the archives addons put whole.
+struct ArchiveOps {
+    files: Vec<Op>,
+    erps: Vec<Op>,
+    puts: Puts,
+    cars: Vec<Op>,
+    /// Every archive the car ops change or read.
+    edits: Vec<String>,
+}
+
 impl Pipeline<'_, '_> {
     /// Applies every addon's ERP ops to the game's archives and the archives addons put whole, as runtime
     /// resources or as archives written to the overlay.
@@ -87,7 +99,13 @@ impl Pipeline<'_, '_> {
         menu_kept: &Kept,
     ) -> Result<Archives> {
         let run = self.run;
-        let (file_ops, mut erp_ops, mut puts) = self.archive_ops()?;
+        let ArchiveOps {
+            files: file_ops,
+            erps: mut erp_ops,
+            mut puts,
+            cars,
+            edits,
+        } = self.archive_ops()?;
         let shaders = shaders::complete(&mut self.built, run, &file_ops)?;
         for (rel, put) in &mut puts {
             if let Some(merged) = shaders.get(&rel.to_ascii_lowercase())
@@ -112,7 +130,7 @@ impl Pipeline<'_, '_> {
         // A later resource edit makes the composed ERP the final file. The file stage then skips
         // the original put, so start composition from the season's handling, including its base car.
         if !inputs.handling_maps.is_empty() && !puts.is_empty() {
-            let edited = puts::edited_archives(&erp_ops);
+            let edited = puts::edited_archives_with(&erp_ops, &edits);
             let targets = handling::AddonTargets::new(&inputs.handling_maps, &|id| run.store.addon_dir(id));
             let packer = run.eager_packer();
             for (rel, put) in &mut puts {
@@ -128,7 +146,7 @@ impl Pipeline<'_, '_> {
         }
         // Nor does the file stage give such a put the tracks' ERS settings, so compose over a copy that has them.
         if !ers_maps.is_empty() && !puts.is_empty() {
-            let edited = puts::edited_archives(&erp_ops);
+            let edited = puts::edited_archives_with(&erp_ops, &edits);
             let packer = run.eager_packer();
             let mut given = 0;
             for (rel, put) in &mut puts {
@@ -181,11 +199,11 @@ impl Pipeline<'_, '_> {
             built_over: BTreeSet::new(),
             shaders,
         };
-        if erp_ops.is_empty() && puts.is_empty() {
+        if erp_ops.is_empty() && cars.is_empty() && puts.is_empty() {
             return Ok(archives);
         }
         self.drop_unreadable(&mut erp_ops, &bases);
-        self.note_built_over_puts(&erp_ops, &puts);
+        self.note_built_over_puts(&erp_ops, &edits, &puts);
         let base = |rel: &str| bases.path(rel);
         let resolve = |rel: &str| run.original(rel);
         let mut erps = ErpBuild::new(&base)
@@ -199,6 +217,9 @@ impl Pipeline<'_, '_> {
         }
         let applied = crate::diagnostics::phases::time_part("build.apply.ops", || {
             self.apply_erp_ops(&mut erps, &erp_ops, &puts, &base)
+        })?;
+        crate::diagnostics::phases::time_part("build.apply.cars", || {
+            self.apply_cars(&mut erps, &cars, &bases)
         })?;
         crate::diagnostics::phases::time_part("build.apply.checks", || {
             self.check_archives(
@@ -232,12 +253,15 @@ impl Pipeline<'_, '_> {
 
     /// The planner's file and ERP ops, and the archives addons put whole; the ERP ops an archive put
     /// replaces are dropped.
-    fn archive_ops(&mut self) -> Result<(Vec<Op>, Vec<Op>, Puts)> {
+    fn archive_ops(&mut self) -> Result<ArchiveOps> {
         let run = self.run;
         let planner = &mut self.planner;
         let file_ops = planner.take_files();
         let mut erp_ops = planner.take_erp();
-        let puts = archive_puts(run.store, &file_ops, &erp_ops, &|o| run.rank(o))?;
+        let mut car_ops = planner.take_cars();
+        cars::spell_cars(&run.game.dir, &mut car_ops);
+        let edits = cars::car_edits(&run.game.dir, &car_ops, &file_ops);
+        let puts = archive_puts(run.store, &file_ops, &erp_ops, &edits, &|o| run.rank(o))?;
         for (rel, put) in &puts {
             planner.put_archive(rel, &put.origin);
         }
@@ -245,7 +269,13 @@ impl Pipeline<'_, '_> {
             let rank = run.rank(&op.origin);
             after_puts(op, &puts, rank)
         });
-        Ok((file_ops, erp_ops, puts))
+        Ok(ArchiveOps {
+            files: file_ops,
+            erps: erp_ops,
+            puts,
+            cars: car_ops,
+            edits,
+        })
     }
 
     /// Composes the HUD addons' layers into the game's HUD, and the ERP ops that put it in.
@@ -349,12 +379,12 @@ impl Pipeline<'_, '_> {
         }
     }
 
-    fn note_built_over_puts(&mut self, erp_ops: &[Op], puts: &Puts) {
+    fn note_built_over_puts(&mut self, erp_ops: &[Op], edits: &[String], puts: &Puts) {
         if puts.is_empty() {
             return;
         }
         // HUD composition and unreadable inputs can change the targets since handling.
-        let edited = puts::edited_archives(erp_ops);
+        let edited = puts::edited_archives_with(erp_ops, edits);
         for (rel, put) in puts {
             if edited.contains(rel.as_str()) {
                 self.built.lines.push(format!(

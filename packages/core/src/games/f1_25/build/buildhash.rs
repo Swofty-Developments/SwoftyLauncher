@@ -120,6 +120,14 @@ fn source_stamps(
 /// The digest of everything a build reads; two builds with the same hash make the same overlay.
 pub(super) struct BuildHash(Sha256, Digests);
 
+/// The planned ops whose game archives a build depends on.
+#[derive(Clone, Copy, Default)]
+pub struct UnreadOps<'a> {
+    pub erps: &'a [Op],
+    pub files: &'a [Op],
+    pub cars: &'a [Op],
+}
+
 impl BuildHash {
     #[cfg(test)]
     pub fn new() -> Self {
@@ -219,11 +227,11 @@ impl BuildHash {
         store: &Store,
         game: &Game,
         order: &[&AddonManifest],
-        erp_ops: &[Op],
+        ops: &UnreadOps,
         resolve: &dyn Fn(&str) -> PathBuf,
     ) -> Result<()> {
         crate::diagnostics::phases::time_part("build.hash_unread", || {
-            self.unread_of(store, game, order, erp_ops, resolve)
+            self.unread_of(store, game, order, ops, resolve)
         })
     }
 
@@ -232,7 +240,7 @@ impl BuildHash {
         store: &Store,
         game: &Game,
         order: &[&AddonManifest],
-        erp_ops: &[Op],
+        ops: &UnreadOps,
         resolve: &dyn Fn(&str) -> PathBuf,
     ) -> Result<()> {
         self.update(format!("game {};", game.identity.key()));
@@ -255,7 +263,8 @@ impl BuildHash {
                 }
             }
         }
-        let read: BTreeSet<&str> = erp_ops
+        let read: BTreeSet<&str> = ops
+            .erps
             .iter()
             .filter_map(|op| match &op.op {
                 AssetOp::Erp(e) => Some(reads(e)),
@@ -265,6 +274,18 @@ impl BuildHash {
             .collect();
         for rel in read {
             self.stamp(rel, &resolve(rel));
+        }
+        let cars = super::archives::spelled_cars(&game.dir, ops.cars);
+        let mut rels = super::archives::car_edits(&game.dir, &cars, ops.files);
+        for op in &cars {
+            let AssetOp::Car(car) = &op.op else {
+                continue;
+            };
+            rels.extend(car.archives().into_iter().map(str::to_owned));
+            rels.extend(super::archives::shared_model_homes(car.car()));
+        }
+        for rel in rels {
+            self.stamp(&rel, &resolve(&rel));
         }
         Ok(())
     }

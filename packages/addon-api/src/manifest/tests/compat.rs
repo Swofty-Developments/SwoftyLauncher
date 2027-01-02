@@ -1,6 +1,7 @@
 use semver::{Version, VersionReq};
 
 use super::*;
+use crate::asset::AssetOp;
 
 #[test]
 fn compat_platforms_list_the_tested_stores() {
@@ -48,4 +49,45 @@ fn a_manifest_without_compat_is_for_f1_25_on_any_build_and_launcher() {
     assert_eq!(m.compat.game, crate::GAME_ID);
     assert!(m.compat.accepts_build(25251167));
     assert!(m.compat.accepts_launcher(&Version::new(1, 7, 3)));
+}
+
+#[test]
+fn car_ops_need_a_launcher_that_rejects_1_13_101_and_takes_1_13_102() {
+    let op = |json: &str| -> AssetOp { serde_json::from_str(json).unwrap() };
+    let car = op(
+        r#"{"op":"car.remove","car":"2025_asset_groups/f1_2025_vehicle_package/teams/mclaren/wep/mclaren.erp","slot":"halo"}"#,
+    );
+    let with = |launcher: &str| {
+        let launcher = if launcher.is_empty() {
+            String::new()
+        } else {
+            format!(r#","launcher":"{launcher}""#)
+        };
+        AddonManifest::parse(&format!(
+            r#"{{"schema_version":1,"id":"t.cars","name":"Cars","version":"1.0.0","author":"t","kind":["erp"],"compat":{{"game":"f1_25"{launcher}}}}}"#
+        ))
+        .unwrap()
+    };
+    assert!(
+        with(">=1.13.108")
+            .check_car_launcher(std::slice::from_ref(&car))
+            .is_ok()
+    );
+    assert!(with(">=1.13.108").check_car_launcher(&[]).is_ok());
+    assert!(
+        with(">=1.13.0")
+            .check_car_launcher(std::slice::from_ref(&car))
+            .is_err()
+    );
+    assert!(with("").check_car_launcher(std::slice::from_ref(&car)).is_err());
+    assert!(
+        with(">=1.14.0")
+            .check_car_launcher(std::slice::from_ref(&car))
+            .is_ok()
+    );
+    assert!(
+        with("")
+            .check_car_launcher(&[AssetOp::Warn { message: "hi".into() }])
+            .is_ok()
+    );
 }

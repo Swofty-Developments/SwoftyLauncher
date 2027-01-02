@@ -304,6 +304,7 @@ export default {
                 { text: "Database operations", link: "/reference/ops/database", icon: "file" },
                 { text: "Game database edits", link: "/reference/data/database", icon: "file" },
                 { text: "ERP operations", link: "/reference/ops/erp", icon: "file" },
+                { text: "Car operations", link: "/reference/ops/car", icon: "file" },
                 { text: "Textures and models", link: "/reference/data/textures", icon: "file" },
                 { text: "Liveries (build operations)", link: "/reference/data/livery", icon: "file" },
                 { text: "In-game text", link: "/reference/data/text", icon: "file" },

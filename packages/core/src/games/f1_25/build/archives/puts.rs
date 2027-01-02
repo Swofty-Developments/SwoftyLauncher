@@ -15,12 +15,14 @@ pub(in crate::games::f1_25::build) struct ArchivePut {
     pub path: PathBuf,
 }
 
-pub(super) fn edited_archives(erps: &[Op]) -> BTreeSet<&str> {
+/// The archives the ERP ops change, and the `car.*` edits (see `car_edits`).
+pub(super) fn edited_archives_with<'a>(erps: &'a [Op], edits: &'a [String]) -> BTreeSet<&'a str> {
     erps.iter()
         .flat_map(|op| match &op.op {
             AssetOp::Erp(e) => writes(e),
             _ => Vec::new(),
         })
+        .chain(edits.iter().map(String::as_str))
         .collect()
 }
 
@@ -28,9 +30,10 @@ pub(in crate::games::f1_25::build) fn archive_puts(
     store: &Store,
     files: &[Op],
     erps: &[Op],
+    edits: &[String],
     rank: &dyn Fn(&Origin) -> usize,
 ) -> Result<BTreeMap<String, ArchivePut>> {
-    let changed = edited_archives(erps);
+    let changed = edited_archives_with(erps, edits);
     let mut last = BTreeMap::new();
     for op in files {
         let AssetOp::File(FileOp::Put { source, target }) = &op.op else {

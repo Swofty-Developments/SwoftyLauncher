@@ -1,4 +1,5 @@
 use super::*;
+use crate::games::f1_25::build::op_files::refuse_car_launcher;
 
 #[test]
 fn put_targets_take_the_games_spelling_and_the_ers_pass_builds_on_the_addons_file() {
@@ -1503,6 +1504,493 @@ fn a_rebuild_takes_the_placement_handling_and_ers_fragments_from_the_frame_cache
         super::archives::cached_frames(&second, &game),
         (3, 3),
         "a rebuild compresses no placement, handling or ERS fragment the first build compressed"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn car_ops_of_an_add_on_whose_launcher_floor_is_too_low_are_dropped_with_a_warning() {
+    use crate::asset::AssetOp;
+    let car: AssetOp = serde_json::from_str(
+        r#"{"op":"car.remove","car":"2025_asset_groups/f1_2025_vehicle_package/teams/mclaren/wep/mclaren.erp","slot":"halo"}"#,
+    )
+    .unwrap();
+    let file: AssetOp = serde_json::from_str(r#"{"op":"warn","message":"kept"}"#).unwrap();
+    let manifest = |launcher: &str| {
+        let compat = if launcher.is_empty() {
+            String::new()
+        } else {
+            format!(r#","launcher":"{launcher}""#)
+        };
+        crate::manifest::AddonManifest::parse(&format!(
+            r#"{{"schema_version":1,"id":"t.cars","name":"Cars","version":"1.0.0","author":"t","kind":["erp"],"compat":{{"game":"f1_25"{compat}}}}}"#
+        ))
+        .unwrap()
+    };
+    let mut warnings = Vec::new();
+    let mut ops = vec![car.clone(), file.clone()];
+    refuse_car_launcher(&manifest(">=1.13.0"), "ops.json", &mut ops, |o| o, &mut warnings);
+    assert_eq!(ops, vec![file.clone()]);
+    assert!(warnings[0].contains("t.cars: ops.json: refused"), "{warnings:?}");
+
+    let mut warnings = Vec::new();
+    let mut ops = vec![car.clone(), file.clone()];
+    refuse_car_launcher(
+        &manifest(">=1.13.108"),
+        "ops.json",
+        &mut ops,
+        |o| o,
+        &mut warnings,
+    );
+    assert_eq!(ops, vec![car, file]);
+    assert!(warnings.is_empty());
+}
+
+const CAR_MCLAREN: &str = "2025_asset_groups/f1_2025_vehicle_package/teams/mclaren/wep/mclaren.erp";
+const CAR_FERRARI: &str = "2025_asset_groups/f1_2025_vehicle_package/teams/ferrari/wep/ferrari.erp";
+const CAR_SPECIAL: &str = "2025_asset_groups/f1_2025_vehicle_package/teams/mclaren/wep/mclaren_special.erp";
+
+fn car_bytes(body: &[u8]) -> Vec<u8> {
+    use swofty_formats::erp::{Erp, Fragment, HEADER_LEN, MAGIC, Resource, STORED, compress, kind};
+    let mut header = [0u8; HEADER_LEN];
+    header[..4].copy_from_slice(MAGIC);
+    header[4..8].copy_from_slice(&4u32.to_le_bytes());
+    let resources = [
+        ("body", "GfxMeshRes", body),
+        ("handling", "VTF", b"handling".as_slice()),
+    ]
+    .into_iter()
+    .map(|(name, k, data)| {
+        let mut res = Resource {
+            name: name.into(),
+            kind: kind(k).unwrap(),
+            unk: vec![0; 6],
+            fragments: vec![Fragment::new(
+                *b"temp",
+                data.len() as u64,
+                0,
+                STORED,
+                compress(data).unwrap(),
+            )],
+            hash: [0; 16],
+        };
+        res.hash = res.content_hash().unwrap();
+        res
+    })
+    .collect();
+    Erp {
+        header,
+        version: 4,
+        resources,
+    }
+    .to_bytes()
+    .unwrap()
+}
+
+/// An add-on whose ops are two `car.part`s: one from its own archive, one from a game archive.
+struct CarPutter(AddonManifest);
+
+impl Addon for CarPutter {
+    fn manifest(&self) -> &AddonManifest {
+        &self.0
+    }
+
+    fn build(&self, cx: &BuildCx) -> swofty_addon::Result<AssetBatch> {
+        use crate::asset::{AssetOp, Op, Origin, Root, Source};
+        use crate::ops::{CarFinish, CarFrom, CarOp, CarSlot};
+        let origin = Origin {
+            addon: cx.cx.addon.into(),
+            item: None,
+        };
+        let part = |car: &str, slot: CarSlot, from: CarFrom| Op {
+            op: AssetOp::Car(CarOp::Part {
+                car: car.into(),
+                slot,
+                from,
+                offset: [0.0; 3],
+                scale: [1.0; 3],
+                rotate: [0.0; 3],
+                finish: CarFinish::Livery,
+            }),
+            origin: origin.clone(),
+        };
+        let own = CarFrom {
+            archive: None,
+            source: Some(Source {
+                root: Root::Data,
+                path: "cars/ferrari.erp".into(),
+            }),
+        };
+        let game = CarFrom {
+            archive: Some(CAR_MCLAREN.into()),
+            source: None,
+        };
+        Ok(AssetBatch {
+            ops: vec![
+                part(CAR_FERRARI, CarSlot::RearWing, own),
+                part(CAR_MCLAREN, CarSlot::Halo, game),
+            ],
+            ..AssetBatch::default()
+        })
+    }
+}
+
+#[test]
+#[ignore = "needs a launcher that accepts compat.launcher >=1.13.108; this crate is 1.13.107"]
+fn a_car_build_is_reused_until_its_source_its_game_archive_or_a_special_changes() {
+    use swofty_formats::gvdb::Record;
+    if loader_dir().is_some() {
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("swofty-build-cars-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let dir = root.join("game");
+    std::fs::create_dir_all(dir.join("game_package/gamedatabases")).unwrap();
+    std::fs::write(dir.join(crate::GAME_EXE), "exe").unwrap();
+    let mut records = vec![Record::new("entrants.teams._team_instancecount_", 0, "1")];
+    records.push(Record::new("entrants.teams.team_0._metadata_", 4, "mclaren_26"));
+    records.push(Record::new("entrants.teams.team_0.stat_id", 0, "100"));
+    std::fs::write(dir.join(GVDB), Gvdb::new(records).to_bytes()).unwrap();
+    std::fs::create_dir_all(dir.join(CAR_MCLAREN).parent().unwrap()).unwrap();
+    std::fs::create_dir_all(dir.join(CAR_FERRARI).parent().unwrap()).unwrap();
+    std::fs::write(dir.join(CAR_MCLAREN), car_bytes(b"mclaren")).unwrap();
+    std::fs::write(dir.join(CAR_FERRARI), car_bytes(b"ferrari")).unwrap();
+    let game = Game {
+        identity: Identity::detect(&dir, Some(1)).unwrap(),
+        dir: dir.clone(),
+        user_reg: None,
+    };
+    let manifest = AddonManifest::parse(
+        r#"{ "schema_version": 1, "id": "t.cars", "name": "Cars", "version": "1.0.0", "author": "t",
+             "compat": { "game": "f1_25", "launcher": ">=1.13.108" } }"#,
+    )
+    .unwrap();
+    let store = Store::new(root.join("data")).with_builtins(vec![Builtin {
+        addon: Arc::new(CarPutter(manifest)),
+        locked: false,
+        default_on: true,
+    }]);
+    std::fs::create_dir_all(store.addon_data_dir("t.cars").join("cars")).unwrap();
+    std::fs::write(
+        store.addon_data_dir("t.cars").join("cars/ferrari.erp"),
+        car_bytes(b"own"),
+    )
+    .unwrap();
+    let reused = |b: &Built| b.lines.iter().any(|l| l.starts_with("build: nothing changed"));
+
+    let first = build(&store, "default", &game).unwrap();
+    assert!(!reused(&first), "{:?}", first.lines);
+    assert!(reused(&build(&store, "default", &game).unwrap()));
+
+    std::fs::write(
+        store.addon_data_dir("t.cars").join("cars/ferrari.erp"),
+        car_bytes(b"own 2"),
+    )
+    .unwrap();
+    assert!(
+        !reused(&build(&store, "default", &game).unwrap()),
+        "a changed source rebuilds"
+    );
+    assert!(reused(&build(&store, "default", &game).unwrap()));
+
+    std::fs::write(dir.join(CAR_MCLAREN), car_bytes(b"mclaren 2")).unwrap();
+    assert!(
+        !reused(&build(&store, "default", &game).unwrap()),
+        "a changed game archive rebuilds"
+    );
+    assert!(reused(&build(&store, "default", &game).unwrap()));
+
+    std::fs::write(dir.join(CAR_SPECIAL), car_bytes(b"special")).unwrap();
+    assert!(
+        !reused(&build(&store, "default", &game).unwrap()),
+        "a special on disk rebuilds"
+    );
+    assert!(reused(&build(&store, "default", &game).unwrap()));
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn the_build_hash_follows_the_game_archives_and_specials_a_car_op_reads() {
+    use crate::asset::{AssetOp, Op, Origin};
+    use crate::ops::{CarFinish, CarFrom, CarOp, CarSlot};
+    use swofty_formats::gvdb::Record;
+    let root = std::env::temp_dir().join(format!("swofty-build-car-hash-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let dir = root.join("game");
+    std::fs::create_dir_all(dir.join("game_package/gamedatabases")).unwrap();
+    std::fs::write(dir.join(crate::GAME_EXE), "exe").unwrap();
+    std::fs::write(
+        dir.join(GVDB),
+        Gvdb::new(vec![Record::new("a", 0, "1")]).to_bytes(),
+    )
+    .unwrap();
+    std::fs::create_dir_all(dir.join(CAR_MCLAREN).parent().unwrap()).unwrap();
+    std::fs::create_dir_all(dir.join(CAR_FERRARI).parent().unwrap()).unwrap();
+    std::fs::write(dir.join(CAR_MCLAREN), car_bytes(b"mclaren")).unwrap();
+    std::fs::write(dir.join(CAR_FERRARI), car_bytes(b"ferrari")).unwrap();
+    let game = Game {
+        identity: Identity::detect(&dir, Some(1)).unwrap(),
+        dir: dir.clone(),
+        user_reg: None,
+    };
+    let store = Store::new(root.join("data"));
+    let cars = vec![Op {
+        op: AssetOp::Car(CarOp::Part {
+            car: CAR_FERRARI.into(),
+            slot: CarSlot::Halo,
+            from: CarFrom {
+                archive: Some(CAR_MCLAREN.into()),
+                source: None,
+            },
+            offset: [0.0; 3],
+            scale: [1.0; 3],
+            rotate: [0.0; 3],
+            finish: CarFinish::Livery,
+        }),
+        origin: Origin {
+            addon: "t.cars".into(),
+            item: None,
+        },
+    }];
+    let hash = |cars: &[Op]| {
+        let mut h = BuildHash::new();
+        h.unread(
+            &store,
+            &game,
+            &[],
+            &crate::games::f1_25::build::buildhash::UnreadOps {
+                cars,
+                ..Default::default()
+            },
+            &|rel: &str| dir.join(rel),
+        )
+        .unwrap();
+        h.finish()
+    };
+    let base = hash(&cars);
+    assert_eq!(hash(&cars), base);
+    assert_ne!(hash(&[]), base, "a car op changes the build hash");
+
+    std::fs::write(dir.join(CAR_MCLAREN), car_bytes(b"mclaren 2")).unwrap();
+    let from_changed = hash(&cars);
+    assert_ne!(
+        from_changed, base,
+        "a changed game archive the op reads changes the hash"
+    );
+
+    let special = "2025_asset_groups/f1_2025_vehicle_package/teams/ferrari/wep/ferrari_special.erp";
+    std::fs::write(dir.join(special), car_bytes(b"special")).unwrap();
+    assert_ne!(
+        hash(&cars),
+        from_changed,
+        "a special of the changed car on disk changes the hash"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn the_build_hash_follows_the_shared_model_copy_in_common_erp() {
+    use crate::asset::{AssetOp, Op, Origin};
+    use crate::ops::{CarFinish, CarFrom, CarOp, CarSlot};
+    use swofty_formats::gvdb::Record;
+    let common_fom = "2025_asset_groups/f1_2025_vehicle_package/teams/common_fom.erp";
+    let common = "2025_asset_groups/f1_2025_vehicle_package/teams/common.erp";
+    let root = std::env::temp_dir().join(format!("swofty-build-fom-hash-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let dir = root.join("game");
+    std::fs::create_dir_all(dir.join("game_package/gamedatabases")).unwrap();
+    std::fs::write(dir.join(crate::GAME_EXE), "exe").unwrap();
+    std::fs::write(
+        dir.join(GVDB),
+        Gvdb::new(vec![Record::new("a", 0, "1")]).to_bytes(),
+    )
+    .unwrap();
+    std::fs::create_dir_all(dir.join(common).parent().unwrap()).unwrap();
+    std::fs::write(dir.join(common_fom), car_bytes(b"fom")).unwrap();
+    std::fs::write(dir.join(common), car_bytes(b"copy")).unwrap();
+    let game = Game {
+        identity: Identity::detect(&dir, Some(1)).unwrap(),
+        dir: dir.clone(),
+        user_reg: None,
+    };
+    let store = Store::new(root.join("data"));
+    let cars = vec![Op {
+        op: AssetOp::Car(CarOp::Part {
+            car: common_fom.into(),
+            slot: CarSlot::RearWing,
+            from: CarFrom {
+                archive: Some(CAR_MCLAREN.into()),
+                source: None,
+            },
+            offset: [0.0; 3],
+            scale: [1.0; 3],
+            rotate: [0.0; 3],
+            finish: CarFinish::Livery,
+        }),
+        origin: Origin {
+            addon: "t.cars".into(),
+            item: None,
+        },
+    }];
+    let hash = || {
+        let mut h = BuildHash::new();
+        h.unread(
+            &store,
+            &game,
+            &[],
+            &crate::games::f1_25::build::buildhash::UnreadOps {
+                cars: &cars,
+                ..Default::default()
+            },
+            &|rel: &str| dir.join(rel),
+        )
+        .unwrap();
+        h.finish()
+    };
+    let base = hash();
+    assert_eq!(hash(), base);
+    std::fs::write(dir.join(common), car_bytes(b"copy 2")).unwrap();
+    assert_ne!(
+        hash(),
+        base,
+        "a changed common.erp changes the hash of a common_fom car op"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn the_build_hash_stamps_a_car_path_in_the_game_folders_spelling() {
+    use crate::asset::{AssetOp, Op, Origin};
+    use crate::ops::{CarFinish, CarFrom, CarOp, CarSlot};
+    use swofty_formats::gvdb::Record;
+    let root = std::env::temp_dir().join(format!("swofty-build-spell-hash-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let dir = root.join("game");
+    std::fs::create_dir_all(dir.join("game_package/gamedatabases")).unwrap();
+    std::fs::write(dir.join(crate::GAME_EXE), "exe").unwrap();
+    std::fs::write(
+        dir.join(GVDB),
+        Gvdb::new(vec![Record::new("a", 0, "1")]).to_bytes(),
+    )
+    .unwrap();
+    std::fs::create_dir_all(dir.join(CAR_MCLAREN).parent().unwrap()).unwrap();
+    std::fs::create_dir_all(dir.join(CAR_FERRARI).parent().unwrap()).unwrap();
+    std::fs::write(dir.join(CAR_MCLAREN), car_bytes(b"mclaren")).unwrap();
+    std::fs::write(dir.join(CAR_FERRARI), car_bytes(b"ferrari")).unwrap();
+    let game = Game {
+        identity: Identity::detect(&dir, Some(1)).unwrap(),
+        dir: dir.clone(),
+        user_reg: None,
+    };
+    let store = Store::new(root.join("data"));
+    let cars = vec![Op {
+        op: AssetOp::Car(CarOp::Part {
+            car: CAR_FERRARI.to_ascii_uppercase(),
+            slot: CarSlot::Halo,
+            from: CarFrom {
+                archive: Some(CAR_MCLAREN.to_ascii_uppercase()),
+                source: None,
+            },
+            offset: [0.0; 3],
+            scale: [1.0; 3],
+            rotate: [0.0; 3],
+            finish: CarFinish::Livery,
+        }),
+        origin: Origin {
+            addon: "t.cars".into(),
+            item: None,
+        },
+    }];
+    let hash = || {
+        let mut h = BuildHash::new();
+        h.unread(
+            &store,
+            &game,
+            &[],
+            &crate::games::f1_25::build::buildhash::UnreadOps {
+                cars: &cars,
+                ..Default::default()
+            },
+            &|rel: &str| dir.join(rel),
+        )
+        .unwrap();
+        h.finish()
+    };
+    let base = hash();
+    std::fs::write(dir.join(CAR_FERRARI), car_bytes(b"ferrari 2")).unwrap();
+    assert_ne!(
+        hash(),
+        base,
+        "a changed game file the op writes changes the hash, whatever the case of its path"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_file_put_that_adds_a_special_to_a_car_op_changes_the_hash() {
+    use crate::asset::{AssetOp, FileOp, Op, Origin, Source};
+    use crate::ops::{CarFinish, CarFrom, CarOp, CarSlot};
+    let root = std::env::temp_dir().join(format!("swofty-build-put-hash-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let dir = root.join("game");
+    std::fs::create_dir_all(dir.join("game_package/gamedatabases")).unwrap();
+    std::fs::write(dir.join(crate::GAME_EXE), "exe").unwrap();
+    std::fs::write(dir.join(GVDB), Gvdb::new(vec![]).to_bytes()).unwrap();
+    let game = Game {
+        identity: Identity::detect(&dir, Some(1)).unwrap(),
+        dir: dir.clone(),
+        user_reg: None,
+    };
+    let store = Store::new(root.join("data"));
+    let origin = Origin {
+        addon: "t.cars".into(),
+        item: None,
+    };
+    let cars = vec![Op {
+        op: AssetOp::Car(CarOp::Part {
+            car: CAR_FERRARI.into(),
+            slot: CarSlot::Halo,
+            from: CarFrom {
+                archive: Some(CAR_MCLAREN.into()),
+                source: None,
+            },
+            offset: [0.0; 3],
+            scale: [1.0; 3],
+            rotate: [0.0; 3],
+            finish: CarFinish::Livery,
+        }),
+        origin: origin.clone(),
+    }];
+    let put = vec![Op {
+        op: AssetOp::File(FileOp::Put {
+            source: Source {
+                root: crate::asset::Root::Data,
+                path: "special.erp".into(),
+            },
+            target: "2025_asset_groups/f1_2025_vehicle_package/teams/ferrari/wep/ferrari_miami_25.erp".into(),
+        }),
+        origin,
+    }];
+    let hash = |files: &[Op]| {
+        let mut h = BuildHash::new();
+        h.unread(
+            &store,
+            &game,
+            &[],
+            &crate::games::f1_25::build::buildhash::UnreadOps {
+                files,
+                cars: &cars,
+                ..Default::default()
+            },
+            &|rel: &str| dir.join(rel),
+        )
+        .unwrap();
+        h.finish()
+    };
+    assert_ne!(
+        hash(&put),
+        hash(&[]),
+        "a special the put adds to the car op is hashed"
     );
     std::fs::remove_dir_all(&root).ok();
 }

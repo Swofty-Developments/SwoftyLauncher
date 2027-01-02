@@ -4,7 +4,8 @@ use super::Built;
 use super::buildhash::BuildHash;
 use super::hooks::Hooks;
 use super::op_files::{
-    core_intro, leave_out_other_game, package_ops, refuse_by, refuse_placements, render_file, unbuilt,
+    core_intro, leave_out_other_game, package_ops, refuse_by, refuse_car_launcher, refuse_placements,
+    render_file, unbuilt,
 };
 use super::registry::added_tables;
 use super::run::Run;
@@ -220,11 +221,13 @@ impl Gather<'_, '_, '_> {
             self.built.warnings.push(line);
         }
         refuse_placements(id, MANIFEST_FILE, declared, &mut self.built.warnings);
+        refuse_car_launcher(m, MANIFEST_FILE, declared, |o| o, &mut self.built.warnings);
         for (kind, rel, mut file) in read {
             if run.store.is_tool_content(id) {
                 crate::games::f1_25::tool_assets::check_operations(&file.ops)?;
             }
             refuse_placements(id, rel, &mut file.ops, &mut self.built.warnings);
+            refuse_car_launcher(m, rel, &mut file.ops, |o| o, &mut self.built.warnings);
             self.hash.sources(run.store, id, &file.ops)?;
             ops.files.push((kind, file));
         }
@@ -260,6 +263,7 @@ impl Gather<'_, '_, '_> {
             .extend(batch.warnings.iter().map(|w| format!("{id}: {w}")));
         let mut ops = batch.ops;
         refuse_by(id, "build hook", &mut ops, |o| &o.op, &mut self.built.warnings);
+        refuse_car_launcher(m, "build hook", &mut ops, |o| &o.op, &mut self.built.warnings);
         if let Some(op) = unbuilt(ops.iter().map(|o| &o.op)) {
             self.built
                 .warnings

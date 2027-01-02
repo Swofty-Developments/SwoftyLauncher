@@ -148,6 +148,7 @@ impl Changes {
             Target::Resource { .. } | Target::Slice { .. } => self.resources += 1,
             Target::File(_) => self.files += 1,
             Target::String { .. } => self.strings += 1,
+            Target::Car { .. } => self.resources += 1,
             Target::Group(_) => {}
         }
     }
@@ -214,6 +215,7 @@ fn item(target: &Target, record: &dyn Fn(u64) -> Option<String>) -> String {
         Target::String { language, key } if language == "*" => format!("{TEXT}{key}"),
         Target::String { language, key } => format!("{TEXT}{key} ({language})"),
         Target::Group(group) => format!("asset group {group}"),
+        Target::Car { car, part } => format!("{car}: {part}"),
     }
 }
 
@@ -246,6 +248,7 @@ pub(crate) fn summarise(
                 Target::Resource { .. } | Target::Slice { .. } => pair.resources += 1,
                 Target::File(_) => pair.files += 1,
                 Target::String { .. } => pair.strings += 1,
+                Target::Car { .. } => pair.resources += 1,
                 Target::Group(_) => {}
             }
             if pair.items.len() < MAX_ITEMS {

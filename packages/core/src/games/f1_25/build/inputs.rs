@@ -302,7 +302,17 @@ impl Inputs {
             hash.update("imported entrant lists left out v1;");
         }
         let order = run.manifests();
-        hash.unread(store, game, &order, planner.erp_ops(), &resolve)?;
+        hash.unread(
+            store,
+            game,
+            &order,
+            &super::buildhash::UnreadOps {
+                erps: planner.erp_ops(),
+                files: planner.file_ops(),
+                cars: planner.car_ops(),
+            },
+            &resolve,
+        )?;
         super::archives::stamp_shaders(&mut hash, run, &planner);
         let mut std_index = loader_dir()
             .is_some()

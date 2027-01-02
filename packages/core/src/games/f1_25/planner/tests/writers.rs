@@ -203,3 +203,29 @@ fn folder_mipmaps_with_the_same_name_overlap_once() {
         ]
     );
 }
+
+#[test]
+fn car_parts_last_addon_wins_per_slot_and_different_slots_combine() {
+    let features = Features::default();
+    let opt_in = BTreeSet::new();
+    let mut p = Planner::new(&features, &opt_in);
+    let car = "2025_asset_groups/f1_2025_vehicle_package/teams/mclaren/wep/mclaren.erp";
+    let part = |slot: &str| {
+        format!(r#"{{"op":"car.part","car":"{car}","slot":"{slot}","from":{{"archive":"{car}"}}}}"#)
+    };
+    p.push(op("a", &part("rear-wing")));
+    p.push(op("b", &part("rear-wing")));
+    p.push(op("c", &part("halo")));
+    assert_eq!(p.take_cars().len(), 3);
+    let target = |part: &str| Target::Car {
+        car: car.to_owned(),
+        part: part.to_owned(),
+    };
+    let rear = p.who_writes().last_writer(&[target("slot rear-wing")]).cloned();
+    let halo = p.who_writes().last_writer(&[target("slot halo")]).cloned();
+    assert_eq!(rear.map(|o| o.addon), Some("b".to_owned()));
+    assert_eq!(halo.map(|o| o.addon), Some("c".to_owned()));
+    let planned = p.finish();
+    let shown: Vec<String> = planned.conflicts.iter().map(Conflict::to_string).collect();
+    assert_eq!(shown, [format!("slot rear-wing of {car}: b overrides a")]);
+}

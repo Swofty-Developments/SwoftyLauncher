@@ -100,6 +100,30 @@ pub(super) fn refuse_placements(id: &str, at: &str, ops: &mut Vec<AssetOp>, warn
     refuse_by(id, at, ops, |op| op, warnings);
 }
 
+/// Drops the `car.*` ops from an add-on's ops `ops` when its manifest's `compat.launcher` would let an older launcher
+/// read the add-on, with a warning that names the add-on, `at` and the reason.
+pub(super) fn refuse_car_launcher<T>(
+    m: &AddonManifest,
+    at: &str,
+    ops: &mut Vec<T>,
+    op: impl Fn(&T) -> &AssetOp,
+    warnings: &mut Vec<String>,
+) {
+    let cars: Vec<AssetOp> = ops
+        .iter()
+        .map(&op)
+        .filter(|o| matches!(o, AssetOp::Car(_)))
+        .cloned()
+        .collect();
+    if cars.is_empty() {
+        return;
+    }
+    if let Err(why) = m.check_car_launcher(&cars) {
+        warnings.push(format!("{}: {at}: refused: {why}", m.id));
+        ops.retain(|o| !matches!(op(o), AssetOp::Car(_)));
+    }
+}
+
 pub(super) fn refuse_by<T>(
     id: &str,
     at: &str,

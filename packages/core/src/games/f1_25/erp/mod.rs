@@ -9,6 +9,7 @@ use crate::{Error, Result};
 
 mod apply;
 mod archive;
+mod cars;
 mod checks;
 mod index;
 mod ops;
@@ -28,6 +29,7 @@ mod tests;
 pub use self::apply::Held;
 use self::apply::SourceKey;
 pub(crate) use self::archive::{Archive, Slot};
+pub use self::cars::CarResources;
 pub(crate) use self::checks::is_programme;
 pub use self::checks::texture_findings_in;
 pub use self::index::{
