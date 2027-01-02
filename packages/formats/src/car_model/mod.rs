@@ -4,7 +4,9 @@
 
 mod carry;
 mod codec;
+mod compact;
 mod geom;
+mod parts;
 mod rays;
 mod read;
 mod slots;
@@ -19,6 +21,8 @@ use std::collections::BTreeMap;
 use crate::erp::Erp;
 use crate::{Error, Result};
 
+pub use compact::{INDEX_LIMIT, compact, index_counts};
+pub use parts::refresh_parts;
 pub use slots::{Found, Selection, Slot, Tri, select};
 pub use swap::{Finish, LodReport, Part, Report, remove, swap};
 
