@@ -90,6 +90,9 @@ pub enum Cause {
     RoomWithoutLoader {
         /// Whether the game's version is why, rather than the profile.
         unsupported: bool,
+        /// Whether `SWOFTY_CORE` is why.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        core_off: bool,
     },
     /// Windows won't start a program an EA app session needs: it is set to
     /// run as administrator.
@@ -251,10 +254,13 @@ impl Failure {
                  Play again."
                     .into()
             }
-            Cause::RoomWithoutLoader { unsupported: false } => {
+            Cause::RoomWithoutLoader { core_off: true, .. } => {
+                "F1 25 can't start for this room with SWOFTY_CORE off. Remove the variable and try again.".into()
+            }
+            Cause::RoomWithoutLoader { unsupported: false, .. } => {
                 "F1 25 can't start for this room without Swofty's loader. Pick another profile and try again.".into()
             }
-            Cause::RoomWithoutLoader { unsupported: true } => {
+            Cause::RoomWithoutLoader { unsupported: true, .. } => {
                 "This version of F1 25 isn't supported in rooms yet.".into()
             }
             Cause::RunAsAdmin(r) => r.text(),

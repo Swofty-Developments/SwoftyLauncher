@@ -17,7 +17,7 @@ use crate::commands::saves::manage::{backup, export_saves, import_saves, pin_sna
 use crate::commands::saves::plain::{careers_in_plain, restore_career};
 use crate::commands::{Execute, Invocation};
 pub use session::{
-    after_session, before_session, learn_stuck_weekends, notice_since, withdraw_unanswered_restores,
+    Asked, after_session, before_session, learn_stuck_weekends, notice_since, withdraw_unanswered_restores,
 };
 
 impl Execute for SavesCommand {
