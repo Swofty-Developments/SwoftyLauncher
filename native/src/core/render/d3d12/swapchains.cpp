@@ -145,6 +145,9 @@ bool Swapchains::learn(IDXGISwapChain3 *sc, void *caller, const std::string &pfg
             native_note = "sl.interposer.dll is not loaded";
         else if (!get_native)
             native_note = "sl.interposer.dll has no slGetNativeInterface";
+        else if (!give_native_back() && listed(waiting, sc))
+            // Each ask adds references that are then never released, so a swapchain is asked once.
+            native_note = "slGetNativeInterface was asked once";
         else {
             const bool give_back = give_native_back();
             const native_ref::Seen seen = native_ref::with_native(

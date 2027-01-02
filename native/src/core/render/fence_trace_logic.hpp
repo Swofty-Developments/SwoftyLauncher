@@ -47,7 +47,7 @@ inline Callers callers_from(uintptr_t ret, void *const *stack, int frames)
 // history its oldest call.
 class Table {
 public:
-    static constexpr int kFences = 512, kEvents = 64, kQueues = 32, kHistory = 24;
+    static constexpr int kFences = 512, kEvents = 64, kQueues = 32, kHistory = 24, kStacks = 4;
     // The type of a Signal from the CPU.
     static constexpr int kCpu = -1;
 
@@ -93,6 +93,35 @@ public:
             return;
         Event &e = entry(events_, [&](const Event &o) { return o.slot == slot && o.event == event; });
         e = {slot, event, value, thread, now};
+    }
+
+    // For a call whose callers need a stack walk. True once for each queue and Signal or Wait of a fence, up to kStacks
+    // of them: walk the stack and give it to stacked(). Otherwise `by` takes the stack kept for that pair, when it
+    // starts at the same address.
+    bool needs_stack(int slot, uintptr_t queue, bool wait, Callers &by)
+    {
+        if (slot < 0)
+            return false;
+        for (Stack &s : records_[slot].stacks) {
+            if (!s.by.at[0]) {
+                s = {queue, wait, by};
+                return true;
+            }
+            if (s.queue == queue && s.wait == wait) {
+                if (s.by.at[0] == by.at[0])
+                    by = s.by;
+                return false;
+            }
+        }
+        return false;
+    }
+    void stacked(int slot, uintptr_t queue, bool wait, const Callers &by)
+    {
+        if (slot < 0)
+            return;
+        for (Stack &s : records_[slot].stacks)
+            if (s.by.at[0] && s.queue == queue && s.wait == wait)
+                s.by = by;
     }
 
     // Queue 0 with type kCpu is a Signal from the CPU.
@@ -208,6 +237,11 @@ private:
         uint64_t value = 0, at = 0;
         Callers by;
     };
+    struct Stack {
+        uintptr_t queue = 0;
+        bool wait = false;
+        Callers by;
+    };
     struct Record {
         uint32_t serial = 0;
         bool made = false;
@@ -215,6 +249,7 @@ private:
         uint64_t initial = 0, made_at = 0, used = 0;
         Callers maker;
         Last signal, wait;
+        Stack stacks[kStacks];
     };
     struct Op {
         uintptr_t fence = 0;

@@ -402,7 +402,7 @@ bool hook_queue(ID3D12Device *dev)
     return exec && tiles;
 }
 
-bool hook_fence(ID3D12Device *dev)
+bool hook_fence(ID3D12Device *dev, bool &creation)
 {
     ID3D12Fence *fence = nullptr;
     if (FAILED(dev->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence))))
@@ -413,9 +413,9 @@ bool hook_fence(ID3D12Device *dev)
     bool signal =
         install(hooks.fence_signal, vt[CPU_SIGNAL_SLOT], reinterpret_cast<void *>(&fence_signal_hook), "ID3D12Fence::Signal");
     release(fence);
-    bool create = install(hooks.create_fence, (*reinterpret_cast<void ***>(dev))[CREATE_FENCE_SLOT],
-                          reinterpret_cast<void *>(&create_fence_hook), "ID3D12Device::CreateFence");
-    return event && signal && create;
+    creation = install(hooks.create_fence, (*reinterpret_cast<void ***>(dev))[CREATE_FENCE_SLOT],
+                       reinterpret_cast<void *>(&create_fence_hook), "ID3D12Device::CreateFence");
+    return event && signal;
 }
 
 bool fences_wanted()
@@ -484,11 +484,11 @@ void arm_removal_trace()
         return;
     }
     ID3D12Device *dev = probe_device();
-    bool sync = false, fenced = false, queue = false, list = false, device = false;
+    bool sync = false, fenced = false, creation = false, queue = false, list = false, device = false;
     if (dev) {
         sync = hook_sync(dev);
         if (fencing)
-            fenced = hook_fence(dev);
+            fenced = hook_fence(dev, creation);
         if (d.on) {
             queue = hook_queue(dev) && sync;
             list = hook_list(dev);
@@ -497,10 +497,10 @@ void arm_removal_trace()
         release(dev);
     }
     if (fencing) {
-        if (sync || fenced)
+        if (sync || fenced || creation)
             fences::start();
-        swofty::log("%sarmed: queue Signal and Wait %s, CreateFence, fence SetEventOnCompletion and Signal %s", ft::TAG,
-                    sync ? "hooked" : "NOT hooked", fenced ? "hooked" : "NOT hooked");
+        swofty::log("%sarmed: queue Signal and Wait %s, fence SetEventOnCompletion and Signal %s, CreateFence %s", ft::TAG,
+                    sync ? "hooked" : "NOT hooked", fenced ? "hooked" : "NOT hooked", creation ? "hooked" : "NOT hooked");
     }
     bool any = queue || list || device;
     if (any) {
@@ -514,7 +514,7 @@ void arm_removal_trace()
                     "the core's present hook is in",
                     rt::TAG, d.why.c_str(), queue ? "hooked" : "NOT hooked", list ? "hooked" : "NOT hooked",
                     device ? "hooked" : "NOT hooked");
-    settle(hooks, any || (fencing && (sync || fenced)));
+    settle(hooks, any || (fencing && (sync || fenced || creation)));
 }
 
 }

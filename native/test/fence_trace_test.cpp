@@ -36,6 +36,19 @@ int main()
     expect(c.at[0] == 2 && c.at[1] == 3 && c.at[2] == 4 && !c.at[3], "callers start at the return address");
     expect(ft::callers_from(9, stack, 4).at[0] == 9 && !ft::callers_from(9, stack, 4).at[1], "or are it alone");
 
+    static ft::Table proxied;
+    int f = proxied.fence(0xc0, 1).slot;
+    ft::Callers by{{0x10}};
+    expect(proxied.needs_stack(f, 0xd1, true, by), "a pair's stack is asked for");
+    expect(!proxied.needs_stack(f, 0xd1, true, by) && !by.at[1], "once");
+    proxied.stacked(f, 0xd1, true, {{0x10, 0x20}});
+    expect(!proxied.needs_stack(f, 0xd1, true, by) && by.at[1] == 0x20, "and kept for its later calls");
+    ft::Callers other{{0x30}};
+    expect(!proxied.needs_stack(f, 0xd1, true, other) && !other.at[1], "not for a call from another address");
+    for (int i = 1; i < ft::Table::kStacks; i++)
+        expect(proxied.needs_stack(f, 0xd1 + i, true, other), "another queue has its own");
+    expect(!proxied.needs_stack(f, 0xe0, false, other), "and a fence keeps only so many");
+
     static ft::Table t;
     ft::Table::Fence a = t.fence(0xa0, 1000);
     expect(a.fresh && !t.fence(0xa0, 1000).fresh, "a fence is new once");

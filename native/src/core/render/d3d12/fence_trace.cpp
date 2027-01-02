@@ -81,13 +81,10 @@ ft::Callers stack_of(const void *ret)
     return ft::callers_from(reinterpret_cast<uintptr_t>(ret), stack, n);
 }
 
-// Called for every queue Signal and Wait: the stack is walked only for a call through the proxy.
-ft::Callers callers_of(const void *ret)
+bool through_proxy(const void *ret)
 {
     auto at = reinterpret_cast<uintptr_t>(ret);
-    if (at >= proxy_base.load(std::memory_order_relaxed) && at < proxy_end.load(std::memory_order_relaxed))
-        return stack_of(ret);
-    return {{at}};
+    return at >= proxy_base.load(std::memory_order_relaxed) && at < proxy_end.load(std::memory_order_relaxed);
 }
 
 // A fence's last release forgets it. A fence that already has its note keeps it: replacing it would release the old
@@ -132,14 +129,35 @@ template <class Record> void record(ID3D12Fence *fence, Record into)
         watch(fence);
 }
 
+// Records one Signal or Wait, on every frame's hot path: the stack is walked only for a call through the proxy, once
+// for each queue and fence (Table::needs_stack), and outside the lock.
+template <class Into> void record_call(ID3D12Fence *fence, uintptr_t queue, bool wait, const void *ret, Into into)
+{
+    ft::Callers by{{reinterpret_cast<uintptr_t>(ret)}};
+    const bool proxied = through_proxy(ret);
+    bool walk = false;
+    record(fence, [&](int slot, uint64_t now) {
+        if (proxied && table.needs_stack(slot, queue, wait, by))
+            walk = true;
+        else
+            into(slot, now, by);
+    });
+    if (!walk)
+        return;
+    by = stack_of(ret);
+    record(fence, [&](int slot, uint64_t now) {
+        table.stacked(slot, queue, wait, by);
+        into(slot, now, by);
+    });
+}
+
 void queue_call(ID3D12CommandQueue *queue, ID3D12Fence *fence, UINT64 value, const void *ret, bool wait)
 {
     if (!recording.load(std::memory_order_relaxed) || !queue)
         return;
     int type = int(queue->GetDesc().Type);
     uintptr_t at = reinterpret_cast<uintptr_t>(queue);
-    ft::Callers by = callers_of(ret);
-    record(fence, [&](int slot, uint64_t now) {
+    record_call(fence, at, wait, ret, [&](int slot, uint64_t now, const ft::Callers &by) {
         if (wait)
             table.queue_waits(slot, at, type, value, now, by);
         else
@@ -191,8 +209,8 @@ void cpu_signalled(ID3D12Fence *fence, UINT64 value, const void *ret)
 {
     if (!recording.load(std::memory_order_relaxed))
         return;
-    ft::Callers by = callers_of(ret);
-    record(fence, [&](int slot, uint64_t now) { table.signal(slot, 0, ft::Table::kCpu, value, now, by); });
+    record_call(fence, 0, false, ret,
+                [&](int slot, uint64_t now, const ft::Callers &by) { table.signal(slot, 0, ft::Table::kCpu, value, now, by); });
 }
 
 size_t fence_report(char *out, size_t cap)
