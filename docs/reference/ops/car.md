@@ -22,7 +22,7 @@ Car operations change the car archives of the teams, `2025_asset_groups/<x>_vehi
 ## Fields
 
 - `car` is the car archive to change. It must be exactly `2025_asset_groups/<x>_vehicle_package/teams/<folder>/wep/<file>.erp`, or the team folder's `common_fom.erp`. `common.erp` and `tyrecompounds` are refused. Case does not matter, and the build gives the path the game's spelling.
-- `slot` is one of `nose`, `front-wing`, `sidepods`, `engine-cover`, `floor`, `diffuser`, `rear-wing`, `halo`, `mirrors`, `camera-wing`, `wheels`, `brakes`, `suspension`, `steering-wheel`, `chassis`.
+- `slot` is one of `nose`, `front-wing`, `sidepods`, `engine-cover`, `floor`, `diffuser`, `rear-wing`, `halo`, `mirrors`, `camera-wing`, `wheels`, `brakes`, `suspension`, `steering-wheel`, `chassis`. Each is its own slot: `floor` is the floor alone, and `diffuser` and `chassis` are not part of it.
 - `from` takes the part from exactly one of two places. `archive` is a car archive the game or another add-on puts, as the game has it. `source` is a car archive of the add-on's own, relative to its folder.
 - `offset`, `scale` (default `[1, 1, 1]`) and `rotate` (degrees, default `[0, 0, 0]`) place the part. `finish` is `livery` (default), `carbon`, or `own`.
 - `area` of a texture is `livery`, `wheel` or `dash`. `resource` is the name of the car's resource to replace.
@@ -69,7 +69,7 @@ The game's paint sheets put both sides of a car, and often several panels, on th
 { "op": "car.shape", "car": "2025_asset_groups/f1_2025_vehicle_package/teams/ferrari/wep/ferrari.erp", "recipe": "shape/nose.json" }
 ```
 
-The recipe is `{ "version": 1, "steps": [...] }`, at most 2000 steps and 200000 dabs in all. Each step has a `tool`, a `slot` (`front-wing`, `nose`, `halo`, `mirrors`, `sidepods`, `engine-cover`, `floor`, `rear-wing`, `suspension` or `wheels`, or `null` for every piece of the car but the steering wheel), and the dabs the tool reads, as places `p` and unit normals `n` in metres on the unchanged car. Tools are `grab`, `push`, `suck`, `flatten`, `pinch`, `twist`, `crease`, `ripple`, `restore` and `place`, which read dabs, and `taper`, `bend`, `spin` and `wave`, which move the whole slot by its `axis`, `toward`, `pivot` and `length`. `strength` is from -2 to 2, `radius` from 0.005 to 3, and `side` of 1 or -1 moves only the vertices on that side. The steering wheel is shaped by `car.wheel`, not here. Collision meshes and crash damage shapes are not changed.
+The recipe is `{ "version": 1, "steps": [...] }`, at most 2000 steps and 200000 dabs in all. Each step has a `tool`, a `slot` (any slot of `car.part` except `steering-wheel`, by its own name, or `null` for every piece of the car but the steering wheel), and the dabs the tool reads, as places `p` and unit normals `n` in metres on the unchanged car. Tools are `grab`, `push`, `suck`, `flatten`, `pinch`, `twist`, `crease`, `ripple`, `restore` and `place`, which read dabs, and `taper`, `bend`, `spin` and `wave`, which move the whole slot by its `axis`, `toward`, `pivot` and `length`. `strength` is from -2 to 2, `radius` from 0.005 to 3, and `side` of 1 or -1 moves only the vertices on that side. The steering wheel is shaped by `car.wheel`, not here. Collision meshes and crash damage shapes are not changed.
 
 The last `car.shape` of a car in load order is the one taken, and it runs after `car.part`, `car.wheel` and `car.paint`.
 

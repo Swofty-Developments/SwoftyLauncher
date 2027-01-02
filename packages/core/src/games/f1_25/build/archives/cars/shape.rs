@@ -10,8 +10,6 @@ use crate::games::f1_25::erp::CarResources;
 const VERSION: u32 = 1;
 const MAX_STEPS: usize = 2000;
 const MAX_DABS: usize = 200_000;
-const SLOTS: &str =
-    "front-wing, nose, halo, mirrors, sidepods, engine-cover, floor, rear-wing, suspension, wheels";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -103,26 +101,13 @@ fn tool_of(name: &str) -> std::result::Result<Tool, String> {
     })
 }
 
-/// The slots a recipe names: `floor` is the floor and the diffuser.
-fn slots_of(name: &str) -> std::result::Result<Vec<Slot>, String> {
-    Ok(match name {
-        "front-wing" => vec![Slot::FrontWing],
-        "nose" => vec![Slot::Nose],
-        "halo" => vec![Slot::Halo],
-        "mirrors" => vec![Slot::Mirrors],
-        "sidepods" => vec![Slot::Sidepods],
-        "engine-cover" => vec![Slot::EngineCover],
-        "floor" => vec![Slot::Floor, Slot::Diffuser],
-        "rear-wing" => vec![Slot::RearWing],
-        "suspension" => vec![Slot::Suspension],
-        "wheels" => vec![Slot::Wheels],
-        "steering-wheel" => return Err("the steering wheel is not shaped; use car.wheel for it".to_owned()),
-        other => {
-            return Err(format!(
-                "{other:?} is not a slot the recipe can shape: the slots are {SLOTS}"
-            ));
-        }
-    })
+/// The slot a recipe names, by the launcher's own slot names: every slot but the steering wheel, which `car.wheel` takes.
+fn slot_of(name: &str) -> std::result::Result<Slot, String> {
+    match name.parse::<Slot>() {
+        Ok(Slot::SteeringWheel) => Err("the steering wheel is not shaped; use car.wheel for it".to_owned()),
+        Ok(slot) => Ok(slot),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 fn finite(v: &[f64]) -> std::result::Result<(), String> {
@@ -156,7 +141,7 @@ fn step(s: StepDoc) -> std::result::Result<Step, String> {
     let tool = tool_of(&s.tool)?;
     let reach = match s.slot.as_deref() {
         None => Reach::Everything,
-        Some(name) => Reach::Slots(slots_of(name)?),
+        Some(name) => Reach::Slots(vec![slot_of(name)?]),
     };
     if tool.is_whole() && matches!(reach, Reach::Everything) {
         return Err(format!("{tool_name} acts on one slot; it needs a slot name"));
@@ -282,11 +267,27 @@ mod tests {
     }
 
     #[test]
-    fn floor_covers_the_floor_and_the_diffuser() {
+    fn every_launcher_slot_but_the_steering_wheel_is_named_and_floor_is_the_floor_alone() {
         let json =
             r#"{"version":1,"steps":[{"tool":"taper","slot":"floor","axis":2,"length":1,"strength":0.5}]}"#;
-        let steps = parse(json.as_bytes()).unwrap();
-        assert_eq!(steps[0].reach, Reach::Slots(vec![Slot::Floor, Slot::Diffuser]));
+        assert_eq!(
+            parse(json.as_bytes()).unwrap()[0].reach,
+            Reach::Slots(vec![Slot::Floor])
+        );
+        for (name, slot) in [
+            ("diffuser", Slot::Diffuser),
+            ("camera-wing", Slot::CameraWing),
+            ("brakes", Slot::Brakes),
+            ("chassis", Slot::Chassis),
+            ("wheels", Slot::Wheels),
+        ] {
+            let json = PUSH.replace(r#""slot":"nose""#, &format!(r#""slot":"{name}""#));
+            assert_eq!(
+                parse(json.as_bytes()).unwrap()[0].reach,
+                Reach::Slots(vec![slot]),
+                "{name}"
+            );
+        }
     }
 
     #[test]
@@ -300,8 +301,7 @@ mod tests {
     #[test]
     fn an_unknown_tool_or_slot_is_refused_with_the_choices() {
         assert!(refused(&PUSH.replace("push", "shove")).contains("\"shove\" is not a tool"));
-        assert!(refused(&PUSH.replace("nose", "spoiler")).contains("not a slot the recipe can shape"));
-        assert!(refused(&PUSH.replace("nose", "brakes")).contains("brakes"));
+        assert!(refused(&PUSH.replace("nose", "spoiler")).contains("\"spoiler\" is not a car part"));
     }
 
     #[test]
@@ -369,5 +369,125 @@ mod tests {
             )
             .is_err()
         );
+    }
+}
+
+#[cfg(test)]
+mod parity {
+    use serde::Deserialize;
+    use swofty_formats::car_model::deform::{Prepared, frame, perpendicular, prepare};
+
+    use super::parse;
+
+    /// Cases the editor's `shape.ts` worked out: the recipe, the places and normals in, and what the editor wrote.
+    #[derive(Deserialize)]
+    struct Parity {
+        cases: Vec<Case>,
+    }
+
+    #[derive(Deserialize)]
+    struct Case {
+        id: u32,
+        #[serde(default)]
+        label: String,
+        recipe: serde_json::Value,
+        rest: Vec<f64>,
+        normals: Vec<f64>,
+        out_pos: Vec<f64>,
+        out_normal: Vec<f64>,
+    }
+
+    /// Where the editor's formulas differ from SPEC.md, so a case with such a step cannot be held to the tolerances:
+    /// a mirrored stroke whose tool reads the place it moves (the editor takes the mirrored term from the place before
+    /// the step, SPEC.md takes it after the first term), and a stroke of several dabs (the editor takes the normal of the
+    /// later dab of the segment the place is on, SPEC.md the nearest dab's).
+    fn editor_differs(recipe: &serde_json::Value) -> bool {
+        recipe["steps"].as_array().is_some_and(|steps| {
+            steps.iter().any(|s| {
+                let tool = s["tool"].as_str().unwrap_or_default();
+                let mirrored = s["mirror"].as_bool().unwrap_or(false);
+                let reads_place = ["suck", "flatten", "pinch", "twist", "restore"].contains(&tool);
+                let dabs = s["dabs"].as_array().map_or(0, Vec::len);
+                let reads_normal =
+                    ["push", "suck", "flatten", "pinch", "twist", "crease", "ripple"].contains(&tool);
+                (mirrored && reads_place) || (dabs > 1 && reads_normal)
+            })
+        })
+    }
+
+    /// The worst position error (metres) and every point's angle (degrees) between the launcher's and the editor's
+    /// normal. Normals are compared up to sign: the editor writes the raw cross product and does not keep the old side,
+    /// which SPEC.md does.
+    fn worst(case: &Case) -> (f64, Vec<f64>) {
+        let steps = parse(&serde_json::to_vec(&case.recipe).unwrap()).unwrap();
+        let prepared: Vec<Prepared> = steps.iter().map(prepare).collect();
+        let live: Vec<&Prepared> = prepared.iter().collect();
+        let mut pos = 0.0f64;
+        let mut angles = Vec::new();
+        for i in 0..case.rest.len() / 3 {
+            let r = [case.rest[i * 3], case.rest[i * 3 + 1], case.rest[i * 3 + 2]];
+            let n = [
+                case.normals[i * 3],
+                case.normals[i * 3 + 1],
+                case.normals[i * 3 + 2],
+            ];
+            let (p, n2, _) = frame(&live, r, n, perpendicular(n));
+            let e = |k: usize| case.out_normal[i * 3 + k];
+            let dot: f64 = (0..3).map(|k| n2[k] * e(k)).sum();
+            angles.push(dot.abs().min(1.0).acos().to_degrees());
+            for k in 0..3 {
+                pos = pos.max((p[k] - case.out_pos[i * 3 + k]).abs());
+            }
+        }
+        (pos, angles)
+    }
+
+    /// The committed cases the editor and SPEC.md agree on. Each case's positions must match to 0.1 mm, and 95% of all
+    /// their points' normals must be within 5 degrees of the editor's.
+    #[test]
+    fn the_committed_editor_cases_move_points_alike_where_the_editor_follows_spec() {
+        let data: Parity = serde_json::from_str(include_str!("testdata/shape-parity.json")).unwrap();
+        let mut angles = Vec::new();
+        for c in &data.cases {
+            if editor_differs(&c.recipe) {
+                continue;
+            }
+            let (p, a) = worst(c);
+            assert!(p < 1e-4, "case {}: positions differ by {p} m", c.id);
+            angles.extend(a);
+        }
+        assert!(
+            angles.len() >= 100,
+            "only {} points agree in principle",
+            angles.len()
+        );
+        angles.sort_by(f64::total_cmp);
+        let p95 = angles[(angles.len() * 95).div_ceil(100) - 1];
+        assert!(
+            p95 < 5.0,
+            "95% of normals should be within 5 degrees, the 95th percentile is {p95} degrees"
+        );
+    }
+
+    #[test]
+    #[ignore = "reads the full parity cases in SWOFTY_SHAPE_PARITY, written by the editor's vitest run"]
+    fn the_full_editor_cases_move_points_alike() {
+        let path = std::env::var_os("SWOFTY_SHAPE_PARITY").expect("SWOFTY_SHAPE_PARITY");
+        let data: Parity = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        for c in &data.cases {
+            let (p, mut a) = worst(c);
+            a.sort_by(f64::total_cmp);
+            let max = a.last().copied().unwrap_or_default();
+            let p95 = a[(a.len() * 95).div_ceil(100) - 1];
+            let known = if editor_differs(&c.recipe) {
+                "editor differs"
+            } else {
+                "agrees"
+            };
+            eprintln!(
+                "PARITY case {} {}: positions {p:.3e} m, normal p95 {p95:.2} deg, max {max:.2} deg, {known}",
+                c.id, c.label
+            );
+        }
     }
 }
