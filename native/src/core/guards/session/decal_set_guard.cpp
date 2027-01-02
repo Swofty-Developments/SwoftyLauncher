@@ -28,16 +28,21 @@ namespace {
 namespace ds = runtime::decal_set;
 namespace mem = swofty::mem;
 
-const runtime::Sig S_CHECK{
-    "site_Game_DecalRequest_SetCheck", "49 8B 04 24 66 83 78 12 FF 74 4E 48 8B 0D", 0x14299ac, runtime::Sig::addr, 4, 0, 0};
+const runtime::Sig S_CHECK{"site_Game_DecalRequest_SetCheck",
+                           "66 83 78 12 FF 74 4E 48 8B 0D ?? ?? ?? ?? 48 8B 91 C8 02 00 00",
+                           0x14299ac,
+                           runtime::Sig::addr,
+                           0,
+                           0,
+                           0};
 
 const runtime::Sig S_LOOKUP{
     "site_Game_DecalRequest_CatalogueLookup",
-    "89 47 60 48 8B 87 98 00 00 00 8B 4B 10 89 8C 24 A8 00 00 00 48 8D 15 ?? ?? ?? ?? 48 89 94 24 A0 00 00 00 48 8B 80 50 02 "
+    "48 8B 87 98 00 00 00 8B 4B 10 89 8C 24 A8 00 00 00 48 8D 15 ?? ?? ?? ?? 48 89 94 24 A0 00 00 00 48 8B 80 50 02 "
     "00 00 0F B6 C9 48 C1 E1 04 48 8B 4C 08 38 40 B6 01 48 85 C9 74 ?? 48 8B 01 48 8D 94 24 A0 00 00 00 FF 50 08",
     0x14298b8,
     runtime::Sig::addr,
-    3,
+    0,
     0,
     0};
 
