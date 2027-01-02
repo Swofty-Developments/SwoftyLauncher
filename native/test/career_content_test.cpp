@@ -131,6 +131,9 @@ int main()
            "record tiles take the row slots the contents leave");
     expect(content::record_room(content::MAX_CONTENTS) == 0 && content::record_room(content::MAX_CONTENTS + 2) == 0,
            "a row full of contents leaves no room for record tiles");
+    expect(content::full_why(8).empty() && content::full_why(content::MAX_CONTENTS - 1).empty(),
+           "an add-on with eight career contents leaves room for other add-ons");
+    expect(content::full_why(content::MAX_CONTENTS) == "the core holds at most 32 contents", "a full core says its limit");
     auto none = [](const char *, const std::string &) { return false; };
     {
         content::Desc d = desc1990();

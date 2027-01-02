@@ -147,7 +147,7 @@ In C, `careers` is a mask of `SWOFTY_CAREER_CONTENT_DRIVER` (1) and `SWOFTY_CARE
 - `invalid` for a bad or duplicate descriptor (another content with the same `id`, `data_group` or `suffix`); the log names the field.
 - `unavailable` on an older core, with the `career` feature off, or when the hooks could not be installed.
 
-Up to 8 contents can be registered; their tiles fill the Addons row in registration order.
+Up to 32 contents can be registered, across every addon; their tiles fill the Addons row in registration order.
 
 ```text
 [career] content 'f1-1990' from swofty.f1-1990 refused: suffix 26 is a stock career's

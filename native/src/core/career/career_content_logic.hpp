@@ -12,7 +12,7 @@
 
 namespace career::content {
 
-constexpr size_t MAX_CONTENTS = 8;
+constexpr size_t MAX_CONTENTS = 32;
 constexpr size_t ID_MAX = 48;
 
 constexpr size_t SUFFIX_MAX = 8;
@@ -45,6 +45,11 @@ constexpr size_t STACK_SCAN = 0x1000;
 // ui.tile records of place career share the Addons row with the contents: the row holds MAX_CONTENTS tiles, the contents
 // first, and the records take what is left.
 inline size_t record_room(size_t content_tiles) { return content_tiles >= MAX_CONTENTS ? 0 : MAX_CONTENTS - content_tiles; }
+
+inline std::string full_why(size_t registered)
+{
+    return registered < MAX_CONTENTS ? std::string() : "the core holds at most " + std::to_string(MAX_CONTENTS) + " contents";
+}
 
 constexpr uint32_t djb2(const char *s)
 {
