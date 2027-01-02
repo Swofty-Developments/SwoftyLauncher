@@ -671,7 +671,7 @@ void warn_race_dates(const race_dates_warning::Seen &seen)
     } else if (env == "0")
         result = "the popup is off (SWOFTY_RACE_DATES_POPUP=0)";
     else if (!rw::popup_on(env, clear))
-        result = "no popup: two players, a room, My Team, two seasons or two race weekends on one day";
+        result = "no popup: two players, a room, My Team or two seasons";
     else if (!rw::popup_on(env, confirmed))
         result = "no popup until a visit on another day or after a restart finds the same";
     swofty::log("[career] race dates warning: %s; %s", rw::describe(seen.warning).c_str(), result);

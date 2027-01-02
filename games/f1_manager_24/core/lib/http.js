@@ -6,7 +6,8 @@
 // second after its limit is given up the same way. At most QUEUE_CAP jobs wait:
 // a job with a `key` (a poll, or a save of one option) replaces a waiting job with the same key, and when the queue is
 // full the oldest waiting keyed job is dropped; with none to drop, the new job is refused. Dropped and refused jobs
-// reject with `dropped` set, and a replaced one also with `replaced`. guardPage() puts every other asynchronous
+// reject with `dropped` set, and a replaced one also with `replaced`. A `first` request goes ahead of every waiting job
+// and is never refused. guardPage() puts every other asynchronous
 // XMLHttpRequest the view sends to 127.0.0.1 (an addon's own, say) in the same queue: its send() waits for its turn,
 // it is aborted when it outlives its own timeout or TIMEOUT_MS, and it is never refused or dropped.
 define(["require", "exports"], function (require, exports) {
@@ -60,7 +61,7 @@ define(["require", "exports"], function (require, exports) {
         promise.then(job.resolve, job.reject).then(release);
     }
 
-    function exclusive(run, key, limitMs, always) {
+    function exclusive(run, key, limitMs, always, first) {
         return new Promise((resolve, reject) => {
             const job = { run, key: key || null, limit: limitMs || TIMEOUT_MS, resolve, reject };
             if (job.key) {
@@ -76,13 +77,16 @@ define(["require", "exports"], function (require, exports) {
                     stats.dropped++;
                     waiting.splice(oldest, 1)[0].reject(dropped("dropped from a full loopback queue"));
                 }
-                else if (!always) {
+                else if (!always && !first) {
                     stats.refused++;
                     reject(dropped("the loopback queue is full"));
                     return;
                 }
             }
-            waiting.push(job);
+            if (first)
+                waiting.unshift(job);
+            else
+                waiting.push(job);
             stats.maxWaiting = Math.max(stats.maxWaiting, waiting.length);
             pump();
         });
@@ -206,11 +210,11 @@ define(["require", "exports"], function (require, exports) {
         return typeof url === "string" && LOOPBACK.test(url);
     }
 
-    function request(method, url, body, timeoutMs, key) {
+    function request(method, url, body, timeoutMs, key, first) {
         const limit = timeoutMs === undefined ? TIMEOUT_MS : timeoutMs;
         if (!isLoopback(url))
             return send(method, url, body, limit);
-        return exclusive(() => send(method, url, body, limit || TIMEOUT_MS), key, limit || TIMEOUT_MS);
+        return exclusive(() => send(method, url, body, limit || TIMEOUT_MS), key, limit || TIMEOUT_MS, false, first);
     }
 
     function failure(reply) {
