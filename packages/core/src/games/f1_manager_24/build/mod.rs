@@ -337,23 +337,22 @@ const NAMED_PROBLEMS: usize = 5;
 /// The way past a file the game's own paks and containers lack.
 const VERIFY: &str = "Verify the game's files in Steam or Epic, then press Play.";
 
-/// The way past `problems`: [`VERIFY`] for those about a file the game should hold, then the [`turn_off`] of the rest.
+/// The way past `problems`: their [`turn_off`], after [`VERIFY`] when one is about a file not found in the game's own,
+/// which may also be a name an addon got wrong.
 pub fn way_out(problems: &[Problem]) -> Option<String> {
-    let (game, rest): (Vec<&Problem>, Vec<&Problem>) =
-        problems.iter().partition(|p| stock::missing_from_game(&p.text));
-    let turn_off = turn_off(&rest);
-    if game.is_empty() {
+    let turn_off = turn_off(problems);
+    if !problems.iter().any(|p| stock::missing_from_game(&p.text)) {
         return turn_off;
     }
     Some(match turn_off {
-        Some(turn_off) => format!("{VERIFY} {turn_off}"),
+        Some(turn_off) => format!("{VERIFY} If it still happens, {}", turn_off.replacen('T', "t", 1)),
         None => VERIFY.to_owned(),
     })
 }
 
 /// "Turn off <addon> in the Library to play without it.", naming each addon `problems` come from once, and "one of"
 /// the addons of a problem where one is enough; none when they are all the launcher's own.
-fn turn_off(problems: &[&Problem]) -> Option<String> {
+fn turn_off(problems: &[Problem]) -> Option<String> {
     let mut names: Vec<&str> = Vec::new();
     for c in problems.iter().filter(|p| !p.either).flat_map(|p| &p.turn_off) {
         if !names.contains(&c.name.as_str()) {

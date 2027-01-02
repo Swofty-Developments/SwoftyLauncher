@@ -1507,7 +1507,7 @@ fn refused_line(tag: &str, more: serde_json::Value) -> (Vec<String>, String) {
 }
 
 #[test]
-fn a_file_missing_from_the_game_asks_for_a_verify_and_an_addons_problem_still_asks_to_turn_it_off() {
+fn a_file_missing_from_the_game_asks_for_a_verify_first_and_to_turn_the_addons_off_if_that_doesnt_help() {
     let paks = super::stock::Paks {
         dir: PathBuf::from("no-paks"),
     };
@@ -1524,13 +1524,20 @@ fn a_file_missing_from_the_game_asks_for_a_verify_and_an_addons_problem_still_as
     let container = problem(paks.package(rel).unwrap_err().to_string(), "Track");
     let pak = problem(paks.file(rel).unwrap_err().to_string(), "Text");
     let addon = problem("record bad is left out".into(), "Other");
+    let own = Problem::own(&container.text);
     let verify = "Verify the game's files in Steam or Epic, then press Play.";
 
-    assert_eq!(way_out(&[container.clone(), pak]).as_deref(), Some(verify));
+    assert_eq!(way_out(&[own]).as_deref(), Some(verify));
+    assert_eq!(
+        way_out(&[container.clone(), pak]),
+        Some(format!(
+            "{verify} If it still happens, turn off Track and Text in the Library to play without them."
+        ))
+    );
     assert_eq!(
         way_out(&[container, addon]),
         Some(format!(
-            "{verify} Turn off Other in the Library to play without it."
+            "{verify} If it still happens, turn off Track and Other in the Library to play without them."
         ))
     );
 }
