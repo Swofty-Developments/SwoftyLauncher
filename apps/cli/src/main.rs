@@ -236,6 +236,7 @@ impl Execute for Command {
             Command::Update(args) => args.execute(invocation),
             Command::Registry(cmd) => cmd.execute(invocation),
             Command::Hud(cmd) => cmd.execute(invocation),
+            Command::CarExport(cmd) => cmd.execute(invocation),
             Command::UsageSession(args) => args.execute(invocation),
             Command::Careers => {
                 registry::careers(&invocation.store, &invocation.profile).map(|()| ExitCode::SUCCESS)

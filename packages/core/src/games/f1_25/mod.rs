@@ -3,6 +3,7 @@
 pub mod activation;
 pub mod build;
 pub mod build_support;
+pub mod car_export;
 pub mod content;
 pub mod dbedit;
 pub mod designs;
