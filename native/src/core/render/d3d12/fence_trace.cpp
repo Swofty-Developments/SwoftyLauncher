@@ -130,25 +130,27 @@ template <class Record> void record(ID3D12Fence *fence, Record into)
 }
 
 // Records one Signal or Wait, on every frame's hot path: the stack is walked only for a call through the proxy, once
-// for each queue and fence (Table::needs_stack), and outside the lock.
+// for each queue and fence (Table::needs_stack), and outside the lock. Another thread may release the fence during the
+// walk, so after it the fence is not touched: the call goes into its slot only if the slot still holds it.
 template <class Into> void record_call(ID3D12Fence *fence, uintptr_t queue, bool wait, const void *ret, Into into)
 {
     ft::Callers by{{reinterpret_cast<uintptr_t>(ret)}};
     const bool proxied = through_proxy(ret);
-    bool walk = false;
+    int walk = -1;
+    uint32_t serial = 0;
     record(fence, [&](int slot, uint64_t now) {
-        if (proxied && table.needs_stack(slot, queue, wait, by))
-            walk = true;
-        else
+        if (proxied && table.needs_stack(slot, queue, wait, by)) {
+            walk = slot;
+            serial = table.serial(slot);
+        } else
             into(slot, now, by);
     });
-    if (!walk)
+    if (walk < 0)
         return;
     by = stack_of(ret);
-    record(fence, [&](int slot, uint64_t now) {
-        table.stacked(slot, queue, wait, by);
-        into(slot, now, by);
-    });
+    std::lock_guard<std::mutex> g(lock);
+    if (table.stacked(walk, serial, queue, wait, by))
+        into(walk, GetTickCount64(), by);
 }
 
 void queue_call(ID3D12CommandQueue *queue, ID3D12Fence *fence, UINT64 value, const void *ret, bool wait)

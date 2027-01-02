@@ -115,13 +115,17 @@ public:
         }
         return false;
     }
-    void stacked(int slot, uintptr_t queue, bool wait, const Callers &by)
+    // Which fence a slot holds: pass it to stacked() after the walk.
+    uint32_t serial(int slot) const { return slot < 0 ? 0 : records_[slot].serial; }
+    // False, with nothing kept, when the slot no longer holds that fence: it was released or dropped during the walk.
+    bool stacked(int slot, uint32_t serial, uintptr_t queue, bool wait, const Callers &by)
     {
-        if (slot < 0)
-            return;
+        if (slot < 0 || !fences_[slot] || records_[slot].serial != serial)
+            return false;
         for (Stack &s : records_[slot].stacks)
             if (s.by.at[0] && s.queue == queue && s.wait == wait)
                 s.by = by;
+        return true;
     }
 
     // Queue 0 with type kCpu is a Signal from the CPU.

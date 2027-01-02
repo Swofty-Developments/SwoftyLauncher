@@ -41,13 +41,18 @@ int main()
     ft::Callers by{{0x10}};
     expect(proxied.needs_stack(f, 0xd1, true, by), "a pair's stack is asked for");
     expect(!proxied.needs_stack(f, 0xd1, true, by) && !by.at[1], "once");
-    proxied.stacked(f, 0xd1, true, {{0x10, 0x20}});
+    uint32_t held = proxied.serial(f);
+    expect(proxied.stacked(f, held, 0xd1, true, {{0x10, 0x20}}), "a walked stack is taken");
     expect(!proxied.needs_stack(f, 0xd1, true, by) && by.at[1] == 0x20, "and kept for its later calls");
     ft::Callers other{{0x30}};
     expect(!proxied.needs_stack(f, 0xd1, true, other) && !other.at[1], "not for a call from another address");
     for (int i = 1; i < ft::Table::kStacks; i++)
         expect(proxied.needs_stack(f, 0xd1 + i, true, other), "another queue has its own");
     expect(!proxied.needs_stack(f, 0xe0, false, other), "and a fence keeps only so many");
+
+    proxied.forget(0xc0);
+    expect(!proxied.stacked(f, held, 0xd1, true, by), "not once the fence is released");
+    expect(proxied.fence(0xc0, 2).slot == f && !proxied.stacked(f, held, 0xd1, true, by), "nor for a new fence in its slot");
 
     static ft::Table t;
     ft::Table::Fence a = t.fence(0xa0, 1000);
