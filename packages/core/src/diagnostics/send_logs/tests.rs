@@ -3079,6 +3079,30 @@ fn a_cut_loader_log_keeps_the_session_load_lines_of_both_parts_around_its_window
 }
 
 #[test]
+fn a_cut_loader_log_keeps_the_career_lines_of_the_part_it_leaves_out() {
+    let dir = tmp("loader-career-lines");
+    let path = dir.join("loader.log");
+    let mut lines: Vec<String> = (0..4000)
+        .map(|i| format!("line {i:04} of the loader log\n"))
+        .collect();
+    let wanted: Vec<String> = CAREER_LINES
+        .iter()
+        .map(|needle| format!("2026-11-22 23:00:00.000 [ 1892] {needle}kept\n"))
+        .collect();
+    for (i, line) in wanted.iter().enumerate() {
+        lines[1800 + 10 * i] = line.clone();
+    }
+    put(&path, lines.concat());
+    let cap = 40_000;
+    let (data, _) = read_cut(&path, cap, kept_head(&path, cap)).unwrap();
+    assert!(data.len() as u64 <= cap, "{} over {cap}", data.len());
+    let text = String::from_utf8(data).unwrap();
+    for line in &wanted {
+        assert!(text.contains(line), "{line}");
+    }
+}
+
+#[test]
 fn many_session_loads_leave_the_known_problem_lines_their_room() {
     let dir = tmp("loader-session-load-cap");
     let path = dir.join("loader.log");

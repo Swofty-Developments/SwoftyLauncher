@@ -489,6 +489,16 @@ void log_saved_numbers()
 
 std::mutex slot_weekends_mu;
 
+// Read once: the launcher writes row-ids.json and the profile before the game starts.
+const career::calendar_needs::Owners &kept_weekend_rows()
+{
+    namespace cn = career::calendar_needs;
+    static const cn::Owners rows = cn::row_owners(swofty_core::apply::moments::registry_file("row-ids.json"),
+                                                  cn::session_of(runtime::settings_json_text()).profile, cn::ACTIVITY_ROWS)
+                                       .value_or(cn::Owners{});
+    return rows;
+}
+
 void note_slot_weekends(const std::vector<cs::SlotRead> &slots, bool at_load)
 {
     namespace sw = career::slot_weekends;
@@ -499,6 +509,7 @@ void note_slot_weekends(const std::vector<cs::SlotRead> &slots, bool at_load)
     const sw::Keys keys = sw::keys_of(weekend_rows());
     if (keys.empty())
         return;
+    const sw::Keys off = sw::off_keys(kept_weekend_rows(), keys);
     std::vector<sw::Slot> read;
     std::vector<uint8_t> bytes;
     static sw::Counts counts;
@@ -511,10 +522,10 @@ void note_slot_weekends(const std::vector<cs::SlotRead> &slots, bool at_load)
         snprintf(where, sizeof where, "%.64s slot id %llu key %s, round %u", s.container.c_str(), (unsigned long long)s.id,
                  key.c_str(), s.weekend == cs::NO_INDEX ? 0u : unsigned(s.weekend) + 1);
         bytes.resize(size_t(s.data_size));
-        std::optional<size_t> count;
+        std::optional<sw::Found> count;
         std::string unread = "not copied";
         if (runtime::guarded_copy_bytes(uintptr_t(s.data), bytes.data(), bytes.size())) {
-            count = counts.of(s.container + "/" + key, bytes.data(), bytes.size(), keys, career::slot_data::unpack);
+            count = counts.of(s.container + "/" + key, bytes.data(), bytes.size(), keys, career::slot_data::unpack, off);
             unread = count ? std::string() : sw::head(bytes.data(), bytes.size());
         }
         read.push_back({s.container + "/" + key, where, count, unread});
