@@ -25,6 +25,73 @@ pub fn bearer_allowed(server: &str) -> bool {
     }
 }
 
+/// The request `dress` sends with the Bearer `token` and `content_type`, the launcher's User-Agent and `timeout`.
+fn dress<B>(
+    request: ureq::RequestBuilder<B>,
+    token: Option<&str>,
+    content_type: Option<&str>,
+    timeout: std::time::Duration,
+) -> ureq::RequestBuilder<B> {
+    let mut request = request.header("User-Agent", crate::catalog::agent_name());
+    if let Some(token) = token {
+        request = request.header("Authorization", &format!("Bearer {token}"));
+    }
+    if let Some(content_type) = content_type {
+        request = request.header("Content-Type", content_type);
+    }
+    request
+        .config()
+        .timeout_global(Some(timeout))
+        .timeout_connect(Some(std::time::Duration::from_secs(10)))
+        .max_redirects(if token.is_some() { 0 } else { 5 })
+        .http_status_as_error(false)
+        .build()
+}
+
+/// Streams the answer of GET `url` into `out`, the body read up to `limit` bytes. Same token rules as [`call`].
+pub fn get_to(
+    url: &str,
+    token: Option<&str>,
+    timeout: std::time::Duration,
+    limit: u64,
+    out: &mut dyn std::io::Write,
+) -> Result<Streamed, String> {
+    if token.is_some() && !bearer_allowed(url) {
+        return Err(format!(
+            "refusing to send the session token to {url} over plain http; use https"
+        ));
+    }
+    let mut response = dress(super::pool::get(url), token, None, timeout)
+        .call()
+        .map_err(|e| format!("couldn't reach {url}: {e}"))?;
+    let status = response.status().as_u16();
+    let retry_after = retry_after(&response);
+    let mut reader = response.body_mut().with_config().limit(limit).reader();
+    let written =
+        std::io::copy(&mut reader, out).map_err(|e| format!("reading the answer to GET {url}: {e}"))?;
+    Ok(Streamed {
+        status,
+        written,
+        retry_after,
+    })
+}
+
+/// What a streamed answer was: its status and how many bytes went to the sink.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Streamed {
+    pub status: u16,
+    pub written: u64,
+    pub retry_after: Option<u64>,
+}
+
+fn retry_after<B>(response: &ureq::http::Response<B>) -> Option<u64> {
+    response
+        .headers()
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse::<u64>().ok())
+}
+
 /// What a server answered: its status, its body, and how many seconds it asks to wait before the next try.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answer {
@@ -55,27 +122,6 @@ pub fn call(
             "refusing to send the session token to {url} over plain http; use https"
         ));
     }
-    fn dress<B>(
-        request: ureq::RequestBuilder<B>,
-        token: Option<&str>,
-        content_type: Option<&str>,
-        timeout: std::time::Duration,
-    ) -> ureq::RequestBuilder<B> {
-        let mut request = request.header("User-Agent", crate::catalog::agent_name());
-        if let Some(token) = token {
-            request = request.header("Authorization", &format!("Bearer {token}"));
-        }
-        if let Some(content_type) = content_type {
-            request = request.header("Content-Type", content_type);
-        }
-        request
-            .config()
-            .timeout_global(Some(timeout))
-            .timeout_connect(Some(std::time::Duration::from_secs(10)))
-            .max_redirects(if token.is_some() { 0 } else { 5 })
-            .http_status_as_error(false)
-            .build()
-    }
     let content_type = body.map(|(t, _)| t);
     let bytes = body.map_or(&[][..], |(_, b)| b);
     let sent = match method {
@@ -86,11 +132,7 @@ pub fn call(
     };
     let mut response = sent.map_err(|e| format!("couldn't reach {url}: {e}"))?;
     let status = response.status().as_u16();
-    let retry_after = response
-        .headers()
-        .get("retry-after")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.trim().parse::<u64>().ok());
+    let retry_after = retry_after(&response);
     let body = response
         .body_mut()
         .with_config()
