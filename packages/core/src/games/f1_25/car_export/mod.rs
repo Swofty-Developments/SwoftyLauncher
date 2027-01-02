@@ -7,6 +7,7 @@ pub mod fonts;
 pub mod index;
 pub mod kits;
 pub mod model;
+pub mod myteam;
 pub mod run;
 pub mod sheets;
 pub mod stamp;

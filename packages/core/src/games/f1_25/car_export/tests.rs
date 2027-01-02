@@ -254,7 +254,7 @@ fn a_failed_folder_is_reported_and_the_rest_go_on() {
             _ => None,
         })
         .collect();
-    for id in ["fonts", "tyres25", "driver/suit", "driver/crew"] {
+    for id in ["fonts", "tyres25", "driver/suit", "driver/crew", "kits/myteam"] {
         assert!(
             failed.iter().any(|f| f == id),
             "{id} not reported as failed: {failed:?}"

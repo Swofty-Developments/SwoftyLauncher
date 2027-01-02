@@ -9,6 +9,7 @@ use super::fonts;
 use super::index::Index;
 use super::kits::{self, Team};
 use super::model;
+use super::myteam;
 use super::sheets;
 use super::stamp::{self, Stamp};
 use super::teams::{self, Car};
@@ -52,6 +53,7 @@ enum Job {
     Car(Car),
     Driver(&'static str),
     Kit(Team),
+    MyTeam,
 }
 
 impl Job {
@@ -62,6 +64,7 @@ impl Job {
             Job::Car(car) => car.id(),
             Job::Driver(part) => format!("driver/{part}"),
             Job::Kit(team) => format!("kits/{}", team.folder()),
+            Job::MyTeam => format!("kits/{}", myteam::FOLDER),
         }
     }
 
@@ -72,6 +75,7 @@ impl Job {
             Job::Car(car) => car_folder(car, ctx.game, dir),
             Job::Driver(part) => driver::write_part(ctx.game, part, dir),
             Job::Kit(team) => kits::write(ctx.game, ctx.index()?, team, dir),
+            Job::MyTeam => myteam::write(ctx.game, ctx.index()?, dir),
         }
     }
 }
@@ -110,6 +114,7 @@ pub fn stock(game: &Path, out: &Path, mut on: impl FnMut(Event)) -> Result<()> {
         }
     }
     jobs.extend(listed);
+    jobs.push(Job::MyTeam);
     let of = jobs.len();
     for (i, job) in jobs.iter().enumerate() {
         let id = job.id();
