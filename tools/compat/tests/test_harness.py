@@ -454,6 +454,17 @@ class Running(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             self.assertEqual(cli.main(["harness", t]), 2)
 
+    def test_recompare_with_set_compares_only_that_set(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            self.kept_run(root, [("x@1", "pass"), ("y@1", "pass")])
+            self.assertEqual(self.run_cli(root, [LOG, LOG, LOG, LOG]), 0)
+            changed = LOG.replace("y.dll(10) > x.dll(0, overwrite)", "x.dll(0, overwrite) > y.dll(10)")
+            (root / "harness" / "s0000" / "b" / "loader.log").write_text(changed)
+            self.assertEqual(cli.main(["harness", str(root), "--recompare", "--set", "y@1"]), 0)
+            rep = json.loads((root / "harness" / "report.json").read_text())
+            self.assertEqual([r["set"] for r in rep["results"]], ["y@1"])
+
 
 if __name__ == "__main__":
     unittest.main()

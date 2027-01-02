@@ -381,8 +381,11 @@ def cmd_harness(args):
 
 def _harness_recompare(args, out, rep, work):
     allow = set(args.allow or [])
+    pick = set(args.set or [])
     results = []
     for index, r in enumerate(rep["results"]):
+        if pick and r["set"] not in pick:
+            continue
         result = {"set": r["set"], "addons": r.get("addons", []), "notes": []}
         results.append(result)
         base = work / f"s{index:04d}"
