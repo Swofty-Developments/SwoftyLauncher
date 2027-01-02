@@ -217,7 +217,7 @@ Last at each Team HQ entry the core sets the rounds left against the dates left 
 [career] race dates: 3 round(s) left (round 7/10, weekend complete), 0 race date(s) left from day 284; season days 0 to 313; 7 race weekend(s) on the calendar: 7 started or done, 0 missed, 0 outside the season, 0 on a day already counted; 0 unknown item(s); calendar season 0, championship season 0
 ```
 
-A date counts as left when it is a race weekend of the player's calendar for the season that has not started, begins that day or later, lies between the season's `StartSeason` and `EndSeason` items and is the only one counted for its day. A weekend in progress is neither a round left nor a date left. `calendar season` is the season the calendar runs in and `championship season` the one the championship is in; the line ends `(they differ)` when the two are not the same. The line only reports.
+A date counts as left when it is a race weekend of the player's calendar for the season that has not started, begins that day or later, lies between the season's `StartSeason` and `EndSeason` items and is the only one counted for its day: the game races one round for the weekends that begin on one day and marks them all started. A weekend in progress is neither a round left nor a date left. `calendar season` is the season the calendar runs in and `championship season` the one the championship is in; the line ends `(they differ)` when the two are not the same. The line only reports.
 
 In a career with two human drivers the core finds both their calendars by driver key and compares them. The line then ends with its source and both counts:
 
@@ -237,13 +237,13 @@ When rounds are left without a date, the core counts again 5 seconds later in th
 
 A calendar with no race weekend at all while rounds are left is told on the first Team HQ visit instead, in My Team, with two players and across two seasons too. Picking a team activity on such a calendar no longer faults (`SWOFTY_TEAM_ACTIVITY_GUARD=0` turns that guard off).
 
-The game's own popup also tells the player what to do, in the clear case only: one player, not My Team, not in a room, the calendar and the championship in the same season, no two race weekends on one day, and the same figures on an earlier Team HQ visit of another game day or game start (kept in `race-dates-seen.txt`). `SWOFTY_RACE_DATES_POPUP=0` turns it off, `=1` shows it for every warning. Every case also says how many rounds have no date and not to change the calendar add-on in the middle of the career:
+The game's own popup also tells the player what to do, in the clear case only: one player, not My Team, not in a room, the calendar and the championship in the same season, and the same figures on an earlier Team HQ visit of another game day or game start (kept in `race-dates-seen.txt`). `SWOFTY_RACE_DATES_POPUP=0` turns it off, `=1` shows it for every warning. Every case also says how many rounds have no date and not to change the calendar add-on in the middle of the career:
 
 | Case | What the popup says |
 | --- | --- |
 | No race weekend is on the calendar and rounds are left (unless an earlier round can still be named, then **No date is left**) | Don't advance or pick a team activity, restore a version from before the dates went on **Career Saves**; a restore puts back the whole profile |
 | The Career Mode Editor's **Repair the round count** can shorten the season to the rounds that have a date | Check Career Editor > Season from Team HQ before that last round is finished: its **Round count** card decides. If the card isn't there, don't advance past that round and press **Send logs**. It needs Career Mode Editor 0.4.25 or newer |
-| The repair can't put it right: a round it would take out has started, the calendar and the championship are in different seasons, or the career has two players | Keep a copy, don't finish the last round with a date, ask for help with **Send logs** |
+| The repair can't put it right: a round it would take out has started, two race weekends still to come share a day (the repair counts both), the calendar and the championship are in different seasons, or the career has two players | Keep a copy, don't finish the last round with a date, ask for help with **Send logs** |
 | No date is left | Don't advance, load a save from before the weekend of the last round with a date |
 | No round of the season has a date | Don't advance, keep a copy, ask for help with **Send logs** |
 

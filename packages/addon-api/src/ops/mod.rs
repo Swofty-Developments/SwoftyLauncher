@@ -1,6 +1,7 @@
 mod apply;
 mod car;
 mod db_ops;
+mod display;
 mod erp;
 mod field_names;
 mod game_db;
@@ -24,6 +25,7 @@ pub use car::{
     is_fom_copy_archive, writable,
 };
 pub use db_ops::{CopyMode, DbOp, DbOps, IdFrom, SideData, StatIdMode};
+pub use display::{DisplayOp, MAX_ELEMENTS, PICTURE_HEIGHT, PICTURE_WIDTH};
 pub use erp::{ErpOp, MaterialNumber, MaterialValue};
 pub use field_names::{ANY_SHAPE, Claimed, FieldNames, RowIds, row_shape};
 pub use hud::HudFile;

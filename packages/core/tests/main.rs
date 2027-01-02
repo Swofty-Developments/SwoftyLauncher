@@ -16,6 +16,7 @@ mod leaderboard_tabs;
 mod native_plugins;
 mod offline_stage;
 mod profile_tracks;
+mod real_display;
 mod real_erp_ops;
 mod real_gvdb;
 mod real_hud_yield;

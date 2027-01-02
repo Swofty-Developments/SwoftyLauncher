@@ -11,22 +11,24 @@
 #include "core/career/hub_calendar_logic.hpp"
 
 // The race dates warning without the game: what the player is told at Team HQ when the season has fewer race dates left
-// than rounds (hub_calendar_logic.hpp race_dates). The game stops at each date and races the next round there, so the
-// rounds without a date are always the last ones: the season stops after round last. Career Mode Editor's Repair the
-// round count (0.4.25 or newer) takes rounds away until every round left has a date, from the last one back and only
-// rounds not started, and refuses to end the season at once. So it helps only before round last is finished.
+// than rounds (hub_calendar_logic.hpp race_dates). The game stops at each day with a date and races the next round
+// there, one round however many dates that day has, so the rounds without a date are always the last ones: the season
+// stops after round last. Career Mode Editor's Repair the round count (0.4.25 or newer) takes rounds away until every
+// round left has a date, from the last one back and only rounds not started, and refuses to end the season at once. So
+// it helps only before round last is finished.
 //
-// last is the number the repair would cut the season to, so both count the same way: the dates after today, and one more
-// for a date that runs today while its round isn't in progress. Once the round is complete and a begun date still runs,
-// that count can be one too high, so judge waits until those days are over. It also says nothing when a figure it needs
-// did not read, or for a round in progress in this season with no date of its own. At the end of a year the championship
-// is a season ahead of the calendar until the next year begins, so round 1 not started a season ahead says nothing. A new
-// season whose calendar has no race weekend at all yet says nothing either. Otherwise a calendar with no race weekend
-// while rounds are left (wiped) is told at once. When its season is not ahead of the championship's the dates were lost
-// (lost). When the clock ran on into the next year, gone still names the round to go back to, and lost is said only when
-// there is none. Career Mode Editor doesn't edit the rounds of
-// a career with two players or of My Team, so without editor nobody is sent to the repair. unsure marks a shortage left
-// unsaid, which doesn't forget what the player was told before.
+// last counts the days after today that have a date, and one more for a date that runs today while its round isn't in
+// progress. Apart from shared days, that is the number the repair would cut the season to. The repair counts every
+// date, so while two after today share a day it would leave the season too long and isn't advised. Once the round is
+// complete and a begun date still runs, that count can be one too high, so judge waits until those days are over. It
+// also says nothing when a figure it needs did not read, or for a round in progress in this season with no date of its
+// own. At the end of a year the championship is a season ahead of the calendar until the next year begins, so round 1
+// not started a season ahead says nothing. A new season whose calendar has no race weekend at all yet says nothing
+// either. Otherwise a calendar with no race weekend while rounds are left (wiped) is told at once. When its season is
+// not ahead of the championship's the dates were lost (lost). When the clock ran on into the next year, gone still
+// names the round to go back to, and lost is said only when there is none. Career Mode Editor doesn't edit the rounds
+// of a career with two players or of My Team, so without editor nobody is sent to the repair. unsure marks a shortage
+// left unsaid, which doesn't forget what the player was told before.
 //
 // When the calendar and the championship are in different seasons, judge counts the calendar's season and the editor the
 // championship's, so their numbers can differ; the repair is never advised then.
@@ -89,7 +91,8 @@ inline Warning judge(const hub_calendar::RaceDates &d, const hub_calendar::Weeke
     else if (w.round > out.last || (w.round == out.last && w.progress == hc::WEEKEND_COMPLETE))
         out.kind = Kind::gone;
     else
-        out.kind = editor && championship == int(season) && w.to_come >= out.without ? Kind::repair : Kind::ask;
+        out.kind =
+            editor && !d.later_shared && championship == int(season) && w.to_come >= out.without ? Kind::repair : Kind::ask;
     return out;
 }
 
@@ -152,7 +155,7 @@ inline bool told_here(bool team, bool team_calendar_on, const Warning &w) { retu
 
 // Whether the popup is shown. env is SWOFTY_RACE_DATES_POPUP: 0 turns it off everywhere, 1 on everywhere. Without it only
 // the clear case is told: one player outside a room, not My Team, the calendar and the championship in the same season,
-// no two race weekends on one day, and the same shortage on an earlier visit (Sightings).
+// and the same shortage on an earlier visit (Sightings).
 inline bool popup_on(std::string_view env, bool clear) { return env == "1" || (env != "0" && clear); }
 
 // A wiped calendar needs no second visit and no clear case.
@@ -160,7 +163,7 @@ inline bool shows(std::string_view env, bool confirmed, const Warning &w) { retu
 
 inline bool clear_case(const hub_calendar::RaceDates &d, uint32_t season, int championship, bool single)
 {
-    return single && !d.same_day && !d.unknown && championship >= 0 && uint32_t(championship) == season;
+    return single && !d.unknown && championship >= 0 && uint32_t(championship) == season;
 }
 
 // A shortage as a Team HQ visit found it: the figures, the game day and the game start (session).

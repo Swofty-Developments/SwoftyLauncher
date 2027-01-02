@@ -577,7 +577,10 @@ static void race_dates_left()
 
     Memory twice;
     calendar(twice, {{0, 2}, {20, 0}, {20, 0}, {60, 0}}, defs, {0, 1, 2, 4});
-    expect(hc::race_dates(CAL, 14, L, read, &twice, d) && d.left == 1 && d.same_day == 1, "two on one day are one date");
+    expect(hc::race_dates(CAL, 14, L, read, &twice, d) && d.left == 1 && d.same_day == 1 && d.later == 1 && d.later_shared == 1,
+           "two on one day are one date");
+    expect(hc::race_dates(CAL, 20, L, read, &twice, d) && d.waiting_today == 2 && !d.later && !d.later_shared,
+           "and on that day neither is a later one");
 
     Memory moved;
     calendar(moved, {{30, 0}, {5, 4}, {20, 0}, {60, 0}, {0, 2}}, defs, {1, 5, 2, 4, 0});

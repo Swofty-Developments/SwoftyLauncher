@@ -160,7 +160,7 @@ impl Changes {
                         .and_then(|path| swofty_core::erp::overlay_names(&path).ok());
                     c.resources += names.map_or(1, |n| n.len() * erps.len().max(1));
                 }
-                AssetOp::Erp(_) | AssetOp::Car(_) => c.resources += 1,
+                AssetOp::Erp(_) | AssetOp::Car(_) | AssetOp::Display(_) => c.resources += 1,
                 AssetOp::Lang(_) => c.text += 1,
                 AssetOp::File(_) => c.files += 1,
                 AssetOp::Track(_) => c.tracks += 1,

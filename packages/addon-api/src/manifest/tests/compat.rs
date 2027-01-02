@@ -97,3 +97,30 @@ fn car_ops_need_a_launcher_that_reads_them() {
             .is_ok()
     );
 }
+
+#[test]
+fn car_display_needs_the_launcher_that_reads_it() {
+    let display: AssetOp =
+        serde_json::from_str(r#"{"op":"car.display","layout":"display/layout.json"}"#).unwrap();
+    let with = |launcher: &str| {
+        AddonManifest::parse(&format!(
+            r#"{{"schema_version":1,"id":"t.display","name":"Display","version":"1.0.0","author":"t","kind":["erp"],"compat":{{"game":"f1_25","launcher":"{launcher}"}}}}"#
+        ))
+        .unwrap()
+    };
+    assert!(
+        with(">=1.13.111")
+            .check_car_launcher(std::slice::from_ref(&display))
+            .is_ok()
+    );
+    assert!(
+        with(">=1.13.110")
+            .check_car_launcher(std::slice::from_ref(&display))
+            .is_err()
+    );
+    assert!(
+        with(">=1.13.0")
+            .check_car_launcher(std::slice::from_ref(&display))
+            .is_err()
+    );
+}

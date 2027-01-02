@@ -110,7 +110,12 @@ pub(super) fn refuse_car_launcher<T>(
     op: impl Fn(&T) -> &AssetOp,
     warnings: &mut Vec<String>,
 ) {
-    let new_ops = |o: &AssetOp| matches!(o, AssetOp::Car(_) | AssetOp::Erp(ErpOp::ReplaceTexture { .. }));
+    let new_ops = |o: &AssetOp| {
+        matches!(
+            o,
+            AssetOp::Car(_) | AssetOp::Display(_) | AssetOp::Erp(ErpOp::ReplaceTexture { .. })
+        )
+    };
     let cars: Vec<AssetOp> = ops.iter().map(&op).filter(|o| new_ops(o)).cloned().collect();
     if cars.is_empty() {
         return;
