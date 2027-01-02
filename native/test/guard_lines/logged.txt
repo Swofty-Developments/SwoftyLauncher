@@ -287,6 +287,12 @@
 [career] teamhq track guard armed: a Team HQ event whose track has no track data shows no track instead of faulting
 [career] teamhq track guard: not hooked: %s%s%s%s%s
 
+[log career/upgrade_rates_guard.cpp]
+[career] %s
+[career] upgrade part rates guard off (SWOFTY_UPGRADE_RATES_GUARD=%s)
+[career] upgrade part rates guard: the hook failed: %s
+[career] upgrade part rates guard armed: a car with no part in a slot keeps that part's wear rates unset instead of faulting
+
 [log cars/audio_cue_route_guard.cpp]
 [audio] track limits cue: the player's car is on none of the %llu AI routes (route %lld); the cue follows the track's%s
 [audio] track limits cue guard off: needs %s, which this build does not resolve
