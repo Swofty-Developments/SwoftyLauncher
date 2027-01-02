@@ -1563,3 +1563,36 @@ fn a_model_outside_the_box_grows_the_stored_box_to_hold_it() {
     }
     assert!(checked > 0);
 }
+
+#[test]
+fn a_painted_model_triangle_shows_its_own_place_on_the_paint_layout() {
+    let mut car = build(&[carbon_lod()]);
+    let tri = flat_tri([0.0, 2.0, 0.0]);
+    let part = ModelPart::parse(&swmd(&[(tri, true)])).unwrap();
+    fit_model(&mut car, Slot::FrontWing, &part).unwrap();
+    let places = [[0.6f32, 0.1], [0.7, 0.1], [0.6, 0.2]];
+    let mut layout = layout_file();
+    layout[8..12].copy_from_slice(&3u32.to_le_bytes());
+    let corners = tri.iter().flat_map(|c| c[..3].to_vec());
+    layout.extend(
+        corners
+            .chain(places.into_iter().flatten())
+            .flat_map(f32::to_le_bytes),
+    );
+    repaint(&mut car, &Layout::parse(&layout).unwrap(), [0.125, 0.25]).unwrap();
+    let after = CarModel::read(&car).unwrap();
+    let shown = (0..after.lods[0].records.len()).any(|r| {
+        let verts = after.record_vertices(0, r).unwrap();
+        after.lods[0].records[r].name == "body"
+            && after.triangles(0, r).unwrap().into_iter().any(|t| {
+                places.iter().all(|p| {
+                    t.iter().any(|v| {
+                        let want = [p[0], p[1], 0.125, 0.25];
+                        let uv = verts[*v as usize].uv;
+                        uv.iter().zip(want).all(|(got, want)| (got - want).abs() < 1e-3)
+                    })
+                })
+            })
+    });
+    assert!(shown, "no body triangle lies where the layout puts the model's");
+}

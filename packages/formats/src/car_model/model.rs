@@ -2,6 +2,7 @@
 //! are bare carbon. The model is in the car's space, in metres, the same space as the paint layout.
 
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 
 use super::carry::{self, CarryRef};
 use super::geom;
@@ -152,10 +153,10 @@ fn slot_bone(model: &CarModel, level: usize, sel: &Selection, body: usize) -> Re
     let mut count: BTreeMap<usize, usize> = BTreeMap::new();
     let mut verts: BTreeMap<usize, Vec<Vertex>> = BTreeMap::new();
     for t in &sel.tris {
-        if !verts.contains_key(&t.record) {
-            verts.insert(t.record, model.record_vertices(level, t.record)?);
-        }
-        let own = &verts[&t.record];
+        let own = match verts.entry(t.record) {
+            Entry::Occupied(e) => e.into_mut(),
+            Entry::Vacant(e) => e.insert(model.record_vertices(level, t.record)?),
+        };
         for &c in &t.corners {
             *count.entry(own[c as usize].bone as usize).or_default() += 1;
         }

@@ -13,6 +13,9 @@ const H: f64 = 0.0005;
 /// it evenly, and is its own mirror image.
 const CENTRE: f64 = 1e-4;
 const ZERO: V3 = [0.0; 3];
+/// How much nearer, in square metres, a part of a stroke must be to win from an earlier one. Two parts share the dab
+/// between them, and rounding would otherwise pick a normal per point there.
+const TIE: f64 = 1e-12;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
@@ -167,7 +170,7 @@ fn nearest(dabs: &[Dab], r: V3) -> (V3, V3) {
         let c = geom::add(a.p, geom::scale(ab, u));
         let d = geom::sub(r, c);
         let far = geom::dot(d, d);
-        if far < best.0 {
+        if far < best.0 - TIE {
             best = (far, c, b.n);
         }
     }
@@ -460,10 +463,7 @@ mod tests {
         let steps = [st];
         let left = apply(&steps, [-0.05, 0.0, 0.0]);
         let right = apply(&steps, [0.05, 0.0, 0.0]);
-        assert!(
-            near(left, [right[0] * -1.0, right[1], right[2]]),
-            "{left:?} {right:?}"
-        );
+        assert!(near(left, [-right[0], right[1], right[2]]), "{left:?} {right:?}");
     }
 
     #[test]

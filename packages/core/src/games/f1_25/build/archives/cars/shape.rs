@@ -397,27 +397,8 @@ mod parity {
         out_normal: Vec<f64>,
     }
 
-    /// Where the editor's formulas differ from SPEC.md, so a case with such a step cannot be held to the tolerances:
-    /// a mirrored stroke whose tool reads the place it moves (the editor takes the mirrored term from the place before
-    /// the step, SPEC.md takes it after the first term), and a stroke of several dabs (the editor takes the normal of the
-    /// later dab of the segment the place is on, SPEC.md the nearest dab's).
-    fn editor_differs(recipe: &serde_json::Value) -> bool {
-        recipe["steps"].as_array().is_some_and(|steps| {
-            steps.iter().any(|s| {
-                let tool = s["tool"].as_str().unwrap_or_default();
-                let mirrored = s["mirror"].as_bool().unwrap_or(false);
-                let reads_place = ["suck", "flatten", "pinch", "twist", "restore"].contains(&tool);
-                let dabs = s["dabs"].as_array().map_or(0, Vec::len);
-                let reads_normal =
-                    ["push", "suck", "flatten", "pinch", "twist", "crease", "ripple"].contains(&tool);
-                (mirrored && reads_place) || (dabs > 1 && reads_normal)
-            })
-        })
-    }
-
-    /// The worst position error (metres) and every point's angle (degrees) between the launcher's and the editor's
-    /// normal. Normals are compared up to sign: the editor writes the raw cross product and does not keep the old side,
-    /// which SPEC.md does.
+    /// The worst position error (metres) and every point's angle (degrees) between the launcher's normal and the
+    /// editor's, with sign: the editor and the launcher both keep the sign the surface's own map gives.
     fn worst(case: &Case) -> (f64, Vec<f64>) {
         let steps = parse(&serde_json::to_vec(&case.recipe).unwrap()).unwrap();
         let prepared: Vec<Prepared> = steps.iter().map(prepare).collect();
@@ -434,7 +415,7 @@ mod parity {
             let (p, n2, _) = frame(&live, r, n, perpendicular(n));
             let e = |k: usize| case.out_normal[i * 3 + k];
             let dot: f64 = (0..3).map(|k| n2[k] * e(k)).sum();
-            angles.push(dot.abs().min(1.0).acos().to_degrees());
+            angles.push(dot.clamp(-1.0, 1.0).acos().to_degrees());
             for k in 0..3 {
                 pos = pos.max((p[k] - case.out_pos[i * 3 + k]).abs());
             }
@@ -442,31 +423,29 @@ mod parity {
         (pos, angles)
     }
 
-    /// The committed cases the editor and SPEC.md agree on. Each case's positions must match to 0.1 mm, and 95% of all
-    /// their points' normals must be within 5 degrees of the editor's.
+    fn p95(mut angles: Vec<f64>) -> f64 {
+        angles.sort_by(f64::total_cmp);
+        angles[(angles.len() * 95).div_ceil(100) - 1]
+    }
+
+    /// Every committed case: each one's positions must match the editor to 0.1 mm, and 95% of all the points' normals
+    /// must be within 5 degrees of the editor's.
     #[test]
-    fn the_committed_editor_cases_move_points_alike_where_the_editor_follows_spec() {
+    fn the_committed_editor_cases_move_points_alike() {
         let data: Parity = serde_json::from_str(include_str!("testdata/shape-parity.json")).unwrap();
+        assert_eq!(data.cases.len(), 60);
         let mut angles = Vec::new();
         for c in &data.cases {
-            if editor_differs(&c.recipe) {
-                continue;
-            }
             let (p, a) = worst(c);
             assert!(p < 1e-4, "case {}: positions differ by {p} m", c.id);
             angles.extend(a);
         }
+        let p = p95(angles.clone());
         assert!(
-            angles.len() >= 100,
-            "only {} points agree in principle",
-            angles.len()
+            p < 5.0,
+            "95% of normals should be within 5 degrees, the 95th percentile is {p} degrees"
         );
-        angles.sort_by(f64::total_cmp);
-        let p95 = angles[(angles.len() * 95).div_ceil(100) - 1];
-        assert!(
-            p95 < 5.0,
-            "95% of normals should be within 5 degrees, the 95th percentile is {p95} degrees"
-        );
+        assert!(angles.len() >= 720);
     }
 
     #[test]
@@ -474,20 +453,25 @@ mod parity {
     fn the_full_editor_cases_move_points_alike() {
         let path = std::env::var_os("SWOFTY_SHAPE_PARITY").expect("SWOFTY_SHAPE_PARITY");
         let data: Parity = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let mut all_p = 0.0f64;
+        let mut all_a = Vec::new();
         for c in &data.cases {
-            let (p, mut a) = worst(c);
-            a.sort_by(f64::total_cmp);
-            let max = a.last().copied().unwrap_or_default();
-            let p95 = a[(a.len() * 95).div_ceil(100) - 1];
-            let known = if editor_differs(&c.recipe) {
-                "editor differs"
-            } else {
-                "agrees"
-            };
+            let (p, a) = worst(c);
+            let max = a.iter().copied().fold(0.0, f64::max);
             eprintln!(
-                "PARITY case {} {}: positions {p:.3e} m, normal p95 {p95:.2} deg, max {max:.2} deg, {known}",
-                c.id, c.label
+                "PARITY case {} {}: positions {p:.3e} m, normal p95 {:.3} deg, max {max:.3} deg",
+                c.id,
+                c.label,
+                p95(a.clone())
             );
+            all_p = all_p.max(p);
+            all_a.extend(a);
         }
+        eprintln!(
+            "PARITY all {} cases: worst positions {all_p:.3e} m, normal p95 {:.3} deg over {} points",
+            data.cases.len(),
+            p95(all_a.clone()),
+            all_a.len()
+        );
     }
 }
