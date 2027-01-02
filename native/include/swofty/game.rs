@@ -28,6 +28,11 @@ pub struct AssistProfile {
 }
 
 #[repr(C)]
+pub struct CameraDescription {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
 pub struct CarAssists {
     _opaque: [u8; 0],
 }
@@ -223,6 +228,11 @@ pub struct RnDDepartmentConfig {
 }
 
 #[repr(C)]
+pub struct SceneViewParams {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
 pub struct SessionRuleset {
     _opaque: [u8; 0],
 }
@@ -279,6 +289,11 @@ pub struct VehicleIdentity {
 
 #[repr(C)]
 pub struct VehiclePackageRow {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+pub struct ViewSet {
     _opaque: [u8; 0],
 }
 
