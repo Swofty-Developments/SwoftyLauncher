@@ -429,10 +429,14 @@ fn prints_each_pair_then_its_items() {
 fn the_build_file_follows_the_build_then_the_copy() {
     let mut b = Busy::new("default", vec!["swofty.classic-seasons".into()]);
     let copied = Copied::default();
+    copied.checking.store(true, Ordering::Relaxed);
+    track(&mut b, 100, &copied);
+    assert_eq!(b.progress(), "checking installed mods");
+    copied.checking.store(false, Ordering::Relaxed);
     track(&mut b, 3155, &copied);
     assert_eq!((b.step, b.done, b.total), (Step::Building, 3155, 0));
-    copied.0.store(443, Ordering::Relaxed);
-    copied.1.store(2544, Ordering::Relaxed);
+    copied.done.store(443, Ordering::Relaxed);
+    copied.total.store(2544, Ordering::Relaxed);
     track(&mut b, 3160, &copied);
     assert_eq!((b.step, b.done, b.total), (Step::Copying, 443, 2544));
 }

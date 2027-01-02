@@ -42,10 +42,7 @@ pub fn install_session(
     repair_importer(store, profile, out);
     let done = AtomicBool::new(false);
     let copied = Copied::default();
-    let progress = |n: usize, total: usize| {
-        copied.0.store(n as u64, Ordering::Relaxed);
-        copied.1.store(total as u64, Ordering::Relaxed);
-    };
+    copied.checking.store(reuse, Ordering::Relaxed);
     let busy = session.then(|| {
         busy::clear_cancel(&store.root);
         let addons = store
@@ -56,7 +53,7 @@ pub fn install_session(
     });
     let r = std::thread::scope(|s| {
         s.spawn(|| heartbeat(&done, &store.root, busy, &copied));
-        let r = install_checked(store, profile, g, session, reuse, out, &progress)
+        let r = install_checked(store, profile, g, session, reuse, out, &copied)
             .map_err(|e| named(store, g, e))
             .map_err(|e| denied(e, &store.root, &g.dir))
             .map_err(|e| outdated(store, g, e));
@@ -156,7 +153,7 @@ fn install_checked(
     session: bool,
     reuse: bool,
     out: &dyn Fn(&str),
-    progress: &dyn Fn(usize, usize),
+    copied: &Copied,
 ) -> Result<String> {
     crate::commands::setup::gate(store)?;
     swofty_core::diagnostics::phases::keep_in(Some(store.root.join("state/build-steps.log")));
@@ -210,12 +207,16 @@ fn install_checked(
         }
         stock::Report::clear(&store.root).ok();
     }
+    copied.checking.store(false, Ordering::Relaxed);
     let depots = swofty_core::diagnostics::phases::time("play.stock_check", || check_stock(store, g, out))?;
     let inst = Installer {
         session,
         depot: depots.as_ref().map_or(&() as &dyn DepotHashes, |d| d),
         out,
-        progress,
+        progress: &|n, total| {
+            copied.done.store(n as u64, Ordering::Relaxed);
+            copied.total.store(total as u64, Ordering::Relaxed);
+        },
         keep_free: session
             .then(|| g.start_drive())
             .flatten()

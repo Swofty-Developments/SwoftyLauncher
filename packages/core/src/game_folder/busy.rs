@@ -18,6 +18,7 @@ pub const CANCELLED: &str = "the build was cancelled; the game folder is back as
 pub enum Step {
     #[default]
     Building,
+    Checking,
     Copying,
 }
 
@@ -125,6 +126,7 @@ impl Busy {
     /// How far it got, as "building the mods (3,155 files so far)".
     pub fn progress(&self) -> String {
         match self.step {
+            Step::Checking => "checking installed mods".to_owned(),
             Step::Building if let Some(count) = &self.count => count.to_string(),
             Step::Building if self.done > 0 => {
                 format!(
