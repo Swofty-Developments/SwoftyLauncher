@@ -23,6 +23,7 @@
   },
   "target": "0x1440f24b0",
   "kind": "call",
+  "func_start": "0x153028060",
   "names": [
    "Ne_Phys_Index_IslandConstraints"
   ],
@@ -40,7 +41,18 @@
   "made_on_target": "0x1440f4a80",
   "twin": "made on steam-26566308; the target 0x1440f4a80 is KB 0x1440f24b0: Ne_PhysCollision_FreeIntersectionUnits (0x40f42b0) and Ne_Phys_SolveRowsIterate (0x40f73b0) on either side both sit 0x25d0 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-03",
+   "verifier": "rev-a36c",
+   "kind": "func",
+   "item": "Ne_Phys_Index_IslandConstraints",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own objdump disasm of the stub 0x1440f24b0 and its body 0x153028060-0x153028144 (KB) and 0x15281a370-0x15281a444 (26566308), body count +0x40 numbered from +0x10 next +0x308 index +0x448 then the +0x0 list walked to null on +0x18, rcx is the island at both calls and no result is read;xref:0x144101a22,0x1440c8851",
+   "notes": "gh:rev-a36c Callers re-listed with xref.py on KB. The body is a leaf in .data1 with no .pdata entry, so the signature names it in func_start (PROTOCOL section 7). Stub checked on Steam 1.0.141 and 26566308. EA is packed, not checked."
+  }
+ ],
  "proofs": [
   {
    "by": "Swofty-Developments",
@@ -60,6 +72,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "7a371514c62ecbc2ebd39f2588d5e691de9fc6fa1014a4492a2b7d5dfe036c08"
+  },
+  {
+   "by": "rev-a36c",
+   "date": "2027-01-03",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1440c884f",
+    "target": "0x1440f24b0"
+   },
+   "sigcheck": "passed",
+   "digest": "e31eb12d624771479f98a6ea4aa50076fb03d17ac374138f863d19634626f169"
   }
  ]
 }
