@@ -14,8 +14,9 @@
 #include "core/career/calendar_hash_logic.hpp"
 
 // The race weekends each career slot's data holds, read from the slot's own bytes, so a career that is not open is
-// counted too. A race weekend is a bag with the stat id of a live race weekend row next to the hash of that row's
-// label. A weekend of a row this build does not have is not counted.
+// counted too. A race weekend is a bag with the stat id of a race weekend row next to the hash of that row's label:
+// a live row, or one row-ids.json keeps for an add-on that is off, whose weekends the game drops as it loads. A weekend
+// of any other row is not counted.
 
 namespace career::slot_weekends {
 
@@ -35,6 +36,28 @@ inline Keys keys_of(const career::calendar_hash::Rows &rows)
             keys.emplace(stat, career::calendar_hash::name_hash(label));
     return keys;
 }
+
+// The keys of the race weekend rows row-ids.json gives an id to that no live row has.
+template <class Owners> Keys off_keys(const Owners &rows, const Keys &live)
+{
+    Keys off;
+    for (const auto &[id, owners] : rows)
+        for (const auto &[addon, labels] : owners)
+            for (const std::string &label : labels) {
+                const std::pair<uint16_t, uint32_t> key{uint16_t(id), career::calendar_hash::name_hash(label)};
+                if (id >= 0 && id < 0xffff && !live.count(key))
+                    off.insert(key);
+            }
+    return off;
+}
+
+// The race weekends a slot holds, and how many of them are of rows that are not live.
+struct Found {
+    size_t all = 0, off = 0;
+    Found() = default;
+    Found(size_t all, size_t off = 0) : all(all), off(off) {}
+    bool operator==(const Found &) const = default;
+};
 
 // Both walks take bytes that bs::whole_bag has passed.
 inline size_t walk_bag(const uint8_t *d, size_t n, size_t pos, const Keys &keys, Keys &found);
@@ -86,7 +109,7 @@ inline size_t walk_bag(const uint8_t *d, size_t n, size_t pos, const Keys &keys,
 using Unpack = bool (*)(const uint8_t *d, size_t n, std::vector<uint8_t> &out);
 
 // Nothing when the bytes, unpacked or as they are, are not one whole bag.
-inline std::optional<size_t> count(const uint8_t *d, size_t n, const Keys &keys, Unpack unpack = nullptr)
+inline std::optional<Found> count(const uint8_t *d, size_t n, const Keys &keys, Unpack unpack = nullptr, const Keys &off = {})
 {
     std::vector<uint8_t> plain;
     if (d && unpack && unpack(d, n, plain)) {
@@ -95,9 +118,13 @@ inline std::optional<size_t> count(const uint8_t *d, size_t n, const Keys &keys,
     }
     if (!d || !bs::whole_bag(d, n))
         return std::nullopt;
-    Keys found;
-    walk_bag(d, n, 0, keys, found);
-    return found.size();
+    Keys all = keys, found;
+    all.insert(off.begin(), off.end());
+    walk_bag(d, n, 0, all, found);
+    Found out(found.size());
+    for (const auto &key : found)
+        out.off += off.count(key);
+    return out;
 }
 
 inline uint64_t digest(const uint8_t *d, size_t n)
@@ -119,26 +146,28 @@ class Counts {
     struct Counted {
         size_t size = 0;
         uint64_t hash = 0;
-        std::optional<size_t> weekends;
+        std::optional<Found> weekends;
     };
     std::map<std::string, Counted> slots;
-    Keys rows;
+    Keys rows, off_rows;
 
 public:
     size_t walked = 0;
 
-    std::optional<size_t> of(const std::string &key, const uint8_t *d, size_t n, const Keys &keys, Unpack unpack = nullptr)
+    std::optional<Found> of(const std::string &key, const uint8_t *d, size_t n, const Keys &keys, Unpack unpack = nullptr,
+                            const Keys &off = {})
     {
-        if (keys != rows) {
+        if (keys != rows || off != off_rows) {
             slots.clear();
             rows = keys;
+            off_rows = off;
         }
         const uint64_t hash = digest(d, n);
         auto it = slots.find(key);
         if (it != slots.end() && it->second.size == n && it->second.hash == hash)
             return it->second.weekends;
         ++walked;
-        return (slots[key] = {n, hash, count(d, n, keys, unpack)}).weekends;
+        return (slots[key] = {n, hash, count(d, n, keys, unpack, off)}).weekends;
     }
 };
 
@@ -166,15 +195,16 @@ inline std::string head(const uint8_t *d, size_t n)
 
 struct Slot {
     std::string key, where;
-    std::optional<size_t> weekends;
+    std::optional<Found> weekends;
     std::string unread = {};
 };
 
 // A slot's count is logged when it is first read, when it changes and at every profile load that reads none. A slot
-// that had race weekends at the profile load and is saved with none gets one warning.
+// that had race weekends at the profile load and is saved with none, or with fewer of add-ons that are off, gets one
+// warning.
 class Tracker {
     struct State {
-        size_t loaded = 0, last = 0;
+        Found loaded, last;
         bool warned = false, unread = false;
     };
     std::map<std::string, State> slots;
@@ -196,17 +226,18 @@ public:
                     state.unread = true;
                 continue;
             }
-            const size_t n = *s.weekends;
-            if (!known || n != state.last || (at_load && !n))
-                lines.push_back("[saves] career dates: " + s.where + ": " + std::to_string(n) +
-                                " race weekend(s) in its save data at " + when);
+            const Found n = *s.weekends;
+            if (!known || n != state.last || (at_load && !n.all))
+                lines.push_back("[saves] career dates: " + s.where + ": " + std::to_string(n.all) +
+                                " race weekend(s) in its save data at " + when +
+                                (n.off ? ", " + std::to_string(n.off) + " of them of add-ons that are off" : ""));
             if (at_load || !known) {
                 state.loaded = n;
                 state.warned = false;
-            } else if (!n && state.loaded && !state.warned) {
-                lines.push_back(std::string(LOST) + " " + s.where +
-                                ": this profile save writes it with no race weekend, it had " + std::to_string(state.loaded) +
-                                " at the profile load");
+            } else if (!state.warned && ((!n.all && state.loaded.all) || n.off < state.loaded.off)) {
+                const std::string kept = n.all ? std::to_string(n.all) + " race weekend(s)" : "no race weekend";
+                lines.push_back(std::string(LOST) + " " + s.where + ": this profile save writes it with " + kept + ", it had " +
+                                std::to_string(state.loaded.all) + " at the profile load");
                 state.warned = true;
             }
             state.last = n;

@@ -230,6 +230,7 @@ core/guards/career/activity_resume_guard.cpp: if (arm(h_first, S_FIRST, first) &
 core/guards/career/calendar_track_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_CALENDAR_FILLED
 core/guards/tracks/track_list_guard.cpp: const guards::MidHookSpec weekend_spec{ => mid sig S_CURRENT_WEEKEND_STATE
 core/guards/career/myteam_partrates_guard.cpp: runtime::loader::Installed r = runtime::loader::install(h_record, at, S_RECORD_LOAD.what, record_load); => mid sig S_RECORD_LOAD
+core/guards/career/upgrade_rates_guard.cpp: runtime::loader::Installed r = runtime::loader::install(h_store, at, S_RATE_STORE.what, rate_store); => mid sig S_RATE_STORE
 core/guards/career/rnd_suppliers_guard.cpp: runtime::loader::Installed l = runtime::loader::install(h_load, load, S_LOAD.what, reinterpret_cast<void *>(&load_hook)); => inline sig S_LOAD
 core/guards/career/rnd_suppliers_guard.cpp: runtime::loader::Installed a = runtime::loader::install(h_add, add, S_ADD.what, reinterpret_cast<void *>(&add_hook)); => inline sig S_ADD
 core/guards/career/season_names.cpp: bool install() override => none

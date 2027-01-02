@@ -159,6 +159,7 @@ UNITS = [
     Unit('my_team_season_move', 'My Team season-end driver move guard unit test'),
     Unit('my_team_switch', 'My Team Team Principal move unit test'),
     Unit('myteam_partrates', 'My Team part rates guard unit test'),
+    Unit('upgrade_rates', 'Upgrade part rates guard unit test'),
     Unit('driver_head_miss', 'Driver head guard unit test'),
     Unit('team_move_sort', 'AI team-move sort guard unit test'),
     Unit('myteam_vehicle_guard', 'My Team vehicle base guard unit test'),

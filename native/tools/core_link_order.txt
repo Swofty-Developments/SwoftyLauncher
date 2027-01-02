@@ -285,6 +285,7 @@ src/core/live/live_state.cpp
 src/core/loading/game_settings.cpp
 src/core/assets/db_first_read.cpp
 src/core/guards/garage/pit_garage_state.cpp
+src/core/guards/career/upgrade_rates_guard.cpp
 src/core/guards/career/myteam_partrates_guard.cpp
 src/core/guards/career/team_move_sort_guard.cpp
 src/core/guards/career/driver_head_miss_guard.cpp

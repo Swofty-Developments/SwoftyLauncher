@@ -70,6 +70,7 @@ init
   src/core/guards/career/driver_head_miss_guard.cpp
   src/core/guards/career/team_move_sort_guard.cpp
   src/core/guards/career/myteam_partrates_guard.cpp
+  src/core/guards/career/upgrade_rates_guard.cpp
   src/core/guards/garage/pit_garage_state.cpp
   src/core/assets/db_first_read.cpp
   src/core/loading/game_settings.cpp
@@ -506,6 +507,7 @@ exit
   src/core/live/live_state.cpp
   src/core/assets/db_first_read.cpp
   src/core/guards/garage/pit_garage_state.cpp
+  src/core/guards/career/upgrade_rates_guard.cpp
   src/core/guards/career/myteam_partrates_guard.cpp
   src/core/guards/career/team_move_sort_guard.cpp
   src/core/guards/career/driver_head_miss_guard.cpp
@@ -583,6 +585,7 @@ mixins
   src/core/guards/career/driver_head_miss_guard.cpp  SWOFTY_HOOK_GUARD(driver_head_miss)
   src/core/guards/career/team_move_sort_guard.cpp  SWOFTY_HOOK_GUARD(team_move_sort)
   src/core/guards/career/myteam_partrates_guard.cpp  SWOFTY_HOOK_GUARD(myteam_partrates)
+  src/core/guards/career/upgrade_rates_guard.cpp  SWOFTY_HOOK_GUARD(upgrade_part_rates)
   src/core/guards/garage/pit_garage_state.cpp  SWOFTY_HOOK_GUARD(pit_garage_state)
   src/core/diagnostics/cutscene_wait.cpp  SWOFTY_ON_LOAD
   src/core/diagnostics/session_job_probe.cpp  SWOFTY_ON_LOAD
@@ -644,6 +647,7 @@ on-load
   src/core/guards/career/driver_head_miss_guard.cpp  SWOFTY_HOOK_GUARD(driver_head_miss), arms driver_head_miss
   src/core/guards/career/team_move_sort_guard.cpp  SWOFTY_HOOK_GUARD(team_move_sort), arms team_move_sort
   src/core/guards/career/myteam_partrates_guard.cpp  SWOFTY_HOOK_GUARD(myteam_partrates), arms myteam_partrates
+  src/core/guards/career/upgrade_rates_guard.cpp  SWOFTY_HOOK_GUARD(upgrade_part_rates), arms upgrade_part_rates
   src/core/guards/garage/pit_garage_state.cpp  SWOFTY_HOOK_GUARD(pit_garage_state), arms pit_garage_state
   src/core/diagnostics/cutscene_wait.cpp  SWOFTY_ON_LOAD
   src/core/diagnostics/session_job_probe.cpp  SWOFTY_ON_LOAD
@@ -706,6 +710,7 @@ explicit
   driver_head_miss  src/core/guards/career/driver_head_miss_guard.cpp  SWOFTY_HOOK_GUARD(driver_head_miss), arms driver_head_miss
   team_move_sort  src/core/guards/career/team_move_sort_guard.cpp  SWOFTY_HOOK_GUARD(team_move_sort), arms team_move_sort
   myteam_partrates  src/core/guards/career/myteam_partrates_guard.cpp  SWOFTY_HOOK_GUARD(myteam_partrates), arms myteam_partrates
+  upgrade_part_rates  src/core/guards/career/upgrade_rates_guard.cpp  SWOFTY_HOOK_GUARD(upgrade_part_rates), arms upgrade_part_rates
   pit_garage_state  src/core/guards/garage/pit_garage_state.cpp  SWOFTY_HOOK_GUARD(pit_garage_state), arms pit_garage_state
   cutscene_wait  src/core/diagnostics/cutscene_wait.cpp  SWOFTY_ON_LOAD
   session_job_probe  src/core/diagnostics/session_job_probe.cpp  SWOFTY_ON_LOAD
