@@ -179,14 +179,18 @@ inline std::string text(std::string_view s)
     return out + "\"";
 }
 
-inline Result fuel_request(const std::string &request)
+inline Result fuel_request(const std::string &request, int *kept = nullptr)
 {
+    if (kept)
+        *kept = 0;
     auto t = swofty::career::detail::live_ops();
     if (!t || t->version < 4 || !t->set_track_fuel)
         return Result::unavailable;
     char out[2048];
     size_t len = 0;
     int r = t->set_track_fuel({request.data(), request.size()}, out, sizeof out, &len);
+    if (kept && r != SWOFTY_TOO_SMALL && len < sizeof out)
+        *kept = static_cast<int>(json::parse(std::string_view(out, len))["kept"].as_int());
     return r == SWOFTY_TOO_SMALL ? Result::ok : swofty::career::detail::ops_result(r);
 }
 
@@ -201,10 +205,17 @@ inline Result set_track_fuel(Ref<Track> track, const Fuel &fuel, std::string_vie
 
 // The track's fuel in data_set (burn per lap, race fuel rows, qualifying fuel) from the same track in from;
 // track "*" copies every track.
-inline Result copy_track_fuel(std::string_view track, std::string_view data_set, std::string_view from, std::string_view why = {})
+// keep_edited (launcher 1.13.113; a copy into f1_2026 or sprint_f1_2026) leaves the rows another addon changed
+// instead of refusing the copy, and kept receives how many. A stock track's row is changed when any fuel field is
+// off its stock value. While no stock row is changed, added tracks are written; otherwise an added track is written
+// only while its row equals some stock track's. An older core ignores keep_edited.
+inline Result copy_track_fuel(std::string_view track, std::string_view data_set, std::string_view from,
+                              std::string_view why = {}, bool keep_edited = false, int *kept = nullptr)
 {
     return detail::fuel_request("{\"track\":" + detail::text(track) + ",\"set\":" + detail::text(data_set) +
-                                ",\"from\":" + detail::text(from) + ",\"why\":" + detail::text(why) + "}");
+                                    ",\"from\":" + detail::text(from) + ",\"why\":" + detail::text(why) +
+                                    (keep_edited ? ",\"keep_edited\":true}" : "}"),
+                                kept);
 }
 
 inline Result restore_track_fuel(std::string_view why = {})

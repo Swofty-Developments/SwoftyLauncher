@@ -18,7 +18,8 @@
 // one of the game's track data sets, from the same track in another set or as a burn per lap, keeps the bytes
 // it found and puts them back when the career unloads or on a restore request. A set is written only when the
 // sets the request names show their stock values on the check tracks; a restore puts back only what still
-// holds the bytes the core wrote.
+// holds the bytes the core wrote. A copy with keep_edited proves the layout on the sets it copies from only and
+// leaves the 2026 rows another addon changed (fuel_logic.hpp).
 
 namespace {
 
@@ -86,11 +87,11 @@ bool collect(const pf::Table &t, const std::vector<pf::Set> &sets, const pf::Set
 struct Job {
     std::string set, from;
     const pf::Set *dst = nullptr, *src = nullptr;
-    size_t written = 0, unchanged = 0, skipped = 0;
+    size_t written = 0, unchanged = 0, skipped = 0, kept = 0;
 };
 
 struct Outcome {
-    size_t written = 0, unchanged = 0, skipped = 0, failed = 0, restored = 0, changed_since = 0, gone = 0;
+    size_t written = 0, unchanged = 0, skipped = 0, kept = 0, failed = 0, restored = 0, changed_since = 0, gone = 0;
     std::string melbourne;
 };
 
@@ -104,7 +105,12 @@ void remember(pf::Saved s)
     g_saved.push_back(std::move(s));
 }
 
-void write_pairs(Job &j, const std::vector<pf::Pair> &pairs, const float *burn, Outcome &out)
+struct Keep {
+    const pf::Table *table = nullptr;
+    bool others_edited = false;
+};
+
+void write_pairs(Job &j, const std::vector<pf::Pair> &pairs, const float *burn, const Keep &keep, Outcome &out)
 {
     for (auto &p : pairs) {
         pf::Saved s;
@@ -114,6 +120,10 @@ void write_pairs(Job &j, const std::vector<pf::Pair> &pairs, const float *burn, 
         s.after = burn ? pf::with_burn(p.dst->fuel, *burn) : pf::merged(p.dst->fuel, p.src->fuel);
         if (pf::same(s.before, s.after)) {
             ++j.unchanged;
+            continue;
+        }
+        if (keep.table && pf::edited(*p.dst, *keep.table, g_saved, keep.others_edited)) {
+            ++j.kept;
             continue;
         }
         if (!write_fuel(s.object, s.after)) {
@@ -183,11 +193,13 @@ std::string report_json(const std::string &result, const std::string &why, const
 {
     std::string r = "{\"result\":" + quote(result) + ",\"why\":" + quote(why) + ",\"written\":" + std::to_string(o.written) +
                     ",\"unchanged\":" + std::to_string(o.unchanged) + ",\"skipped\":" + std::to_string(o.skipped) +
-                    ",\"failed\":" + std::to_string(o.failed) + ",\"restored\":" + std::to_string(o.restored) +
-                    ",\"changed_since\":" + std::to_string(o.changed_since) + ",\"sets\":[";
+                    ",\"kept\":" + std::to_string(o.kept) + ",\"failed\":" + std::to_string(o.failed) +
+                    ",\"restored\":" + std::to_string(o.restored) + ",\"changed_since\":" + std::to_string(o.changed_since) +
+                    ",\"sets\":[";
     for (size_t i = 0; i < jobs.size(); ++i)
         r += std::string(i ? "," : "") + "{\"set\":" + quote(jobs[i].set) + ",\"from\":" + quote(jobs[i].from) +
-             ",\"written\":" + std::to_string(jobs[i].written) + ",\"unchanged\":" + std::to_string(jobs[i].unchanged) + "}";
+             ",\"written\":" + std::to_string(jobs[i].written) + ",\"unchanged\":" + std::to_string(jobs[i].unchanged) +
+             ",\"kept\":" + std::to_string(jobs[i].kept) + "}";
     return r + "],\"melbourne\":" + quote(o.melbourne) + "}";
 }
 
@@ -216,7 +228,7 @@ int set_track_fuel(const std::string &who, SwoftyText request, char *out, size_t
     int r = SWOFTY_ASSET_OK;
     std::string result = "ok";
     float burn = 0;
-    bool has_burn = false, restore = false;
+    bool has_burn = false, restore = false, keep = false;
     if (!json::parse(text, j) || j.type != json::Value::Obj) {
         r = SWOFTY_ASSET_INVALID;
         summary = "the request is not a JSON object";
@@ -224,6 +236,7 @@ int set_track_fuel(const std::string &who, SwoftyText request, char *out, size_t
         why = j["why"].str();
         track = j["track"].str("*");
         restore = j["restore"].type == json::Value::Bool && j["restore"].b;
+        keep = j["keep_edited"].type == json::Value::Bool && j["keep_edited"].b;
         if (j["copy"].type == json::Value::Arr)
             for (auto &c : j["copy"].a)
                 jobs.push_back({c["set"].str(), c["from"].str()});
@@ -250,6 +263,9 @@ int set_track_fuel(const std::string &who, SwoftyText request, char *out, size_t
             } else if (!has_burn && jb.set == jb.from) {
                 r = SWOFTY_ASSET_INVALID;
                 summary = "a data set is copied from another one";
+            } else if (keep && (has_burn || pf::table_named(jb.set)->stock.empty())) {
+                r = SWOFTY_ASSET_INVALID;
+                summary = "keep_edited is a copy into f1_2026 or sprint_f1_2026";
             }
         }
     }
@@ -266,7 +282,12 @@ int set_track_fuel(const std::string &who, SwoftyText request, char *out, size_t
         for (auto &jb : jobs) {
             if (!ok)
                 break;
-            ok = collect(*pf::table_named(jb.set), sets, jb.dst, summary);
+            const pf::Table &t = *pf::table_named(jb.set);
+            if (!keep) {
+                ok = collect(t, sets, jb.dst, summary);
+            } else if (!(ok = (jb.dst = pf::pick(sets, t)) != nullptr)) {
+                summary = std::string("no track data set answers the ") + t.label + " query";
+            }
             if (ok && !has_burn)
                 ok = (jb.src = pf::pick_source(sets, *pf::table_named(jb.from), summary)) != nullptr;
         }
@@ -274,6 +295,9 @@ int set_track_fuel(const std::string &who, SwoftyText request, char *out, size_t
             r = sys ? SWOFTY_ASSET_UNAVAILABLE : SWOFTY_ASSET_LATE;
             summary = "nothing written: " + summary;
         } else {
+            bool others_edited = false;
+            for (auto &jb : jobs)
+                others_edited = others_edited || (keep && pf::stock_edited(*jb.dst, *pf::table_named(jb.set), g_saved));
             for (auto &jb : jobs) {
                 size_t skipped = 0;
                 std::vector<pf::Pair> pairs;
@@ -285,18 +309,21 @@ int set_track_fuel(const std::string &who, SwoftyText request, char *out, size_t
                     pairs = pf::plan_track(*jb.dst, *jb.src, track, skipped);
                 }
                 jb.skipped = skipped;
-                write_pairs(jb, pairs, has_burn ? &burn : nullptr, o);
+                Keep rows{keep ? pf::table_named(jb.set) : nullptr, others_edited};
+                write_pairs(jb, pairs, has_burn ? &burn : nullptr, rows, o);
                 o.written += jb.written;
                 o.unchanged += jb.unchanged;
                 o.skipped += jb.skipped;
+                o.kept += jb.kept;
             }
-            if (!o.written && !o.unchanged && track != "*") {
+            if (!o.written && !o.unchanged && !o.kept && track != "*") {
                 r = SWOFTY_ASSET_INVALID;
                 summary = "no track \"" + track + "\" in the data set(s)";
             } else {
                 for (auto &jb : jobs)
                     summary += (summary.empty() ? "" : ", ") + jb.set + (has_burn ? "" : " from " + jb.from) + ": " +
-                               std::to_string(jb.written) + " written, " + std::to_string(jb.unchanged) + " unchanged";
+                               std::to_string(jb.written) + " written, " + std::to_string(jb.unchanged) + " unchanged" +
+                               (keep ? ", " + std::to_string(jb.kept) + " left as another addon set them" : "");
                 summary += "; " + std::to_string(o.failed) + " write(s) refused" +
                            (o.melbourne.empty() ? "" : "; " + o.melbourne) + "; put back on career.unloaded";
             }
