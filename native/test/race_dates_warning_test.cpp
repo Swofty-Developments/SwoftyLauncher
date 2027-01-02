@@ -91,9 +91,9 @@ static void doubt()
     d.past = d.waiting_today = 1;
     silent(d, weekend(1, 18, hc::WEEKEND_NOT_STARTED), "a weekend whose days run and that has not started");
     silent(d, weekend(1, 18, hc::WEEKEND_IN_PROGRESS), "the same one, saved as in progress");
-    d = dates(10, 4, 5);
-    d.same_day = 1, d.later = 6;
-    silent(d, weekend(4, 10, hc::WEEKEND_COMPLETE), "two race weekends on one day");
+    d = dates(11, 4, 6);
+    d.same_day = d.later_shared = 1;
+    silent(d, weekend(4, 10, hc::WEEKEND_COMPLETE), "two race weekends on one day, enough days without the second");
     d = dates(10, 4, 3);
     d.unknown = 1;
     silent(d, weekend(4, 10, hc::WEEKEND_COMPLETE), "a calendar item that does not read");
@@ -237,8 +237,20 @@ static void clear_cases()
     expect(rw::clear_case(d, 0, 0, true), "one season, one player, a weekend a day");
     expect(!rw::clear_case(d, 0, 0, false), "not two players or My Team");
     expect(!rw::clear_case(d, 0, 1, true) && !rw::clear_case(d, 0, -1, true), "not across two seasons");
-    d.same_day = 3;
-    expect(!rw::clear_case(d, 0, 0, true), "not with two race weekends on one day");
+    d.same_day = d.later_shared = 3;
+    expect(rw::clear_case(d, 0, 0, true), "two race weekends on one day are told too");
+}
+
+static void shared_days()
+{
+    hc::RaceDates d = dates(20, 12, 6);
+    d.same_day = d.later_shared = 2;
+    rw::Warning got = rw::judge(d, weekend(10, 20, hc::WEEKEND_COMPLETE), 1, 1);
+    expect(got.kind == Kind::ask && got.last == 16 && got.without == 4,
+           "eight dates on six days after round 10 of 20 stop the season after round 16: " + show(got));
+    warns(dates(20, 18, 2), weekend(14, 20, hc::WEEKEND_COMPLETE), Kind::repair, 16,
+          "once the shared days are raced the repair helps", 1, 1);
+    warns(dates(20, 20, 0), weekend(16, 20, hc::WEEKEND_COMPLETE), Kind::gone, 16, "and it does stop there", 1, 1);
 }
 
 static void sightings()
@@ -366,6 +378,7 @@ int main()
     doubt();
     lost_dates();
     date_past_the_season();
+    shared_days();
     race_day();
     leftover_dates();
     a_year_late();
