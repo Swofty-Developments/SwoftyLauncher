@@ -48,6 +48,8 @@ struct Warning {
     bool unsure = false;
     // The calendar has no race weekend at all while rounds are left, which is told at once.
     bool wiped = false;
+    // Rounds are left and not one of them has a date.
+    bool none_left = false;
 
     bool operator==(const Warning &) const = default;
 };
@@ -67,6 +69,7 @@ inline Warning judge(const hub_calendar::RaceDates &d, const hub_calendar::Weeke
         Warning out;
         out.kind = Kind::lost;
         out.wiped = true;
+        out.none_left = true;
         out.rounds = w.rounds;
         out.without = hc::rounds_left(w);
         out.last = w.rounds - uint32_t(std::min<size_t>(out.without, w.rounds));
@@ -83,6 +86,7 @@ inline Warning judge(const hub_calendar::RaceDates &d, const hub_calendar::Weeke
     out.unsure = (w.progress == hc::WEEKEND_COMPLETE && d.begun_today) || (stranded && championship == int(season));
     if (out.unsure)
         return out;
+    out.none_left = !have;
     out.without = need - have;
     out.rounds = w.rounds;
     out.last = w.rounds - uint32_t(std::min<size_t>(out.without, w.rounds));
@@ -157,10 +161,17 @@ inline bool told_here(bool team, size_t team_matches, const Warning &w) { return
 // Whether the popup is shown. env is SWOFTY_RACE_DATES_POPUP: 0 turns it off everywhere, 1 on everywhere. Without it only
 // the clear case is told: one player outside a room, the calendar and the championship in the same season, and the same
 // shortage on an earlier visit (Sightings).
+//
+// With no date left for any round the season can't be finished and the next advance may be the last, so the clear case
+// needs no earlier visit there. judge only counts a calendar whose items all read, with its season start and end, and
+// SecondLook still covers dates written after Team HQ opens.
 inline bool popup_on(std::string_view env, bool clear) { return env == "1" || (env != "0" && clear); }
 
 // A wiped calendar needs no second visit and no clear case.
-inline bool shows(std::string_view env, bool confirmed, const Warning &w) { return popup_on(env, confirmed || w.wiped); }
+inline bool shows(std::string_view env, bool clear, bool confirmed, const Warning &w)
+{
+    return popup_on(env, w.wiped || (clear && (confirmed || w.none_left)));
+}
 
 inline bool clear_case(const hub_calendar::RaceDates &d, uint32_t season, int championship, bool single)
 {

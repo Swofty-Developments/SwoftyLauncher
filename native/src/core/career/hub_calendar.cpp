@@ -56,8 +56,8 @@
 // core looks again a few seconds later in the same visit (hub_calendar_tick) and, when that says the same, writes one
 // "[career] race dates warning" line per state (race_dates_warning_logic.hpp). The game's own popup tells the player too,
 // in the clear case only: one player, not in a room, one season, no two weekends on a day, and the same
-// shortage on an earlier visit of another day or game start, which race-dates-seen.txt keeps. A calendar with no race
-// weekend left is told at once, whoever plays it. SWOFTY_RACE_DATES_POPUP=0 turns it off, =1 shows it for every warning (in a room to the host only). With two human drivers both their calendars are looked up by
+// shortage on an earlier visit of another day or game start, which race-dates-seen.txt keeps. The clear case with no date
+// left for any round needs no earlier visit. A calendar with no race weekend left is told at once, whoever plays it. SWOFTY_RACE_DATES_POPUP=0 turns it off, =1 shows it for every warning (in a room to the host only). With two human drivers both their calendars are looked up by
 // driver key. When every figure on them is the same, that is what is counted; otherwise the driver calendar with the most
 // race weekends is, the line says why, and no warning is given. My Team has no driver calendars: there the line is counted
 // from the team calendars and says so, and the warning and popup use that count. SWOFTY_MY_TEAM_CALENDAR=1 lets the fixes
@@ -658,7 +658,7 @@ void warn_race_dates(const race_dates_warning::Seen &seen)
     keep_sightings();
     const std::string &env = race_dates_popup_env();
     bool fresh = told().due(seen.career, seen.season, seen.warning);
-    bool show = rw::shows(env, confirmed, seen.warning) && popped().due(seen.career, seen.season, seen.warning);
+    bool show = rw::shows(env, clear, confirmed, seen.warning) && popped().due(seen.career, seen.season, seen.warning);
     if (!fresh && !show)
         return;
     const char *result = "the player was told";
@@ -674,7 +674,7 @@ void warn_race_dates(const race_dates_warning::Seen &seen)
         result = "the popup is off (SWOFTY_RACE_DATES_POPUP=0)";
     else if (!rw::popup_on(env, clear))
         result = "no popup: two players, a room or two seasons";
-    else if (!rw::popup_on(env, confirmed))
+    else if (!rw::shows(env, clear, confirmed, seen.warning))
         result = "no popup until a visit on another day or after a restart finds the same";
     swofty::log("[career] race dates warning: %s; %s", rw::describe(seen.warning).c_str(), result);
 }

@@ -237,7 +237,7 @@ When rounds are left without a date, the core counts again 5 seconds later in th
 
 A calendar with no race weekend at all while rounds are left is told on the first Team HQ visit instead, in My Team, with two players and across two seasons too. Picking a team activity on such a calendar no longer faults (`SWOFTY_TEAM_ACTIVITY_GUARD=0` turns that guard off).
 
-The game's own popup also tells the player what to do, in the clear case only: one player, not in a room, the calendar and the championship in the same season, and the same figures on an earlier Team HQ visit of another game day or game start (kept in `race-dates-seen.txt`). `SWOFTY_RACE_DATES_POPUP=0` turns it off, `=1` shows it for every warning. Every case also says how many rounds have no date and not to change the calendar add-on in the middle of the career:
+The game's own popup also tells the player what to do, in the clear case only: one player, not in a room, the calendar and the championship in the same season, and the same figures on an earlier Team HQ visit of another game day or game start (kept in `race-dates-seen.txt`). When rounds are left and none of them has a date, the season can't be finished, and the clear case is told on the first visit without waiting for that earlier one. `SWOFTY_RACE_DATES_POPUP=0` turns it off, `=1` shows it for every warning. Every case also says how many rounds have no date and not to change the calendar add-on in the middle of the career:
 
 | Case | What the popup says |
 | --- | --- |

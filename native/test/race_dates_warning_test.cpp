@@ -227,14 +227,25 @@ static void told_at_once()
 {
     const rw::Warning wiped = rw::judge(dates(0, 0, 0), weekend(1, 24, hc::WEEKEND_IN_PROGRESS), 1, 0, false);
     const rw::Warning short_of = rw::judge(dates(13, 11, 1, 1), weekend(10, 13, hc::WEEKEND_COMPLETE), 3, 3, false);
-    expect(wiped.wiped && rw::told_here(true, 0, wiped) && rw::shows("", false, wiped),
+    expect(wiped.wiped && rw::told_here(true, 0, wiped) && rw::shows("", false, false, wiped),
            "a My Team career with an empty calendar is told on the first visit");
     expect(rw::told_here(true, 1, short_of) && rw::told_here(false, 0, short_of),
            "My Team is told of a shortage as Driver Career is");
     expect(!rw::told_here(true, 0, short_of) && !rw::told_here(true, 2, short_of),
            "but not without exactly one calendar of the player's team");
-    expect(!rw::shows("", false, short_of) && rw::shows("", true, short_of), "a shortage waits for a second visit");
-    expect(!rw::shows("0", false, wiped), "0 turns it off");
+    expect(!short_of.none_left && !rw::shows("", true, false, short_of) && rw::shows("", true, true, short_of),
+           "a shortage with a date left waits for a second visit");
+    expect(!rw::shows("0", false, false, wiped), "0 turns it off");
+    for (bool at_final : {false, true}) {
+        const uint32_t round = at_final ? 24 : 20;
+        const rw::Warning none = rw::judge(
+            dates(23, 23, 0), weekend(round, 24, at_final ? hc::WEEKEND_NOT_STARTED : hc::WEEKEND_COMPLETE), 0, 0, false);
+        expect(none.none_left && rw::shows("", true, false, none), "no date left is told on the first visit: " + show(none));
+        expect(!rw::shows("", false, false, none) && !rw::shows("0", true, false, none),
+               "but not outside the clear case or with 0");
+    }
+    const rw::Warning driver = rw::judge(dates(23, 23, 0), weekend(23, 24, hc::WEEKEND_COMPLETE), 0, 0);
+    expect(driver.none_left && rw::shows("", true, false, driver), "the same in Driver Career: " + show(driver));
 }
 
 static void clear_cases()
