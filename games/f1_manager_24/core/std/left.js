@@ -1,6 +1,6 @@
 // std.left: a guest whose room is gone keeps the host's session on the screen, which stands still and which the game does
 // not autosave. The native core says so in race.puppet_feed (`left`), and the player is told once each time.
-define(["require", "exports", "../lib/log", "../lib/game"], function (require, exports, log, game) {
+define(["require", "exports", "../lib/log", "../lib/game", "../lib/dialog"], function (require, exports, log, game, dialog) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
@@ -13,7 +13,7 @@ define(["require", "exports", "../lib/log", "../lib/game"], function (require, e
     const MESSAGE = "This session won't continue. Quit to the main menu and load your own career.";
 
     let m = null;
-    let root = null;
+    let draw = null;
     let shown = false;
     let told = false;
 
@@ -23,9 +23,9 @@ define(["require", "exports", "../lib/log", "../lib/game"], function (require, e
     }
 
     function render() {
-        if (!root || !m)
+        if (!draw)
             return;
-        m.preact.render(shown ? m.preact.h(m.Dialog.ModalHorizontalDialogBox, {
+        draw(shown ? m.preact.h(m.Dialog.ModalHorizontalDialogBox, {
             showDialog: true,
             status: m.DialogTypes.EDialogStatus.DialogNegative,
             icon: "img/icons/warningDiamondSimple.svg",
@@ -35,7 +35,7 @@ define(["require", "exports", "../lib/log", "../lib/game"], function (require, e
             onDefaultOK: close,
             layerPriority: m.LayerPriority.VoltaLayerPriority.ImportantDialogBox,
             focusModulePriority: m.Priority.VoltaModuleFocusPriority.ConfirmLoadSaveDialog,
-        }) : null, root);
+        }) : null);
     }
 
     function feed(data) {
@@ -61,9 +61,10 @@ define(["require", "exports", "../lib/log", "../lib/game"], function (require, e
                 return false;
             }
             m = found;
-            root = document.createElement("div");
+            const root = document.createElement("div");
             root.className = "swofty-left-root";
             document.body.appendChild(root);
+            draw = dialog.mount(m.preact, root);
             render();
             return true;
         });
