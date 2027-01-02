@@ -44,20 +44,20 @@ pub const VALUE_KEYS: [(&str, Option<(&str, &str)>); 18] = [
     ("diff", None),
 ];
 
-/// The values a version 2 layout may show: the version 1 values, with the bias and differential read from the
-/// add-on's own leaves, and the live values the add-on writes (`view_model_data.hud_cardes_v_<value>`, text).
+/// The values a version 2 layout may show: the version 1 values, with the ones the stock LCD has no binding for (the
+/// revs, last and best lap, ERS mode, bias and differential) read from the add-on's own leaves, and the live values the add-on writes (`view_model_data.hud_cardes_v_<value>`, text).
 pub const VALUE_KEYS_V2: [(&str, Option<(&str, &str)>); 42] = [
     ("gear", Some(("current_gear", "stri"))),
     ("speed", Some(("speed_str", "stri"))),
-    ("rpm", Some(("revs_str", "stri"))),
+    ("rpm", Some((ADD_ON_VALUE_RPM, "stri"))),
     ("delta", Some(("split_text", "stri"))),
     ("lap", Some(("current_lap_time", "stri"))),
-    ("last", Some(("previous_pill.pill_time_text", "stri"))),
-    ("best", Some(("best_pill.pill_time_text", "stri"))),
+    ("last", Some((ADD_ON_VALUE_LAST, "stri"))),
+    ("best", Some((ADD_ON_VALUE_BEST, "stri"))),
     ("position", Some(("current_car.position", "ui32"))),
     ("laps", Some(("current_car.lap", "si32"))),
     ("battery", Some(("battery_%", "stri"))),
-    ("ers", Some(("ers_state_text", "stri"))),
+    ("ers", Some((ADD_ON_VALUE_ERS, "stri"))),
     ("fuel", Some(("laps_of_fuel_format", "stri"))),
     ("tyreFL", Some(("front_left_tyre_temp_formatted", "stri"))),
     ("tyreFR", Some(("front_right_tyre_temp_formatted", "stri"))),
@@ -118,6 +118,10 @@ pub const ADD_ON_VALUE_SECTOR3: &str = "#view_model_data.hud_cardes_v_sector3";
 pub const ADD_ON_VALUE_PIT_TIME: &str = "#view_model_data.hud_cardes_v_pitTime";
 pub const ADD_ON_VALUE_SPEED_MPH: &str = "#view_model_data.hud_cardes_v_speedMph";
 pub const ADD_ON_VALUE_LEFT: &str = "#view_model_data.hud_cardes_v_left";
+pub const ADD_ON_VALUE_RPM: &str = "#view_model_data.hud_cardes_v_rpm";
+pub const ADD_ON_VALUE_LAST: &str = "#view_model_data.hud_cardes_v_last";
+pub const ADD_ON_VALUE_BEST: &str = "#view_model_data.hud_cardes_v_best";
+pub const ADD_ON_VALUE_ERS: &str = "#view_model_data.hud_cardes_v_ers";
 
 /// The laps value is two texts: the lap the car is on (`current_car.lap`) and the race's lap total.
 pub const LAPS: &str = "laps";
