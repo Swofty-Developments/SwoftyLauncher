@@ -179,3 +179,38 @@ fn a_switched_career_waits_for_the_packs_it_needs() {
     assert_eq!(repair(&c, &packs, &|year| Some(words(year))).unwrap(), 2);
     assert!(photos(&c).unwrap().is_empty());
 }
+
+#[test]
+fn a_season_database_that_is_gone_or_broken_still_gives_the_names_back() {
+    let dir = Dir(std::env::temp_dir().join(format!("swofty-f1m-departed-gone-{}", std::process::id())));
+    std::fs::remove_dir_all(&dir.0).ok();
+    std::fs::create_dir_all(&dir.0).unwrap();
+    let (gone, broken) = (dir.0.join("gone.db"), dir.0.join("broken.db"));
+    std::fs::write(
+        &broken,
+        "not a database, however long it is made to look to SQLite",
+    )
+    .unwrap();
+    let sound = pack(&dir.0, 2008, "2008.db");
+    let said = |year: i64| Some(words(year));
+    for (old, current) in [(&gone, &sound), (&broken, &sound), (&sound, &broken)] {
+        let c = Connection::open_in_memory().unwrap();
+        world(&c);
+        c.execute_batch(
+            "INSERT INTO Swofty_Career VALUES ('year', '2009'), ('progressive', '{\"start\":2008}');",
+        )
+        .unwrap();
+        named(&c, 2000, TAKUMA, SATO, 28_000);
+        let packs = |year: i64| {
+            Some(if year == 2008 {
+                old.clone()
+            } else {
+                current.clone()
+            })
+        };
+        assert_eq!(repair(&c, &packs, &said).unwrap(), 2);
+        assert!(name_of(&c, 2000).contains("|Sato|"));
+        assert!(photos(&c).unwrap().is_empty());
+    }
+    assert!(!gone.exists());
+}

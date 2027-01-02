@@ -2,6 +2,7 @@
 //! pictures are scoped to the old season, so the names are written out as text and the marker records whose picture
 //! each one had.
 
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -10,7 +11,7 @@ use serde_json::Value;
 
 use super::advance::{ROW, STOCK_YEAR, season_id};
 use super::shift::{exists, one, sql};
-use crate::games::f1_manager_24::build::addons::Folder;
+use crate::games::f1_manager_24::build::addons::{Folder, OnAddon};
 use crate::games::f1_manager_24::build::careers::TABLE as MARKER;
 use crate::games::f1_manager_24::build::records;
 use crate::games::f1_manager_24::career::db::Db;
@@ -31,33 +32,43 @@ pub(super) struct Words {
     pub faces: BTreeSet<i64>,
 }
 
-/// The [`Words`] of each year's installed season pack, on or off. The game's own season has none.
+/// The [`Words`] of each year's installed season pack, on or off. The game's own season has none. The add-ons are
+/// read once, when first asked for.
 pub(super) fn installed(root: &Path) -> impl Fn(i64) -> Option<Words> {
     let folder = Folder::new(root);
+    let addons = OnceCell::new();
+    let read = RefCell::new(BTreeMap::new());
     move |year| {
-        if year == STOCK_YEAR {
-            return Some(Words::default());
-        }
-        let career = season_id(year);
-        let id = career.split('/').next()?;
-        let addon = folder.installed().into_iter().find(|a| a.id == id)?;
-        let mut words = Words::default();
-        for r in records::collect(std::slice::from_ref(&addon)).0 {
-            if !r.careers().contains(&career) {
-                continue;
-            }
-            match r.registry.as_str() {
-                "string" if r.key.starts_with("StaffName_") || r.key.starts_with("DriverCode_") => {
-                    if let Some(en) = r.data.get("en").and_then(Value::as_str) {
-                        words.strings.insert(r.key, en.to_owned());
-                    }
-                }
-                "image" => words.faces.extend(pictured(&r.key)),
-                _ => {}
-            }
-        }
-        Some(words)
+        read.borrow_mut()
+            .entry(year)
+            .or_insert_with(|| words_of(addons.get_or_init(|| folder.installed()), year))
+            .clone()
     }
+}
+
+fn words_of(addons: &[OnAddon], year: i64) -> Option<Words> {
+    if year == STOCK_YEAR {
+        return Some(Words::default());
+    }
+    let career = season_id(year);
+    let id = career.split('/').next()?;
+    let addon = addons.iter().find(|a| a.id == id)?;
+    let mut words = Words::default();
+    for r in records::collect(std::slice::from_ref(addon)).0 {
+        if !r.careers().contains(&career) {
+            continue;
+        }
+        match r.registry.as_str() {
+            "string" if r.key.starts_with("StaffName_") || r.key.starts_with("DriverCode_") => {
+                if let Some(en) = r.data.get("en").and_then(Value::as_str) {
+                    words.strings.insert(r.key, en.to_owned());
+                }
+            }
+            "image" => words.faces.extend(pictured(&r.key)),
+            _ => {}
+        }
+    }
+    Some(words)
 }
 
 fn pictured(key: &str) -> Option<i64> {
@@ -151,13 +162,13 @@ fn listed(
     now: &Words,
     old: &[(i64, Words)],
 ) -> Result<Option<String>> {
-    let Some(current) = packs(year) else {
+    let Some(current) = packs(year).filter(|p| p.is_file()) else {
         return Ok(None);
     };
     let mut found = BTreeMap::new();
     let mut checked = BTreeSet::new();
     for (from, words) in old {
-        let Some(pack) = packs(*from) else {
+        let Some(pack) = packs(*from).filter(|p| p.is_file()) else {
             continue;
         };
         checked.insert(*from);
@@ -244,7 +255,11 @@ pub(super) fn repair(
         )
         .map_err(sql)?;
     }
-    let photos = listed(conn, packs, year, &now, &old)?;
+    // A season database that can't be read costs the pictures, never the names.
+    let photos = listed(conn, packs, year, &now, &old).unwrap_or_else(|e| {
+        eprintln!("swofty-core: {NAME}: the pictures were left as they were: {e}");
+        None
+    });
     conn.execute_batch("SAVEPOINT departed").map_err(sql)?;
     let done = written(conn, photos.as_deref());
     match done {

@@ -506,6 +506,7 @@ pub fn repair_feeder(root: &Path, path: &Path) -> Result<bool> {
     repair_feeder_noted(
         root,
         path,
+        &departed::installed(root),
         &saves::game_running,
         &mut Vec::new(),
         &mut Vec::new(),
@@ -522,6 +523,7 @@ fn quick_check(db: &Db) -> Result<String> {
 fn repair_feeder_noted(
     root: &Path,
     path: &Path,
+    words: &dyn Fn(i64) -> Option<departed::Words>,
     running: &dyn Fn() -> bool,
     skipped: &mut Vec<String>,
     done: &mut Vec<&'static str>,
@@ -531,7 +533,6 @@ fn repair_feeder_noted(
     let mut changed = false;
     let mut ran: Vec<&'static str> = Vec::new();
     let packs = advance::built_packs(root);
-    let words = departed::installed(root);
     let mut fixed = |bytes: &mut Vec<u8>, facts: &mut Vec<String>| -> Result<()> {
         if bytes.is_empty() {
             return Ok(());
@@ -548,7 +549,7 @@ fn repair_feeder_noted(
             }
             Err(e) => skipped.push(format!("{}: {e}", history::PREVIOUS_STANDINGS)),
         }
-        match departed::repair(&db.conn, &packs, &words) {
+        match departed::repair(&db.conn, &packs, words) {
             Ok(0) => {}
             Ok(n) => {
                 ran.push(departed::NAME);
@@ -725,6 +726,7 @@ fn repair_listed(
         by_repair.push((JUNIORS, mended));
     }
     let packs = advance::built_packs(root);
+    let words = departed::installed(root);
     for (s, of) in listed.into_iter().filter_map(|s| {
         let of = saves::read(&s.path).ok().and_then(|r| career_of(&r).ok())?;
         (of.career != "stock").then_some((s, of))
@@ -741,7 +743,7 @@ fn repair_listed(
                 s.name
             )),
         }
-        let saved = repair_feeder_noted(root, &s.path, running, &mut notes, &mut done, &mut facts);
+        let saved = repair_feeder_noted(root, &s.path, &words, running, &mut notes, &mut done, &mut facts);
         seen.push(format!("{} ({}): {}", s.name, of.career, facts.join(" | ")));
         skipped.extend(notes.into_iter().map(|why| format!("{}: {why}", s.name)));
         if let Err(e) = saved {
