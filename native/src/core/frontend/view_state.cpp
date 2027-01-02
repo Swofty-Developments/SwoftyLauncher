@@ -503,8 +503,9 @@ extern "C" __declspec(dllexport) int SwoftyCoreViewEye(uint32_t view, float *out
 extern "C" __declspec(dllexport) int SwoftyCoreViewCameras(const SwoftyContext *site, SwoftyViewCameras *out)
 {
     return site && runtime::holds(frontend::view::CAMERA_GATE) &&
-           frontend::view::view_cameras([](uint64_t at, uint64_t &to) { return swofty::mem::read(static_cast<uintptr_t>(at), to); },
-                                        site->rsi, site->r15, site->rcx, out);
+           frontend::view::view_cameras(
+               [](uint64_t at, uint64_t &to) { return swofty::mem::read(static_cast<uintptr_t>(at), to); }, site->rsi, site->r15,
+               site->rcx, out);
 }
 
 extern "C" __declspec(dllexport) int SwoftyCoreCameraRead(const void *description, SwoftyCamera *out)
