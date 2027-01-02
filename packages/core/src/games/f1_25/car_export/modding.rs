@@ -129,7 +129,7 @@ fn import_zip(file: &Path, out: &Path, prefix: &str) -> Result<Value> {
     }
     let registry = registry(&mut zip);
     erps.retain(|(_, name, _)| registry.is_empty() || registry.contains_key(name));
-    let total: u64 = erps.iter().map(|e| e.2).sum();
+    let total = erps.iter().fold(0u64, |sum, e| sum.saturating_add(e.2));
     if erps.len() > MAX_ERPS || total > MAX_BYTES {
         return Err(Error::Other(
             "This mod holds too many cars to import at once.".into(),
@@ -138,6 +138,8 @@ fn import_zip(file: &Path, out: &Path, prefix: &str) -> Result<Value> {
     let title = read_json(&mut zip, "swofty.json")
         .and_then(|j| j.get("name").and_then(Value::as_str).map(str::to_owned));
     let mips = mips_of(&zip);
+    // One file of the mod can be a level of many pictures, so what is written is counted, not what the mod holds.
+    let mut left = MAX_BYTES;
     let work = scratch(out, prefix)?;
     let mut cars = Vec::new();
     let mut unread = Vec::new();
@@ -153,7 +155,7 @@ fn import_zip(file: &Path, out: &Path, prefix: &str) -> Result<Value> {
             let Some(&index) = mips.get(name) else {
                 return false;
             };
-            extract_mip(&mut zip, index, dest)
+            extract_mip(&mut zip, index, dest, &mut left)
         };
         let made = make(&path, &folder, &work, &mut take);
         settle(made, &folder, &mut cars, &mut unread, label, "", known);
@@ -288,15 +290,18 @@ fn extract(zip: &mut ZipArchive<File>, index: usize, path: &Path) -> Result<()> 
     Ok(())
 }
 
-/// Copies a loose detail level of the zip to `dest`, when it is small enough to be one.
-fn extract_mip(zip: &mut ZipArchive<File>, index: usize, dest: &Path) -> bool {
+/// Copies a loose detail level of the zip to `dest`, when it is small enough to be one and fits in the `left` bytes the
+/// import may still write for them.
+fn extract_mip(zip: &mut ZipArchive<File>, index: usize, dest: &Path, left: &mut u64) -> bool {
     let Ok(entry) = zip.by_index(index) else {
         return false;
     };
-    if entry.size() > MAX_MIP {
+    let size = entry.size();
+    if size > MAX_MIP || size > *left {
         return false;
     }
     drop(entry);
+    *left -= size;
     if let Some(parent) = dest.parent() {
         if std::fs::create_dir_all(parent).is_err() {
             return false;
@@ -434,12 +439,13 @@ fn team_of(archive: &Loaded) -> Option<(u32, String)> {
 
 /// A JSON file of the zip, when it is there, is small enough, and parses.
 fn read_json(zip: &mut ZipArchive<File>, name: &str) -> Option<Value> {
-    let mut entry = zip.by_name(name).ok()?;
-    if entry.size() >= MAX_JSON {
+    let entry = zip.by_name(name).ok()?;
+    let mut data = Vec::new();
+    // The size an entry says it has can be a lie, so the reading itself stops.
+    entry.take(MAX_JSON + 1).read_to_end(&mut data).ok()?;
+    if data.len() as u64 > MAX_JSON {
         return None;
     }
-    let mut data = Vec::new();
-    entry.read_to_end(&mut data).ok()?;
     serde_json::from_slice(&data).ok()
 }
 
@@ -636,4 +642,28 @@ fn py_title(s: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_level_is_copied_only_while_the_import_has_room_for_it() {
+        let dir = std::env::temp_dir().join(format!("car-export-levels-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("mod.zip");
+        let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+        zip.start_file("a.mipmaps", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(&[7; 100]).unwrap();
+        zip.finish().unwrap();
+        let mut zip = ZipArchive::new(File::open(&path).unwrap()).unwrap();
+        let mut left = 250;
+        let copied = [0, 1, 2].map(|i| extract_mip(&mut zip, 0, &dir.join(i.to_string()), &mut left));
+        assert_eq!(copied, [true, true, false]);
+        assert_eq!(left, 50);
+        assert!(!dir.join("2").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
