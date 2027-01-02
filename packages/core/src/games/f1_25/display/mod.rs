@@ -6,9 +6,13 @@
 //! the screen shows only what the layout says. Only the last `car.display` in load order is built.
 
 mod art;
+#[cfg(test)]
+mod build_tests;
 pub mod layout;
+mod pages;
 mod scene;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use swofty_addon::asset::{AssetOp, Op, Origin, Root, Source};
@@ -26,15 +30,17 @@ pub const ERPS: [&str; 2] = [
 /// The cache folder under each addon's cache root the op writes its resources to.
 pub const CACHE: &str = "display";
 
-/// One `car.display` op as the build reads it: its origin and the two sources it names.
+/// One `car.display` op as the build reads it: its origin, its layout, and its pictures. A version 1 op names one
+/// picture; a version 2 op names its pictures by the names the layout gives its pages.
 #[derive(Debug, Clone)]
 pub struct Input {
     pub origin: Origin,
     pub layout: Source,
     pub picture: Option<Source>,
+    pub pictures: Option<BTreeMap<String, Source>>,
 }
 
-/// The ERP ops that put the display in both archives, and the warnings of what was skipped. `read` gives an
+/// The ERP ops that put the display in both archives, and the warnings of what was skipped. `load` gives an
 /// op's source bytes; `base` gives the archive each op starts from, and `cache` the cache root of an addon.
 pub fn ops(
     inputs: &[Input],
@@ -55,21 +61,82 @@ pub fn ops(
     let origin = last.origin.clone();
     let text = load(&origin, &last.layout)?;
     let text = String::from_utf8(text).map_err(|e| Error::Other(format!("display layout: {e}")))?;
-    let parsed = layout::read(&text).map_err(|e| Error::Other(format!("display layout: {e}")))?;
-    warnings.extend(parsed.warnings.iter().map(|w| format!("{}: {w}", origin.addon)));
-    let picture = match &last.picture {
-        Some(p) => Some(load(&origin, p)?),
-        None => None,
-    };
     let scene_archive = base(ERPS[0]);
     let stock = |resource: &str| -> Result<Vec<Vec<u8>>> { art::read_fragments(&scene_archive, resource) };
-    let built = scene::build(&parsed.display, picture.as_deref(), &stock, &mut warnings)?;
+    let built = match layout::read_any(&text).map_err(|e| Error::Other(format!("display layout: {e}")))? {
+        layout::Layout::One(parsed) => {
+            warnings.extend(parsed.warnings.iter().map(|w| format!("{}: {w}", origin.addon)));
+            if last.pictures.is_some() {
+                return Err(Error::Other(
+                    "display layout: a version 1 layout takes one picture, not pictures".to_owned(),
+                ));
+            }
+            let picture = match &last.picture {
+                Some(p) => Some(load(&origin, p)?),
+                None => None,
+            };
+            scene::build(&parsed.display, picture.as_deref(), &stock, &mut warnings)?
+        }
+        layout::Layout::Screens(screens) => {
+            warnings.extend(screens.warnings.iter().map(|w| format!("{}: {w}", origin.addon)));
+            if last.picture.is_some() {
+                return Err(Error::Other(
+                    "display layout: a version 2 layout takes pictures, not one picture".to_owned(),
+                ));
+            }
+            let Some(named) = &last.pictures else {
+                return Err(Error::Other(
+                    "display layout: a version 2 layout needs its pictures in the op's pictures".to_owned(),
+                ));
+            };
+            let pictures = page_pictures(&screens, named, &origin, load, &mut warnings)?;
+            pages::build(&screens, &pictures, &stock, &mut warnings)?
+        }
+    };
+    let out = emit(&built, &origin, cache)?;
+    Ok((out, warnings))
+}
+
+/// Each page's picture bytes, in page order: a page names its picture, and the op's `pictures` gives the file.
+fn page_pictures(
+    screens: &layout::Screens,
+    named: &BTreeMap<String, Source>,
+    origin: &Origin,
+    load: &dyn Fn(&Origin, &Source) -> Result<Vec<u8>>,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<Option<Vec<u8>>>> {
+    let mut used = BTreeSet::new();
+    let mut out = Vec::with_capacity(screens.pages.len());
+    for page in &screens.pages {
+        let Some(name) = &page.picture else {
+            out.push(None);
+            continue;
+        };
+        let src = named.get(name).ok_or_else(|| {
+            Error::Other(format!(
+                "{}: its picture {name:?} is not in the op's pictures",
+                page.label
+            ))
+        })?;
+        used.insert(name.clone());
+        out.push(Some(load(origin, src)?));
+    }
+    for name in named.keys().filter(|n| !used.contains(*n)) {
+        warnings.push(format!(
+            "{}: picture {name:?} is on no page, skipped",
+            origin.addon
+        ));
+    }
+    Ok(out)
+}
+
+/// Writes the built files into the addon's cache and returns the ERP ops that put them in both archives.
+fn emit(built: &scene::Built, origin: &Origin, cache: &dyn Fn(&str) -> PathBuf) -> Result<Vec<Op>> {
     let dir = cache(&origin.addon).join(CACHE);
     std::fs::create_dir_all(&dir).map_err(|e| Error::Io {
         path: dir.clone(),
         source: e,
     })?;
-    let mut out = Vec::new();
     for (file, bytes) in &built.files {
         let p = dir.join(file);
         std::fs::write(&p, bytes).map_err(|e| Error::Io { path: p, source: e })?;
@@ -78,6 +145,7 @@ pub fn ops(
         root: Root::Cache,
         path: format!("{CACHE}/{name}"),
     };
+    let mut out = Vec::new();
     for erp in ERPS {
         for (resource, file) in &built.replaces {
             out.push(Op {
@@ -102,7 +170,7 @@ pub fn ops(
             });
         }
     }
-    Ok((out, warnings))
+    Ok(out)
 }
 
 /// Whether `op` changes one of the resources the display is built from, in either archive. The display takes them from
