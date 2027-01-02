@@ -9,6 +9,38 @@ fn a_removed_gpu_is_the_driver() {
 }
 
 #[test]
+fn a_removed_gpu_with_no_windows_memory_left_is_not_the_driver() {
+    const LOW: &str = "2026-10-24 02:52:20.000 [1] [perf] low memory: 292 MiB of commit free\n";
+    let removed = format!("{LOW}{GPU}");
+    for (log, error) in [
+        (removed.clone(), "DXGI_ERROR_DEVICE_REMOVED"),
+        (removed.replace("887a0005", "887a0001"), "DXGI_ERROR_INVALID_CALL"),
+        (
+            removed.replace(
+                "F1_25.exe+0x39182a4 .xtls Ne_FatalAbort+0x4",
+                "F1_25.exe+0x39078c4 .arch fn base+0x39078c0+0x4",
+            ),
+            "DXGI_ERROR_DEVICE_REMOVED",
+        ),
+    ] {
+        let d = diagnose(&ev(&log, &["F1_25.exe"])).unwrap();
+        assert_eq!(
+            (d.id, d.title.as_str()),
+            ("windows_out_of_memory", "Windows ran out of memory")
+        );
+        assert!(d.windows_ran_out());
+        assert!(d.what.contains("only 292 MiB"), "{}", d.what);
+        assert!(d.what.contains(error), "{}", d.what);
+        assert!(d.steps[0].contains("page file"), "{}", d.steps[0]);
+    }
+
+    let roomy = removed.replace("292 MiB", "1500 MiB");
+    assert_eq!(diagnose(&ev(&roomy, &["F1_25.exe"])).unwrap().id, "gpu_removed");
+    let stale = removed.replace("02:52:20", "02:40:20");
+    assert_eq!(diagnose(&ev(&stale, &["F1_25.exe"])).unwrap().id, "gpu_removed");
+}
+
+#[test]
 fn a_removed_gpu_with_graphics_mods_names_them_first() {
     let d = diagnose(&ev(
         GPU,
