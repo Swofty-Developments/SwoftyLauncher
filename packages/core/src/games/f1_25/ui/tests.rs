@@ -2631,6 +2631,17 @@ fn a_tile_with_an_image_gets_the_era_tile_templates_and_their_component() {
     )
     .unwrap();
     let list = doc.root.o().unwrap().at("Templates").unwrap().a().unwrap();
+    let addon = list
+        .iter()
+        .find(|n| n.is_node() && n.name() == career_select::ADDON_TEMPLATE)
+        .unwrap();
+    let addon_shown = addon
+        .props()
+        .unwrap()
+        .get("visible")
+        .and_then(|n| n.o().ok())
+        .and_then(|o| o.str_at("dbentry").ok());
+    assert_eq!(addon_shown, Some(career_select::ROW_SHOWN));
     for (t, slot) in [
         (tile_image::HOME_TEMPLATE, "spawner_stacker_items"),
         (tile_image::ROW_TEMPLATE, career_select::ADDON_SLOT),
