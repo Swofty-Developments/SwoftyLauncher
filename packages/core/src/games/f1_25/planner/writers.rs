@@ -455,7 +455,8 @@ impl<'a> Planner<'a> {
                 | ErpOp::RemoveResource { erp, .. }
                 | ErpOp::MergeSlices { erp, .. }
                 | ErpOp::AppendSlices { erp, .. }
-                | ErpOp::SetMaterial { erp, .. } => change(erp),
+                | ErpOp::SetMaterial { erp, .. }
+                | ErpOp::ReplaceTexture { erp, .. } => change(erp),
                 ErpOp::CopyResource { erp, from_erp, .. } => {
                     if let Some(source) = from_erp {
                         change(source);

@@ -21,7 +21,8 @@ pub use apply::{
     row_keys,
 };
 pub use car::{
-    Area, CarFinish, CarFrom, CarOp, CarSlot, WRITABLE_KINDS, is_car_archive, is_fom_copy_archive, writable,
+    Area, CarFinish, CarFrom, CarOp, CarSlot, WRITABLE_KINDS, hex_colour, is_car_archive,
+    is_fom_copy_archive, writable,
 };
 pub use db_ops::{CopyMode, DbOp, DbOps, IdFrom, SideData, StatIdMode};
 pub use display::{DisplayOp, MAX_ELEMENTS, PICTURE_HEIGHT, PICTURE_WIDTH};

@@ -216,12 +216,26 @@ impl Pipeline<'_, '_> {
             match crate::games::f1_25::display::ops(&inputs, &load, &base, &cache) {
                 Ok((ops, warnings)) => {
                     self.built.warnings.extend(warnings);
-                    if let Some(first) = displays.first() {
-                        let rank = run.rank(&first.origin);
+                    if let Some(last) = displays.last() {
+                        let rank = run.rank(&last.origin);
                         let at = erp_ops
                             .iter()
                             .rposition(|o| run.rank(&o.origin) <= rank)
                             .map_or(0, |i| i + 1);
+                        let who = run.origin_name(&last.origin.addon);
+                        let mut told = std::collections::BTreeSet::new();
+                        for (i, op) in erp_ops.iter().enumerate() {
+                            let AssetOp::Erp(erp) = &op.op else { continue };
+                            if crate::games::f1_25::display::clash(erp, i >= at)
+                                && told.insert((op.origin.addon.clone(), i >= at))
+                            {
+                                let other = run.origin_name(&op.origin.addon);
+                                self.built.warnings.push(match i >= at {
+                                    true => format!("{other}: it changes the steering wheel's screen after {who}, so the screen of {who} may not show"),
+                                    false => format!("{other}: its changes to the steering wheel's screen are replaced by the screen of {who}"),
+                                });
+                            }
+                        }
                         erp_ops.splice(at..at, ops);
                     }
                 }

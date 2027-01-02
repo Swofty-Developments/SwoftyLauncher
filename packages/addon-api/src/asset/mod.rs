@@ -147,7 +147,8 @@ impl AssetOp {
                 | ErpOp::AddMipmaps { source, .. }
                 | ErpOp::Overlay { source, .. }
                 | ErpOp::MergeSlices { source, .. }
-                | ErpOp::AppendSlices { source, .. },
+                | ErpOp::AppendSlices { source, .. }
+                | ErpOp::ReplaceTexture { source, .. },
             )
             | AssetOp::Lang(LangOp::Table { source, .. })
             | AssetOp::File(FileOp::Put { source, .. })

@@ -1,11 +1,11 @@
 ---
 title: Car operations
-description: Swap parts into a car archive, paint it, replace its textures and remove its parts with car.part, car.paint, car.texture, car.wing and car.remove, and what the build does with them.
+description: Swap parts into a car archive, paint it, replace its textures and remove its parts with car.part, car.paint, car.wheel, car.texture, car.wing and car.remove, and what the build does with them.
 ---
 
 # Car operations
 
-Car operations change the car archives of the teams, `2025_asset_groups/<x>_vehicle_package/teams/<team>/wep/<car>.erp`, by part slot, paint or texture. They are written in an op file like the other ops, and need `compat.launcher` of `>=1.13.110`, or `>=1.13.111` with `car.paint` or `car.wing`: without it the build refuses the add-on's car ops with a warning.
+Car operations change the car archives of the teams, `2025_asset_groups/<x>_vehicle_package/teams/<team>/wep/<car>.erp`, by part slot, paint or texture. They are written in an op file like the other ops, and need `compat.launcher` of `>=1.13.110`, or `>=1.13.111` with `car.paint`, `car.wheel` or `car.wing`: without it the build refuses the add-on's car ops with a warning.
 
 ```jsonc
 { "op": "car.part", "car": "2025_asset_groups/f1_2025_vehicle_package/teams/ferrari/wep/ferrari.erp", "slot": "rear-wing",
@@ -42,6 +42,25 @@ The game's paint sheets put both sides of a car, and often several panels, on th
 - Each side of a PNG is a power of two from 64 to 4096.
 - The paint goes on after the parts and textures of every add-on. The last add-on in load order that paints a car wins the whole of it. Special liveries are not painted.
 
+## Changing the steering wheel
+
+`car.wheel` takes the car's own steering wheel away and puts the add-on's in its place, on every detail level.
+
+```json
+{ "op": "car.wheel", "car": "2025_asset_groups/f1_2026_vehicle_package/teams/ferrari/wep/ferrari.erp",
+  "model": { "root": "data", "path": "wheel/wheel.bin" },
+  "colour": { "root": "data", "path": "wheel/colour.png" },
+  "surface": { "root": "data", "path": "wheel/surface.png" },
+  "lights": ["#00ff00", "#00ff00", "#00ff00", "#00ff00", "#00ff00", "#ff0000", "#ff0000", "#ff0000", "#ff0000", "#ff0000", "#0000ff", "#0000ff", "#0000ff", "#0000ff", "#0000ff"] }
+```
+
+- `model` holds the wheel. It starts with the bytes `SWWH`, then the version `1` and the number of detail levels, finest first, as little-endian 32-bit integers. Each level is its number of pieces and then the pieces. A piece is its role, its number of vertices and its number of indices, then eight 32-bit floats per vertex (position in metres in the car's space, normal, `u` and `v`) and its 32-bit indices, three to a triangle.
+- The roles are `0` body, `1` left paddle, `2` right paddle, `3` and `4` the two dials, `5` the screen and `6` the rev lights. The screen shows the game's display and the lights are lit by the game.
+- `colour` and `surface` are PNGs for everything but the screen and the lights, with the roughness in green and the metalness in blue, as in `car.paint`.
+- `lights` is optional: the colour of each of the 15 rev lights when lit, from left to right. Without it the car keeps the game's colours.
+- The wheel takes the slot `steering-wheel`, so the last add-on in load order that changes that slot wins it.
+- A detail level that draws the car's wheel as part of its bodywork, far from the camera, keeps the car's own.
+
 ## The shared model
 
 The 2025 My Team cars and the FOM car have no car model in their own `wep` archive. The model is `fom_car.idf` in the team folder's `common_fom.erp`, so name `common_fom.erp` as the `car` to change them. A part or a remove on the `wep` archive of one of those cars changes nothing and gives a warning that names `common_fom.erp`. When a `common.erp` beside it holds a copy of the model, the copy is changed too, with the same parts and removes and with each texture the copy has, and without such a copy the build never writes `common.erp`.
@@ -56,6 +75,8 @@ The 2025 My Team cars and the FOM car have no car model in their own `wep` archi
 - On a season car, whose pieces are named `swofty_<car>_<group>_<nn>`, a swapped part's painted pieces wear the car's `paint` texture and its other pieces are carbon.
 - A part that can't be taken, such as a slot the car model library cannot take from that car, or a `from.archive` that is not in the game or an add-on, is a build warning that names the add-on, the car and the slot. The slot stays stock and the build goes on.
 - A part or remove that the car model library reports on, such as a level over its triangle budget, is a warning on every build, including builds that reuse the result. A part that fails leaves its slot stock with a warning, and is tried again on the next build.
+- The meshes the game draws for parts that come loose or break off are cut again from the changed car, so a swapped part keeps its shape in a crash.
+- Triangles that a swap or a remove leaves unused are taken out. A part that gives the car more triangles than the game can draw is refused with a warning, and its slot stays stock.
 - The build reuses a composed car by its content: the car's archive, the winning ops, and the sources they read. Changing one car composes only that car again.
 
 - `car.wing` changes the handling files of a car of the game, as a [`vehicle.handling` record](/std/systems/car-physics) does. Sessions with equal performance take the opening from the game's base car.

@@ -77,6 +77,18 @@ pub(crate) fn beside(
     }
 }
 
+/// The memory lines of a crash's row: those that take the summary's place, when the start ran out of memory, and a
+/// warning to show below it otherwise.
+pub(crate) fn with_crash(
+    line: Option<MemoryLine>,
+    ran_out: bool,
+) -> (Option<MemoryLine>, Option<MemoryLine>) {
+    match line {
+        Some(line) if ran_out => (Some(line), None),
+        line => (None, line.filter(|l| !l.quiet)),
+    }
+}
+
 /// Whether the crash in `view` was for lack of memory and no start since ended well; `latest` is the newest session.
 pub(crate) fn ran_out(view: &CrashView, latest: Option<&SessionRecord>) -> bool {
     let ended_well = latest
@@ -194,6 +206,16 @@ mod tests {
         assert_eq!(beside(None, own("failed"), ready), ("failed".into(), None));
         assert_eq!(beside(memory(), None, ready), ("memory".into(), own("help")));
         assert_eq!(beside(None, None, ready), ("ready".into(), None));
+    }
+
+    #[test]
+    fn a_crash_for_another_reason_keeps_the_warning_below_it() {
+        let short = line(false, Some(&short(None)), None);
+        assert_eq!(with_crash(short.clone(), false), (None, short.clone()));
+        let out = line(true, None, None);
+        assert_eq!(with_crash(out.clone(), true), (out, None));
+        assert_eq!(with_crash(line(false, Some(&tight()), None), false), (None, None));
+        assert_eq!(with_crash(None, false), (None, None));
     }
 
     #[test]

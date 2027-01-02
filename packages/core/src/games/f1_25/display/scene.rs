@@ -11,7 +11,7 @@ use crate::games::f1_25::hud::textures::{Art, decode_png};
 use crate::ui::idf;
 use crate::ui::node::{self, NodeExt, ObjExt};
 
-const TEMPLATE: &str = "eaid://ui_package/templates/race_assets_f1.ui";
+pub(super) const TEMPLATE: &str = "eaid://ui_package/templates/race_assets_f1.ui";
 const LCD_NODE: &str = "lcd_modern";
 const BG_NODE: &str = "bg_1";
 const BAR_NODE: &str = "ers_bar";
@@ -266,10 +266,10 @@ fn drop_params(n: &mut Node, names: &[&str]) {
 }
 
 fn set_material(n: &mut Node, material: &str) {
-    if let Some(Node::Arr(a)) = n.as_obj_mut().and_then(|o| o.get_mut("geoms")) {
-        if let Some(g) = a.items.first_mut().and_then(Node::as_obj_mut) {
-            g.set("materialid", Node::Val(Val::str(material)));
-        }
+    if let Some(Node::Arr(a)) = n.as_obj_mut().and_then(|o| o.get_mut("geoms"))
+        && let Some(g) = a.items.first_mut().and_then(Node::as_obj_mut)
+    {
+        g.set("materialid", Node::Val(Val::str(material)));
     }
 }
 
@@ -636,10 +636,11 @@ pub fn build(
         )));
     }
     each_widget_mut(lcd, &mut |w| {
-        if w.type_code() == "UILB" && attached(w).iter().any(|a| text_names.contains(a)) {
-            if let Ok(props) = w.props_mut() {
-                props.set("visible", hidden());
-            }
+        if w.type_code() == "UILB"
+            && attached(w).iter().any(|a| text_names.contains(a))
+            && let Ok(props) = w.props_mut()
+        {
+            props.set("visible", hidden());
         }
     });
     let mut widgets = Vec::new();

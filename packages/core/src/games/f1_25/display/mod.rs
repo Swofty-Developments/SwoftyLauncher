@@ -104,3 +104,61 @@ pub fn ops(
     }
     Ok((out, warnings))
 }
+
+/// Whether `op` changes one of the resources the display is built from, in either archive. The display takes them from
+/// the game, so an earlier change to them is lost; a later one that puts a whole resource there takes the display away.
+pub fn clash(op: &ErpOp, later: bool) -> bool {
+    let (erp, resource) = match op {
+        ErpOp::ReplaceResource { erp, resource, .. } | ErpOp::RemoveResource { erp, resource } => {
+            (erp, resource)
+        }
+        ErpOp::PutResource {
+            erp,
+            resource,
+            rename,
+            ..
+        }
+        | ErpOp::CopyResource {
+            erp,
+            resource,
+            rename,
+            ..
+        } => (erp, rename.as_ref().unwrap_or(resource)),
+        ErpOp::PatchPkg { erp, resource, .. } if !later => (erp, resource),
+        _ => return false,
+    };
+    ERPS.iter().any(|e| e.eq_ignore_ascii_case(erp))
+        && [art::SCENE, art::ACST, scene::TEMPLATE].contains(&resource.as_str())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_change_to_the_screens_own_resources_clashes() {
+        let replace = |erp: &str, resource: &str| ErpOp::ReplaceResource {
+            erp: erp.to_owned(),
+            resource: resource.to_owned(),
+            fragment: 0,
+            source: Source::addon("x.bin"),
+        };
+        assert!(clash(&replace(ERPS[1], scene::TEMPLATE), false));
+        assert!(clash(&replace(ERPS[0], art::SCENE), true));
+        assert!(!clash(
+            &replace(ERPS[0], "eaid://ui_package/templates/other.ui"),
+            false
+        ));
+        assert!(!clash(
+            &replace("2025_asset_groups/ui_package/other.erp", art::SCENE),
+            false
+        ));
+        let patch = ErpOp::PatchPkg {
+            erp: ERPS[0].to_owned(),
+            resource: scene::TEMPLATE.to_owned(),
+            fragment: 0,
+            edits: Vec::new(),
+        };
+        assert!(clash(&patch, false) && !clash(&patch, true));
+    }
+}

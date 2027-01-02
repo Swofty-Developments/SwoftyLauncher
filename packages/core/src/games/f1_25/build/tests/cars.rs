@@ -1636,7 +1636,6 @@ impl Addon for CarPutter {
 }
 
 #[test]
-#[ignore = "needs a launcher that accepts compat.launcher >=1.13.110; this crate is 1.13.109"]
 fn a_car_build_is_reused_until_its_source_its_game_archive_or_a_special_changes() {
     use swofty_formats::gvdb::Record;
     if loader_dir().is_some() {

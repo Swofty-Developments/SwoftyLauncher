@@ -267,7 +267,7 @@ fn the_lcd_op_writes_both_archives_and_leaves_the_rest_alone() {
             "gear, speed, the two laps texts and the bar"
         );
         for c in children_of(group) {
-            let want = djb2(&format!("cd_root.{}", name_of(c)));
+            let want = djb2(format!("cd_root.{}", name_of(c)));
             let got = c
                 .as_obj()
                 .and_then(|o| o.get("elementId"))
@@ -378,4 +378,60 @@ fn the_lcd_op_writes_both_archives_and_leaves_the_rest_alone() {
         }
     }
     std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn both_archives_hold_the_same_stock_screen() {
+    let Some(game) = game() else { return };
+    for resource in [SCENE, TEMPLATE, ACST] {
+        let [a, b] = ERPS.map(|erp| read_all(&game.join(erp), resource));
+        assert!(a == b, "{resource} differs between the two archives");
+    }
+}
+
+/// The ops of a layout and a picture, or why it is refused.
+fn ops_of(game: &Path, tag: &str, layout: &[u8], picture: &[u8]) -> Result<usize, String> {
+    let dir = std::env::temp_dir().join(format!("swofty-display-{tag}-{}", std::process::id()));
+    let input = Input {
+        origin: Origin {
+            addon: "test.display".into(),
+            item: None,
+        },
+        layout: Source::addon("layout"),
+        picture: Some(Source::addon("picture")),
+    };
+    let load = |_: &Origin, s: &Source| match s.path.as_str() {
+        "layout" => Ok(layout.to_vec()),
+        _ => Ok(picture.to_vec()),
+    };
+    let made = display::ops(&[input], &load, &|rel: &str| game.join(rel), &|_: &str| {
+        dir.clone()
+    });
+    std::fs::remove_dir_all(&dir).ok();
+    made.map(|(ops, _)| ops.len()).map_err(|e| e.to_string())
+}
+
+#[test]
+fn the_most_live_values_an_editor_screen_holds_are_built() {
+    let Some(game) = game() else { return };
+    let layout = |n: usize| {
+        let gear = r#"{"kind":"value","value":"gear","x":0,"y":0,"w":40,"h":40}"#;
+        format!(r#"{{"elements":[{}]}}"#, vec![gear; n].join(","))
+    };
+    let most = (1..=64)
+        .rev()
+        .find(|&n| ops_of(&game, "most", layout(n).as_bytes(), &picture()).is_ok());
+    println!("a screen holds {most:?} live values");
+    assert!(most >= Some(40), "{most:?}");
+}
+
+/// What the editor made, `display.json` and `display.png` in the folder `SWOFTY_DISPLAY_DIR`.
+#[test]
+fn an_exported_screen_is_built() {
+    let (Some(game), Some(dir)) = (game(), std::env::var_os("SWOFTY_DISPLAY_DIR")) else {
+        return;
+    };
+    let read = |name: &str| std::fs::read(Path::new(&dir).join(name)).unwrap();
+    let ops = ops_of(&game, "exported", &read("display.json"), &read("display.png"));
+    assert!(ops.as_ref().is_ok_and(|n| *n > 8), "{ops:?}");
 }
