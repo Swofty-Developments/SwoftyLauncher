@@ -32,3 +32,4 @@ first	last	owner	granted	notes
 300000	309999	ae88ee684a77230b6	2026-12-31	second reader of the pit stop and start fields (#3623)
 310000	319999	camera-blind	2027-01-02	the blind verifier of the camera description fields (#3841)
 320000	329999	teamselect-blind	2027-01-02	the blind verifier of the team select, save card and livery bindings (#3867, #1774)
+330000	339999	verify-3893	2027-01-03	the blind verifier of the career content select focused id hash (#3893)
