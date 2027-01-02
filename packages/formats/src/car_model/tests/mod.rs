@@ -1279,3 +1279,114 @@ fn a_part_with_an_empty_mesh_is_left_alone_until_the_car_draws_it() {
     assert_eq!(refresh_parts(&mut car).unwrap(), 0);
     assert_eq!(car.fragment(&name, 0).unwrap(), shell);
 }
+
+/// The world triangles of every record called `name` on `level`, corner by corner, without degenerate ones.
+fn world_tris(model: &CarModel, level: usize, name: &str) -> Vec<[[f64; 3]; 3]> {
+    let mut out = Vec::new();
+    for (record, r) in model.lods[level].records.iter().enumerate() {
+        if r.name != name {
+            continue;
+        }
+        let verts = model.record_vertices(level, record).unwrap();
+        for t in model.triangles(level, record).unwrap() {
+            if t[0] == t[1] || t[1] == t[2] || t[0] == t[2] {
+                continue;
+            }
+            out.push(t.map(|c| {
+                let v = &verts[c as usize];
+                model.world_point(v.bone as usize, v.pos).unwrap()
+            }));
+        }
+    }
+    out
+}
+
+#[test]
+fn shape_moves_its_slot_on_every_level_and_nothing_else() {
+    let mut car = build(&[standard_lod(0.0), standard_lod(0.0)]);
+    let before = CarModel::read(&car).unwrap();
+    let mut place = Step::new(Tool::Place, Reach::Slots(vec![Slot::FrontWing]));
+    place.move_ = [0.0, 0.25, 0.0];
+    let changed = reshape(&mut car, &[place]).unwrap();
+    assert!(changed > 0);
+    let after = CarModel::read(&car).unwrap();
+    for level in 0..2 {
+        assert_eq!(
+            world_tris(&after, level, "body"),
+            world_tris(&before, level, "body"),
+            "body on level {level}"
+        );
+        assert_eq!(
+            world_tris(&after, level, "rear"),
+            world_tris(&before, level, "rear"),
+            "rear wing on level {level}"
+        );
+        let wing_before = world_tris(&before, level, "wing");
+        let wing_after = world_tris(&after, level, "wing");
+        assert_eq!(wing_before.len(), wing_after.len());
+        for (a, b) in wing_before.iter().zip(&wing_after) {
+            for k in 0..3 {
+                assert!(
+                    (b[k][1] - a[k][1] - 0.25).abs() < 1e-5,
+                    "level {level}: {a:?} -> {b:?}"
+                );
+                assert!((b[k][0] - a[k][0]).abs() < 1e-5 && (b[k][2] - a[k][2]).abs() < 1e-5);
+            }
+        }
+    }
+}
+
+#[test]
+fn shape_grows_the_model_box_to_hold_what_it_moved() {
+    let mut car = build(&[standard_lod(0.0)]);
+    let mut place = Step::new(Tool::Place, Reach::Slots(vec![Slot::FrontWing]));
+    place.move_ = [0.0, 0.0, 3.0];
+    reshape(&mut car, &[place]).unwrap();
+    let model = CarModel::read(&car).unwrap();
+    let (_, lo, hi) = model.model_bounds().unwrap();
+    for record in 0..model.lods[0].records.len() {
+        for v in model.record_vertices(0, record).unwrap() {
+            for k in 0..3 {
+                assert!(
+                    v.pos[k] >= lo[k] - 1e-5 && v.pos[k] <= hi[k] + 1e-5,
+                    "{:?}",
+                    v.pos
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn shape_with_no_steps_changes_nothing() {
+    let mut car = build(&[standard_lod(0.0)]);
+    let before = snapshot(&car);
+    assert_eq!(reshape(&mut car, &[]).unwrap(), 0);
+    assert_eq!(snapshot(&car), before);
+}
+
+#[test]
+fn shape_everything_moves_all_pieces_but_the_steering_wheel() {
+    let mut car = build(&[standard_lod(0.0), standard_lod(0.0)]);
+    let before = CarModel::read(&car).unwrap();
+    let mut grab = Step::new(Tool::Grab, Reach::Everything);
+    grab.move_ = [0.0, 0.0, 0.5];
+    grab.dabs = vec![Dab {
+        p: [0.0, 0.0, 0.0],
+        n: [0.0, 1.0, 0.0],
+    }];
+    grab.radius = 10.0;
+    reshape(&mut car, &[grab]).unwrap();
+    let after = CarModel::read(&car).unwrap();
+    for level in 0..2 {
+        for name in ["body", "wing", "wheel", "rear"] {
+            let (a, b) = (world_tris(&before, level, name), world_tris(&after, level, name));
+            assert_eq!(a.len(), b.len(), "{name} on level {level}");
+            for (x, y) in a.iter().zip(&b) {
+                for k in 0..3 {
+                    assert!(y[k][2] - x[k][2] > 0.0, "{name}: {x:?} {y:?}");
+                }
+            }
+        }
+    }
+}

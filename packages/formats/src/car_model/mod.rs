@@ -5,11 +5,13 @@
 mod carry;
 mod codec;
 mod compact;
+mod deform;
 mod geom;
 mod parts;
 mod rays;
 mod read;
 mod repaint;
+mod shape;
 mod slots;
 mod swap;
 mod wheel;
@@ -24,8 +26,10 @@ use crate::erp::Erp;
 use crate::{Error, Result};
 
 pub use compact::{INDEX_LIMIT, compact, index_counts};
+pub use deform::{Dab, Reach, Step, Tool};
 pub use parts::refresh_parts;
 pub use repaint::{Layout, repaint};
+pub use shape::reshape;
 pub use slots::{Found, Selection, Slot, Tri, select};
 pub use swap::{Finish, LodReport, Part, Report, remove, swap};
 pub use wheel::{WheelModel, fit_wheel};
