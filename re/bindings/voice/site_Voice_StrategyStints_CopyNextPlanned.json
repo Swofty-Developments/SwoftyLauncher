@@ -8,7 +8,7 @@
   "type": "code",
   "level": "L2",
   "subsystem": "voice",
-  "evidence": "decomp:own disasm of Voice_Build_CommandList 0x142f7d5b0 and Ui_PitStint_BuildTyreStintRows 0x142f77320 on Steam 1.0.141 and 1.0.145;xref:0x142f7d9e8,0x142f7c0dd,0x142f77320",
+  "evidence": "decomp:re/decomp/142f7d5b0.c;decomp:re/decomp/142f77320.c;xref:0x142f7d9e8,0x142f7c0dd,0x142f77320",
   "notes": "Top of the stint copy loop of Voice_Build_CommandList for a kind 1 (query_strategy) keyword whose name starts with P: same 5-entry array and count at rsp+0x118 as site_Voice_StrategyStints_CopyNext, source the stints at +0x110, r12d = iterations left (an index past the vector is skipped without an entry)."
  },
  "signature": {
@@ -38,7 +38,18 @@
   ],
   "expect": "49 8B 81 10 01 00 00"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-03",
+   "verifier": "stratcap-verify",
+   "kind": "global",
+   "item": "site_Voice_StrategyStints_CopyNextPlanned",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/142f7d5b0.c;decomp:re/decomp/142f77320.c;xref:0x142f7d9e8,0x142f7d9f4,0x142f7da84",
+   "notes": "gh:stratcap-verify planned-stint loop head, reached from jmp 0x142f7d9e8 and fall-through of 0x142f7d9f4 only; r12d = iterations left, r8/r10 = index and byte offset, appends into the same 5-entry array; r12 restored at 0x142f7db64. Crash +0x2f7fff2 on 145 maps to 0x142f7da62 in this loop. One match on 145 Steam and both EA dumps"
+  }
+ ],
  "proofs": [
   {
    "by": "stratcap-guard",
@@ -77,6 +88,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "8818665a396bc74e6179986e0190bef8c39c2c27a563932b726237f1b38c3987"
+  },
+  {
+   "by": "stratcap-verify",
+   "date": "2027-01-03",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x142f7d9ea",
+    "target": "0x142f7d9fa"
+   },
+   "sigcheck": "passed",
+   "digest": "88d181545e01e594127c2d70a142d553acb8d4b51ead588ea8ebd9de7d0ce771"
   }
  ]
 }
