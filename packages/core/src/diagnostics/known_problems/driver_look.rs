@@ -18,7 +18,7 @@ pub(super) fn driver_look() -> Diagnosis {
         id: "driver_of_day_look",
         title: "F1 25 crashed on the driver of the day screen".to_owned(),
         what: "F1 25 crashed as it opened the driver of the day screen at the end of a race. The screen asked for \
-               the winning driver's look (helmet and overalls) and the game had none loaded for them."
+               a driver's look (helmet and overalls) and the game had none loaded for them."
             .to_owned(),
         steps: vec![
             "Update Swofty Launcher and press Play again.".to_owned(),
