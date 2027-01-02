@@ -1,0 +1,14 @@
+{
+  "car.profile": {
+    "open_engine": {
+      "$comment": "a 1960s car with an open engine: two drive shafts, the crank pulley and the throttle rod",
+      "cars": { "vehicle": ["example.season-1967/green_49"] },
+      "moving_parts": [
+        { "node": "tether_bl", "reach": "bl", "wheel_spin": 1 },
+        { "node": "tether_br", "reach": "br", "wheel_spin": 1 },
+        { "node": "topcanopy_bm", "axis": [0, 0, 1], "engine_spin": 1 },
+        { "node": "camera_wing", "axis": [1, 0, 0], "throttle_angle": 0.6 }
+      ]
+    }
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "car.profile": {
+    "open_engine": { "moving_parts": [{ "axis": [0, 0, 1], "engine_spin": 1 }] }
+  }
+}

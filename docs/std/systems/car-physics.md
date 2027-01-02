@@ -320,6 +320,7 @@ struct Profile {
     float grip_scale = 1, ai_grip_scale = 1;
     std::optional<uint32_t> fuel_modes;         // off until the fuel mode call is verified
     ProfileScope scope = ProfileScope::automatic; // automatic or global, for a profile without within
+    std::vector<MovingPart> moving_parts;       // parts of the car model that move with the car
     json::Value extra;                          // every other key is a live field path
 };
 
@@ -407,6 +408,46 @@ Until the car's entrant is read, a profile that names a team, vehicle, package o
 ```
 
 A My Team car has no team row, so no `cars.team` entry matches it. The safety car has no entrant, so no `cars.team`, `cars.vehicle`, `cars.vehicle_package` or `cars.driver` entry picks it. A car whose entrant can't be read on this game build gets none of these profiles, and the core logs why once.
+
+### Moving parts
+
+`moving_parts` turns parts of a car's model with its engine, wheels and throttle (registry 1.2, experimental): the drive shafts, a pulley, the throttle rod of a car whose engine you can see. It hasn't been confirmed in game yet. Each part is a node of the car model:
+
+```json
+{
+  "car.profile": {
+    "open_engine": {
+      "cars": { "vehicle": ["example.season-1967/green_49"] },
+      "moving_parts": [
+        { "node": "tether_bl", "reach": "bl", "wheel_spin": 1 },
+        { "node": "tether_br", "reach": "br", "wheel_spin": 1 },
+        { "node": "topcanopy_bm", "axis": [0, 0, 1], "engine_spin": 1 },
+        { "node": "camera_wing", "axis": [1, 0, 0], "throttle_angle": 0.6 }
+      ]
+    }
+  }
+}
+```
+
+| Key | Takes |
+|---|---|
+| `node` | the node's name in the car model; its place is the pivot |
+| `axis` | the axis the part turns about and slides along, in the car's axes: +x left, +y up, +z forward. Default +x |
+| `reach` | `bl`, `br`, `fl` or `fr`: the far end follows this wheel up and down, and the axis is the line to the wheel unless you set one |
+| `wheel` | the wheel `wheel_spin` reads. Default: the wheel of `reach`, or the mean of the rear wheels |
+| `engine_spin` | turns per turn of the engine |
+| `wheel_spin` | turns per turn of the wheel; positive rolls forward |
+| `throttle_angle` | radians at full throttle |
+| `throttle_slide` | metres along the axis at full throttle |
+| `shake_angle` | radians the part shakes at idle, fading to a tenth as the revs rise |
+
+A part's mesh has to hang on its own node in every level of detail. Leave out the nodes the game moves itself: the wheels, the brake discs, the hubs, the suspension, the steering wheel, the front flaps and the moving rear wing. A node that something else moves, such as a part that came off, is left alone until it is back in its place.
+
+A car takes up to 16 parts. When two profiles name the same node, the later one's part applies. A part with a wrong node or value is logged once and stays still:
+
+```text
+[cars] car 6: moving part topcanopi_bm off: the car model has no such node
+```
 
 ### A profile's scope
 

@@ -12,6 +12,7 @@
 #include <cstring>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -25,6 +26,7 @@
 #include "core/registry/table.hpp"
 #include "core/hooks/car_identity.hpp"
 #include "core/hooks/car_live.hpp"
+#include "core/hooks/car_parts.hpp"
 #include "core/hooks/car_proofs.hpp"
 #include "core/hooks/car_profile.hpp"
 #include "core/hooks/context.hpp"
@@ -56,6 +58,7 @@ namespace mem = swofty::mem;
 
 struct CoreTag {};
 using Ops = car_live::Ops<CoreTag>;
+using Parts = car_parts::Ops<CoreTag>;
 
 bool on_flow_thread() { return runtime::on_flow_thread(); }
 
@@ -664,6 +667,10 @@ void apply_profiles(car_profile::FrameProfiles &profiles, uint32_t index, bool f
         car.refs = identity_of(index, reinterpret_cast<uintptr_t>(handle));
     }
     auto report = car_profile::Applier<Ops>::evaluate(entries, session_type(), within, car);
+    if (report.parts.size() > car_parts::MAX_PARTS && g_logged.insert("parts").second)
+        swofty::log("[cars] a car has more than %zu moving parts; the first %zu move", car_parts::MAX_PARTS,
+                    car_parts::MAX_PARTS);
+    Parts::set(index, std::move(report.parts));
     if (index < 32)
         g_waiting = report.waiting.empty() ? g_waiting & ~(1u << index) : g_waiting | (1u << index);
     uint64_t epoch = core().current() ? core().current()->epoch : 0;
@@ -858,6 +865,8 @@ void frame(double, void *)
         uint32_t bit = 1u << p.index;
         const bool hold = Ops::skip_in_replay(p.what, in_replay);
         bool rebuilt = p.what == Ops::What::built || p.what == Ops::What::reset;
+        if (p.what == Ops::What::built)
+            Parts::built(p.index);
         if (!hold && p.what != Ops::What::setup && (rebuilt || !(profiled & bit))) {
             profiled |= bit;
             apply_profiles(profiles, p.index, rebuilt);
@@ -892,6 +901,48 @@ void frame(double, void *)
     perf::Scope scope(flush_probe);
     Ops::flush();
     fuel_tick();
+}
+
+void bind_parts()
+{
+    uintptr_t intern = swofty::api->resolve("Game_Get_ModelNodeId"), find = swofty::api->resolve("Ne_NodeTable_FindIndexByHash");
+    if (!runtime::proven(car_proofs::OPERATIONS) || !intern || !find)
+        return;
+    car_parts::Env e;
+    e.read = [](uintptr_t at, void *out, size_t n) {
+        if (!mem::readable(at, n))
+            return false;
+        std::memcpy(out, reinterpret_cast<const void *>(at), n);
+        return true;
+    };
+    e.write = [](uintptr_t at, const void *in, size_t n) {
+        if (!mem::readable(at, n))
+            return false;
+        std::memcpy(reinterpret_cast<void *>(at), in, n);
+        return true;
+    };
+    e.clear_bits = [](uintptr_t at, uint8_t bits) {
+        if (mem::readable(at, 1))
+            std::atomic_ref(*reinterpret_cast<uint8_t *>(at)).fetch_and(uint8_t(~bits));
+    };
+    e.pose_of = [](uintptr_t model) {
+        uintptr_t vt = 0, fn = 0;
+        if (!mem::object_like(model + 0x28) || !mem::read(model + 0x28, vt) || !mem::read(vt + 8, fn) || !mem::in_image(fn))
+            return uintptr_t(0);
+        return reinterpret_cast<uintptr_t (*)(uintptr_t)>(fn)(model + 0x28);
+    };
+    e.find_node = [intern, find](uintptr_t table, const char *node) {
+        uint32_t id = reinterpret_cast<uint32_t (*)(const char *)>(intern)(node);
+        return reinterpret_cast<int32_t (*)(const void *, const uint32_t *)>(find)(reinterpret_cast<const void *>(table), &id);
+    };
+    e.log = [](const std::string &s) {
+        static std::mutex lock;
+        static std::unordered_set<std::string> told;
+        std::lock_guard g(lock);
+        if (told.insert(s).second)
+            swofty::log("[cars] %s", s.c_str());
+    };
+    Parts::env() = std::move(e);
 }
 
 void setup()
@@ -1137,6 +1188,7 @@ namespace {
 
 constexpr const char *LEVERS = "swofty_core.dll (car levers)";
 constexpr const char *RACECRAFT = "swofty_core.dll (ai racecraft)";
+constexpr const char *PARTS = "swofty_core.dll (car moving parts)";
 bool g_levers_offered = false;
 
 void engine_torque(SwoftyContext *c)
@@ -1148,7 +1200,13 @@ void engine_torque(SwoftyContext *c)
     });
 }
 
-void fuel_flow_store(SwoftyContext *c) { c->xmm0.f32[0] = swofty_core::hooks::Ops::fuel_flow(c->rbx, c->xmm0.f32[0]); }
+void fuel_flow_store(SwoftyContext *c)
+{
+    c->xmm0.f32[0] = swofty_core::hooks::Ops::fuel_flow(c->rbx, c->xmm0.f32[0]);
+    swofty_core::hooks::Parts::step(c->rbx, c->xmm6.f32[0]);
+}
+
+void car_drawn(SwoftyContext *c) { swofty_core::hooks::Parts::draw(c->rcx); }
 
 void ai_system_built(SwoftyContext *c) { swofty_core::hooks::Ops::racecraft_pushed(c->rbx); }
 
@@ -1191,6 +1249,14 @@ static std::vector<CoreMixins> car_levers_mixins()
     else
         swofty::log("[ai] ai.<group>.<key> fields off: need AiSystem.records_begin, AiCarRecord.vehicle_index and "
                     "driver_config and site_Ai_BuildSystem_RecordPushed");
+    bool flow_armed =
+        std::any_of(mixins.begin(), mixins.end(), [](const SwoftyMixin &m) { return m.handler == (void *)&fuel_flow_store; });
+    swofty_core::hooks::bind_parts();
+    if (flow_armed && swofty_core::hooks::Parts::env().find_node && swofty::api->resolve("Car_Chassis_UpdateWheelVisibility"))
+        out.push_back({PARTS, {{"Car_Chassis_UpdateWheelVisibility", SWOFTY_MIXIN_SITE, 100, (void *)&car_drawn, nullptr}}});
+    else
+        swofty::log("[cars] car.profile moving_parts off: needs site_Car_FuelFlowStore, Car_Chassis_UpdateWheelVisibility, "
+                    "Game_Get_ModelNodeId and Ne_NodeTable_FindIndexByHash");
     if (!mixins.empty())
         out.push_back({LEVERS, std::move(mixins)});
     return out;
