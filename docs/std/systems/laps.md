@@ -337,7 +337,7 @@ This is independent of the server's barred list. Disabled addons have no effect.
 
 ## Addons from outside Discover
 
-A lap counts only when every addon the launch profile has on is a copy Discover has: an approved version with the same download. Built-in addons and Simplified for Swofty count as Discover's. A local or imported addon, a version that was never published and a Discover addon with changed files do not.
+A lap counts only when every addon the launch profile has on is a copy Discover has: an approved version with the same download. Built-in addons and Simplified for Swofty count as Discover's. A local or imported addon, a version that was never published and a Discover addon with changed files do not. An install from before file lists has none to compare with and is not counted as changed. An addon with a helper program may save its own settings and pictures in its folder; only added code, archives and registry files count there.
 
 At launch, with Time Trial boards on, the wrapper finds local and changed copies itself and asks the server about the rest:
 

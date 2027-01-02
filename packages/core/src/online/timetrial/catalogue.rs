@@ -15,6 +15,7 @@ use super::fingerprint::{LOCAL, REGISTRY};
 use crate::addons::files::{self, INDEX_FILE, SinceInstall};
 use crate::catalog;
 use crate::game_folder::baseline::hex;
+use crate::manifest::AddonManifest;
 use crate::online::server::api::ApiError;
 use crate::profile::Profile;
 use crate::store::Store;
@@ -37,7 +38,8 @@ pub struct Installed {
     pub version: String,
     /// The SHA-256 of the Discover download this version was installed from.
     pub registry: Option<String>,
-    /// Whether that download's folder was changed since, or has no file list to tell by.
+    /// Whether that download's folder was changed since. An install from before file lists has none to tell by, and
+    /// counts as unchanged.
     pub changed: bool,
 }
 
@@ -79,7 +81,7 @@ pub fn installed(store: &Store, profile: &Profile) -> crate::Result<Vec<Installe
                 let dir = store.addon_dir(&m.id);
                 let now = stamp(&dir);
                 kept.get(&m.id) != Some(&now) && {
-                    let same = files::since_install(&dir) == SinceInstall::Unchanged;
+                    let same = unchanged_since_install(&dir, m);
                     if same {
                         unchanged.insert(m.id.clone(), now);
                     }
@@ -99,6 +101,16 @@ pub fn installed(store: &Store, profile: &Profile) -> crate::Result<Vec<Installe
         crate::write_json_shared(&stamps, &unchanged).ok();
     }
     Ok(out)
+}
+
+/// A helper program may save settings and pictures beside itself, so in the folder of an addon with one only added
+/// code, archives and registry files count.
+fn unchanged_since_install(dir: &Path, m: &AddonManifest) -> bool {
+    let found = match m.launcher {
+        Some(_) => files::since_install_counting(dir, files::code_kind),
+        None => files::since_install(dir),
+    };
+    found != SinceInstall::Changed
 }
 
 /// The names, sizes and times of the files in `dir`, the file list of its install among them.
@@ -216,6 +228,15 @@ pub fn warning(names: &[String]) -> Option<String> {
 mod tests {
     use super::*;
 
+    fn add_helper(store: &Store, id: &str) {
+        add(store, id, Some("aa"));
+        let dir = store.addons_dir().join(id);
+        let manifest = json!({"schema_version":1,"id":id,"name":id,"version":"1.0.0","author":"Test",
+            "launcher":{"program":{"linux":"bin/helper","windows":"bin/helper.exe"}}});
+        std::fs::write(dir.join("swofty.json"), manifest.to_string()).unwrap();
+        files::seal(&dir).unwrap();
+    }
+
     fn add(store: &Store, id: &str, sha: Option<&str>) {
         let dir = store.addons_dir().join(id);
         std::fs::create_dir_all(&dir).unwrap();
@@ -259,6 +280,28 @@ mod tests {
         assert_eq!(offline, ["t.edited", "t.local"]);
         assert_eq!(addons[1].wire()["changed"], true);
         assert_eq!(addons[2].wire()["source"], LOCAL);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn an_install_without_a_file_list_and_a_helpers_own_files_are_not_changes() {
+        let root = std::env::temp_dir().join(format!("swofty-tt-catalogue-kept-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let store = Store::new(root.clone());
+        add(&store, "t.old", Some("aa"));
+        std::fs::remove_file(store.addon_dir("t.old").join(INDEX_FILE)).unwrap();
+        add_helper(&store, "t.helper");
+        let mut p = Profile::new("p");
+        p.set_enabled("t.old", true).unwrap();
+        p.set_enabled("t.helper", true).unwrap();
+        let changed = || -> Vec<bool> { installed(&store, &p).unwrap().iter().map(|a| a.changed).collect() };
+        assert_eq!(changed(), [false, false]);
+        let dir = store.addon_dir("t.helper");
+        std::fs::write(dir.join("settings.json"), "{}").unwrap();
+        std::fs::write(dir.join("preview.png"), "png").unwrap();
+        assert_eq!(changed(), [false, false]);
+        std::fs::write(dir.join("extra.dll"), "MZ").unwrap();
+        assert_eq!(changed(), [false, true]);
         std::fs::remove_dir_all(root).unwrap();
     }
 
