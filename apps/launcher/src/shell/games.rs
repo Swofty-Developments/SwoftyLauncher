@@ -2423,7 +2423,9 @@ mod looks_held_tests {
 mod tests {
     use super::Lookup;
     use super::{Accepted, Asks, Begin, Found, Opening, asks_seasons, begin};
-    use super::{Games, SideState, Switch, has_page, page_for, store_label, switch, tabs_of};
+    use super::{
+        Games, SideState, Switch, has_page, lists_car_designs, page_for, store_label, switch, tabs_of,
+    };
     use crate::shell::Page;
     use crate::shell::tabs::{Tab, group_split};
     use swofty_core::game::{GameId, StoreId};
