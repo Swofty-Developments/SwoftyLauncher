@@ -688,6 +688,25 @@ fn the_model_is_the_team_proxy_and_two_team_proxies_are_refused() {
 }
 
 #[test]
+fn a_damaged_model_is_still_in_the_car_and_a_shared_one_is_not() {
+    let mut car = build(&[standard_lod(0.0)]);
+    assert!(CarModel::is_in(&car));
+    for r in &mut car.res {
+        r.2 = vec![vec![]];
+    }
+    assert!(CarModel::read(&car).is_err());
+    assert!(CarModel::is_in(&car));
+    let shared = MemCar {
+        res: vec![(
+            "eaid://f1_test/shared/tyres/idf/tyres.idf?render".into(),
+            "ModelProxyRes".into(),
+            vec![vec![]],
+        )],
+    };
+    assert!(!CarModel::is_in(&shared));
+}
+
+#[test]
 fn a_level_missing_in_the_source_uses_the_nearest_finer_one() {
     let mut target = build(&[standard_lod(0.0), standard_lod(0.0)]);
     let donor = build(&[standard_lod(0.5)]);

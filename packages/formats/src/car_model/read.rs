@@ -268,19 +268,30 @@ fn read_lod(car: &dyn CarFile, level: usize, name: &str) -> Result<Lod> {
     })
 }
 
+/// The names of the team `.idf?render` proxies of `car`: one in a car that can be read, more when it is not known which.
+fn proxies<'a>(car: &dyn CarFile, names: &'a [String]) -> Vec<&'a String> {
+    names
+        .iter()
+        .filter(|n| {
+            n.contains("/teams/")
+                && n.ends_with(".idf?render")
+                && !n.contains('&')
+                && car.kind(n).as_deref() == Some("ModelProxyRes")
+        })
+        .collect()
+}
+
 impl CarModel {
+    /// Whether `car` has a main model, by its resource names alone. A damaged model is still one: [`CarModel::read`]
+    /// says what is wrong with it.
+    pub fn is_in(car: &dyn CarFile) -> bool {
+        !proxies(car, &car.names()).is_empty()
+    }
+
     /// Reads the main model of `car`: its nodes, bones, every detail level and the buffers those levels use.
     pub fn read(car: &dyn CarFile) -> Result<Self> {
         let names = car.names();
-        let proxy = names
-            .iter()
-            .filter(|n| {
-                n.contains("/teams/")
-                    && n.ends_with(".idf?render")
-                    && !n.contains('&')
-                    && car.kind(n).as_deref() == Some("ModelProxyRes")
-            })
-            .collect::<Vec<_>>();
+        let proxy = proxies(car, &names);
         let proxy = match proxy.as_slice() {
             [one] => *one,
             [] => {
