@@ -1,7 +1,7 @@
 // The stop before a race weekend: the next race's track is named by the career's database but isn't in the game (its
 // addon is off or not installed), so the Continue press that would load that weekend, which crashes the game, shows
 // a message naming the track and the addon with one button back, and the weekend never starts.
-define(["require", "exports", "./log", "./game"], function (require, exports, log, game) {
+define(["require", "exports", "./log", "./game", "./dialog"], function (require, exports, log, game, dialog) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
@@ -14,7 +14,7 @@ define(["require", "exports", "./log", "./game"], function (require, exports, lo
 
     let m = null;
     let ctx = null;
-    let root = null;
+    let draw = null;
     let shown = null;
     let latched = null;
     let watching = null;
@@ -67,14 +67,14 @@ define(["require", "exports", "./log", "./game"], function (require, exports, lo
     }
 
     function render() {
-        if (!root || !m.preact)
+        if (!draw)
             return;
         const h = m.preact.h;
         if (!shown) {
-            m.preact.render(null, root);
+            draw(null);
             return;
         }
-        m.preact.render(h(m.Dialog.ModalHorizontalDialogBox, {
+        draw(h(m.Dialog.ModalHorizontalDialogBox, {
             showDialog: true,
             status: m.DialogTypes.EDialogStatus.DialogNegative,
             icon: "img/icons/crossOutline.svg",
@@ -84,7 +84,7 @@ define(["require", "exports", "./log", "./game"], function (require, exports, lo
             onDefaultOK: close,
             layerPriority: m.LayerPriority.VoltaLayerPriority.ImportantDialogBox,
             focusModulePriority: m.Priority.VoltaModuleFocusPriority.ConfirmLoadSaveDialog,
-        }), root);
+        }));
     }
 
     function blocks(advance, next, available) {
@@ -165,9 +165,10 @@ define(["require", "exports", "./log", "./game"], function (require, exports, lo
                 log.core.warn("the weekend stop is off: a game module it needs is not available");
                 return false;
             }
-            root = document.createElement("div");
+            const root = document.createElement("div");
             root.className = "swofty-stop-root";
             document.body.appendChild(root);
+            draw = dialog.mount(m.preact, root);
             hook();
             if (ctx.data && ctx.data.watch)
                 watching = ctx.data.watch(["Calendar", "NextEvent"], "advanceType", onAdvance);

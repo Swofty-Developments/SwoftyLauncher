@@ -39,6 +39,7 @@ build never needs to read or patch a stock file.
 | `std/gate.js` | `std.gate`: the session start held on the JS side (the pre-session screen's `PreSessionClosed`) and what that screen asks for |
 | `lib/log.js` | The log: Gameface console, the menu's Log page, the launcher's sink, and `native.log` over the native bridge when a view has one |
 | `lib/game.js` | Stock game modules through the game's RequireJS, never throwing |
+| `lib/dialog.js` | One pop-up in its own root, opened and closed the way the game's Preact 8 needs: the node `render` returns is merged over |
 | `lib/trigger.js` | The game's `engine.trigger`, wrapped once per view: filters keep an event from the game, watchers see it after |
 | `lib/guard.js` | Render guards for every component an addon renders |
 | `lib/continue.js` | One log line when the dashboard's Continue button changes and one per press: what it asks for, enabled or greyed, the screen and the day |
