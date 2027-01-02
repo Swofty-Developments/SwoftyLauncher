@@ -142,10 +142,10 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         return !!when && typeof when === "object" && when.career !== undefined && when.career !== null;
     }
 
-    function ask(path) {
+    function ask(path, first) {
         if (!bridge)
             return Promise.resolve(null);
-        return http.request("GET", bridge + path, undefined, LOOKUP_TIMEOUT_MS).then((reply) => {
+        return http.request("GET", bridge + path, undefined, LOOKUP_TIMEOUT_MS, undefined, first).then((reply) => {
             if (reply.status !== 200 || !reply.json) {
                 log.core.warn("career bridge " + path + " answered " + reply.status);
                 return null;
@@ -177,12 +177,12 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
 
     let loadedMarker = null;
 
-    function resolveLoaded(slot, given) {
+    function resolveLoaded(slot, given, first) {
         if (!hasTypes())
             return Promise.resolve();
         const started = generation;
         const path = slot === undefined || slot === null ? "/of" : "/of?slot=" + encodeURIComponent(String(slot));
-        const attempt = (n) => ask(path).then((answer) => (answer || n >= LOOKUP_TRIES ? answer : new Promise((resolve) => setTimeout(resolve, LOOKUP_RETRY_MS)).then(() => attempt(n + 1))));
+        const attempt = (n) => ask(path, first).then((answer) => (answer || n >= LOOKUP_TRIES ? answer : new Promise((resolve) => setTimeout(resolve, LOOKUP_RETRY_MS)).then(() => attempt(n + 1))));
         return attempt(1).then((answer) => {
             if ((started !== generation && current.pending) || (given && given()))
                 return;
@@ -325,6 +325,8 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
             rulesMayBeOn = true;
             if (reply.status !== "ok")
                 log.core.info("race.rules.set: " + reply.status + (reply.reason ? " (" + reply.reason + ")" : "") + ", stock race rules");
+            else
+                log.core.info("career: race rules set for " + type.id + ", DRS " + (args.drs ? "stock" : "off") + ", ERS " + (args.ers ? "stock" : "off"));
             return reply.status === "ok";
         }).catch((e) => {
             log.core.info("race.rules.set failed: " + (e && e.message));
@@ -362,9 +364,12 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
             for (const r of mine)
                 for (const w of r.data.writes)
                     writes.push(w);
-            return nativeBounded("set", { set: String(mine[0].data.set || type.key), writes, follow: true }).then((reply) => {
+            const set = String(mine[0].data.set || type.key);
+            return nativeBounded("set", { set, writes, follow: true }).then((reply) => {
                 if (reply.status !== "ok")
                     log.core.info("career.looks.set: " + reply.status + (reply.reason ? " (" + reply.reason + ")" : "") + ", stock cars");
+                else
+                    log.core.info("career: season cars " + set + " set for " + type.id);
                 return reply.status === "ok";
             });
         }).catch((e) => {
@@ -424,14 +429,17 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     }
 
     // `given` says that the load was given up meanwhile: it then changes nothing more, and takes back cars it still set.
-    function prepareLoad(slot, given) {
+    // `known` is called when the lookup of the career's type has ended, with whether the launcher answered it.
+    function prepareLoad(slot, given, known) {
         if (!hasTypes())
             return Promise.resolve(true);
         const gone = () => !!given && given();
-        const wait = current.pending ? Promise.resolve() : resolveLoaded(slot, given);
+        const wait = current.pending ? Promise.resolve() : resolveLoaded(slot, given, true);
         return wait.then(() => {
             if (gone())
                 return null;
+            if (known)
+                known(!typeUnknown);
             return current.type.stock ? restoreLooks() : applyLooks(current.type);
         }).then(() => {
             if (gone() && !(loading && !loading.dropped) && current.type.stock)
@@ -445,6 +453,8 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     const SLOT_WAIT_MS = 6000;
     const MENU_WAIT_MS = 20000;
     const LOAD_WAIT_MS = 5000;
+    const LOAD_CAP_MS = 20000;
+    const LATE = "late";
     const LOAD_QUIET_MS = 15000;
     const CARS_WAIT_MS = 16000;
     const LOAD_NOTICE_MS = 1500;
@@ -510,7 +520,8 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     let loadSent = 0;
     let opening = false;
     // Whether a career load waits for its season cars as long as CARS_WAIT_MS, says so, and is given up when the player goes
-    // back or picks another career. Off, it goes out after LOAD_WAIT_MS with whatever cars are set by then.
+    // back or picks another career. Off, it goes out after LOAD_WAIT_MS with whatever cars are set by then, unless the
+    // launcher has identified a season career: then it has up to LOAD_CAP_MS.
     let waitsForCars = false;
     // The career load that waits for its season cars, or the last one passed on: { key, show, wanted, sentAt, dropped, stale, promise }.
     // Never set while loads don't wait for them.
@@ -574,7 +585,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         const look = () => {
             const passed = Date.now() - started;
             if (passed >= CARS_WAIT_MS || (passed >= LOAD_WAIT_MS && (absent || (nativeApi && nativeApi.state === "absent"))))
-                return true;
+                return LATE;
             return pause(250).then(look);
         };
         return look();
@@ -1426,56 +1437,149 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         });
     }
 
+    // A launcher that has not said which career it is holds the load for LOAD_WAIT_MS only.
+    function loadDeadline() {
+        const started = Date.now();
+        let timer = 0;
+        let pass = null;
+        let answered = false;
+        let ended = false;
+        const passed = new Promise((resolve) => { pass = () => resolve(LATE); });
+        const until = (at) => {
+            clearTimeout(timer);
+            timer = setTimeout(pass, Math.max(0, at - Date.now()));
+        };
+        until(started + LOAD_WAIT_MS);
+        return {
+            passed,
+            isKnown: () => answered,
+            identified: () => {
+                if (!ended)
+                    until(started + LOAD_CAP_MS);
+            },
+            lookedUp: (ok) => {
+                if (ended)
+                    return;
+                ended = true;
+                answered = ok;
+                until(ok ? Math.min(Date.now() + LOAD_WAIT_MS, started + LOAD_CAP_MS) : started + LOAD_WAIT_MS);
+            },
+            end: () => {
+                ended = true;
+                clearTimeout(timer);
+            },
+        };
+    }
+
+    function logLate(key, started, known) {
+        log.core.warn("career: " + key + " goes to the game after " + Math.round((Date.now() - started) / 1000) + " s before its season was applied, "
+            + (known ? current.type.id + " was still being set" : "the launcher had not answered which career it is"));
+    }
+
+    // Each load asked for takes a turn. `taken` is the turn of the newest one that got as far as being prepared, which
+    // every older one gives way to. `asked` holds the loads still on their way, by what they open.
     let loads = 0;
+    let taken = 0;
+    const asked = new Map();
+
+    function either(a, b) {
+        return a === always || b === always ? always : () => a() || b();
+    }
 
     // `opts.wanted` is asked right before the game is told to load: one that got ready after its caller gave it up is not sent.
     function load(slot, opts) {
         if (waitsForCars)
             return loadWithCars(slot, opts);
-        const wanted = opts && typeof opts.wanted === "function" ? opts.wanted : () => true;
-        const mine = ++loads;
-        const given = () => new Error("the load was given up before the game got ready for it");
+        const wanted = opts && typeof opts.wanted === "function" ? opts.wanted : always;
         const show = !opts || opts.show !== false;
         const named = slot === undefined || slot === null ? null : String(slot);
-        return startClear(named === null ? "ContinueGame" : "LoadGame " + named).then((clear) => {
+        const key = named === null ? "ContinueGame" : "LoadGame " + named;
+        const last = asked.get(key);
+        if (last && last.turn >= taken && last.wanted()) {
+            last.show = last.show || show;
+            last.wanted = either(last.wanted, wanted);
+            if (wanted === always) {
+                last.turn = ++loads;
+                if (last.passed)
+                    taken = last.turn;
+            }
+            return last.promise;
+        }
+        const mine = { turn: ++loads, wanted, show, passed: false, promise: null };
+        asked.set(key, mine);
+        mine.promise = openNow(mine, named, key);
+        const done = () => {
+            if (asked.get(key) === mine)
+                asked.delete(key);
+        };
+        mine.promise.then(done, done);
+        return mine.promise;
+    }
+
+    function openNow(mine, named, key) {
+        const given = () => new Error("the load was given up before the game got ready for it");
+        const superseded = () => mine.turn < taken;
+        const newer = () => notSent(key + " was given up for a newer load");
+        return startClear(key).then((clear) => {
             if (!clear)
                 throw new Error("the season is still being put into the new career");
-            if (!wanted())
+            if (!mine.wanted())
                 throw given();
             opensCareer();
             return modules();
         }).then((M) => {
-            if (!wanted()) {
-                if (mine === loads)
+            if (!mine.wanted()) {
+                if (Array.from(asked.values()).every((other) => other === mine))
                     opening = false;
                 throw given();
             }
-            quiet.hold("career load", LOAD_QUIET_MS);
-            const wait = new Promise((resolve) => setTimeout(() => resolve(true), LOAD_WAIT_MS));
-            return Promise.race([forgetCreated().then(() => prepareLoad(named)), wait]).then((ok) => {
+            mine.passed = true;
+            taken = Math.max(taken, mine.turn);
+            if (superseded())
+                throw newer();
+            quiet.hold("career load", LOAD_CAP_MS + LOAD_QUIET_MS);
+            const started = Date.now();
+            const deadline = loadDeadline();
+            // What the save list was told of this save already identifies it.
+            const seen = named === null ? null : slots.has(named) ? Promise.resolve(slots.get(named)) : asking.get(named);
+            if (seen)
+                seen.then((info) => {
+                    if (info && !info.stock)
+                        deadline.identified();
+                }, () => { });
+            const prepared = Promise.all([forgetCreated(), prepareLoad(named, superseded, deadline.lookedUp)]).then((done) => done[1]);
+            return Promise.race([prepared, deadline.passed]).then((ok) => {
+                deadline.end();
+                if (superseded())
+                    throw newer();
+                if (ok === LATE)
+                    logLate(key, started, deadline.isKnown());
                 if (ok === false) {
                     log.core.error("a stock career was blocked: career.looks.restore failed");
-                    if (show && ui && ui.blocked)
+                    if (mine.show && ui && ui.blocked)
                         ui.blocked(STUCK_TITLE, STUCK_MESSAGE);
                     throw new Error(STUCK_MESSAGE);
                 }
-                if (!wanted())
+                if (!mine.wanted())
                     throw given();
                 const go = () => sendRaw(M, named === null ? "ContinueGame" : "LoadGame", named === null ? undefined : named);
                 const wrong = lookMismatch(current.type);
                 if (wrong)
                     log.core.warn("career: " + current.type.id + " loads with the cars of " + mountedLook + ", which Play mounted");
-                if (wrong && show && ui && ui.blocked) {
+                if (wrong && mine.show && ui && ui.blocked) {
                     quiet.release("career load");
                     ui.blocked(LOOK_TITLE, wrong, () => {
                         quiet.hold("career load", LOAD_QUIET_MS);
                         go();
                     });
                 }
-                else
+                else {
+                    quiet.hold("career load", LOAD_QUIET_MS);
                     go();
+                }
             }).catch((e) => {
-                if (mine === loads) {
+                deadline.end();
+                if (mine.turn === taken) {
                     opening = false;
                     quiet.release("career load");
                 }
@@ -1532,9 +1636,12 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
                 throw new Error("the load was given up before the game got ready for it");
         };
         const absent = !!nativeApi && nativeApi.state === "absent";
+        let known = false;
+        const started = Date.now();
         const prepared = (tries) => {
             mine.stale = false;
-            return Promise.race([forgetCreated().then(() => prepareLoad(named, () => mine.dropped)), loadWait(absent)])
+            known = false;
+            return Promise.race([forgetCreated().then(() => prepareLoad(named, () => mine.dropped, (answered) => { known = answered; })), loadWait(absent)])
                 .then((ok) => (mine.stale && tries > 1 && !mine.dropped ? prepared(tries - 1) : ok));
         };
         let noticeTimer = 0;
@@ -1558,6 +1665,8 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
             return prepared(LOAD_TRIES).then((ok) => {
                 notice(false);
                 checked();
+                if (ok === LATE)
+                    logLate(mine.key, started, known);
                 if (ok === false) {
                     log.core.error("a stock career was blocked: career.looks.restore failed");
                     if (show && ui && ui.blocked)
