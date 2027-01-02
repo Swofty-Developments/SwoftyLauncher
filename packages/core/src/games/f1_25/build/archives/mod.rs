@@ -30,11 +30,11 @@ use crate::activation::handling;
 use crate::activation::place::ai_file_of;
 use crate::activation::ui::Kept;
 use crate::asset::Kind;
-use crate::asset::{AssetOp, Op, Source};
+use crate::asset::{AssetOp, Op, Origin, Source};
 use crate::content::runtime_assets::{Prebuilt, overlay_fits};
 use crate::erp::{ErpBuild, Held, Resized, reads};
 use crate::manifest::relative_inside;
-use crate::ops::{CarOp, ErpOp};
+use crate::ops::{CarOp, DisplayOp, ErpOp};
 use crate::planner::Route;
 use crate::{Error, Result};
 
@@ -86,6 +86,7 @@ struct ArchiveOps {
     erps: Vec<Op>,
     puts: Puts,
     cars: Vec<Op>,
+    displays: Vec<Op>,
     /// Every archive the car ops change or read.
     edits: Vec<String>,
 }
@@ -105,6 +106,7 @@ impl Pipeline<'_, '_> {
             erps: mut erp_ops,
             mut puts,
             cars,
+            displays,
             edits,
         } = self.archive_ops()?;
         let shaders = shaders::complete(&mut self.built, run, &file_ops)?;
@@ -188,6 +190,52 @@ impl Pipeline<'_, '_> {
                 .extend(lines.into_iter().map(|l| format!("hud slot: {l}")));
             erp_ops.splice(0..0, ops);
         }
+        if !displays.is_empty() {
+            let inputs: Vec<crate::games::f1_25::display::Input> = displays
+                .iter()
+                .filter_map(|op| match &op.op {
+                    AssetOp::Display(DisplayOp::Display { layout, picture }) => {
+                        Some(crate::games::f1_25::display::Input {
+                            origin: op.origin.clone(),
+                            layout: layout.clone(),
+                            picture: picture.clone(),
+                        })
+                    }
+                    _ => None,
+                })
+                .collect();
+            let load = |origin: &Origin, s: &Source| -> Result<Vec<u8>> {
+                let path = s
+                    .resolve(&source_dir(run.store, &origin.addon, s.root))
+                    .map_err(|e| Error::Other(format!("display source {}: {e}", s.path)))?;
+                std::fs::read(&path)
+                    .map_err(|e| Error::Other(format!("display source {}: {e}", path.display())))
+            };
+            let base = |rel: &str| bases.path(rel);
+            let cache = |addon: &str| run.store.addon_cache_dir(addon);
+            match crate::games::f1_25::display::ops(&inputs, &load, &base, &cache) {
+                Ok((ops, warnings)) => {
+                    self.built.warnings.extend(warnings);
+                    if let Some(first) = displays.first() {
+                        let rank = run.rank(&first.origin);
+                        let at = erp_ops
+                            .iter()
+                            .rposition(|o| run.rank(&o.origin) <= rank)
+                            .map_or(0, |i| i + 1);
+                        erp_ops.splice(at..at, ops);
+                    }
+                }
+                Err(e) => {
+                    let who = displays
+                        .last()
+                        .map(|op| op.origin.addon.clone())
+                        .unwrap_or_default();
+                    self.built
+                        .warnings
+                        .push(format!("{who}: car.display is refused: {e}"));
+                }
+            }
+        }
         if !inputs.hud_inputs.is_empty() {
             let ops = crate::diagnostics::phases::time_part("build.apply.hud", || {
                 self.compose_hud(inputs, &bases, &erp_ops)
@@ -260,6 +308,7 @@ impl Pipeline<'_, '_> {
         let file_ops = planner.take_files();
         let mut erp_ops = planner.take_erp();
         let mut car_ops = planner.take_cars();
+        let displays = planner.take_displays();
         // The handling step has set the wings' opening.
         car_ops.retain(|op| !matches!(op.op, AssetOp::Car(CarOp::Wing { .. })));
         cars::spell_cars(&run.game.dir, &mut car_ops);
@@ -277,6 +326,7 @@ impl Pipeline<'_, '_> {
             erps: erp_ops,
             puts,
             cars: car_ops,
+            displays,
             edits,
         })
     }

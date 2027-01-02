@@ -112,7 +112,7 @@ pub(super) fn refuse_car_launcher<T>(
     let cars: Vec<AssetOp> = ops
         .iter()
         .map(&op)
-        .filter(|o| matches!(o, AssetOp::Car(_)))
+        .filter(|o| matches!(o, AssetOp::Car(_) | AssetOp::Display(_)))
         .cloned()
         .collect();
     if cars.is_empty() {
@@ -120,7 +120,7 @@ pub(super) fn refuse_car_launcher<T>(
     }
     if let Err(why) = m.check_car_launcher(&cars) {
         warnings.push(format!("{}: {at}: refused: {why}", m.id));
-        ops.retain(|o| !matches!(op(o), AssetOp::Car(_)));
+        ops.retain(|o| !matches!(op(o), AssetOp::Car(_) | AssetOp::Display(_)));
     }
 }
 
