@@ -8,16 +8,19 @@ use std::time::Instant;
 use gpui_kit::component::WindowExt;
 use gpui_kit::*;
 use swofty_core::games::f1_25::designs::api::Client;
-use swofty_core::games::f1_25::designs::{Design, Query};
+use swofty_core::games::f1_25::designs::{Design, Query, Sort};
 use swofty_core::online::server::api::ApiError;
 use swofty_core::view::Event;
 use swofty_i18n::{tr, trf};
 
-use super::{ADDON, CACHE_DIR, Designs, Hand, PAGE_SIZE, SEARCH_WAIT, THUMBS_DIR, cache_name, mock};
+use super::{ADDON, CACHE_DIR, Hand, PAGE_SIZE, SEARCH_WAIT, THUMBS_DIR, cache_name, mock};
 use crate::features::browser::Browser;
 use crate::features::sections::{Reporter, import_paths};
 use crate::shell::notices::{Notification, Notify};
 use crate::shell::{Page, Shell};
+
+/// How many designs are read, for the same car and for any, to find those like the open one.
+const POOL: u64 = 60;
 
 /// Where Car Designer stands on this computer for a hand-over.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -186,6 +189,7 @@ impl Shell {
             .list
             .iter()
             .chain(self.designs.detail.iter())
+            .chain(&self.designs.pool)
             .filter_map(|d| client.thumbnail_url(d))
             .collect();
         let wanted: Vec<String> = urls
@@ -224,7 +228,8 @@ impl Shell {
         let d = &mut self.designs;
         d.open = Some(id.to_owned());
         d.detail = d.design(id).cloned();
-        d.scroll.set_offset(Point::default());
+        d.detail_smooth.cancel();
+        d.detail_scroll.set_offset(Point::default());
         cx.notify();
         if crate::features::social::mock() {
             return;
@@ -236,7 +241,25 @@ impl Shell {
                 .background_executor()
                 .spawn({
                     let id = id.clone();
-                    async move { client.get(&id) }
+                    async move {
+                        let design = client.get(&id)?;
+                        let like = |car: Option<String>| Query {
+                            sort: Sort::Trending,
+                            car,
+                            limit: POOL,
+                            ..Query::default()
+                        };
+                        let mut pool = Vec::new();
+                        for query in [like(Some(design.car.id.clone())), like(None)] {
+                            match client.list(&query) {
+                                Ok(page) => pool.extend(page.designs),
+                                Err(e) => {
+                                    crate::app::app_log::action("list designs like the open one").failed(&e);
+                                }
+                            }
+                        }
+                        Ok::<_, ApiError>((design, pool))
+                    }
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -244,7 +267,10 @@ impl Shell {
                     return;
                 }
                 match got {
-                    Ok(design) => this.designs.detail = Some(design),
+                    Ok((design, pool)) => {
+                        this.designs.detail = Some(design);
+                        this.designs.pool = pool;
+                    }
                     Err(e) => crate::app::app_log::action("open a car design").failed(&e),
                 }
                 this.load_design_images(cx);
@@ -259,10 +285,6 @@ impl Shell {
         self.designs.open = None;
         self.designs.detail = None;
         cx.notify();
-    }
-
-    pub(crate) fn toggle_design_star(&mut self, id: &str, cx: &mut Context<Self>) {
-        Browser::toggle_star(self, id, cx);
     }
 
     /// Use in the game, or Open in Car Designer: Car Designer must be on, the design is downloaded into the cache and

@@ -188,12 +188,28 @@ impl Shell {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let on = self.browser.stars.has(&a.id);
-        let n = self.browser.stars_of(a);
-        let target = a.id.clone();
+        self.star_button_of(&a.id, a.stars, id, if big { Some(40.) } else { None }, p, cx)
+    }
+
+    /// The star of the addon, level or car design `of`, which the server listed with `listed` stars. `big` is the
+    /// height of the one on its own page.
+    pub(crate) fn star_button_of(
+        &self,
+        of: &str,
+        listed: u64,
+        id: String,
+        big: Option<f32>,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let on = self.browser.stars.has(of);
+        let n = self.browser.stars.count(of, listed);
+        let target = of.to_owned();
+        let height = big.unwrap_or(32.);
+        let big = big.is_some();
         h_flex()
             .id(SharedString::from(id))
-            .h(px(if big { 40. } else { 32. }))
+            .h(px(height))
             .px(px(if big { 14. } else { 8. }))
             .gap(px(5.))
             .flex_shrink_0()

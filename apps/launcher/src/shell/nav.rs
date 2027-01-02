@@ -29,6 +29,7 @@ impl Shell {
             Page::Browser if self.browser.has_back() => self.browse_back(cx),
             Page::Addons if self.navigation.open_addon.is_some() => self.close_addon_panel(cx),
             Page::Levels if self.levels.open.is_some() => self.close_level(cx),
+            Page::CarDesigns if self.designs.open.is_some() => self.close_design(cx),
             Page::Profile => self.open_page(self.navigation.profile_from, cx),
             _ => return false,
         }

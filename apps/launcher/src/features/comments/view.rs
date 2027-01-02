@@ -13,8 +13,8 @@ use swofty_core::social::comments::{MAX_BODY, Sort};
 use swofty_core::social::{Badge, Comment};
 use swofty_i18n::{tr, trf, trn};
 
-use super::Load;
 use super::thread::{Act, acts, counter, links, moderates, postable};
+use super::{About, Load};
 use crate::features::social::report::ReportTarget;
 use crate::shell::Shell;
 use crate::ui::Answers;
@@ -37,6 +37,8 @@ const SECTION_MARGIN: f32 = 12.;
 struct Viewer {
     me: Option<String>,
     moderator: bool,
+    /// The scroll area the thread is drawn in.
+    scroll: ScrollHandle,
 }
 
 /// Asks before leaving the launcher for `url`, then opens it in the browser.
@@ -126,12 +128,24 @@ fn link_text(id: impl Into<SharedString>, text: impl Into<SharedString>, p: Pale
 impl Shell {
     /// The Comments tab of the addon `a`'s page. The page loads the thread before it draws.
     pub(crate) fn comments_tab(&self, a: &Addon, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let me = self.comment_me();
+        let about = About {
+            id: &a.id,
+            name: &a.name,
+            mine: me.as_deref().is_some_and(|me| self.browser.publishes(me, a)),
+            scroll: &self.browser.scroll,
+        };
+        self.comments_on(&about, p, cx)
+    }
+
+    /// The comments on an addon or a car design. The page loads the thread before it draws.
+    pub(crate) fn comments_on(&self, about: &About, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let staff = self.account.session.as_ref().is_some_and(|s| s.admin);
         let me = self.comment_me();
-        let publishes = me.as_deref().is_some_and(|me| self.browser.publishes(me, a));
         let viewer = Viewer {
-            moderator: moderates(me.as_deref(), publishes, staff),
+            moderator: moderates(me.as_deref(), about.mine, staff),
             me,
+            scroll: about.scroll.clone(),
         };
         let c = &self.browser.comments;
         let sort = c.sort;
@@ -186,7 +200,7 @@ impl Shell {
                         "The server couldn't be reached, or it doesn't have comments yet.",
                     ))
                     .action({
-                        let id = a.id.clone();
+                        let id = about.id.to_owned();
                         Button::new("comments-retry")
                             .outline()
                             .tap_sm()
@@ -200,7 +214,7 @@ impl Shell {
                 EmptyState::new(IconName::MessageCircle, tr("No comments yet"))
                     .body(trf!(
                         "Be the first to say what you think of {name}.",
-                        name = a.name
+                        name = about.name
                     ))
                     .into_any_element()
             }
@@ -238,7 +252,9 @@ impl Shell {
             .children(error)
             .child(body)
             .children(more)
-            .when(c.jump, |d| d.child(self.scroll_here(SECTION_MARGIN, cx)))
+            .when(c.jump, |d| {
+                d.child(self.scroll_here(about.scroll, SECTION_MARGIN, cx))
+            })
             .into_any_element()
     }
 
@@ -550,7 +566,7 @@ impl Shell {
             return div()
                 .relative()
                 .child(row)
-                .child(self.scroll_here(COMMENT_MARGIN, cx))
+                .child(self.scroll_here(&viewer.scroll, COMMENT_MARGIN, cx))
                 .into_any_element();
         }
         row.into_any_element()
@@ -708,8 +724,8 @@ impl Shell {
     }
 
     /// Scrolls the page so what this fills sits `margin` below the top, once it has been laid out, then stops.
-    fn scroll_here(&self, margin: f32, cx: &mut Context<Self>) -> impl IntoElement {
-        let handle = self.browser.scroll.clone();
+    fn scroll_here(&self, scroll: &ScrollHandle, margin: f32, cx: &mut Context<Self>) -> impl IntoElement {
+        let handle = scroll.clone();
         let view = cx.weak_entity();
         canvas(
             move |bounds, _, cx| {

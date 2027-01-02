@@ -165,6 +165,8 @@ pub struct Design {
     #[serde(default)]
     pub stars: u64,
     #[serde(default)]
+    pub comments: u32,
+    #[serde(default)]
     pub size: u64,
     #[serde(default)]
     pub sha256: String,

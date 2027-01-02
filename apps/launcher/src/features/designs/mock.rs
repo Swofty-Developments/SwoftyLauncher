@@ -4,7 +4,17 @@
 use swofty_core::games::f1_25::designs::{Car, Design, Kind, Page};
 use swofty_core::online::server::listing::Uploader;
 
-const MADE: &[(&str, &str, &str, &str, &[Kind], u64, u64)] = &[
+type Made = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [Kind],
+    u64,
+    u64,
+);
+
+const MADE: &[Made] = &[
     (
         "7c1e0a9b4d21",
         "Cobalt Dawn",

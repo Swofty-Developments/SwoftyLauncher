@@ -2,12 +2,10 @@
 //! a design's own page with what it holds, its description and its actions.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::WindowExt;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
-use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::component::{Disableable, Icon, Sizable, h_flex, v_flex};
 use std::sync::Arc;
 
 use gpui_kit::*;
@@ -15,15 +13,15 @@ use swofty_core::games::f1_25::designs::{Design, Kind, Sort};
 use swofty_i18n::{tr, trf, trn};
 
 use super::jobs::CarDesigner;
-use super::{Hand, PAGE_SIZE, kind_counts, kind_label, seasons_of, sort_label};
+use super::{Hand, kind_counts, kind_label, seasons_of, sort_label};
 use crate::shell::notices::Notify;
 use crate::shell::{Page, Shell};
 use crate::ui::facet::{FILTERS_W, facet_row};
-use crate::ui::kit::{DisplayText, Look};
-use crate::ui::scale::{Hit, font_px, line_px, px};
-use crate::ui::theme::{Palette, palette};
+use crate::ui::kit::DisplayText;
+use crate::ui::label;
+use crate::ui::scale::{Hit, font_px, px};
+use crate::ui::theme::Palette;
 use crate::ui::tokens::space::GUTTER;
-use crate::ui::{PageHeader, label};
 
 const CARD_W: f32 = 300.;
 const GAP: f32 = 18.;
@@ -35,10 +33,6 @@ pub(super) fn card_fit(width: f32, most: usize) -> (usize, f32) {
     (columns, card_w)
 }
 
-fn date(iso: &str) -> &str {
-    iso.get(..10).unwrap_or(iso)
-}
-
 impl Shell {
     pub(crate) fn car_designs_page(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let open = self
@@ -46,13 +40,14 @@ impl Shell {
             .open
             .clone()
             .filter(|id| self.designs.design(id).is_some());
+        if let Some(id) = open {
+            return self.design_detail(&id, p, cx);
+        }
         let side = self.discover_side_shown().then(|| self.discover_side(p, cx));
-        let body = match open {
-            Some(id) => self.design_detail(&id, p, cx),
-            None => self.design_browse(p, cx),
-        };
+        let body = self.design_browse(p, cx);
         let make = Button::new("designs-make")
             .primary()
+            .large()
             .icon(IconName::PencilRuler)
             .label(tr("Make your own"))
             .on_click(cx.listener(|this, _, window, cx| this.make_own_design(window, cx)));
@@ -380,7 +375,7 @@ impl Shell {
     }
 
     /// The 16:9 picture of a design: the thumbnail once loaded, else a tinted frame with the icon.
-    fn design_picture(&self, d: &Design, w: f32, p: Palette) -> Div {
+    pub(super) fn design_picture(&self, d: &Design, w: f32, p: Palette) -> Div {
         let frame = div()
             .w(px(w))
             .h(px((w * 9. / 16.).floor()))
@@ -405,195 +400,11 @@ impl Shell {
             }
         }
     }
-
-    /// A design's own page: its picture large, what it holds and the actions.
-    fn design_detail(&self, id: &str, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let Some(d) = self.designs.design(id).cloned() else {
-            return div().into_any_element();
-        };
-        let width = (self.discover_width() - 2. * GUTTER).clamp(320., 860.);
-        let back = Button::new("designs-back")
-            .ghost()
-            .tap_sm()
-            .icon(IconName::ArrowLeft)
-            .label(tr("All car designs"))
-            .on_click(cx.listener(|this, _, _, cx| this.close_design(cx)));
-        let starred = self.browser.stars.has(&d.id);
-        let missing: Vec<String> = d
-            .addons
-            .iter()
-            .filter(|a| a.available && self.installed_version(&a.id).is_none())
-            .map(|a| a.name.clone())
-            .collect();
-        let kinds: Vec<&str> = d.known_kinds().into_iter().map(kind_label).collect();
-        let mut facts = vec![
-            trf!("Car: {car}", car = d.car.name),
-            trf!("Holds: {kinds}", kinds = kinds.join(", ")),
-            trf!("Uploaded {date}", date = date(&d.uploaded)),
-            trf!("Updated {date}", date = date(&d.updated)),
-            trn(d.downloads as usize, "{count} download", "{count} downloads"),
-            trn(d.stars as usize, "{count} star", "{count} stars"),
-        ];
-        if let Some(season) = &d.car.season {
-            facts.insert(1, trf!("Season {season}", season = season));
-        }
-        let shell = cx.entity().downgrade();
-        let design = d.clone();
-        let mut actions = h_flex()
-            .gap(px(8.))
-            .items_center()
-            .flex_wrap()
-            .child(
-                Button::new("design-use")
-                    .primary()
-                    .icon(IconName::Play)
-                    .label(tr("Use in the game"))
-                    .loading(self.designs.working.contains(&d.id))
-                    .disabled(self.designs.working.contains(&d.id))
-                    .on_click({
-                        let id = d.id.clone();
-                        cx.listener(move |this, _, window, cx| this.hand_over(&id, Hand::Use, window, cx))
-                    }),
-            )
-            .child(
-                Button::new("design-edit")
-                    .outline()
-                    .icon(IconName::PencilRuler)
-                    .label(tr("Open in Car Designer"))
-                    .disabled(self.designs.working.contains(&d.id))
-                    .on_click({
-                        let id = d.id.clone();
-                        cx.listener(move |this, _, window, cx| this.hand_over(&id, Hand::Edit, window, cx))
-                    }),
-            )
-            .child(
-                Button::new("design-star")
-                    .ghost()
-                    .icon(IconName::Star)
-                    .label(if starred { tr("Starred") } else { tr("Star") })
-                    .on_click({
-                        let id = d.id.clone();
-                        cx.listener(move |this, _, _, cx| this.toggle_design_star(&id, cx))
-                    }),
-            );
-        let mine = self.owns_design(&d);
-        let staff = self.account.session.as_ref().is_some_and(|s| s.admin);
-        let more_id = d.id.clone();
-        let more_name = d.name.clone();
-        actions = actions.child(
-            Button::new("design-more")
-                .ghost()
-                .icon(IconName::Ellipsis)
-                .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
-                    let shell = shell.clone();
-                    let (report_id, report_shell) = (more_id.clone(), shell.clone());
-                    menu = menu.item(PopupMenuItem::new(tr("Report")).on_click(move |_, window, cx| {
-                        report_shell
-                            .update(cx, |s, cx| s.report_design(&report_id, window, cx))
-                            .ok();
-                    }));
-                    if mine || staff {
-                        let (delete_id, delete_name, delete_shell) =
-                            (more_id.clone(), more_name.clone(), shell.clone());
-                        menu = menu.item(PopupMenuItem::new(tr("Delete")).on_click(move |_, window, cx| {
-                            delete_shell
-                                .update(cx, |s, cx| {
-                                    s.confirm_delete_design(&delete_id, &delete_name, window, cx)
-                                })
-                                .ok();
-                        }));
-                    }
-                    menu
-                }),
-        );
-        let missing_line = (!missing.is_empty()).then(|| {
-            div()
-                .text_size(font_px(13.))
-                .text_color(p.text_muted)
-                .child(trf!(
-                    "Uses addons you don't have: {addons}. Install them from their Discover pages before you use the design.",
-                    addons = missing.join(", ")
-                ))
-        });
-        let picture = div()
-            .w(px(width))
-            .h(px((width * 9. / 16.).floor()))
-            .flex_shrink_0()
-            .overflow_hidden()
-            .rounded(px(10.))
-            .bg(p.elevated)
-            .child(match self.design_image(&design) {
-                Some(image) => img(image)
-                    .size_full()
-                    .object_fit(ObjectFit::Cover)
-                    .into_any_element(),
-                None => div()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        Icon::new(IconName::PencilRuler)
-                            .size(px(width / 7.))
-                            .text_color(p.text_placeholder),
-                    )
-                    .into_any_element(),
-            });
-        div()
-            .id("design-page")
-            .size_full()
-            .overflow_y_scroll()
-            .child(
-                v_flex()
-                    .px(px(GUTTER))
-                    .pb(px(28.))
-                    .gap(px(18.))
-                    .child(h_flex().child(back))
-                    .child(picture)
-                    .child(
-                        v_flex()
-                            .max_w(px(width))
-                            .gap(px(10.))
-                            .child(
-                                div()
-                                    .text_size(font_px(26.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(d.name.clone()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(font_px(14.))
-                                    .text_color(p.text_muted)
-                                    .child(trf!("By {name}", name = d.by().to_owned())),
-                            )
-                            .child(
-                                div()
-                                    .text_size(font_px(13.))
-                                    .text_color(p.text_placeholder)
-                                    .child(facts.join(" · ")),
-                            )
-                            .child(
-                                div()
-                                    .pt(px(6.))
-                                    .text_size(font_px(14.))
-                                    .line_height(line_px(21.))
-                                    .child(if d.description.is_empty() {
-                                        tr("No description.").to_owned()
-                                    } else {
-                                        d.description.clone()
-                                    }),
-                            )
-                            .children(missing_line)
-                            .child(actions.pt(px(10.))),
-                    ),
-            )
-            .into_any_element()
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{GAP, card_fit};
 
     #[test]
     fn cards_fill_the_row_up_to_a_limit() {
@@ -602,16 +413,5 @@ mod tests {
         assert_eq!(card_fit(100., 9).0, 1);
         let (columns, w) = card_fit(1000., 99);
         assert!(w * columns as f32 + GAP * (columns - 1) as f32 <= 1000.);
-    }
-
-    #[test]
-    fn a_date_is_the_day_of_the_server_stamp() {
-        assert_eq!(date("2027-01-01T01:00:00Z"), "2027-01-01");
-        assert_eq!(date("soon"), "soon");
-    }
-
-    #[test]
-    fn page_size_is_what_one_request_takes() {
-        assert!(PAGE_SIZE <= 100);
     }
 }

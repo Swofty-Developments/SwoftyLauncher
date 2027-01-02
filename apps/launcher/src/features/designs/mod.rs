@@ -1,10 +1,12 @@
 //! Car Designs in Discover: the designs players published from Car Designer for F1 25. They are data, not add-ons,
 //! so they have a section of their own under Discover and never show in the add-on grid or the creators' counts.
 
+mod detail;
 pub(crate) mod dialog;
 mod jobs;
 mod mock;
 mod page;
+mod similar;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -109,6 +111,11 @@ pub(crate) struct Designs {
     pub(crate) publishing: Arc<AtomicBool>,
     pub(crate) scroll: ScrollHandle,
     pub(crate) smooth: crate::ui::scroll::SmoothScroll,
+    /// Where the open design's page is scrolled to; the list keeps its own place.
+    pub(crate) detail_scroll: ScrollHandle,
+    pub(crate) detail_smooth: crate::ui::scroll::SmoothScroll,
+    /// Designs fetched for the open design's page, to offer others like it.
+    pub(crate) pool: Vec<Design>,
     _search: Subscription,
 }
 
@@ -141,6 +148,9 @@ impl Designs {
             publishing: Arc::new(AtomicBool::new(false)),
             scroll: ScrollHandle::new(),
             smooth: Default::default(),
+            detail_scroll: ScrollHandle::new(),
+            detail_smooth: Default::default(),
+            pool: Vec::new(),
             _search: changed,
         }
     }
@@ -158,12 +168,20 @@ impl Designs {
             .iter()
             .find(|d| d.id == id)
             .or(self.detail.as_ref().filter(|d| d.id == id))
+            .or(self.pool.iter().find(|d| d.id == id))
+    }
+
+    /// Every design this launcher has read since it started the page, some more than once.
+    pub(crate) fn known(&self) -> impl Iterator<Item = &Design> {
+        self.pool.iter().chain(&self.list)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use swofty_core::games::f1_25::designs::{Design, Kind};
+
+    use super::{Hand, cache_name, kind_counts, seasons_of};
 
     fn design(id: &str, season: Option<&str>, kinds: &[Kind]) -> Design {
         let mut d = Design {
