@@ -22,12 +22,33 @@ inline bool wanted(const char *env, bool frame_gen, bool rival)
     return frame_gen && !rival;
 }
 
-// Fixed room; the caller locks. A full table of events or queue calls loses its oldest; a full table of fences takes no
-// new one until one is destroyed.
+inline constexpr int kFrames = 4;
+
+// The code that made a call: return addresses, the nearest first, 0 past the last.
+struct Callers {
+    uintptr_t at[kFrames] = {};
+};
+
+// `ret` and the frames that follow it in a captured stack; `ret` alone when the stack does not hold it.
+inline Callers callers_from(uintptr_t ret, void *const *stack, int frames)
+{
+    Callers c{{ret}};
+    for (int i = 0; i < frames; i++) {
+        if (reinterpret_cast<uintptr_t>(stack[i]) != ret)
+            continue;
+        for (int k = 1; k < kFrames && i + k < frames; k++)
+            c.at[k] = reinterpret_cast<uintptr_t>(stack[i + k]);
+        break;
+    }
+    return c;
+}
+
+// Fixed room; the caller locks. A full table of events, fences or queues loses the one used longest ago, and a queue's
+// history its oldest call.
 class Table {
 public:
-    static constexpr int kFences = 128, kEvents = 64, kCalls = 128;
-    // Queue 0 is a Signal from the CPU.
+    static constexpr int kFences = 512, kEvents = 64, kQueues = 32, kHistory = 24, kStacks = 4;
+    // The type of a Signal from the CPU.
     static constexpr int kCpu = -1;
 
     struct Fence {
@@ -35,33 +56,35 @@ public:
         bool fresh = false;
     };
 
-    Fence fence(uintptr_t at)
+    Fence fence(uintptr_t at, uint64_t now)
     {
-        int free = -1;
-        for (int i = 0; i < kFences; i++) {
-            if (fences_[i] == at)
-                return {i, false};
-            if (!fences_[i] && free < 0)
-                free = i;
+        int slot = find(at);
+        if (slot >= 0) {
+            records_[slot].used = now;
+            return {slot, false};
         }
-        if (free >= 0)
-            fences_[free] = at;
-        return {free, free >= 0};
+        return {take(at, now), true};
+    }
+
+    // A new fence at `at`, whatever was recorded for that address before.
+    int created(uintptr_t at, uint64_t initial, uint32_t thread, const Callers &by, uint64_t now)
+    {
+        forget(at);
+        int slot = take(at, now);
+        Record &r = records_[slot];
+        r.made = true;
+        r.initial = initial;
+        r.made_at = now;
+        r.thread = thread;
+        r.maker = by;
+        return slot;
     }
 
     void forget(uintptr_t at)
     {
-        for (int i = 0; i < kFences; i++) {
-            if (fences_[i] != at)
-                continue;
-            fences_[i] = 0;
-            for (Event &e : events_)
-                if (e.slot == i)
-                    e = {};
-            for (Call &c : calls_)
-                if (c.slot == i)
-                    c = {};
-        }
+        for (int i = 0; i < kFences; i++)
+            if (fences_[i] == at)
+                clear(i);
     }
 
     void event(int slot, uintptr_t event, uint64_t value, uint32_t thread, uint64_t now)
@@ -72,10 +95,47 @@ public:
         e = {slot, event, value, thread, now};
     }
 
-    void signal(int slot, uintptr_t queue, int type, uint64_t value, uint64_t now) { call(slot, queue, type, value, now, false); }
-    void queue_waits(int slot, uintptr_t queue, int type, uint64_t value, uint64_t now)
+    // For a call whose callers need a stack walk. True once for each queue and Signal or Wait of a fence, up to kStacks
+    // of them: walk the stack and give it to stacked(). Otherwise `by` takes the stack kept for that pair, when it
+    // starts at the same address.
+    bool needs_stack(int slot, uintptr_t queue, bool wait, Callers &by)
     {
-        call(slot, queue, type, value, now, true);
+        if (slot < 0)
+            return false;
+        for (Stack &s : records_[slot].stacks) {
+            if (!s.by.at[0]) {
+                s = {queue, wait, by};
+                return true;
+            }
+            if (s.queue == queue && s.wait == wait) {
+                if (s.by.at[0] == by.at[0])
+                    by = s.by;
+                return false;
+            }
+        }
+        return false;
+    }
+    // Which fence a slot holds: pass it to stacked() after the walk.
+    uint32_t serial(int slot) const { return slot < 0 ? 0 : records_[slot].serial; }
+    // False, with nothing kept, when the slot no longer holds that fence: it was released or dropped during the walk.
+    bool stacked(int slot, uint32_t serial, uintptr_t queue, bool wait, const Callers &by)
+    {
+        if (slot < 0 || !fences_[slot] || records_[slot].serial != serial)
+            return false;
+        for (Stack &s : records_[slot].stacks)
+            if (s.by.at[0] && s.queue == queue && s.wait == wait)
+                s.by = by;
+        return true;
+    }
+
+    // Queue 0 with type kCpu is a Signal from the CPU.
+    void signal(int slot, uintptr_t queue, int type, uint64_t value, uint64_t now, const Callers &by = {})
+    {
+        call(slot, queue, type, value, now, by, false);
+    }
+    void queue_waits(int slot, uintptr_t queue, int type, uint64_t value, uint64_t now, const Callers &by = {})
+    {
+        call(slot, queue, type, value, now, by, true);
     }
 
     uintptr_t first_fence() const
@@ -86,8 +146,10 @@ public:
         return 0;
     }
 
-    // `waiting` is the handle the game window's thread waits on, 0 when none is known. `completed` reads a fence's value.
-    template <class Completed> size_t report(char *out, size_t cap, uintptr_t waiting, uint64_t now, Completed completed) const
+    // `waiting` is the handle the game window's thread waits on, 0 when none is known. `completed` reads a fence's value,
+    // `name` writes the place of a code address.
+    template <class Completed, class Name>
+    size_t report(char *out, size_t cap, uintptr_t waiting, uint64_t now, Completed completed, Name name) const
     {
         Out o{out, cap};
         o.put("\n== GPU fences\n");
@@ -103,30 +165,63 @@ public:
                   "by thread %u\n",
                   ull(waiting), ull(fences_[e.slot]), ull(e.value), ull(done), done < e.value ? "not reached" : "reached",
                   ago(now, e.at), unsigned(e.thread));
-            last_signal(o, e.slot, now);
+            origin(o, e.slot, now, name);
         }
         if (waiting && !matched)
             o.put("  the main thread waits on handle 0x%llx, which no recorded SetEventOnCompletion names\n", ull(waiting));
         bool unmet = false;
-        for (const Call &c : calls_) {
-            if (c.slot < 0 || !c.wait)
-                continue;
-            uint64_t done = completed(fences_[c.slot]);
-            if (done >= c.value)
-                continue;
+        auto not_met = [&](const Queue &q, int slot, uint64_t value, uint64_t at, const Callers &by) {
+            uint64_t done = completed(fences_[slot]);
+            if (done >= value)
+                return;
             unmet = true;
-            o.put("  queue wait not met: %s queue 0x%llx waits for fence 0x%llx value %llu, completed %llu, %.1f s ago\n",
-                  kind(c.type), ull(c.queue), ull(fences_[c.slot]), ull(c.value), ull(done), ago(now, c.at));
-            last_signal(o, c.slot, now);
+            o.put("  queue wait not met: %s queue 0x%llx waits for fence 0x%llx value %llu, completed %llu, %.1f s ago",
+                  kind(q.type), ull(q.at), ull(fences_[slot]), ull(value), ull(done), ago(now, at));
+            from(o, by, name);
+            o.put("\n");
+            origin(o, slot, now, name);
+        };
+        for (const Queue &q : queues_)
+            for (uint32_t i = first(q); i < q.count; i++) {
+                const Op &op = q.ops[i % kHistory];
+                if (op.wait && live(op) && !waits_later(q, i))
+                    not_met(q, op.slot, op.value, op.at, op.by);
+            }
+        // A wait that newer calls pushed out of its queue's history is still on its fence's record.
+        for (int slot = 0; slot < kFences; slot++) {
+            const Last &w = records_[slot].wait;
+            if (!fences_[slot] || !w.set)
+                continue;
+            const Queue *q = queue_at(w.queue);
+            if (q && !holds_wait(*q, slot))
+                not_met(*q, slot, w.value, w.at, w.by);
         }
         if (!unmet)
             o.put("  no recorded queue wait is unmet\n");
-        for (const Call &c : calls_) {
-            if (c.slot < 0 || c.type == kCpu || !newest_of_queue(c))
+        bool named[kFences] = {};
+        for (const Queue &q : queues_) {
+            if (!q.count)
                 continue;
-            o.put("  %s queue 0x%llx last %s: fence 0x%llx value %llu, completed %llu, %.1f s ago\n", kind(c.type), ull(c.queue),
-                  c.wait ? "Wait" : "Signal", ull(fences_[c.slot]), ull(c.value), ull(completed(fences_[c.slot])),
-                  ago(now, c.at));
+            o.put("  %s queue 0x%llx, last %u of %u call(s), oldest first:\n", kind(q.type), ull(q.at),
+                  unsigned(q.count - first(q)), unsigned(q.count));
+            for (uint32_t i = first(q); i < q.count; i++) {
+                const Op &op = q.ops[i % kHistory];
+                o.put("    %s fence 0x%llx value %llu, ", op.wait ? "Wait" : "Signal", ull(op.fence), ull(op.value));
+                if (live(op)) {
+                    named[op.slot] = true;
+                    o.put("completed %llu", ull(completed(op.fence)));
+                } else
+                    o.put("fence destroyed");
+                o.put(", %.1f s ago", ago(now, op.at));
+                from(o, op.by, name);
+                o.put("\n");
+            }
+        }
+        for (int slot = 0; slot < kFences; slot++) {
+            if (!named[slot])
+                continue;
+            o.put("  fence 0x%llx, completed %llu:\n", ull(fences_[slot]), ull(completed(fences_[slot])));
+            origin(o, slot, now, name);
         }
         return o.n;
     }
@@ -139,12 +234,41 @@ private:
         uint32_t thread = 0;
         uint64_t at = 0;
     };
-    struct Call {
-        int slot = -1;
+    struct Last {
+        bool set = false;
         uintptr_t queue = 0;
         int type = 0;
         uint64_t value = 0, at = 0;
+        Callers by;
+    };
+    struct Stack {
+        uintptr_t queue = 0;
         bool wait = false;
+        Callers by;
+    };
+    struct Record {
+        uint32_t serial = 0;
+        bool made = false;
+        uint32_t thread = 0;
+        uint64_t initial = 0, made_at = 0, used = 0;
+        Callers maker;
+        Last signal, wait;
+        Stack stacks[kStacks];
+    };
+    struct Op {
+        uintptr_t fence = 0;
+        int slot = 0;
+        uint32_t serial = 0;
+        uint64_t value = 0, at = 0;
+        Callers by;
+        bool wait = false;
+    };
+    struct Queue {
+        uintptr_t at = 0;
+        int type = 0;
+        uint32_t count = 0;
+        uint64_t used = 0;
+        Op ops[kHistory];
     };
     struct Out {
         char *b;
@@ -180,40 +304,135 @@ private:
         return *take;
     }
 
-    void call(int slot, uintptr_t queue, int type, uint64_t value, uint64_t now, bool wait)
+    int find(uintptr_t at) const
+    {
+        for (int i = 0; i < kFences; i++)
+            if (fences_[i] == at)
+                return i;
+        return -1;
+    }
+
+    void clear(int slot)
+    {
+        fences_[slot] = 0;
+        records_[slot] = {};
+        for (Event &e : events_)
+            if (e.slot == slot)
+                e = {};
+    }
+
+    int take(uintptr_t at, uint64_t now)
+    {
+        int slot = find(0);
+        if (slot < 0) {
+            slot = 0;
+            for (int i = 1; i < kFences; i++)
+                if (records_[i].used < records_[slot].used)
+                    slot = i;
+            clear(slot);
+        }
+        fences_[slot] = at;
+        records_[slot].serial = ++serials_;
+        records_[slot].used = now;
+        return slot;
+    }
+
+    void call(int slot, uintptr_t queue, int type, uint64_t value, uint64_t now, const Callers &by, bool wait)
     {
         if (slot < 0)
             return;
-        Call &c = entry(calls_, [&](const Call &o) { return o.slot == slot && o.queue == queue && o.wait == wait; });
-        c = {slot, queue, type, value, now, wait};
+        Record &r = records_[slot];
+        (wait ? r.wait : r.signal) = {true, queue, type, value, now, by};
+        r.used = now;
+        if (type == kCpu)
+            return;
+        Queue *q = &queues_[0];
+        for (Queue &o : queues_) {
+            if (o.count && o.at == queue) {
+                q = &o;
+                break;
+            }
+            if (q->count && (!o.count || o.used < q->used))
+                q = &o;
+        }
+        if (q->at != queue)
+            q->count = 0;
+        q->at = queue;
+        q->type = type;
+        q->used = now;
+        q->ops[q->count++ % kHistory] = {fences_[slot], slot, r.serial, value, now, by, wait};
     }
 
-    bool newest_of_queue(const Call &c) const
+    static uint32_t first(const Queue &q) { return q.count > kHistory ? q.count - kHistory : 0; }
+    bool live(const Op &op) const { return fences_[op.slot] == op.fence && records_[op.slot].serial == op.serial; }
+
+    const Queue *queue_at(uintptr_t at) const
     {
-        for (const Call &o : calls_)
-            if (&o != &c && o.slot >= 0 && o.queue == c.queue && o.wait == c.wait && (o.at > c.at || (o.at == c.at && &o > &c)))
-                return false;
-        return true;
+        for (const Queue &q : queues_)
+            if (q.count && q.at == at)
+                return &q;
+        return nullptr;
     }
 
-    void last_signal(Out &o, int slot, uint64_t now) const
+    bool waits_later(const Queue &q, uint32_t from_index) const
     {
-        const Call *last = nullptr;
-        for (const Call &c : calls_)
-            if (c.slot == slot && !c.wait && (!last || c.at > last->at))
-                last = &c;
-        if (!last)
+        const Op &op = q.ops[from_index % kHistory];
+        for (uint32_t i = from_index + 1; i < q.count; i++) {
+            const Op &o = q.ops[i % kHistory];
+            if (o.wait && o.slot == op.slot && o.serial == op.serial)
+                return true;
+        }
+        return false;
+    }
+
+    bool holds_wait(const Queue &q, int slot) const
+    {
+        for (uint32_t i = first(q); i < q.count; i++) {
+            const Op &op = q.ops[i % kHistory];
+            if (op.wait && op.slot == slot && live(op))
+                return true;
+        }
+        return false;
+    }
+
+    template <class Name> static void from(Out &o, const Callers &by, Name name)
+    {
+        for (int i = 0; i < kFrames && by.at[i]; i++) {
+            char place[96] = {};
+            name(by.at[i], place, sizeof place);
+            o.put("%s%s", i ? " <- " : ", from ", place);
+        }
+    }
+
+    // Who made the fence and its last Signal.
+    template <class Name> void origin(Out &o, int slot, uint64_t now, Name name) const
+    {
+        const Record &r = records_[slot];
+        if (r.made) {
+            o.put("    created with %llu by thread %u, %.1f s ago", ull(r.initial), unsigned(r.thread), ago(now, r.made_at));
+            from(o, r.maker, name);
+            o.put("\n");
+        } else
+            o.put("    its creation was not recorded\n");
+        const Last &s = r.signal;
+        if (!s.set) {
             o.put("    no Signal of that fence recorded\n");
-        else if (last->type == kCpu)
-            o.put("    last signalled from the CPU with %llu, %.1f s ago\n", ull(last->value), ago(now, last->at));
+            return;
+        }
+        if (s.type == kCpu)
+            o.put("    last signalled from the CPU with %llu, %.1f s ago", ull(s.value), ago(now, s.at));
         else
-            o.put("    last signalled by %s queue 0x%llx with %llu, %.1f s ago\n", kind(last->type), ull(last->queue),
-                  ull(last->value), ago(now, last->at));
+            o.put("    last signalled by %s queue 0x%llx with %llu, %.1f s ago", kind(s.type), ull(s.queue), ull(s.value),
+                  ago(now, s.at));
+        from(o, s.by, name);
+        o.put("\n");
     }
 
     uintptr_t fences_[kFences] = {};
+    Record records_[kFences] = {};
     Event events_[kEvents] = {};
-    Call calls_[kCalls] = {};
+    Queue queues_[kQueues] = {};
+    uint32_t serials_ = 0;
 };
 
 }

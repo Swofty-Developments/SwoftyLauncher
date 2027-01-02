@@ -69,6 +69,12 @@ int main()
         }
     }
     {
+        Chain chain, native;
+        Streamline sl{&native};
+        nr::Seen s = nr::with_native(&chain, [&](void *p, void **out) { return sl(p, out); }, ok, [](void *) {}, false);
+        CHECK(!s.released && sl.calls == 2 && native.count == 3 && chain.count == 1);
+    }
+    {
         Chain chain;
         Streamline sl{&chain, true, 7};
         int used = 0;

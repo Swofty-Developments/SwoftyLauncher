@@ -1,6 +1,7 @@
 #include "core/diagnostics/steps.hpp"
 #include "core/hud/overlay/settings.hpp"
 #include "core/render/arm_gate_logic.hpp"
+#include "core/render/d3d12/hook_switch.hpp"
 #include "core/render/d3d12/hooking.hpp"
 #include "core/render/d3d12_hooks.hpp"
 #include "core/runtime/files.hpp"
@@ -298,6 +299,12 @@ bool arm_on_worker(void (*block)(), bool early)
 {
     if (!hooks.gate.offer())
         return false;
+    if (hooks_off()) {
+        swofty::log("[d3d12] %s=0: no D3D12 or DXGI hook is installed, so the overlay, post-processing, shader features, "
+                    "DRED's device watch, the GPU traces and the window wait stay off",
+                    HOOKS_ENV);
+        return settle(hooks, false, "SWOFTY_D3D12_HOOKS=0");
+    }
     char v[8] = {};
     DWORD n = GetEnvironmentVariableA(arm_gate::SYNC_ENV, v, sizeof v);
     std::string sync = n && n < sizeof v ? v : "";
