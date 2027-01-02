@@ -343,7 +343,7 @@ fn installed_bad(rel: &str, listed: &Listed) -> bool {
 }
 
 /// Every file under `dir` but the file list, relative with `/`.
-fn walk(dir: &Path) -> Vec<String> {
+pub(crate) fn walk(dir: &Path) -> Vec<String> {
     let mut out = Vec::new();
     let mut dirs = vec![dir.to_path_buf()];
     while let Some(d) = dirs.pop() {
