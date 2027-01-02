@@ -104,8 +104,22 @@ impl<'a> Planner<'a> {
         &self.erp
     }
 
+    /// The `file.*` ops in load order.
+    pub fn file_ops(&self) -> &[Op] {
+        &self.files
+    }
+
+    pub fn car_ops(&self) -> &[Op] {
+        &self.cars
+    }
+
     pub fn take_erp(&mut self) -> Vec<Op> {
         std::mem::take(&mut self.erp)
+    }
+
+    /// The `car.*` ops in load order, each recorded as the writer of its part; [`WhoWrites::last_writer`] tells which win.
+    pub fn take_cars(&mut self) -> Vec<Op> {
+        std::mem::take(&mut self.cars)
     }
 
     pub fn take_files(&mut self) -> Vec<Op> {

@@ -149,6 +149,15 @@ impl Build for Pipeline {
         content::texture_scan::with_built(store, profile, addons, scanned)
     }
 
+    fn profile_cars(
+        &self,
+        store: &crate::store::Store,
+        game: &crate::install::Game,
+        profile: &str,
+    ) -> crate::Result<Option<swofty_addon::launcher::ProfileCars>> {
+        game_db::cars::for_profile(store, game, profile).map(Some)
+    }
+
     fn known_car_bindings(
         &self,
         store: &crate::store::Store,

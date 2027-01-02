@@ -37,6 +37,10 @@ impl<'a> Planner<'a> {
             self.tracks.push(op);
             return;
         }
+        if matches!(op.op, AssetOp::Car(_)) {
+            self.cars.push(op);
+            return;
+        }
         if matches!(op.op, AssetOp::Item(_)) {
             self.items.push(op);
             return;

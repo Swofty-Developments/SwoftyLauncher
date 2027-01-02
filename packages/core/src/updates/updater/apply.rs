@@ -178,7 +178,7 @@ pub fn install(
         return Err(Error::Other(why.into()));
     }
     match part {
-        Part::Addon => managed::install_release(store, release, launcher, progress),
+        Part::Addon => managed::install_release(store, &managed::SIMPLIFIED, release, launcher, progress),
         Part::Launcher => copy
             .ok_or_else(|| Error::Other("this copy cannot update itself".into()))?
             .update(release, progress),

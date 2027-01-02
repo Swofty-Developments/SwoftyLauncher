@@ -1,6 +1,7 @@
 //! Rows of the game database that builds add or adjust for addons: heads, liveries, entrant lists,
 //! R&D trees, owned items, UDP ids and track layer overrides, and the engine limits their rows can break together.
 
+pub mod cars;
 pub mod entrant_lists;
 pub mod heads;
 pub mod livery_kits;

@@ -128,7 +128,12 @@ impl Shell {
         }
         self.db_page_change(page, cx);
         self.navigation.page = page;
-        if let Page::Section(i) = page {
+        let section = match page {
+            Page::Section(i) => Some(i),
+            Page::Design(k) => self.design_section(k),
+            _ => None,
+        };
+        if let Some(i) = section {
             crate::features::sections::AddonViews::fetch(self, Some(i), cx);
         } else if moved {
             self.reload(cx);

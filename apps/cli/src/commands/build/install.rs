@@ -77,16 +77,16 @@ fn repair_importer(store: &Store, profile: &str, out: &dyn Fn(&str)) {
     let on = store
         .profile(profile)
         .is_ok_and(|p| p.enabled().any(|id| id == managed::ID));
-    let Some(version) = managed::broken(store).filter(|_| on) else {
+    let Some(version) = managed::broken(store, &managed::SIMPLIFIED).filter(|_| on) else {
         return;
     };
     out(&format!(
         "[repair] {} {version} is missing files; downloading it again",
         managed::NAME
     ));
-    let repaired = managed::release_of(store, &version, REPAIR_TIMEOUT)
+    let repaired = managed::release_of(store, &managed::SIMPLIFIED, &version, REPAIR_TIMEOUT)
         .map_err(|e| e.to_string())
-        .and_then(|r| managed::repair(store, &r).map_err(|e| e.to_string()));
+        .and_then(|r| managed::repair(store, &managed::SIMPLIFIED, &r).map_err(|e| e.to_string()));
     match repaired {
         Ok(v) => out(&format!("[repair] installed {} {v} again", managed::NAME)),
         Err(e) => out(&format!(

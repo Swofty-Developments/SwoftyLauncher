@@ -70,6 +70,7 @@ save_dir          1.9.29                  the folder the game reads the profile'
 game_status       1.0.10                  { running, pid, since, session }                      Game status
 profile_tracks    1.0.12                  the tracks in the profile's last build, or null       Profile tracks
 profile_heads     1.5.12                  the driver heads the profile's addons put, or null    Profile heads
+profile_cars      1.13.110                the cars the profile has, from its last build, or null  Profile cars
 user              1.10.134                the signed-in launcher user's public profile, or null Signed-in user
 addons                                    the installed addons                                  Managing addons
 install_addon            { path }         the addon it installed
@@ -276,6 +277,50 @@ fn profile_heads(&self, host: &mut Host) -> Vec<Choice> {
 - `label` is the value a driver's `head` takes.
 - `addon` and `addon_name` are the addon that puts the head archive, and its name.
 - `female` is `true` for a female head.
+
+## Profile cars {#profile-cars}
+
+*Launcher 1.13.110.* Send it only when `hello.params.host_calls` lists `profile_cars`:
+
+```rust
+const PROFILE_CARS: &str = "profile_cars";
+
+fn profile_cars(&self, host: &mut Host) -> Vec<Car> {
+    if !self.host_calls.iter().any(|c| c == PROFILE_CARS) {
+        return Vec::new();
+    }
+    let Ok(reply) = host.call(PROFILE_CARS, Value::Null) else {
+        return Vec::new();
+    };
+    cars_from(&reply)
+}
+```
+
+```json
+{ "built": true, "cars": [
+  { "label": "ferrari_2025", "archive": "2025_asset_groups/f1_2025_vehicle_package/teams/ferrari/wep/ferrari.erp",
+    "file": "/home/you/.local/share/swofty/addons/mod.ferrari-livery/files/ferrari.erp",
+    "package": "f1_2025", "team": "ferrari", "name": "Ferrari", "class": "A",
+    "addon": "mod.ferrari-livery", "addon_name": "Ferrari livery", "addon_version": "1.0.0",
+    "model": "2025_asset_groups/f1_2025_vehicle_package/teams/ferrari/wep/ferrari.erp", "model_file": "/home/you/.local/share/swofty/addons/mod.ferrari-livery/files/ferrari.erp",
+    "stock": false, "specials": [] }
+] }
+```
+
+`profile_cars` lists the cars the active profile has: the game's own (2025, 2026, My Team, F2, story and the FOM car) and every one an addon adds or replaces. It reads the game database of the profile's last build, or the game's own database before the profile's first build, and it is `null` when no game is found.
+
+- `built` is `false` before the profile's first build: the cars are the stock ones.
+- `label` is the `entrants.vehicles` row's `_metadata_`. A car several rows use, such as My Team's, has one entry per row.
+- `archive` is the game-relative path of the car's `.erp`, from the vehicle package row's `resource_path` with `[FILENAME]` replaced by the vehicle's `asset_filename`. A season car's archive is in the folder that slot names, not its team's.
+- `file` is where the archive can be read now: the add-on's own file when an add-on puts it, else the game's stock original. It is never a file of the profile's build, and it is `null` when neither exists.
+- `model` is the game-relative path of the archive that holds the car's model: `archive` itself, or the `common_fom.erp` in the nearest `teams` folder above it when the car's archive has none. It is `null` when neither has one. Cars that share a `model` change together.
+- `model_file` is where `model` can be read now, by the same rules as `file`. It is `null` when `model` is.
+- `package` is the vehicle package row's label. `class` is the row's `performance_class`, as stored.
+- `team` is the team row the line-ups give the car: the team with more than half of the line-up rows that name the car. A row's own field wins; an empty one takes the field of the entrant template its `entrant_reference` names. A car several teams share, such as F2's, has no `team`, and neither does a car no line-up names. `name` is that team's English name, read from the game's `language_eng.lng` when the row names a key. Both are `null` when `team` is `null` or the row has no English name.
+- `addon`, `addon_name` and `addon_version` are the add-on that puts the archive, and its name and version. `stock` is `true` when the archive is the game's own, unchanged.
+- `specials` are the game-relative paths of the car's special livery archives, `<asset_filename>_<suffix>.erp` beside it.
+- Cars that DLL code registers at boot come from the core's `registry/effective.json`. A `vehicle` record counts when its `status` is `ok` and its `owner` is an add-on on in this profile. Its archive is the package's `resource_path` with `[FILENAME]` replaced by `ai.asset_filename`, the package and asset coming from the record, else from its `donor` car row. A car whose label the database already lists is left out. Its `team` is the `content.package` team that enters it; its `name` is `null` unless the database has that team row.
+- The list is the game's own cars first, then each add-on's in load order; within a group, by package, then label.
 
 ## Signed-in user {#user}
 

@@ -12,7 +12,7 @@ use swofty_core::ops::ErpOp;
 use swofty_core::profile::folders::{Entry, Folders, Key};
 use swofty_core::profile::{Profile, VANILLA};
 use swofty_core::store::{Store, Unreadable};
-use swofty_core::view::SectionSpec;
+use swofty_core::view::{Place, SectionSpec};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum Type {
@@ -160,7 +160,7 @@ impl Changes {
                         .and_then(|path| swofty_core::erp::overlay_names(&path).ok());
                     c.resources += names.map_or(1, |n| n.len() * erps.len().max(1));
                 }
-                AssetOp::Erp(_) => c.resources += 1,
+                AssetOp::Erp(_) | AssetOp::Car(_) => c.resources += 1,
                 AssetOp::Lang(_) => c.text += 1,
                 AssetOp::File(_) => c.files += 1,
                 AssetOp::Track(_) => c.tracks += 1,
@@ -220,6 +220,11 @@ pub struct SectionItem {
 }
 
 impl SectionItem {
+    /// A page on F1 25's Design tab rather than under My tools.
+    pub fn is_design(&self) -> bool {
+        self.spec.place == Place::Design
+    }
+
     /// The Simplified Importer's old Tracks page, which the sidebar leaves out.
     pub fn is_importer_tracks(&self) -> bool {
         self.addon == swofty_core::updates::managed::ID && self.spec.id == TRACKS_SECTION
@@ -239,7 +244,17 @@ impl SectionItem {
 fn tracks_page(sections: &[SectionItem]) -> Option<usize> {
     sections
         .iter()
-        .position(|s| s.spec.id == TRACKS_SECTION && !s.is_importer_tracks())
+        .position(|s| s.spec.id == TRACKS_SECTION && !s.is_importer_tracks() && !s.is_design())
+}
+
+/// The indexes into `sections` of the sections on the Design tab, in the order the addons list them.
+fn design_of(sections: &[SectionItem]) -> Vec<usize> {
+    sections
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.is_design())
+        .map(|(i, _)| i)
+        .collect()
 }
 
 /// The Swofty Core of a game that keeps its addons in its own store, listed as F1 25 lists its own: built in and
@@ -480,7 +495,7 @@ impl Library {
 
     /// The addons of a game that keeps them in its own store, with its Swofty Core (`core`) first as a built-in
     /// addon, its active profile, its profiles and its folders, and for a game with launcher addons its registry and
-    /// their sections.
+    /// their sections. Only F1 25 has the Design tab, so every section of another game lists under My tools.
     pub fn of_side(
         shelf: &dyn swofty_core::games::Addons,
         root: &std::path::Path,
@@ -531,7 +546,10 @@ impl Library {
                 e.addon.sections().into_iter().map(|spec| SectionItem {
                     addon: e.id().to_owned(),
                     icon: section_icon(&addons_dir, e.id(), &spec.id),
-                    spec,
+                    spec: SectionSpec {
+                        place: Place::Tools,
+                        ..spec
+                    },
                 })
             })
             .collect();
@@ -620,6 +638,11 @@ impl Library {
     pub fn listed(&self) -> impl Iterator<Item = &AddonItem> {
         listed(&self.addons, self.tracks_page)
     }
+
+    /// The indexes into `sections` of the sections on the Design tab.
+    pub fn design(&self) -> Vec<usize> {
+        design_of(&self.sections)
+    }
 }
 
 #[cfg(test)]
@@ -627,7 +650,7 @@ mod tests {
     use swofty_core::manifest::{AddonManifest, Category};
     use swofty_core::profile::Profile;
     use swofty_core::store::Store;
-    use swofty_core::view::{Icon, SectionSpec};
+    use swofty_core::view::{Icon, Place, SectionSpec};
 
     use super::{
         AddonIcon, AddonItem, Changes, SectionItem, Source, arrange, built_in, listed, section_icon,
@@ -687,6 +710,7 @@ mod tests {
                 id: id.into(),
                 title: id.into(),
                 icon: Icon::Map,
+                place: Place::Tools,
             },
             icon: None,
         }
@@ -852,6 +876,104 @@ mod tests {
             serde_json::json!({"profile": profile.name, "built_at": 1e12, "pairs": [], "order": order});
         std::fs::write(&path, report.to_string()).unwrap();
         assert!(!super::Library::read(&store).addons_changed);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    fn write_addon(store: &Store, id: &str, sections: &str) {
+        let dir = store.addons_dir().join(id);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(swofty_core::manifest::MANIFEST_FILE),
+            format!(
+                r#"{{"schema_version":1,"id":"{id}","name":"{id}","version":"1.0.0","author":"t","compat":{{"game":"f1_25"}},
+                  "launcher":{{"program":{{"linux":"tool","windows":"tool.exe"}},"sections":[{sections}]}}}}"#
+            ),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_design_section_is_on_the_design_tab_only_while_its_addon_is_on() {
+        let lib = crate::services::test_library::TestLibrary::new("design-tab-on-off");
+        write_addon(
+            &lib.store,
+            "t.cars",
+            r#"{"id":"cars","title":"Cars","icon":"package","place":"design"},
+               {"id":"items","title":"Items","icon":"package"}"#,
+        );
+        assert!(lib.read().design().is_empty());
+        let lib = lib.profile("on", &["t.cars"]);
+        let library = lib.read();
+        let design = library.design();
+        assert_eq!(design.len(), 1);
+        assert_eq!(library.sections[design[0]].spec.id, "cars");
+        assert!(
+            library
+                .sections
+                .iter()
+                .any(|s| !s.is_design() && s.spec.id == "items")
+        );
+        let lib = lib.profile("off", &[]);
+        assert!(lib.read().design().is_empty());
+    }
+
+    #[test]
+    fn two_design_sections_keep_the_order_the_addon_lists_them_in() {
+        let lib = crate::services::test_library::TestLibrary::new("design-tab-two");
+        write_addon(
+            &lib.store,
+            "t.cars",
+            r#"{"id":"cars","title":"Cars","icon":"package","place":"design"},
+               {"id":"items","title":"Items","icon":"package"},
+               {"id":"tyres","title":"Tyres","icon":"package","place":"design"}"#,
+        );
+        let lib = lib.profile("on", &["t.cars"]);
+        let library = lib.read();
+        let ids: Vec<&str> = library
+            .design()
+            .into_iter()
+            .map(|i| library.sections[i].spec.id.as_str())
+            .collect();
+        assert_eq!(ids, ["cars", "tyres"]);
+    }
+
+    #[test]
+    fn an_unknown_place_is_a_tools_section() {
+        let lib = crate::services::test_library::TestLibrary::new("design-tab-unknown");
+        write_addon(
+            &lib.store,
+            "t.cars",
+            r#"{"id":"cars","title":"Cars","icon":"package","place":"sidebar"}"#,
+        );
+        let lib = lib.profile("on", &["t.cars"]);
+        let library = lib.read();
+        assert!(library.design().is_empty());
+        assert_eq!(library.sections.len(), 1);
+        assert!(!library.sections[0].is_design());
+    }
+
+    #[test]
+    fn another_game_lists_a_design_section_under_my_tools() {
+        swofty_core::games::f1_manager_24::native::switch_api_on_for_test();
+        let root = std::env::temp_dir().join(format!("swofty-launcher-f1m-design-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let shelf = swofty_core::games::def(swofty_core::game::GameId::F1Manager24)
+            .addons
+            .unwrap();
+        let dir = shelf.addons_dir(&root).join("t.tool");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(swofty_core::manifest::MANIFEST_FILE),
+            r#"{"id":"t.tool","name":"Tool","version":"1.0.0","compat":{"game":"f1_manager_24"},
+              "launcher":{"program":{"linux":"tool","windows":"tool.exe"},
+                "sections":[{"id":"cars","title":"Cars","icon":"map","place":"design"}]}}"#,
+        )
+        .unwrap();
+        shelf.set_enabled(&root, "t.tool", true).unwrap();
+        let library = super::Library::of_side(shelf, &root, &shelf.list(&root), None);
+        assert_eq!(library.sections.len(), 1);
+        assert!(!library.sections[0].is_design());
+        assert!(library.design().is_empty());
         std::fs::remove_dir_all(&root).ok();
     }
 }

@@ -31,6 +31,8 @@ pub enum Page {
     /// Someone's profile, over the tab it was opened from.
     Profile,
     Section(usize),
+    /// The Design tab's page: the nth section of an addon that is on and places a section there (F1 25 only).
+    Design(usize),
 }
 
 impl Page {
@@ -59,6 +61,7 @@ impl Page {
             Self::Friends => tr("Friends"),
             Self::Profile => tr("Profile"),
             Self::Section(_) => "",
+            Self::Design(_) => tr("Design"),
         }
     }
 

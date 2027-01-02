@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use semver::{Version, VersionReq};
+
+use crate::asset::AssetOp;
 use crate::manifest::compat::Platform;
 use crate::manifest::hud::{
     HudMfd, HudMfdPage, HudMfdRow, MFD_PAGE_TITLE_MAX, MFD_ROW_ID_MAX, MFD_ROW_LABEL_MAX, MFD_ROW_VALUE_MAX,
@@ -104,7 +107,31 @@ fn validate_mfd_page(page: Option<&HudMfdPage>, rows: &[HudMfdRow]) -> std::resu
     }
 }
 
+/// The oldest launcher that reads the `car.*` ops.
+pub const CAR_OPS_LAUNCHER: Version = Version::new(1, 13, 110);
+
 impl AddonManifest {
+    /// Refuses `car.*` ops without a `compat.launcher` that rejects 1.13.109, the last launcher without them, so an older
+    /// launcher never loads the add-on. A requirement that names no version up to 1000.0.0 is refused as well.
+    pub fn check_car_launcher(&self, ops: &[AssetOp]) -> Result<()> {
+        if !ops.iter().any(|op| matches!(op, AssetOp::Car(_))) {
+            return Ok(());
+        }
+        let floor = Version::new(
+            CAR_OPS_LAUNCHER.major,
+            CAR_OPS_LAUNCHER.minor,
+            CAR_OPS_LAUNCHER.patch - 1,
+        );
+        let admits = |r: &VersionReq| !r.matches(&floor) && r.matches(&Version::new(1000, 0, 0));
+        match &self.compat.launcher {
+            Some(r) if admits(r) => Ok(()),
+            _ => Err(Error::Manifest(format!(
+                "{}: its car.* ops need compat.launcher >= {CAR_OPS_LAUNCHER}, so older launchers refuse the add-on",
+                self.id
+            ))),
+        }
+    }
+
     pub fn validate(&self) -> Result<()> {
         let fail = |m: String| Err(Error::Manifest(format!("{}: {m}", self.id)));
         if self.schema_version != SCHEMA_VERSION {

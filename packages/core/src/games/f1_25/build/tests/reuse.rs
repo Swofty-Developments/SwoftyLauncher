@@ -771,8 +771,14 @@ fn each_row_count_switch_gives_another_build_hash_and_another_switch_text() {
             }
         }
         let mut hash = BuildHash::new();
-        hash.unread(&store, &game, &[], &[], &|rel: &str| root.join(rel))
-            .unwrap();
+        hash.unread(
+            &store,
+            &game,
+            &[],
+            &crate::games::f1_25::build::buildhash::UnreadOps::default(),
+            &|rel: &str| root.join(rel),
+        )
+        .unwrap();
         (hash.finish(), crate::games::f1_25::Pipeline.switched())
     };
     let on = state(None, None);

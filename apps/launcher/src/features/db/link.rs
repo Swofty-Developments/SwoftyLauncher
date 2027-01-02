@@ -2,7 +2,7 @@ use gpui_kit::*;
 use swofty_core::dbedit::LinkSpec;
 use swofty_core::view::{Block, Body};
 
-use crate::shell::{Page, Shell};
+use crate::shell::Shell;
 
 const CAREER_EDITOR: &str = "swofty.career-editor";
 const CAREER_EDITOR_URL: &str = "https://launcher.swofty.net/using/career-editor";
@@ -56,7 +56,8 @@ impl Shell {
         };
         let section = self.library.sections[i].spec.id.clone();
         self.db.pending_tab = link.tab.clone().map(|t| (addon, section, t));
-        self.open_page(Page::Section(i), cx);
+        let page = self.page_of_section(i);
+        self.open_page(page, cx);
     }
 
     pub(crate) fn career_link() -> LinkSpec {
@@ -75,7 +76,7 @@ impl Shell {
         let Some((addon, section, tab)) = self.db.pending_tab.clone() else {
             return;
         };
-        let Page::Section(i) = self.navigation.page else {
+        let Some(i) = self.open_section() else {
             self.db.pending_tab = None;
             return;
         };

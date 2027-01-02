@@ -43,7 +43,7 @@ impl Part {
 
     pub fn ready(self, release: &Release) -> bool {
         match self {
-            Self::Addon => managed::ready(release),
+            Self::Addon => managed::ready(&managed::SIMPLIFIED, release),
             Self::Launcher => release
                 .platform_asset()
                 .is_ok_and(|a| release::verifiable(release, a)),
@@ -99,10 +99,13 @@ pub fn read_probe(url: &str, status: u16, location: Option<&str>) -> Probe {
 }
 
 pub fn probe(part: Part, timeout: Duration) -> Probe {
-    let url = format!("{}/latest", part.releases_url());
-    match release::request(&url, true, Some(timeout)) {
+    probe_url(&format!("{}/latest", part.releases_url()), timeout)
+}
+
+pub fn probe_url(url: &str, timeout: Duration) -> Probe {
+    match release::request(url, true, Some(timeout)) {
         Ok(r) => read_probe(
-            &url,
+            url,
             r.status().as_u16(),
             r.headers().get("location").and_then(|v| v.to_str().ok()),
         ),

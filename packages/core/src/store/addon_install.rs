@@ -224,7 +224,9 @@ impl Store {
             }
             _ => m.id.clone(),
         };
-        if crate::updates::managed::is_managed(&m.id) && !matches!(from, InstallFrom::ManagedRelease) {
+        if crate::updates::managed::of(&m.id).is_some_and(|managed| managed.offered)
+            && !matches!(from, InstallFrom::ManagedRelease)
+        {
             return Err(Error::Other(format!(
                 "{} is managed by the launcher, which installs and updates it itself",
                 m.id
@@ -435,7 +437,7 @@ impl Store {
         if self.is_builtin(id) {
             return Err(Error::Other(format!("{id} is built in and cannot be removed")));
         }
-        if crate::updates::managed::is_managed(id) {
+        if crate::updates::managed::of(id).is_some_and(|managed| managed.offered) {
             return Err(Error::Other(format!(
                 "{id} is managed by the launcher and cannot be removed"
             )));

@@ -182,6 +182,7 @@ impl Runtime {
             | AssetOp::Db(_)
             | AssetOp::Track(_)
             | AssetOp::Item(_)
+            | AssetOp::Car(_)
             | AssetOp::Warn { .. } => {}
         }
         Ok(())

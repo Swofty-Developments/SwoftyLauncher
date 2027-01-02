@@ -1,5 +1,5 @@
 use super::*;
-use crate::ops::PkgEdit;
+use crate::ops::{CarFinish, CarOp, CarSlot, PkgEdit, writable};
 
 const DESIGN: &str = r#"{
       "schema_version": 1,
@@ -153,4 +153,157 @@ fn resolves_sources_inside_their_root() {
     );
     assert!(Source::addon("../a.erp").resolve(dir).is_err());
     assert!(Source::addon("/a.erp").resolve(dir).is_err());
+}
+
+const CAR: &str = "2025_asset_groups/f1_2025_vehicle_package/teams/mclaren/wep/mclaren.erp";
+
+fn car_op(json: &str) -> std::result::Result<AssetOp, serde_json::Error> {
+    serde_json::from_str(json)
+}
+
+#[test]
+fn car_ops_parse_with_their_defaults_and_round_trip() {
+    let part = car_op(&format!(
+        r#"{{"op":"car.part","car":"{CAR}","slot":"rear-wing","from":{{"archive":"{CAR}"}}}}"#
+    ))
+    .unwrap();
+    let AssetOp::Car(CarOp::Part {
+        slot,
+        offset,
+        scale,
+        rotate,
+        finish,
+        from,
+        ..
+    }) = &part
+    else {
+        panic!("not a car part: {part:?}");
+    };
+    assert_eq!(*slot, CarSlot::RearWing);
+    assert_eq!((*offset, *scale, *rotate), ([0.0; 3], [1.0; 3], [0.0; 3]));
+    assert_eq!(*finish, CarFinish::Livery);
+    assert_eq!(from.archive.as_deref(), Some(CAR));
+
+    let texture = car_op(&format!(
+        r#"{{"op":"car.texture","car":"{CAR}","area":"livery","resource":"liv.gfxsurface","source":"tex/liv.erp"}}"#
+    ))
+    .unwrap();
+    let remove = car_op(&format!(r#"{{"op":"car.remove","car":"{CAR}","slot":"halo"}}"#)).unwrap();
+    let part_from_source = car_op(&format!(
+        r#"{{"op":"car.part","car":"{CAR}","slot":"nose","from":{{"source":"cars/mc.erp"}},"finish":"carbon","offset":[0.1,0,0]}}"#
+    ))
+    .unwrap();
+
+    for op in [part, texture, remove, part_from_source] {
+        let json = serde_json::to_value(&op).unwrap();
+        assert!(json["op"].as_str().unwrap().starts_with("car."), "{json}");
+        let back: AssetOp = serde_json::from_value(json).unwrap();
+        assert_eq!(back, op);
+    }
+}
+
+#[test]
+fn car_ops_reject_unknown_slots_and_fields() {
+    assert!(
+        car_op(&format!(
+            r#"{{"op":"car.remove","car":"{CAR}","slot":"spoiler"}}"#
+        ))
+        .is_err()
+    );
+    assert!(
+        car_op(&format!(
+            r#"{{"op":"car.remove","car":"{CAR}","slot":"halo","extra":1}}"#
+        ))
+        .is_err()
+    );
+    assert!(
+        car_op(&format!(
+            r#"{{"op":"car.part","car":"{CAR}","slot":"nose","from":{{"archive":"a","x":1}}}}"#
+        ))
+        .is_err()
+    );
+}
+
+#[test]
+fn car_ops_refuse_a_car_path_that_is_not_a_car_archive() {
+    let not_car = car_op(r#"{"op":"car.remove","car":"2025_asset_groups/f1_2025_vehicle_package/layers/hud.erp","slot":"halo"}"#)
+        .unwrap();
+    assert!(not_car.refusal().unwrap().contains("is not a car archive"));
+    let ok = car_op(&format!(r#"{{"op":"car.remove","car":"{CAR}","slot":"halo"}}"#)).unwrap();
+    assert_eq!(ok.refusal(), None);
+}
+
+#[test]
+fn car_part_needs_exactly_one_source() {
+    let both = car_op(&format!(
+        r#"{{"op":"car.part","car":"{CAR}","slot":"nose","from":{{"archive":"{CAR}","source":"a.erp"}}}}"#
+    ))
+    .unwrap();
+    assert!(both.refusal().unwrap().contains("exactly one"));
+    let neither = car_op(&format!(
+        r#"{{"op":"car.part","car":"{CAR}","slot":"nose","from":{{}}}}"#
+    ))
+    .unwrap();
+    assert!(neither.refusal().unwrap().contains("exactly one"));
+    let other_car = car_op(&format!(
+        r#"{{"op":"car.part","car":"{CAR}","slot":"nose","from":{{"archive":"2025_asset_groups/x/y.erp"}}}}"#
+    ))
+    .unwrap();
+    assert!(other_car.refusal().unwrap().contains("is not a car archive"));
+}
+
+#[test]
+fn car_ops_name_their_sources_and_game_archives() {
+    let AssetOp::Car(op) = car_op(&format!(
+        r#"{{"op":"car.part","car":"{CAR}","slot":"nose","from":{{"source":"cars/mc.erp"}}}}"#
+    ))
+    .unwrap() else {
+        panic!("not a car op");
+    };
+    assert_eq!(op.sources(), vec![&Source::addon("cars/mc.erp")]);
+    assert!(op.archives().is_empty());
+    let AssetOp::Car(op) = car_op(&format!(
+        r#"{{"op":"car.part","car":"{CAR}","slot":"nose","from":{{"archive":"{CAR}"}}}}"#
+    ))
+    .unwrap() else {
+        panic!("not a car op");
+    };
+    assert!(op.sources().is_empty());
+    assert_eq!(op.archives(), vec![CAR]);
+}
+
+#[test]
+fn the_writable_kinds_leave_out_the_handling_files() {
+    assert!(writable("GfxMeshRes") && writable("GfxSRVResource") && writable("GfxMatBindRes"));
+    assert!(!writable("VTF"));
+    assert!(!writable("GfxSomethingElse"));
+}
+
+#[test]
+fn only_a_wep_archive_of_a_team_is_a_car_archive() {
+    use crate::ops::is_car_archive;
+    let base = "2025_asset_groups/f1_2025_vehicle_package/teams";
+    assert!(is_car_archive(&format!("{base}/mclaren/wep/mclaren.erp")));
+    assert!(is_car_archive(&format!("{base}/MCLAREN/WEP/McLaren.ERP")));
+    assert!(is_car_archive(&format!("{base}/common_fom.erp")));
+    assert!(is_car_archive(&format!("{base}/COMMON_FOM.erp")));
+    assert!(!is_car_archive(&format!("{base}/common.erp")));
+    assert!(!is_car_archive(&format!("{base}/../common_fom.erp")));
+    assert!(!is_car_archive(
+        "2025_asset_groups/f1_2025_vehicle_package/common_fom.erp"
+    ));
+    assert!(!is_car_archive(&format!("{base}/mclaren/common_fom.erp")));
+    assert!(crate::ops::is_fom_copy_archive(&format!("{base}/common.erp")));
+    assert!(crate::ops::is_fom_copy_archive(&format!("{base}/COMMON.erp")));
+    assert!(!crate::ops::is_fom_copy_archive(&format!(
+        "{base}/common_fom.erp"
+    )));
+    assert!(!crate::ops::is_fom_copy_archive(&format!(
+        "{base}/mclaren/wep/common.erp"
+    )));
+    assert!(!is_car_archive(&format!("{base}/tyrecompounds/tyre.erp")));
+    assert!(!is_car_archive(&format!("{base}/mclaren/wep/../../common.erp")));
+    assert!(!is_car_archive(&format!("{base}/mclaren/../wep/mclaren.erp")));
+    assert!(!is_car_archive(&format!("{base}/mclaren/wep/mclaren.erp/..")));
+    assert!(!is_car_archive(&format!("{base}/mclaren/other/mclaren.erp")));
 }

@@ -29,6 +29,7 @@ impl Shell {
     pub(crate) fn open_section(&self) -> Option<usize> {
         match self.navigation.page {
             Page::Section(i) => Some(i),
+            Page::Design(k) => self.design_section(k),
             Page::Importer => self.importer_section(),
             _ => None,
         }
@@ -145,11 +146,18 @@ impl Shell {
                 .spawn(async move {
                     let release = match offered {
                         Some(r) => r,
-                        None => managed::fetch_latest(FETCH_TIMEOUT).map_err(|e| e.to_string())?,
+                        None => managed::fetch_latest(&managed::SIMPLIFIED, FETCH_TIMEOUT)
+                            .map_err(|e| e.to_string())?,
                     };
                     let launcher = swofty_core::updates::release::current_version();
-                    managed::install_release(&store, &release, &launcher, &Reporter(Shared::default()))
-                        .map_err(|e| e.to_string())
+                    managed::install_release(
+                        &store,
+                        &managed::SIMPLIFIED,
+                        &release,
+                        &launcher,
+                        &Reporter(Shared::default()),
+                    )
+                    .map_err(|e| e.to_string())
                 })
                 .await;
             this.update_in(cx, |s, window, cx| {

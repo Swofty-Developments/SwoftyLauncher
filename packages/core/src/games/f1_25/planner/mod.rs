@@ -9,7 +9,7 @@ use crate::Result;
 use crate::asset::{AssetOp, Features, FileOp, GroupOp, Kind, LangOp, Op, Origin, Source};
 use crate::dbedit::deps::Copy;
 use crate::game_db::entrant_lists::StockLists;
-use crate::ops::{DbOps, ErpOp, Rewrite};
+use crate::ops::{Area, CarOp, DbOps, ErpOp, Rewrite};
 
 mod db;
 mod hidden_rows;
@@ -78,11 +78,26 @@ pub fn load_features(loader: &Path) -> Result<Features> {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Target {
     Group(String),
-    Resource { erp: String, uri: String },
-    Slice { erp: String, uri: String, slice: usize },
+    Resource {
+        erp: String,
+        uri: String,
+    },
+    Slice {
+        erp: String,
+        uri: String,
+        slice: usize,
+    },
     Record(u64),
-    String { language: String, key: String },
+    String {
+        language: String,
+        key: String,
+    },
     File(String),
+    /// One part of a car archive: a slot, or an area's resource.
+    Car {
+        car: String,
+        part: String,
+    },
 }
 
 impl std::fmt::Display for Target {
@@ -94,6 +109,7 @@ impl std::fmt::Display for Target {
             Target::Record(key) => write!(f, "database record {key:#018x}"),
             Target::String { language, key } => write!(f, "text {key} ({language})"),
             Target::File(rel) => f.write_str(rel),
+            Target::Car { car, part } => write!(f, "{part} of {car}"),
         }
     }
 }
@@ -141,6 +157,7 @@ pub struct Planner<'a> {
     build_only: &'a BTreeSet<Kind>,
     db: Vec<(Origin, DbOps)>,
     erp: Vec<Op>,
+    cars: Vec<Op>,
     files: Vec<Op>,
     tracks: Vec<Op>,
     items: Vec<Op>,
@@ -230,8 +247,28 @@ fn erp_target(op: &ErpOp) -> Option<(Target, bool)> {
     }
 }
 
+/// The target a `car.*` op writes: its slot, or its area's resource, of its car archive.
+pub fn car_target(op: &CarOp) -> Target {
+    let part = match op {
+        CarOp::Part { slot, .. } | CarOp::Remove { slot, .. } => format!("slot {}", slot.name()),
+        CarOp::Texture { area, resource, .. } => {
+            let area = match area {
+                Area::Livery => "livery",
+                Area::Wheel => "wheel",
+                Area::Dash => "dash",
+            };
+            format!("{area} texture {resource}")
+        }
+    };
+    Target::Car {
+        car: op.car().to_ascii_lowercase(),
+        part,
+    }
+}
+
 fn target(op: &AssetOp) -> Option<(Target, bool)> {
     match op {
+        AssetOp::Car(op) => Some((car_target(op), true)),
         AssetOp::Group(GroupOp::Register { group, .. }) => Some((Target::Group(group.clone()), false)),
         AssetOp::Erp(op) => erp_target(op),
         AssetOp::Lang(LangOp::Set { language, key, .. }) => Some((

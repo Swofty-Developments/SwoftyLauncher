@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 
 use crate::manifest::{Operations, relative_inside};
-use crate::ops::{DbOp, ErpOp, SideData};
+use crate::ops::{CarOp, DbOp, ErpOp, SideData};
 use crate::{Error, Result};
 
 pub mod other_game;
@@ -42,6 +42,7 @@ pub enum AssetOp {
     File(FileOp),
     Track(TrackOp),
     Item(ItemOp),
+    Car(CarOp),
     Warn { message: String },
 }
 
@@ -114,6 +115,7 @@ impl AssetOp {
         match self {
             AssetOp::Erp(op) => op.refusal(),
             AssetOp::File(FileOp::Put { target, .. }) => other_game::refusal(target),
+            AssetOp::Car(op) => op.refusal(),
             _ => None,
         }
     }
@@ -125,7 +127,7 @@ impl AssetOp {
             AssetOp::Db(_) => Some(Kind::Db),
             AssetOp::Lang(_) => Some(Kind::Lang),
             AssetOp::File(_) => Some(Kind::File),
-            AssetOp::Track(_) | AssetOp::Item(_) | AssetOp::Warn { .. } => None,
+            AssetOp::Track(_) | AssetOp::Item(_) | AssetOp::Car(_) | AssetOp::Warn { .. } => None,
         }
     }
 
@@ -144,6 +146,7 @@ impl AssetOp {
             | AssetOp::Track(TrackOp::Add { source }) => vec![source],
             AssetOp::Erp(ErpOp::AddResource { sources, .. }) => sources.iter().collect(),
             AssetOp::Erp(ErpOp::CopyResource { source, .. }) => source.iter().collect(),
+            AssetOp::Car(op) => op.sources(),
             _ => Vec::new(),
         }
     }
@@ -173,6 +176,7 @@ impl<'de> Deserialize<'de> for AssetOp {
             "file" => FileOp::deserialize(op).map(AssetOp::File),
             "track" => TrackOp::deserialize(op).map(AssetOp::Track),
             "item" => ItemOp::deserialize(op).map(AssetOp::Item),
+            "car" => CarOp::deserialize(op).map(AssetOp::Car),
             "" => Plain::deserialize(op).map(|Plain::Warn { message }| AssetOp::Warn { message }),
             _ => return Err(D::Error::custom(format!("unknown op {name}"))),
         }
@@ -190,6 +194,7 @@ impl Serialize for AssetOp {
             AssetOp::File(op) => ("file", serde_json::to_value(op)),
             AssetOp::Track(op) => ("track", serde_json::to_value(op)),
             AssetOp::Item(op) => ("item", serde_json::to_value(op)),
+            AssetOp::Car(op) => ("car", serde_json::to_value(op)),
             AssetOp::Warn { message } => {
                 return Plain::Warn {
                     message: message.clone(),
