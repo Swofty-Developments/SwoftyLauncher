@@ -52,7 +52,7 @@ fn a_manifest_without_compat_is_for_f1_25_on_any_build_and_launcher() {
 }
 
 #[test]
-fn car_ops_need_a_launcher_that_rejects_1_13_108_and_takes_1_13_109() {
+fn car_ops_need_a_launcher_that_reads_them() {
     let op = |json: &str| -> AssetOp { serde_json::from_str(json).unwrap() };
     let car = op(
         r#"{"op":"car.remove","car":"2025_asset_groups/f1_2025_vehicle_package/teams/mclaren/wep/mclaren.erp","slot":"halo"}"#,
@@ -85,6 +85,12 @@ fn car_ops_need_a_launcher_that_rejects_1_13_108_and_takes_1_13_109() {
             .check_car_launcher(std::slice::from_ref(&car))
             .is_ok()
     );
+    let paint = op(
+        r#"{"op":"car.paint","car":"2025_asset_groups/f1_2025_vehicle_package/teams/mclaren/wep/mclaren.erp","layout":"l.bin","colour":"c.png"}"#,
+    );
+    let both = [paint, car];
+    assert!(with(">=1.13.110").check_car_launcher(&both).is_err());
+    assert!(with(">=1.13.111").check_car_launcher(&both).is_ok());
     assert!(
         with("")
             .check_car_launcher(&[AssetOp::Warn { message: "hi".into() }])

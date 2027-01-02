@@ -98,6 +98,13 @@ pub enum ErpOp {
         resource: String,
         params: BTreeMap<String, MaterialValue>,
     },
+    /// Puts the PNG `source` in place of the texture `resource` of `erp`: a `GfxSurfaceRes` `.tif.image` and its view
+    /// `.tif`. The texture keeps its own format family and takes the PNG's size, with every mip level in the archive.
+    ReplaceTexture {
+        erp: String,
+        resource: String,
+        source: Source,
+    },
 }
 
 /// A material constant's value: a number, a list, or text from a `{{option}}` placeholder holding

@@ -136,7 +136,8 @@ fn finish_default() -> CarFinish {
     CarFinish::Livery
 }
 
-/// A `car.*` op: a part of a car swapped in, a texture of a car replaced, or a slot of a car removed.
+/// A `car.*` op: a part of a car swapped in, a texture of a car replaced, its body painted, its rear wing's opening set,
+/// its steering wheel replaced, or a slot of a car removed.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "op", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum CarOp {
@@ -159,10 +160,43 @@ pub enum CarOp {
         resource: String,
         source: Source,
     },
+    /// Paints the whole body: `colour` and `surface` are PNG sheets laid out as the file `layout` says.
+    Paint {
+        car: String,
+        layout: Source,
+        colour: Source,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        surface: Option<Source>,
+    },
+    /// How the car's rear wing opens: how far the flap turns, in degrees, how fast, and the share of the turn the
+    /// actuator makes.
+    Wing {
+        car: String,
+        angle: f32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        speed: Option<f32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        actuator: Option<f32>,
+    },
+    /// Puts a steering wheel made in the editor on the car in place of its own: `model` is its `wheel.bin`,
+    /// `colour` and `surface` are its pictures, and `lights` are the 15 rev light colours, as `#rrggbb`.
+    Wheel {
+        car: String,
+        model: Source,
+        colour: Source,
+        surface: Source,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lights: Option<Box<[String; 15]>>,
+    },
     Remove {
         car: String,
         slot: CarSlot,
     },
+}
+
+/// Whether `text` is a colour as `#rrggbb`.
+pub fn hex_colour(text: &str) -> bool {
+    text.len() == 7 && text.starts_with('#') && text[1..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 impl CarOp {
@@ -175,14 +209,25 @@ impl CarOp {
                     *archive = f(archive.as_str());
                 }
             }
-            CarOp::Texture { car, .. } | CarOp::Remove { car, .. } => *car = f(car.as_str()),
+            CarOp::Texture { car, .. }
+            | CarOp::Paint { car, .. }
+            | CarOp::Wing { car, .. }
+            | CarOp::Wheel { car, .. }
+            | CarOp::Remove { car, .. } => {
+                *car = f(car.as_str());
+            }
         }
     }
 
     /// The car archive the op writes.
     pub fn car(&self) -> &str {
         match self {
-            CarOp::Part { car, .. } | CarOp::Texture { car, .. } | CarOp::Remove { car, .. } => car,
+            CarOp::Part { car, .. }
+            | CarOp::Texture { car, .. }
+            | CarOp::Paint { car, .. }
+            | CarOp::Wing { car, .. }
+            | CarOp::Wheel { car, .. }
+            | CarOp::Remove { car, .. } => car,
         }
     }
 
@@ -202,8 +247,28 @@ impl CarOp {
                 }
                 _ => None,
             },
+            CarOp::Wing {
+                angle,
+                speed,
+                actuator,
+                ..
+            } if !angle.is_finite()
+                || angle.abs() > 360.0
+                || speed.is_some_and(|s| !s.is_finite() || s <= 0.0)
+                || actuator.is_some_and(|a| !a.is_finite()) =>
+            {
+                Some(format!(
+                    "{}: a wing opens by at most 360 degrees and at a speed above 0",
+                    self.car()
+                ))
+            }
             CarOp::Texture { resource, .. } if resource.is_empty() => {
                 Some(format!("{}: a texture needs a resource name", self.car()))
+            }
+            CarOp::Wheel {
+                lights: Some(lights), ..
+            } if !lights.iter().all(|c| hex_colour(c)) => {
+                Some(format!("{}: each rev light is a colour as #rrggbb", self.car()))
             }
             _ => None,
         }
@@ -214,7 +279,19 @@ impl CarOp {
         match self {
             CarOp::Part { from, .. } => from.source.iter().collect(),
             CarOp::Texture { source, .. } => vec![source],
-            CarOp::Remove { .. } => Vec::new(),
+            CarOp::Paint {
+                layout,
+                colour,
+                surface,
+                ..
+            } => [layout, colour].into_iter().chain(surface).collect(),
+            CarOp::Wheel {
+                model,
+                colour,
+                surface,
+                ..
+            } => vec![model, colour, surface],
+            CarOp::Wing { .. } | CarOp::Remove { .. } => Vec::new(),
         }
     }
 

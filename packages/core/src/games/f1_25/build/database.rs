@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use swofty_formats::gvdb::{Gvdb, Record};
 use swofty_formats::hash::fnv1a64;
 
+use super::car_decals::{self, CarDecal};
 use super::inputs::Inputs;
 use super::package_ids::record_database_ids;
 use super::run::Run;
@@ -57,6 +58,8 @@ pub(super) struct DbEdits {
     pub row_ids_unsaved: bool,
     /// Kept row ids the core may give a vehicle package when its pool is full.
     pub spare_ids: Vec<i64>,
+    /// The car textures the addons' decal sets name that the game has no asset group for.
+    pub car_decals: Vec<CarDecal>,
 }
 
 /// What placing the added tracks' files takes from the game database.
@@ -719,6 +722,7 @@ impl Pipeline<'_, '_> {
         built.row_ids = added_row_ids(&db.db, &copies);
         built.sponsors = added_sponsors(&db.db, &copies);
         built.decal_sets = Some(added_decal_sets(&db.db, &db.shipped_db, &copies));
+        edits.car_decals = car_decals::added(&db.db, &db.shipped_db, &copies);
         for (addon, n) in inputs
             .lent_ids
             .iter()

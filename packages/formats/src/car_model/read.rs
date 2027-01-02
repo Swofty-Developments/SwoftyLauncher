@@ -138,7 +138,7 @@ fn read_buffer(car: &dyn CarFile, name: &str) -> Result<Buffer> {
     })
 }
 
-fn read_lod(car: &dyn CarFile, level: usize, name: &str) -> Result<Lod> {
+pub(super) fn read_lod(car: &dyn CarFile, level: usize, name: &str) -> Result<Lod> {
     let d = car.fragment(name, 0)?;
     let h = words(&d, 0, 19)?;
     let n = h[0] as usize;

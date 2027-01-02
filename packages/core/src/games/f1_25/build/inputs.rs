@@ -24,6 +24,7 @@ use crate::game_folder::baseline::sha256_file;
 use crate::manifest::{HudMfdRow, MfdRowIcon, MfdRowPage};
 use crate::online::multiplayer::fingerprint;
 use crate::online::multiplayer::matching::CAREER_PROFILE;
+use crate::ops::CarOp;
 use crate::row_ids::Overrides;
 use crate::stdlib::deps::Std;
 use crate::ui::{ERPS as MENU_ERPS, READS as MENU_READS, ui_file};
@@ -225,7 +226,7 @@ impl Inputs {
         let resolve = |rel: &str| run.original(rel);
         let addon_dir = |id: &str| run.addon_dir(id);
         let handling::Read {
-            maps: handling_maps,
+            maps: mut handling_maps,
             notes: handling_notes,
             liveries,
         } = {
@@ -240,6 +241,31 @@ impl Inputs {
         built
             .warnings
             .extend(handling_notes.iter().map(|n| format!("handling: {n}")));
+        let wings = super::archives::spelled_cars(&game.dir, planner.car_ops());
+        for op in &super::cars::last_wings(&wings) {
+            let AssetOp::Car(CarOp::Wing {
+                car,
+                angle,
+                speed,
+                actuator,
+            }) = &op.op
+            else {
+                continue;
+            };
+            match resolve(car).is_file() {
+                true => handling_maps.push(handling::wing_map(
+                    &op.origin.addon,
+                    car,
+                    *angle,
+                    *speed,
+                    *actuator,
+                )),
+                false => built.warnings.push(format!(
+                    "{}: {car} is not a car of the game, so its rear wing opens as before",
+                    run.name(&op.origin.addon)
+                )),
+            }
+        }
         if !handling_maps.is_empty() {
             let sources = handling::sources(&handling_maps, &resolve, &addon_dir);
             hash.update("handling before archive composition v1");

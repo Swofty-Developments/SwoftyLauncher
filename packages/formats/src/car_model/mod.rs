@@ -4,11 +4,15 @@
 
 mod carry;
 mod codec;
+mod compact;
 mod geom;
+mod parts;
 mod rays;
 mod read;
+mod repaint;
 mod slots;
 mod swap;
+mod wheel;
 mod write;
 
 #[cfg(test)]
@@ -19,8 +23,12 @@ use std::collections::BTreeMap;
 use crate::erp::Erp;
 use crate::{Error, Result};
 
+pub use compact::{INDEX_LIMIT, compact, index_counts};
+pub use parts::refresh_parts;
+pub use repaint::{Layout, repaint};
 pub use slots::{Found, Selection, Slot, Tri, select};
 pub use swap::{Finish, LodReport, Part, Report, remove, swap};
+pub use wheel::{WheelModel, fit_wheel};
 
 /// The resources of one car archive.
 pub trait CarFile {

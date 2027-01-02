@@ -80,7 +80,7 @@ pub struct Report {
 /// The most triangles a game car has on each detail level, 0 to 6.
 pub const BUDGET: [usize; 7] = [252_000, 158_000, 118_000, 52_000, 25_500, 12_000, 13_500];
 
-const MAX_PIECE: usize = 65_535;
+pub(super) const MAX_PIECE: usize = 65_535;
 
 /// Puts `parts` of `source` onto `target`, changing only the records and buffers of those parts. The target's
 /// slot triangles are dropped on every detail level, the source's are added at the anchor of the slot, and
@@ -352,7 +352,7 @@ fn note_emptied(report: &mut Report, level0_has: bool, sel: &Selection, slot: Sl
 /// Drops the selected triangles of `level` from their records. Each record keeps its place and gets its kept
 /// triangles appended to the index buffer. Its ray tracing ranges follow the triangles they held. A range left with
 /// none points at a degenerate triangle, which is appended when needed.
-fn remove_tris(model: &mut CarModel, level: usize, sel: &Selection) -> Result<usize> {
+pub(super) fn remove_tris(model: &mut CarModel, level: usize, sel: &Selection) -> Result<usize> {
     let mut by_record: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
     for t in &sel.tris {
         by_record.entry(t.record).or_default().insert(t.index);
@@ -411,7 +411,7 @@ fn remove_tris(model: &mut CarModel, level: usize, sel: &Selection) -> Result<us
 }
 
 /// Bounding sphere of points: the middle of their box, and the farthest point from it.
-fn sphere_of(points: impl Iterator<Item = [f32; 3]>) -> [f32; 4] {
+pub(super) fn sphere_of(points: impl Iterator<Item = [f32; 3]>) -> [f32; 4] {
     let pts: Vec<[f32; 3]> = points.collect();
     let Some(&first) = pts.first() else {
         return [0.0; 4];
@@ -626,9 +626,9 @@ impl Vertex {
 
 /// A record being filled: the vertices of one piece of a part, and its triangles into them.
 #[derive(Default)]
-struct Piece {
-    verts: Vec<Vertex>,
-    tris: Vec<[u32; 3]>,
+pub(super) struct Piece {
+    pub verts: Vec<Vertex>,
+    pub tris: Vec<[u32; 3]>,
     local: HashMap<(usize, u32), u32>,
 }
 
@@ -703,8 +703,10 @@ fn add_part(
     }
     let mut added = 0;
     let mut records = 0;
-    for (dest, tris) in groups {
+    for (dest, mut tris) in groups {
         let (record0, _) = tris[0];
+        // The triangles of a bone stay together, so the part's own mesh and its ray tracing range are one run each.
+        tris.sort_by_key(|(record, corners)| placed[&(*record, corners[0])].0.vertex.bone);
         let want = layout_of(donor, source_level, record0)?;
         let Some(target) = resolve_dest(model, level, &dest, &want, paint.as_deref())? else {
             report.skipped.push(format!("level {level}: {dest}"));
@@ -865,7 +867,7 @@ fn resolve_dest(
 }
 
 /// Writes a piece as a new record of `dest` and empties the piece. Returns the number of records written.
-fn flush(
+pub(super) fn flush(
     model: &mut CarModel,
     level: usize,
     dest: &str,
@@ -881,11 +883,21 @@ fn flush(
     let base = model.append_vertices(level, streams, &piece.verts)?;
     let first = model.append_indices(level, &piece.tris)?;
     let sphere = sphere_of(piece.verts.iter().map(|v| v.pos));
-    let bone = piece.verts.first().map_or(0, |v| v.bone as u32);
+    let bone = |t: &[u32; 3]| piece.verts[t[0] as usize].bone as u32;
+    let runs: Vec<(u32, u32)> = piece
+        .tris
+        .chunk_by(|a, b| bone(a) == bone(b))
+        .map(|run| (bone(&run[0]), 3 * run.len() as u32))
+        .collect();
     let lod = model
         .lods
         .get_mut(level)
         .ok_or_else(|| Error::Format("a detail level is missing".into()))?;
+    // The game leaves some materials, such as the rain on the car, out of its ray tracing.
+    let traced = lod
+        .ranges
+        .iter()
+        .any(|r| lod.records.get(r.record as usize).is_some_and(|r| r.name == dest));
     lod.records.push(Record {
         name: dest.to_owned(),
         name_at,
@@ -896,7 +908,13 @@ fn flush(
         streams: streams.to_vec(),
     });
     let record = lod.records.len() - 1;
-    rays::add_range(lod, record, first, 3 * piece.tris.len() as u32, bone);
+    if traced {
+        let mut at = first;
+        for (bone, count) in runs {
+            rays::add_range(lod, record, at, count, bone);
+            at += count;
+        }
+    }
     lod.dirty = true;
     *added += piece.tris.len();
     *piece = Piece::default();

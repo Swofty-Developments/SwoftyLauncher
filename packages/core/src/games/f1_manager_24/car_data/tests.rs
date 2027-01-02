@@ -870,7 +870,27 @@ fn a_season_that_cant_be_made_is_a_problem_that_stops_play_and_leaves_no_contain
     );
     assert!(!built.files.iter().any(|f| f.name.starts_with(SET_PREFIX)));
     let why = build::refusal(&built.problems, &d.0.join("summary"));
-    assert!(why.contains("Turn off Addon a.season"), "{why}");
+    assert!(why.ends_with(VERIFY_THEN_TURN_OFF), "{why}");
+}
+
+const VERIFY_THEN_TURN_OFF: &str = "Verify the game's files in Steam or Epic, then press Play. If it still happens, \
+                                    turn off Addon a.season in the Library to play without it.";
+
+#[test]
+fn a_part_name_the_record_got_wrong_can_still_be_got_past_by_turning_the_addon_off() {
+    let t = table();
+    let d = Data::new("typo");
+    let mut bad = record(&t);
+    bad["data"]["hidden"] = json!(["NoseCone_A", "WingRaer_A"]);
+    d.addon("a.season", "1.0.0", json!([bad]));
+    let built = d.build(&Game24::with(&t), "stock 1");
+    assert!(
+        built.problems.iter().any(|p| p.text.contains("WingRaer_A")),
+        "{:?}",
+        built.problems
+    );
+    let why = build::refusal(&built.problems, &d.0.join("summary"));
+    assert!(why.ends_with(VERIFY_THEN_TURN_OFF), "{why}");
 }
 
 #[test]

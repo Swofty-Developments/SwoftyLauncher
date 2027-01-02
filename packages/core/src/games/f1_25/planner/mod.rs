@@ -232,9 +232,9 @@ fn erp_target(op: &ErpOp) -> Option<(Target, bool)> {
             ..
         } => Some((resource(erp, rename.as_deref().unwrap_or(r)), false)),
         ErpOp::AddResource { erp, resource: r, .. } => Some((resource(erp, r), true)),
-        ErpOp::PatchPkg { erp, resource: r, .. } | ErpOp::SetMaterial { erp, resource: r, .. } => {
-            Some((resource(erp, r), false))
-        }
+        ErpOp::PatchPkg { erp, resource: r, .. }
+        | ErpOp::SetMaterial { erp, resource: r, .. }
+        | ErpOp::ReplaceTexture { erp, resource: r, .. } => Some((resource(erp, r), false)),
         ErpOp::AddMipmaps { target, .. } => {
             Some((Target::File(target.trim_end_matches('/').to_owned()), true))
         }
@@ -247,7 +247,8 @@ fn erp_target(op: &ErpOp) -> Option<(Target, bool)> {
     }
 }
 
-/// The target a `car.*` op writes: its slot, or its area's resource, of its car archive.
+/// The target a `car.*` op writes: its slot, its area's resource, its paint or its wing's opening, of its car archive. A
+/// steering wheel is the slot `steering-wheel`, so a wheel and a part of that slot conflict.
 pub fn car_target(op: &CarOp) -> Target {
     let part = match op {
         CarOp::Part { slot, .. } | CarOp::Remove { slot, .. } => format!("slot {}", slot.name()),
@@ -259,6 +260,9 @@ pub fn car_target(op: &CarOp) -> Target {
             };
             format!("{area} texture {resource}")
         }
+        CarOp::Wheel { .. } => "slot steering-wheel".to_owned(),
+        CarOp::Paint { .. } => "paint".to_owned(),
+        CarOp::Wing { .. } => "rear wing opening".to_owned(),
     };
     Target::Car {
         car: op.car().to_ascii_lowercase(),
