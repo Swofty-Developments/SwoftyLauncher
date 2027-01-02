@@ -1507,6 +1507,35 @@ fn refused_line(tag: &str, more: serde_json::Value) -> (Vec<String>, String) {
 }
 
 #[test]
+fn a_file_missing_from_the_game_asks_for_a_verify_and_an_addons_problem_still_asks_to_turn_it_off() {
+    let paks = super::stock::Paks {
+        dir: PathBuf::from("no-paks"),
+    };
+    let rel = "F1Manager24/Content/RaceSim/RaceTrackDataAsset.uasset";
+    let problem = |text: String, addon: &str| Problem {
+        text,
+        turn_off: vec![Culprit {
+            id: addon.into(),
+            name: addon.into(),
+        }],
+        late: true,
+        either: false,
+    };
+    let container = problem(paks.package(rel).unwrap_err().to_string(), "Track");
+    let pak = problem(paks.file(rel).unwrap_err().to_string(), "Text");
+    let addon = problem("record bad is left out".into(), "Other");
+    let verify = "Verify the game's files in Steam or Epic, then press Play.";
+
+    assert_eq!(way_out(&[container.clone(), pak]).as_deref(), Some(verify));
+    assert_eq!(
+        way_out(&[container, addon]),
+        Some(format!(
+            "{verify} Turn off Other in the Library to play without it."
+        ))
+    );
+}
+
+#[test]
 fn a_track_whose_line_asks_for_a_newer_launcher_is_left_out_and_stops_play() {
     let (problems, play) = refused_line("newer-line", json!({ "thinning": 99, "something_new": 1 }));
     let why = "x_track.one: registry/track.json: track korea is left out: lines/korea.line.json: This track needs a newer launcher. Update the launcher and try again.";

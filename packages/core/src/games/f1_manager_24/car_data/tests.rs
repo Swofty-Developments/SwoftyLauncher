@@ -870,7 +870,8 @@ fn a_season_that_cant_be_made_is_a_problem_that_stops_play_and_leaves_no_contain
     );
     assert!(!built.files.iter().any(|f| f.name.starts_with(SET_PREFIX)));
     let why = build::refusal(&built.problems, &d.0.join("summary"));
-    assert!(why.contains("Turn off Addon a.season"), "{why}");
+    assert!(why.contains("Verify the game's files in Steam"), "{why}");
+    assert!(!why.contains("Turn off"), "{why}");
 }
 
 #[test]
