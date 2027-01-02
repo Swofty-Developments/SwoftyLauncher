@@ -1106,6 +1106,27 @@ static void slot_weekends()
     lines = t.note({{"k", "slot one", 0}, {"e", "slot two", 0}}, true);
     expect(lines.size() == 2 && !said(lines, sw::LOST), "dates log: a load that reads none says so, with no warning");
     expect(!said(t.note({{"k", "slot one", 0}}, false), sw::LOST), "dates log: none at the load, no warning");
+    const sw::Keys live = sw::keys_of(ch::Rows{{6, {"melbourne"}}});
+    const cn::Owners kept = *cn::row_owners(R"({"rows":{"hc/schedule.activities.activity_race_weekend/austria":{"id":0},)"
+                                            R"("game/schedule.activities.activity_race_weekend/melbourne":{"id":6}}})",
+                                            "p", cn::ACTIVITY_ROWS);
+    const sw::Keys off = sw::off_keys(kept, live);
+    expect(off == sw::keys_of(ch::Rows{{0, {"austria"}}}), "off rows: those row-ids keeps that no live row has");
+    expect(sw::count(data.data(), data.size(), live) == std::optional<sw::Found>(1),
+           "slot data: a weekend of an add-on that is off is not a live one");
+    expect(sw::count(data.data(), data.size(), live, nullptr, off) == std::optional<sw::Found>(sw::Found(2, 1)),
+           "slot data: and is counted from the row row-ids keeps");
+    expect(counts.of("o", data.data(), data.size(), live, nullptr, off) == std::optional<sw::Found>(sw::Found(2, 1)),
+           "counts: with off rows");
+    sw::Tracker dropped;
+    expect(said(dropped.note({{"k", "slot one", sw::Found(11, 10)}}, true), "10 of them of add-ons that are off"),
+           "dates log: weekends of add-ons that are off are said");
+    lines = dropped.note({{"k", "slot one", 1}}, false);
+    expect(said(lines, sw::LOST) && said(lines, "writes it with 1 race weekend(s), it had 11 at the profile load"),
+           "dates log: a save that drops them warns with some left");
+    sw::Tracker shorter;
+    shorter.note({{"k", "slot one", 24}}, true);
+    expect(!said(shorter.note({{"k", "slot one", 10}}, false), sw::LOST), "dates log: a shorter new season is no loss");
     lines = t.note({{"n", "slot new", 5}}, false);
     expect(lines.size() == 1 && !said(lines, sw::LOST), "dates log: a career made in this session");
     expect(said(t.note({{"n", "slot new", 0}}, false), sw::LOST), "dates log: its dates lost later warn too");

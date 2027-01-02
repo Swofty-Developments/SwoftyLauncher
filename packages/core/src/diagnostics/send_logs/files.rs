@@ -35,6 +35,17 @@ pub(super) const SESSION_LOAD: [&str; 13] = [
     "onLeavingSession: reason",
     "[stall] load-stall report ",
 ];
+/// What the core writes of a career's race dates when it loads, saves and enters Team HQ. A season rollover leaves them
+/// in the middle of a long log, and they are kept with the session loads.
+pub(super) const CAREER_LINES: [&str; 7] = [
+    "[saves] custom_track_list ",
+    "[saves] career calendar mismatch",
+    "[saves] career dates: ",
+    "[saves] race dates lost:",
+    "[career] race dates",
+    "[career] Team HQ calendar",
+    "[career] resume gate: ",
+];
 /// Lines a cut log keeps of the part left out, at most `keep` bytes of them and one `share`th of the log's room. The
 /// groups never take each other's place.
 #[derive(Debug)]
@@ -371,7 +382,7 @@ impl Room {
 }
 
 /// The lines of a part of a log that Send Logs leaves out which the known-problem checks match on, those of its
-/// session loads ([`SESSION_LOAD`]) and, of a room's log, those of `also` ([`ROOM_LINES`]), in the log's order.
+/// session loads ([`SESSION_LOAD`]) and careers ([`CAREER_LINES`]) and, of a room's log, those of `also` ([`ROOM_LINES`]), in the log's order.
 #[derive(Default)]
 struct Evidence {
     data: Vec<u8>,
@@ -448,7 +459,11 @@ impl Evidence {
         }
         let problems: Vec<Finder> = known_problems::log_needles().iter().map(Finder::new).collect();
         let physics = Finder::new(PHYSICS_LINES);
-        let loads = SESSION_LOAD.map(Finder::new);
+        let loads: Vec<Finder> = SESSION_LOAD
+            .iter()
+            .chain(&CAREER_LINES)
+            .map(Finder::new)
+            .collect();
         let resent = RESENT.map(Finder::new);
         let also: Vec<Vec<Finder>> = self
             .also

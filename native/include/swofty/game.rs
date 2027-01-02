@@ -26340,6 +26340,11 @@ pub mod bindings {
         kind: "site",
         status: Status::Experimental,
     };
+    pub const site_Game_EngineMgmt_ApplyUpgradeScaledPartRates_RateStore: Binding = Binding {
+        id: "site_Game_EngineMgmt_ApplyUpgradeScaledPartRates_RateStore",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Game_ErsNewLap_NextVehicle: Binding = Binding {
         id: "site_Game_ErsNewLap_NextVehicle",
         kind: "site",

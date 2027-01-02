@@ -1680,6 +1680,7 @@ inline constexpr call<"site_Game_DriverSelect_TeamLogoFormat"> site_Game_DriverS
 inline constexpr site<"site_Game_DriverTalkToEngineer01_TeamRecordA"> site_Game_DriverTalkToEngineer01_TeamRecordA{}; // L2 experimental
 inline constexpr site<"site_Game_DriverTalkToEngineer01_TeamRecordB"> site_Game_DriverTalkToEngineer01_TeamRecordB{}; // L2 experimental
 inline constexpr site<"site_Game_DriverTalksToCrew01_TeamRecord"> site_Game_DriverTalksToCrew01_TeamRecord{}; // L2 experimental
+inline constexpr site<"site_Game_EngineMgmt_ApplyUpgradeScaledPartRates_RateStore"> site_Game_EngineMgmt_ApplyUpgradeScaledPartRates_RateStore{}; // L2 experimental
 inline constexpr site<"site_Game_ErsNewLap_NextVehicle"> site_Game_ErsNewLap_NextVehicle{}; // L2 experimental
 inline constexpr site<"site_Game_ErsNewLap_VehicleLookup"> site_Game_ErsNewLap_VehicleLookup{}; // L2 experimental
 inline constexpr site<"site_Game_FrontendLobbyTab_ReleaseData"> site_Game_FrontendLobbyTab_ReleaseData{}; // L2 experimental
