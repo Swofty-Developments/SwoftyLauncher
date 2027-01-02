@@ -18,7 +18,7 @@ pub const MOVE_ADDON: &str = "move_addon";
 pub const TASKS: &str = "tasks";
 // Listed from launcher 1.5.12 when the host knows the game.
 pub const PROFILE_HEADS: &str = "profile_heads";
-// Listed from launcher 1.13.109 when the host knows the game, beside profile_heads.
+// Listed from launcher 1.13.110 when the host knows the game, beside profile_heads.
 pub const PROFILE_CARS: &str = "profile_cars";
 // Listed from launcher 1.9.29, after the other host calls.
 pub const SAVE_DIR: &str = "save_dir";

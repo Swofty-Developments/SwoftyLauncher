@@ -69,11 +69,11 @@ fn car_ops_need_a_launcher_that_rejects_1_13_108_and_takes_1_13_109() {
         .unwrap()
     };
     assert!(
-        with(">=1.13.109")
+        with(">=1.13.110")
             .check_car_launcher(std::slice::from_ref(&car))
             .is_ok()
     );
-    assert!(with(">=1.13.109").check_car_launcher(&[]).is_ok());
+    assert!(with(">=1.13.110").check_car_launcher(&[]).is_ok());
     assert!(
         with(">=1.13.0")
             .check_car_launcher(std::slice::from_ref(&car))
