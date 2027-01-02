@@ -386,11 +386,14 @@
 [physics] freed body guard off: needs %s, which this build does not resolve
 
 [log engine/phys_island_guard.cpp]
-[physics] island count guard: %s list %s: counted %u, reachable %u (island 0x%llx, solver %c); hits since load: %llu constraint, %llu body (logged once per session)
+[physics] island count guard: the repeated constraint 0x%llx (single %u, flags 0x%02x): body A 0x%llx (parent 0x%llx, stamp %u, object 0x%llx flags 0x%02x), body B 0x%llx (parent 0x%llx, stamp %u, object 0x%llx flags 0x%02x); add-ons loaded: %s
+[physics] island count guard: %s list %s: counted %u, reachable %u (island 0x%llx, at %s); hits since load: %llu constraint, %llu body (logged once per session)
 [physics] island count guard off: the hook failed: %s
 [physics] island count guard off (SWOFTY_PHYS_ISLAND_GUARD=%s)
 [physics] island count guard off: %s is not found on this build
 [physics] island count guard armed: a physics island's constraint and body counts are held to what its lists reach before it is solved
+[physics] island count guard: %s is not found on this build; the lists are checked at the solvers only
+[physics] island count guard: the lists are also checked ahead of the index pass
 [physics] island count guard: %llu constraint and %llu body list(s) trimmed since load
 
 [log engine/phys_list_guard.cpp]

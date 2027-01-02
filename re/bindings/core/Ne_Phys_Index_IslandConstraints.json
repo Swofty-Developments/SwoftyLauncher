@@ -1,0 +1,65 @@
+{
+ "schema": 1,
+ "name": "Ne_Phys_Index_IslandConstraints",
+ "table": "functions",
+ "author": "Swofty-Developments",
+ "row": {
+  "addr": "0x1440f24b0",
+  "level": "L2",
+  "subsystem": "core",
+  "proto": "void Phys_Index_IslandConstraints(void *island)",
+  "evidence": "decomp:own disasm 0x1440f4a80 and its body 0x15281a370-0x15281a444;xref:0x144103ff2,0x1440cae21",
+  "notes": "Jump to its body. Numbers the island bodies by count (head island+0x10, next +0x308, index at body+0x448, no null check), then walks the constraint list to a null (head island+0, next +0x18) writing the body indices at constraint+0x28/+0x2c and the solve byte +0x31; a cycle in that list spins for ever. The solve job calls it ahead of the solver."
+ },
+ "signature": {
+  "id": "core.phys_index_island_constraints",
+  "section": ".xtls",
+  "pattern": "75 EF E8 ?? ?? ?? ?? 83 7F 08 00 74 09",
+  "match": "0x1440c884f",
+  "anchor": "0x3",
+  "resolve": {
+   "kind": "rel32",
+   "insn": "0x2"
+  },
+  "target": "0x1440f24b0",
+  "kind": "call",
+  "names": [
+   "Ne_Phys_Index_IslandConstraints"
+  ],
+  "verified": [
+   {
+    "build": "46009bd31f49d93a",
+    "date": "2027-01-03",
+    "by": "Swofty-Developments",
+    "how": "static"
+   }
+  ],
+  "used_by": [],
+  "made_on": "46009bd31f49d93a",
+  "made_on_match": "0x1440cae1f",
+  "made_on_target": "0x1440f4a80",
+  "twin": "made on steam-26566308; the target 0x1440f4a80 is KB 0x1440f24b0: Ne_PhysCollision_FreeIntersectionUnits (0x40f42b0) and Ne_Phys_SolveRowsIterate (0x40f73b0) on either side both sit 0x25d0 above their KB addresses"
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "Swofty-Developments",
+   "date": "2027-01-03",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1440cae1f",
+    "target": "0x1440f4a80"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "7a371514c62ecbc2ebd39f2588d5e691de9fc6fa1014a4492a2b7d5dfe036c08"
+  }
+ ]
+}

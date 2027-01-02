@@ -250,6 +250,7 @@ core/guards/engine/phys_list_guard.cpp: n += armed(runtime::loader::install(h_me
 core/guards/engine/phys_list_guard.cpp: n += armed(runtime::loader::install(h_fold_a, at[1], S_FOLD_A.what, fold_a)); => mid sig S_FOLD_A
 core/guards/engine/phys_list_guard.cpp: n += armed(runtime::loader::install(h_fold_b, at[2], S_FOLD_B.what, fold_b)); => mid sig S_FOLD_B
 core/guards/engine/phys_list_guard.cpp: n += armed(runtime::loader::install(h_world, at[3], S_WORLD.what, world)); => mid sig S_WORLD
+core/guards/engine/phys_island_guard.cpp: else if (armed(runtime::loader::install(h_index, index, S_INDEX.what, index_pass))) => mid sig S_INDEX
 core/guards/engine/phys_island_guard.cpp: if (!armed(runtime::loader::install(h_step_bodies, a, S_STEP_BODIES.what, step_bodies))) => mid sig S_STEP_BODIES
 core/guards/engine/phys_island_guard.cpp: if (!armed(runtime::loader::install(h_contact_rows, b, S_CONTACT_ROWS.what, contact_rows))) { => mid sig S_CONTACT_ROWS
 core/guards/session/splitscreen_finish_guard.cpp: const runtime::loader::Installed r = runtime::loader::install(hook, at, sig.what, fn); => mid sig S_NO_ENTRANT S_NO_DRIVER S_ANIMATION
