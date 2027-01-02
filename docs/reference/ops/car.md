@@ -39,6 +39,8 @@ The 2025 My Team cars and the FOM car have no car model in their own `wep` archi
 - On a season car, whose pieces are named `swofty_<car>_<group>_<nn>`, a swapped part's painted pieces wear the car's `paint` texture and its other pieces are carbon.
 - A part that can't be taken, such as a slot the car model library cannot take from that car, or a `from.archive` that is not in the game or an add-on, is a build warning that names the add-on, the car and the slot. The slot stays stock and the build goes on.
 - A part or remove that the car model library reports on, such as a level over its triangle budget, is a warning on every build, including builds that reuse the result. A part that fails leaves its slot stock with a warning, and is tried again on the next build.
+- The meshes the game draws for parts that come loose or break off are cut again from the changed car, so a swapped part keeps its shape in a crash.
+- Triangles that a swap or a remove leaves unused are taken out. A part that gives the car more triangles than the game can draw is refused with a warning, and its slot stays stock.
 - The build reuses a composed car by its content: the car's archive, the winning ops, and the sources they read. Changing one car composes only that car again.
 
 ## Not yet supported

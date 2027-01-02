@@ -15,7 +15,7 @@ use crate::planner::car_target;
 use crate::{Error, Result};
 
 /// Bumped whenever what a car's composed archive depends on changes, so a cached one is never taken for it.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 /// What a `car.*` op does to a car's resources: the real swap and removal, or a stand-in in tests.
 pub trait CarSwap {
@@ -27,6 +27,18 @@ pub trait CarSwap {
         part: &Part,
     ) -> swofty_formats::Result<Vec<String>>;
     fn remove(&self, target: &mut dyn CarFile, slot: Slot) -> swofty_formats::Result<Vec<String>>;
+    /// How many indices each index buffer of the car holds before any op.
+    fn index_counts(&self, _car: &dyn CarFile) -> swofty_formats::Result<BTreeMap<String, u32>> {
+        Ok(BTreeMap::new())
+    }
+    /// Takes out what the ops before left unused past those counts. A car the game can't draw is an error.
+    fn compact(&self, _car: &mut dyn CarFile, _stock: &BTreeMap<String, u32>) -> swofty_formats::Result<()> {
+        Ok(())
+    }
+    /// Gives the meshes the game draws for parts that come off the shapes the car now has.
+    fn refresh_parts(&self, _car: &mut dyn CarFile) -> swofty_formats::Result<()> {
+        Ok(())
+    }
 }
 
 /// The car model library's swap and removal, as the build calls them.
@@ -44,6 +56,18 @@ impl CarSwap for CarModelSwap {
 
     fn remove(&self, target: &mut dyn CarFile, slot: Slot) -> swofty_formats::Result<Vec<String>> {
         car_model::remove(target, &[slot]).map(|r| r.notes)
+    }
+
+    fn index_counts(&self, car: &dyn CarFile) -> swofty_formats::Result<BTreeMap<String, u32>> {
+        car_model::index_counts(car)
+    }
+
+    fn compact(&self, car: &mut dyn CarFile, stock: &BTreeMap<String, u32>) -> swofty_formats::Result<()> {
+        car_model::compact(car, stock).map(|_| ())
+    }
+
+    fn refresh_parts(&self, car: &mut dyn CarFile) -> swofty_formats::Result<()> {
+        car_model::refresh_parts(car).map(|_| ())
     }
 }
 
@@ -356,10 +380,20 @@ fn compose(
     notes: &mut Notes,
 ) -> Result<CarResources> {
     erps.edit_car(arch, origin, &mut |car| {
+        // Without a model that can be read there is nothing to count, and the op itself says what is wrong.
+        let stock = job.swap.index_counts(&*car).ok();
         for op in ops {
             let before = car.clone();
             let who = (job.name)(&op.origin);
-            match apply_op(car, op, role, job) {
+            let done = apply_op(car, op, role, job).and_then(|lines| {
+                if let (Some(stock), AssetOp::Car(CarOp::Part { .. } | CarOp::Remove { .. })) =
+                    (&stock, &op.op)
+                {
+                    job.swap.compact(car, stock).map_err(|e| e.to_string())?;
+                }
+                Ok(lines)
+            });
+            match done {
                 Ok(lines) => notes
                     .noted
                     .extend(lines.into_iter().map(|l| format!("{who}: {arch}: {l}"))),
@@ -369,6 +403,15 @@ fn compose(
                         .failed
                         .push(format!("{who}: {arch}: {why}; the slot stays stock"));
                 }
+            }
+        }
+        if stock.is_some() {
+            let before = car.clone();
+            if let Err(why) = job.swap.refresh_parts(car) {
+                *car = before;
+                notes
+                    .noted
+                    .push(format!("{arch}: parts that come off keep their old shape: {why}"));
             }
         }
         Ok(())
