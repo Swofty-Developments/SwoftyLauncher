@@ -98,7 +98,7 @@ SWOFTY_WRAP(Render_SceneView_BuildViewParams, uintptr_t, void *view_object, void
 | `world_to_view` | the inverse of `camera_to_world` |
 | `camera_to_world` | the camera's axes, with its position in [12] to [14] |
 
-Without a headset the callee rebuilds the projection of the object it fills from other fields of the description, so a change to `projection` in a description you pass on may not show there. `camera` and `camera_nj` are already built, and a change to them stays until the game fills them again.
+Without a headset the callee copies the three matrices of the description you pass on into the object it fills. What it does with them with a headset is not described here. `camera` and `camera_nj` are already built, and a change to them stays until the game fills them again.
 
 All three functions return false on a core without the export, on a game build other than Steam 1.0.141 and 1.0.145 (the EA App build has not been checked), and for memory that is not there.
 
