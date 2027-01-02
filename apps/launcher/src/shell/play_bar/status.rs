@@ -459,6 +459,12 @@ impl Shell {
             blocked.as_deref(),
             self.launching.steam_saves_once,
         );
+        let core_off = swofty_core::session::core_off(
+            std::env::var(swofty_core::session::CORE_ENV).ok().as_deref(),
+            &self.store.config().launch.env,
+        );
+        let core_off = core_off && blocked.is_none();
+        let line = line.without_core(core_off, &self.library.profile, install.source);
         let colour = if line.warn { p.warning } else { p.text_muted };
         Some(
             v_flex()
