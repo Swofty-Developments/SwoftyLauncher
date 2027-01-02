@@ -473,10 +473,11 @@ struct RaceDay {
     auto operator<=>(const RaceDay &) const = default;
 };
 
-// dates holds every race weekend in day order.
+// dates holds every race weekend in day order. The game races one round for the race weekends that begin on one day
+// and marks them all started, so later counts days, and later_shared the weekends that add no day to it.
 struct RaceDates {
     size_t weekends = 0, left = 0, begun = 0, past = 0, outside = 0, same_day = 0, unknown = 0;
-    size_t later = 0, begun_today = 0, waiting_today = 0;
+    size_t later = 0, later_shared = 0, begun_today = 0, waiting_today = 0;
     int first = -1, last = -1;
     std::vector<RaceDay> dates;
 
@@ -505,13 +506,18 @@ inline bool race_dates(uint64_t calendar, uint16_t day, const Layout &L, Read rd
             out.last = std::max(out.last, int(it.last));
     }
     out.weekends = weekends.size();
-    std::vector<uint16_t> days;
+    std::vector<uint16_t> days, later;
     for (const Item &it : weekends) {
         out.dates.push_back({it.first, it.last, it.state});
         bool today = it.first <= day && it.last >= day;
         out.begun_today += today && it.state != 0;
         out.waiting_today += today && it.state == 0;
-        out.later += it.state == 0 && it.first > day && (out.last < 0 || it.first <= out.last);
+        if (it.state == 0 && it.first > day && (out.last < 0 || it.first <= out.last)) {
+            if (std::find(later.begin(), later.end(), it.first) != later.end())
+                out.later_shared++;
+            else
+                later.push_back(it.first);
+        }
         if (it.state != 0)
             out.begun++;
         else if (it.first < day)
@@ -524,6 +530,7 @@ inline bool race_dates(uint64_t calendar, uint16_t day, const Layout &L, Read rd
             days.push_back(it.first);
     }
     out.left = days.size();
+    out.later = later.size();
     std::sort(out.dates.begin(), out.dates.end());
     return true;
 }
