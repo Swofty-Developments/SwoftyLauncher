@@ -172,8 +172,10 @@ fn nearest(dabs: &[Dab], r: V3) -> (V3, V3) {
     (best.1, best.2)
 }
 
-/// The ripple's direction: the last dab less the first, across the surface, or a fallback when that has no width.
-fn ripple_axis(dabs: &[Dab], n: V3) -> V3 {
+/// The ripple's direction, which is the step's own: the last dab less the first, made perpendicular to the first dab's
+/// normal, or a fallback when that has no width.
+fn ripple_axis(dabs: &[Dab]) -> V3 {
+    let n = dabs[0].n;
     let chord = geom::sub(dabs[dabs.len() - 1].p, dabs[0].p);
     let across = geom::normalized(geom::sub(chord, geom::scale(n, geom::dot(chord, n))));
     if geom::len(geom::sub(chord, geom::scale(n, geom::dot(chord, n)))) > 1e-9 {
@@ -207,7 +209,7 @@ fn dab(pr: &Prepared, r: V3, p: V3) -> V3 {
         Tool::Twist => geom::sub(rotate(q, n, w * s * PI), q),
         Tool::Crease => geom::scale(n, (1.0 - t).powi(2) * s * rad * 0.5),
         Tool::Ripple => {
-            let a = ripple_axis(&st.dabs, n);
+            let a = ripple_axis(&st.dabs);
             let wl = st.length;
             let phase = 2.0 * PI * geom::dot(geom::sub(r, st.dabs[0].p), a) / wl;
             geom::scale(n, w * s * 0.25 * wl * phase.sin())

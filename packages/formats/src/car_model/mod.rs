@@ -5,7 +5,7 @@
 mod carry;
 mod codec;
 mod compact;
-mod deform;
+pub mod deform;
 mod geom;
 mod parts;
 mod rays;
