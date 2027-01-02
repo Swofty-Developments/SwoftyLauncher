@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 
 use crate::manifest::{Operations, relative_inside};
-use crate::ops::{CarOp, DbOp, ErpOp, SideData};
+use crate::ops::{CarOp, DbOp, DisplayOp, ErpOp, SideData};
 use crate::{Error, Result};
 
 pub mod other_game;
@@ -43,7 +43,11 @@ pub enum AssetOp {
     Track(TrackOp),
     Item(ItemOp),
     Car(CarOp),
-    Warn { message: String },
+    /// A `car.display` op: the LCD of the steering wheel, for every car.
+    Display(DisplayOp),
+    Warn {
+        message: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -127,7 +131,11 @@ impl AssetOp {
             AssetOp::Db(_) => Some(Kind::Db),
             AssetOp::Lang(_) => Some(Kind::Lang),
             AssetOp::File(_) => Some(Kind::File),
-            AssetOp::Track(_) | AssetOp::Item(_) | AssetOp::Car(_) | AssetOp::Warn { .. } => None,
+            AssetOp::Track(_)
+            | AssetOp::Item(_)
+            | AssetOp::Car(_)
+            | AssetOp::Display(_)
+            | AssetOp::Warn { .. } => None,
         }
     }
 
@@ -147,6 +155,7 @@ impl AssetOp {
             AssetOp::Erp(ErpOp::AddResource { sources, .. }) => sources.iter().collect(),
             AssetOp::Erp(ErpOp::CopyResource { source, .. }) => source.iter().collect(),
             AssetOp::Car(op) => op.sources(),
+            AssetOp::Display(op) => op.sources(),
             _ => Vec::new(),
         }
     }
@@ -176,6 +185,7 @@ impl<'de> Deserialize<'de> for AssetOp {
             "file" => FileOp::deserialize(op).map(AssetOp::File),
             "track" => TrackOp::deserialize(op).map(AssetOp::Track),
             "item" => ItemOp::deserialize(op).map(AssetOp::Item),
+            "car" if rest == "display" => DisplayOp::deserialize(op).map(AssetOp::Display),
             "car" => CarOp::deserialize(op).map(AssetOp::Car),
             "" => Plain::deserialize(op).map(|Plain::Warn { message }| AssetOp::Warn { message }),
             _ => return Err(D::Error::custom(format!("unknown op {name}"))),
@@ -195,6 +205,7 @@ impl Serialize for AssetOp {
             AssetOp::Track(op) => ("track", serde_json::to_value(op)),
             AssetOp::Item(op) => ("item", serde_json::to_value(op)),
             AssetOp::Car(op) => ("car", serde_json::to_value(op)),
+            AssetOp::Display(op) => ("car", serde_json::to_value(op)),
             AssetOp::Warn { message } => {
                 return Plain::Warn {
                     message: message.clone(),
