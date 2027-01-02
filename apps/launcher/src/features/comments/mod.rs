@@ -137,14 +137,28 @@ impl Comments {
 
     /// How many comments `a` has: the loaded thread's count once it is in, else the catalog's.
     pub(crate) fn count_for(&self, a: &Addon) -> u32 {
-        if self.addon.as_deref() == Some(a.id.as_str()) && self.load == Load::Ready {
+        self.count_of(&a.id, a.comments)
+    }
+
+    /// The same for the addon or car design `id`, which the server listed with `listed` comments.
+    pub(crate) fn count_of(&self, id: &str, listed: u32) -> u32 {
+        if self.shows(id) && self.load == Load::Ready {
             self.thread.count
-        } else if a.comments == 0 && mocked() {
-            mock::count(&a.id)
+        } else if listed == 0 && mocked() {
+            mock::count(id)
         } else {
-            a.comments
+            listed
         }
     }
+}
+
+/// What a comment thread is about, and the scroll area it is drawn in.
+pub(crate) struct About<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    /// Whether the player made it, so they may pin and remove its comments.
+    pub mine: bool,
+    pub scroll: &'a ScrollHandle,
 }
 
 /// Whether the comments are made up, for screenshots and tests: `SWOFTY_SOCIAL_MOCK` in a debug build.
@@ -160,7 +174,11 @@ fn stale(at: Option<Instant>, now: Instant) -> bool {
 /// Opens Discover on the addon `addon`'s page, scrolled to the comment `comment` and marking it, as a
 /// notification about it asks.
 pub(crate) fn open_comment(shell: &mut Shell, addon: &str, comment: &str, cx: &mut Context<Shell>) {
-    shell.discover_addon(addon, cx);
+    if swofty_core::games::f1_25::designs::valid_id(addon) {
+        shell.open_car_designs(Some(addon), cx);
+    } else {
+        shell.discover_addon(addon, cx);
+    }
     let c = &mut shell.browser.comments;
     if c.addon.as_deref() == Some(addon) {
         c.addon = None;

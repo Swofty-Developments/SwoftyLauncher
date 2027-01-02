@@ -116,19 +116,22 @@ struct Shot {
     uint64_t at = 0;
 };
 
-// One car of the session, with the reference its driver's leaf gave or none.
+// One car of the session, with the reference its driver's leaf gave or none, and its packed driver id when read.
 struct Car {
     uint32_t vehicle = 0;
     std::optional<std::string> reference;
+    std::optional<uint32_t> driver = std::nullopt;
 };
 
 // The rundown portrait of the one car whose driver leaf gives none, by elimination: the game renders one 600 x 800
 // portrait per grid slot in one burst while the race loads, so when every other car names its portrait, the one rundown
-// portrait captured in that burst (within margin ticks of the others) that no car names is this car's. None, with why,
-// when another car has no portrait either or the burst leaves no single portrait; none with an empty why when no other
-// car's rundown portrait is held (no race load to match against: qualifying, practice, a skipped rundown).
+// portrait captured in that burst (within margin ticks of the others) that no car names is this car's. unrendered holds
+// the drivers whose portrait the load released before drawing it: such a car has no render to be mistaken for this
+// one's, so it does not count, provided this car's driver is read and is not one of them. None, with why, when this
+// car's own portrait was released, another car has no portrait either or the burst leaves no single portrait; none with an
+// empty why when no other car's rundown portrait is held (no race load to match against: qualifying, practice, a skipped rundown).
 inline std::optional<std::string> by_elimination(uint32_t vehicle, const std::vector<Car> &cars, const std::vector<Shot> &shots,
-                                                 uint64_t margin, std::string &why)
+                                                 uint64_t margin, std::string &why, const std::vector<uint32_t> &unrendered = {})
 {
     auto named = [&](const std::string &name) {
         for (const Car &c : cars)
@@ -146,9 +149,18 @@ inline std::optional<std::string> by_elimination(uint32_t vehicle, const std::ve
         why.clear();
         return {};
     }
+    auto released = [&](const Car &c) {
+        return c.driver && std::find(unrendered.begin(), unrendered.end(), *c.driver) != unrendered.end();
+    };
+    const auto self = std::find_if(cars.begin(), cars.end(), [&](const Car &c) { return c.vehicle == vehicle; });
+    const bool known = self != cars.end() && self->driver;
+    if (known && released(*self)) {
+        why = "its own portrait was released before it was drawn";
+        return {};
+    }
     size_t others = 0;
     for (const Car &c : cars)
-        if (!c.reference && c.vehicle != vehicle)
+        if (!c.reference && c.vehicle != vehicle && !(known && released(c)))
             others++;
     if (others) {
         why = std::to_string(others) + " other car(s) have no portrait either";

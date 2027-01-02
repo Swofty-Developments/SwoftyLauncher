@@ -4,7 +4,8 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 use swofty_addon::helper::{
-    ADDON_CALLS, Call, HostCall, LAUNCHER_API, MOVE_ADDON, PROFILE_CARS, PROFILE_HEADS, SAVE_DIR, TASKS, USER,
+    ADDON_CALLS, Call, HostCall, LAUNCHER_API, MOVE_ADDON, PROFILE_CARS, PROFILE_HEADS, PUBLISH_DESIGN,
+    SAVE_DIR, TASKS, USER,
 };
 use swofty_addon::launcher::Cx;
 use swofty_addon::social::{ApiError, ErrorCode};
@@ -29,6 +30,7 @@ pub(super) fn host_calls(cx: &Cx) -> Vec<String> {
     calls.push(USER);
     if launcher_api::current().is_some() {
         calls.push(LAUNCHER_API);
+        calls.push(PUBLISH_DESIGN);
     }
     calls.into_iter().map(String::from).collect()
 }
@@ -109,6 +111,7 @@ pub(super) fn host_call(cx: &Cx, call: HostCall) -> std::result::Result<Value, S
         | HostCall::Invites
         | HostCall::AnswerInvite { .. }
         | HostCall::Open { .. }
+        | HostCall::PublishDesign { .. }
         | HostCall::Launcher => Err(swofty_addon::Error::Other("answered above".into())),
     }
     .map_err(|e| e.to_string())
@@ -131,6 +134,7 @@ pub(super) fn is_api_call(call: &HostCall) -> bool {
             | HostCall::Invites
             | HostCall::AnswerInvite { .. }
             | HostCall::Open { .. }
+            | HostCall::PublishDesign { .. }
             | HostCall::Launcher
     )
 }

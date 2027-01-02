@@ -5,6 +5,7 @@
 #include "core/guards/session/grid_portrait_logic.hpp"
 
 #include <cstdio>
+#include <cstring>
 #include <initializer_list>
 
 namespace gp = runtime::grid_portraits;
@@ -128,12 +129,38 @@ static void the_list_left()
     CHECK(gp::compact(w.grid, drop, keep) == 0);
 }
 
+static void the_released_driver()
+{
+    uint8_t memory[0x400] = {};
+    auto read = [&](uint64_t at, void *out, size_t n) {
+        if (at < 0x1000 || at - 0x1000 + n > sizeof memory)
+            return false;
+        std::memcpy(out, memory + (at - 0x1000), n);
+        return true;
+    };
+    auto put = [&](uint64_t at, auto v) { std::memcpy(memory + (at - 0x1000), &v, sizeof v); };
+    const uint64_t loader = 0x1000, entrants = 0x1200;
+    put(loader + gp::kEntrantsBegin, entrants);
+    put(loader + gp::kEntrantsEnd, entrants + 2 * gp::kEntrantStride);
+    put(entrants + gp::kEntrantDriver, uint32_t(0x00010000));
+    put(entrants + gp::kEntrantStride + gp::kEntrantDriver, uint32_t(0x00d30000));
+    CHECK(gp::sole_entrant(read, loader, 1, 2) == 0x00d30000u);
+    CHECK(gp::sole_entrant(read, loader, 0, 2) == 0x00010000u);
+    CHECK(!gp::sole_entrant(read, loader, 2, 2));
+    CHECK(!gp::sole_entrant(read, loader, 0, 1));
+    CHECK(!gp::sole_entrant(read, 0, 0, 2));
+
+    CHECK(gp::never_rendered(0) && gp::never_rendered(3) && gp::never_rendered(6));
+    CHECK(!gp::never_rendered(7) && !gp::never_rendered(8) && !gp::never_rendered(10) && !gp::never_rendered(0xff));
+}
+
 int main()
 {
     due_after_the_wait_and_once();
     not_due();
     the_clock_restarts();
     the_list_left();
+    the_released_driver();
     if (g_fail)
         std::printf("grid portraits: %d failure(s)\n", g_fail);
     else

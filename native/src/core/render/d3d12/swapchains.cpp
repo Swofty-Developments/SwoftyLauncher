@@ -1,5 +1,6 @@
 #include "core/render/d3d12/swapchains.hpp"
 
+#include "core/guards/env.hpp"
 #include "core/hud/arm_policy.hpp"
 #include "core/render/d3d12/device_hooks.hpp"
 #include "core/render/d3d12/native_ref_logic.hpp"
@@ -23,6 +24,14 @@ std::string self_module()
 using SlGetNativeInterface = int(__cdecl *)(void *proxy, void **native);
 
 constexpr size_t QUEUE_SCAN_BYTES = 0x1000;
+constexpr const char *NATIVE_RELEASE_ENV = "SWOFTY_SL_NATIVE_RELEASE";
+
+bool give_native_back()
+{
+    char v[16] = {};
+    DWORD n = GetEnvironmentVariableA(NATIVE_RELEASE_ENV, v, sizeof v);
+    return !(n && n < sizeof v && swofty_core::guards::switch_off(v));
+}
 
 bool read_word(const void *object, size_t offset, void *&out)
 {
@@ -136,9 +145,14 @@ bool Swapchains::learn(IDXGISwapChain3 *sc, void *caller, const std::string &pfg
             native_note = "sl.interposer.dll is not loaded";
         else if (!get_native)
             native_note = "sl.interposer.dll has no slGetNativeInterface";
+        else if (!give_native_back() && listed(waiting, sc))
+            // Each ask adds references that are then never released, so a swapchain is asked once.
+            native_note = "slGetNativeInterface was asked once";
         else {
+            const bool give_back = give_native_back();
             const native_ref::Seen seen = native_ref::with_native(
-                static_cast<IUnknown *>(sc), get_native, hud::arm_policy::streamline_result_ok, [&](void *native) {
+                static_cast<IUnknown *>(sc), get_native, hud::arm_policy::streamline_result_ok,
+                [&](void *native) {
                     HRESULT nhr = static_cast<IDXGISwapChain *>(native)->GetDevice(IID_PPV_ARGS(&q));
                     if (FAILED(nhr) || !q) {
                         q = nullptr;
@@ -148,7 +162,8 @@ bool Swapchains::learn(IDXGISwapChain3 *sc, void *caller, const std::string &pfg
                         native_note = buf;
                     } else
                         via = "slGetNativeInterface + IDXGISwapChain::GetDevice at Present";
-                });
+                },
+                give_back);
             if (!hud::arm_policy::streamline_result_ok(seen.result) || !seen.native) {
                 char buf[64];
                 snprintf(buf, sizeof buf, "slGetNativeInterface returned %d", seen.result);
@@ -159,6 +174,10 @@ bool Swapchains::learn(IDXGISwapChain3 *sc, void *caller, const std::string &pfg
                             "swapchain before, %lu after; %lu on the returned one while held, %lu left, %u released",
                             static_cast<void *>(sc), seen.result, seen.native, seen.before, seen.after, seen.held, seen.left,
                             seen.released);
+            if (!give_back && !listed(waiting, sc))
+                swofty::log("[d3d12] %s=0: the references Streamline added are kept, so a new swapchain for this window "
+                            "can be refused",
+                            NATIVE_RELEASE_ENV);
         }
     }
     D3D12_COMMAND_QUEUE_DESC qd{};

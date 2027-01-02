@@ -1,10 +1,10 @@
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 
 use super::api::{Client, Level, Sort};
 use super::*;
 use crate::games::overcooked_2::inbox::{self, Command, Event};
+use crate::online::server::test_server::serve;
 
 struct Tree(PathBuf);
 
@@ -308,72 +308,6 @@ fn unpacking_takes_the_two_files_from_the_root_or_one_folder_and_refuses_the_res
             .contains("limit")
     );
     assert!(package::unpack(b"not a zip", &t.0.join("five")).is_err());
-}
-
-#[derive(Debug, Clone, Default)]
-struct Seen {
-    method: String,
-    path: String,
-    headers: Vec<(String, String)>,
-    body: Vec<u8>,
-}
-
-impl Seen {
-    fn header(&self, name: &str) -> Option<&str> {
-        self.headers
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case(name))
-            .map(|(_, v)| v.as_str())
-    }
-}
-
-type Reply = Box<dyn Fn(&Seen) -> (u16, Vec<u8>) + Send + Sync>;
-
-fn serve(reply: Reply) -> (String, Arc<Mutex<Vec<Seen>>>) {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let log = seen.clone();
-    let reply = Arc::new(reply);
-    std::thread::spawn(move || {
-        for mut stream in listener.incoming().flatten() {
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut line = String::new();
-            reader.read_line(&mut line).ok();
-            let mut parts = line.split_whitespace();
-            let mut request = Seen {
-                method: parts.next().unwrap_or_default().to_owned(),
-                path: parts.next().unwrap_or_default().to_owned(),
-                ..Seen::default()
-            };
-            loop {
-                let mut header = String::new();
-                if reader.read_line(&mut header).unwrap_or(0) <= 2 {
-                    break;
-                }
-                if let Some((k, v)) = header.trim_end().split_once(':') {
-                    request.headers.push((k.trim().to_owned(), v.trim().to_owned()));
-                }
-            }
-            let len: usize = request
-                .header("content-length")
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(0);
-            let mut body = vec![0; len];
-            reader.read_exact(&mut body).ok();
-            request.body = body;
-            let (status, body) = reply(&request);
-            log.lock().unwrap().push(request);
-            let head = format!(
-                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()
-            );
-            stream.write_all(head.as_bytes()).ok();
-            stream.write_all(&body).ok();
-            stream.flush().ok();
-        }
-    });
-    (base, seen)
 }
 
 fn listed(id: &str, version: u32, zip: &[u8]) -> serde_json::Value {

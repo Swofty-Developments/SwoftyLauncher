@@ -14,7 +14,7 @@ use crate::blocks::{At, caps, eyebrow, search_id};
 use crate::services::library::{AddonIcon, SectionItem};
 use crate::shell::Shell;
 use crate::ui::scroll::SmoothScroll;
-use crate::ui::theme::Palette;
+use crate::ui::theme::{Palette, ScrollArea};
 use crate::ui::tokens::space::GUTTER;
 use crate::ui::{badge, chevron, fact, names, stat, tag, tile};
 
@@ -55,9 +55,20 @@ impl Shell {
                     .into_any_element();
             }
         };
+        // Car Designer's own button is drawn large over its designs, not small beside the title.
+        let designer = (addon == crate::features::designs::ADDON)
+            .then(|| {
+                let empty = match &view.body {
+                    Body::Empty { action, .. } => action.as_ref(),
+                    _ => None,
+                };
+                view.actions.iter().chain(empty).find(|b| b.id == "open").cloned()
+            })
+            .flatten();
         let mut actions: Vec<AnyElement> = view
             .actions
             .iter()
+            .filter(|b| designer.as_ref().is_none_or(|d| d.id != b.id))
             .map(|b| self.button(&addon, &id, b, false, cx))
             .collect();
         // Tracks is in the Addons group, whose pages all have Install addon.
@@ -118,6 +129,13 @@ impl Shell {
                 .child(f)
         });
         let body = match &view.body {
+            Body::List { rows, .. } if designer.is_some() => v_flex()
+                .flex_1()
+                .min_h_0()
+                .scroll_y(SharedString::from(format!("section-{addon}-{id}")))
+                .pb(px(28.))
+                .child(self.designer_designs(&id, rows, p, cx))
+                .into_any_element(),
             Body::List {
                 rows,
                 reorder,
@@ -176,6 +194,7 @@ impl Shell {
             Body::Empty { title, text, action } => {
                 let action = action
                     .as_ref()
+                    .filter(|_| designer.is_none())
                     .map(|b| self.button(&addon, &id, b, false, cx))
                     .unwrap_or_else(|| div().into_any_element());
                 self.empty(section_icon, title.clone(), text.clone(), action, p)
@@ -233,6 +252,7 @@ impl Shell {
                 p,
             ))
             .children(notices)
+            .children(designer.map(|open| self.designer_actions(&id, &open, p, cx)))
             .children(search_bar.map(|s| h_flex().px(px(GUTTER)).pb(px(12.)).flex_shrink_0().child(s)))
             .child(body)
             .children(footer.map(|f| f.mx(px(GUTTER))))
@@ -624,7 +644,7 @@ impl Shell {
     }
 
     // A click on a button or a row's menu item: send it, ask first, or pick files.
-    pub(super) fn press(
+    pub(crate) fn press(
         &mut self,
         addon: &str,
         section: &str,
@@ -633,6 +653,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.addon_views.busy.contains(&control) {
+            return;
+        }
         let (addon, section, id) = (addon.to_owned(), section.to_owned(), b.id.clone());
         let click = Event::Click { id: id.clone() };
         match &b.kind {

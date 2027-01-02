@@ -8,6 +8,8 @@ pub enum Page {
     Addons,
     Browser,
     Modpacks,
+    /// Car Designs under Discover: the designs players published for F1 25, or one of them.
+    CarDesigns,
     /// The car setups drivers share from Time Trial.
     Setups,
     Levels,
@@ -42,6 +44,7 @@ impl Page {
             Self::Addons => tr("Addons"),
             Self::Browser => tr("Discover"),
             Self::Modpacks => tr("Mod Packs"),
+            Self::CarDesigns => tr("Car designs"),
             Self::Setups => tr("Setups"),
             Self::Levels => tr("Levels"),
             Self::SaveEditor => tr("DB Editor"),

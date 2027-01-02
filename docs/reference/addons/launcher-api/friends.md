@@ -55,11 +55,20 @@ While it is off, `friends`, `player`, `set_activity`, `invite`, `invites` and `a
 | `invite` | `to`, `join`, `text` (optional) | `{ "id" }`. `to` is a friend's `id` |
 | `invites` | | The open invites for your addon |
 | `answer_invite` | `id`, `accept` | `{ "join" }` when accepted |
-| `open` | `page`: `friends`, `profile` or `chat`; `id` | Opens that page in the launcher |
+| `open` | `page`: `friends`, `profile`, `chat` or `car_designs`; `id` | Opens that page in the launcher; `car_designs` takes a design `id` (12 hex digits) or none |
+| `publish_design` | `path`: a `.cardesign` zip in your data folder | `{ id, version, name, description }`, or `cancelled` when the player cancels. Needs a section placed on `design` |
 | `launcher` | | `version`, `game`, `methods`, `signed_in` |
 | `user` | | The [signed-in user](./host-calls#user), or null |
 
 `text` is one line of up to 80 characters. `join` is any string of up to 512 bytes.
+
+## Publish a design {#publish-design}
+
+*Launcher 1.13.111.* A design you made in the editor goes to the designs server with `publish_design`. `path` is a zip inside your add-on's data folder: its `design.json`, `thumbnail.png` and `images/<name>.png`, nothing else, at most 24 MB. The path may not leave the data folder, and a symbolic link that does is refused. The launcher checks the zip, then asks the player in a dialog that shows the picture, with the name and description they can change. Nothing is published until they press Publish. The answer is the design's `id` and `version`, and the `name` and `description` the player kept.
+
+Only an add-on with a section placed on `design` may call it, and one dialog is open at a time. A call made while one is open answers `busy`.
+
+A player can also open the Design tab from a link: `swofty://car-designer/publish/<id>` sends your section the click `publish_design:<id>`, so your section can ask again with the same call.
 
 In Rust these are methods of `cx` with the same names, except `open`, which is `cx.open_in_launcher(page, id)`.
 

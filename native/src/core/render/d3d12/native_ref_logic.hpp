@@ -22,8 +22,10 @@ struct Seen {
 
 // Asks `get` for the native interface of `proxy`, hands it to `use` when `ok` takes the result, and releases what the
 // asking added. The call is made twice: a reference counts as added only when each call raises the count by one, and
-// when the interface is the proxy itself the first call has to raise it too.
-template <class Object, class Get, class Ok, class Use> Seen with_native(Object *proxy, Get get, Ok ok, Use use)
+// when the interface is the proxy itself the first call has to raise it too. With `give_back` false the added
+// references stay.
+template <class Object, class Get, class Ok, class Use>
+Seen with_native(Object *proxy, Get get, Ok ok, Use use, bool give_back = true)
 {
     Seen s;
     s.before = references(proxy);
@@ -38,7 +40,7 @@ template <class Object, class Get, class Ok, class Use> Seen with_native(Object 
         const bool added = again == s.native && references(native) == s.held + 1 && (!itself || s.held == s.before + 1);
         if (ok(s.result))
             use(s.native);
-        if (added) {
+        if (added && give_back) {
             native->Release();
             s.left = native->Release();
             s.released = 2;

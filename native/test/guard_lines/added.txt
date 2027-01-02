@@ -378,3 +378,15 @@ off [session] pit strategy guard off (SWOFTY_PIT_STRATEGY_GUARD=%s)
 unresolved [session] pit strategy guard off: needs site_Hud_PitEditorVm_StintTyreIndex and site_Hud_PitEditorVm_StintUnchanged, which this build does not resolve
 armed [session] pit strategy guard armed: a strategy stint row without a tyre compound or tyre list is left unchanged instead of faulting
 not_installed [session] pit strategy guard did not install (see the [core] lines)
+
+[strategy_stints]
+off [voice] strategy row guard off (SWOFTY_STRATEGY_STINTS_GUARD=%s)
+unresolved [voice] strategy row guard off: needs site_Voice_StrategyStints_CopyNext and site_Voice_StrategyStints_CopyNextPlanned, which this build does not resolve
+armed [voice] strategy row guard armed: a strategy with more than five stints left shows five on the voice panel instead of crashing
+not_installed [voice] strategy row guard did not install (see the [core] lines)
+
+[driver_look]
+off [session] driver look guard off (SWOFTY_DRIVER_LOOK_GUARD=%s)
+unresolved [session] driver look guard off: needs Wear_Get_DriverCustomisation_Thunk and site_Wear_DriverOfDay_LookRecordReturn, which this build does not resolve
+armed [session] driver look guard armed: a driver of the day with no loaded look is shown with one of the game's own instead of crashing
+not_installed [session] driver look guard did not install (see the [core] lines)

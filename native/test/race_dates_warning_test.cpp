@@ -91,9 +91,9 @@ static void doubt()
     d.past = d.waiting_today = 1;
     silent(d, weekend(1, 18, hc::WEEKEND_NOT_STARTED), "a weekend whose days run and that has not started");
     silent(d, weekend(1, 18, hc::WEEKEND_IN_PROGRESS), "the same one, saved as in progress");
-    d = dates(10, 4, 5);
-    d.same_day = 1, d.later = 6;
-    silent(d, weekend(4, 10, hc::WEEKEND_COMPLETE), "two race weekends on one day");
+    d = dates(11, 4, 6);
+    d.same_day = d.later_shared = 1;
+    silent(d, weekend(4, 10, hc::WEEKEND_COMPLETE), "two race weekends on one day, enough days without the second");
     d = dates(10, 4, 3);
     d.unknown = 1;
     silent(d, weekend(4, 10, hc::WEEKEND_COMPLETE), "a calendar item that does not read");
@@ -209,6 +209,10 @@ static void my_team()
     expect(w.kind == Kind::ask && w.last == 11, "the editor can't cut a My Team season, so it isn't advised: " + show(w));
     expect(rw::judge(dates(24, 4, 20), weekend(4, 24, hc::WEEKEND_COMPLETE), 0, 0, false).kind == Kind::none,
            "a normal My Team career says nothing");
+    w = rw::judge(dates(23, 20, 3), weekend(20, 24, hc::WEEKEND_COMPLETE), 0, 0, false);
+    expect(w.kind == Kind::ask && w.last == 23 && rw::told_here(true, 1, w), "a My Team final without a date: " + show(w));
+    w = rw::judge(dates(23, 23, 0), weekend(24, 24, hc::WEEKEND_NOT_STARTED), 0, 0, false);
+    expect(w.kind == Kind::gone && w.last == 23 && rw::told_here(true, 1, w), "and once only the final is left: " + show(w));
 }
 
 static void popup()
@@ -223,22 +227,47 @@ static void told_at_once()
 {
     const rw::Warning wiped = rw::judge(dates(0, 0, 0), weekend(1, 24, hc::WEEKEND_IN_PROGRESS), 1, 0, false);
     const rw::Warning short_of = rw::judge(dates(13, 11, 1, 1), weekend(10, 13, hc::WEEKEND_COMPLETE), 3, 3, false);
-    expect(wiped.wiped && rw::told_here(true, false, wiped) && rw::shows("", false, wiped),
+    expect(wiped.wiped && rw::told_here(true, 0, wiped) && rw::shows("", false, false, wiped),
            "a My Team career with an empty calendar is told on the first visit");
-    expect(!rw::told_here(true, false, short_of) && rw::told_here(true, true, short_of) && rw::told_here(false, false, short_of),
-           "My Team is told of a shortage only with its team calendar on");
-    expect(!rw::shows("", false, short_of) && rw::shows("", true, short_of), "a shortage waits for a second visit");
-    expect(!rw::shows("0", false, wiped), "0 turns it off");
+    expect(rw::told_here(true, 1, short_of) && rw::told_here(false, 0, short_of),
+           "My Team is told of a shortage as Driver Career is");
+    expect(!rw::told_here(true, 0, short_of) && !rw::told_here(true, 2, short_of),
+           "but not without exactly one calendar of the player's team");
+    expect(!short_of.none_left && !rw::shows("", true, false, short_of) && rw::shows("", true, true, short_of),
+           "a shortage with a date left waits for a second visit");
+    expect(!rw::shows("0", false, false, wiped), "0 turns it off");
+    for (bool at_final : {false, true}) {
+        const uint32_t round = at_final ? 24 : 20;
+        const rw::Warning none = rw::judge(
+            dates(23, 23, 0), weekend(round, 24, at_final ? hc::WEEKEND_NOT_STARTED : hc::WEEKEND_COMPLETE), 0, 0, false);
+        expect(none.none_left && rw::shows("", true, false, none), "no date left is told on the first visit: " + show(none));
+        expect(!rw::shows("", false, false, none) && !rw::shows("0", true, false, none),
+               "but not outside the clear case or with 0");
+    }
+    const rw::Warning driver = rw::judge(dates(23, 23, 0), weekend(23, 24, hc::WEEKEND_COMPLETE), 0, 0);
+    expect(driver.none_left && rw::shows("", true, false, driver), "the same in Driver Career: " + show(driver));
 }
 
 static void clear_cases()
 {
     hc::RaceDates d = dates(17, 15, 1);
     expect(rw::clear_case(d, 0, 0, true), "one season, one player, a weekend a day");
-    expect(!rw::clear_case(d, 0, 0, false), "not two players or My Team");
+    expect(!rw::clear_case(d, 0, 0, false), "not two players");
     expect(!rw::clear_case(d, 0, 1, true) && !rw::clear_case(d, 0, -1, true), "not across two seasons");
-    d.same_day = 3;
-    expect(!rw::clear_case(d, 0, 0, true), "not with two race weekends on one day");
+    d.same_day = d.later_shared = 3;
+    expect(rw::clear_case(d, 0, 0, true), "two race weekends on one day are told too");
+}
+
+static void shared_days()
+{
+    hc::RaceDates d = dates(20, 12, 6);
+    d.same_day = d.later_shared = 2;
+    rw::Warning got = rw::judge(d, weekend(10, 20, hc::WEEKEND_COMPLETE), 1, 1);
+    expect(got.kind == Kind::ask && got.last == 16 && got.without == 4,
+           "eight dates on six days after round 10 of 20 stop the season after round 16: " + show(got));
+    warns(dates(20, 18, 2), weekend(14, 20, hc::WEEKEND_COMPLETE), Kind::repair, 16,
+          "once the shared days are raced the repair helps", 1, 1);
+    warns(dates(20, 20, 0), weekend(16, 20, hc::WEEKEND_COMPLETE), Kind::gone, 16, "and it does stop there", 1, 1);
 }
 
 static void sightings()
@@ -366,6 +395,7 @@ int main()
     doubt();
     lost_dates();
     date_past_the_season();
+    shared_days();
     race_day();
     leftover_dates();
     a_year_late();

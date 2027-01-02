@@ -634,6 +634,12 @@ pub(crate) fn tabs_of(game: GameId) -> &'static [Tab] {
     }
 }
 
+/// Whether the car designs are listed in Discover: only for a player with a designer, which is what makes and uses them.
+/// A link to a design opens it either way.
+pub(crate) fn lists_car_designs(game: GameId, designers: usize) -> bool {
+    designers > 0 && has_page(game, Page::CarDesigns)
+}
+
 /// Whether a game has `page`: F1 25 has every page but Levels; a game with its own addon store has the news, its
 /// addons, its Addon Browser, its levels when it has custom levels, friends, and the launcher's own pages. F1 Manager
 /// 2024 also has its DB Editor, its own Multiplayer page, and the Tools and pages of its launcher addons.
@@ -641,6 +647,9 @@ pub(crate) fn has_page(game: GameId, page: Page) -> bool {
     let def = games::def(game);
     if page == Page::Levels {
         return def.caps().levels;
+    }
+    if page == Page::CarDesigns {
+        return game == GameId::F1_25;
     }
     if page == Page::SaveEditor {
         return game == GameId::F1Manager24;
@@ -2414,7 +2423,9 @@ mod looks_held_tests {
 mod tests {
     use super::Lookup;
     use super::{Accepted, Asks, Begin, Found, Opening, asks_seasons, begin};
-    use super::{Games, SideState, Switch, has_page, page_for, store_label, switch, tabs_of};
+    use super::{
+        Games, SideState, Switch, has_page, lists_car_designs, page_for, store_label, switch, tabs_of,
+    };
     use crate::shell::Page;
     use crate::shell::tabs::{Tab, group_split};
     use swofty_core::game::{GameId, StoreId};
@@ -2569,6 +2580,13 @@ mod tests {
             ..none
         };
         assert!(!asks_seasons(&Opening::Game, false, seasons));
+    }
+
+    #[test]
+    fn car_designs_are_listed_once_a_designer_is_installed() {
+        assert!(!lists_car_designs(GameId::F1_25, 0));
+        assert!(lists_car_designs(GameId::F1_25, 1));
+        assert!(!lists_car_designs(GameId::Overcooked2, 1));
     }
 
     #[test]

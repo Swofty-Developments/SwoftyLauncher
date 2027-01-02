@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The methods the launcher answers, as `launcher` lists them.
-pub const METHODS: [&str; 10] = [
+pub const METHODS: [&str; 11] = [
     "user",
     "friends",
     "player",
@@ -15,6 +15,7 @@ pub const METHODS: [&str; 10] = [
     "answer_invite",
     "open",
     "launcher",
+    "publish_design",
 ];
 
 /// Another player, as one add-on sees them. `id` is made for that add-on.
@@ -88,6 +89,8 @@ pub enum ErrorCode {
     NotAllowed,
     Refused,
     Busy,
+    /// The player refused the action in the launcher, such as a publish they cancelled.
+    Cancelled,
     #[default]
     #[serde(other)]
     Failed,

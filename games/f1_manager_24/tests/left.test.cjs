@@ -23,9 +23,9 @@ function load() {
     const native = define("std/native.js", { "../lib/native": probe, "../lib/log": log, "../lib/trigger": { watch: () => ({}), hooked: () => false } });
     let modules = null;
     const loaded = new Promise((resolve) => { modules = resolve; });
-    const left = define("std/left.js", { "../lib/log": log, "../lib/game": { loadAll: () => loaded } });
+    const left = define("std/left.js", { "../lib/log": log, "../lib/game": { loadAll: () => loaded }, "../lib/dialog": define("lib/dialog.js", {}) });
     const drawn = [];
-    const preact = { h: (type, props) => ({ type, props }), render: (node) => { drawn.push(node); } };
+    const preact = { h: (type, props) => ({ type, props }), render: (node) => { drawn.push(node); return {}; } };
     global.document = { createElement: () => ({}), body: { appendChild() {} } };
     const installed = left.install({ modules: { preact }, native });
     const ready = () => {
@@ -41,7 +41,7 @@ function load() {
         left, native, drawn, ready,
         sockets: () => sockets,
         feed: (data) => socket.onmessage({ data: JSON.stringify({ event: "race.puppet_feed", data }) }),
-        dialog: () => drawn[drawn.length - 1],
+        dialog: () => { const last = drawn[drawn.length - 1]; return last && last.type === "i" ? null : last; },
     };
 }
 

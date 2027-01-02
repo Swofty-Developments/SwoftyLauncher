@@ -171,12 +171,12 @@ test("a room's career that did not load is told with what to do, also when the c
             ModalHorizontalDialogBox: "dialog", DefaultDialogButtons: {}, EDialogStatus: {}, VoltaLayerPriority: {}, VoltaModuleFocusPriority: {},
         }]))),
     };
-    const unloaded = define("std/unloaded.js", { "../lib/log": quietLog, "../lib/game": game }, { document });
+    const unloaded = define("std/unloaded.js", { "../lib/log": quietLog, "../lib/game": game, "../lib/dialog": define("lib/dialog.js", {}, {}) }, { document });
     const feeds = {};
     unloaded.listen({ listen: (event, fn) => { feeds[event] = fn; } });
     const feed = feeds["career.load_failed"];
     feed({ restored: false });
-    const preact = { h: (type, props) => props, render: (props) => drawn.push(props) };
+    const preact = { h: (type, props) => props, render: (props) => { drawn.push(props); return {}; } };
     assert.strictEqual(await unloaded.install({ modules: { preact } }), true);
     assert.strictEqual(drawn.pop().richDescription, unloaded.LOST);
     feed({ restored: true });

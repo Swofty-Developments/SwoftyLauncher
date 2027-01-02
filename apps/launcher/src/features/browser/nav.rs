@@ -31,6 +31,7 @@ enum Go {
     Storefront,
     All,
     Category(Tab),
+    CarDesigns,
     /// A part of Cars, or all of it.
     Sub(Option<Subcategory>),
     Own(Want),
@@ -197,6 +198,21 @@ impl Shell {
                 cx,
             ));
         }
+        if crate::shell::games::lists_car_designs(self.games.active, self.lib().design().len()) {
+            rows.push(side_heading(tr("Made by players"), p));
+            rows.push(side_row(
+                Go::CarDesigns,
+                Icon::new(IconName::PencilRuler)
+                    .size(px(18.))
+                    .text_color(p.tab_design)
+                    .into_any_element(),
+                tr("Car designs"),
+                None,
+                self.navigation.page == Page::CarDesigns,
+                p,
+                cx,
+            ));
+        }
         v_flex()
             .w(px(SIDE_W))
             .h_full()
@@ -244,6 +260,10 @@ impl Shell {
     }
 
     fn discover_go(&mut self, go: Go, cx: &mut Context<Self>) {
+        if go == Go::CarDesigns {
+            self.open_page(Page::CarDesigns, cx);
+            return;
+        }
         let here = self.navigation.page == Page::Browser;
         if !here {
             self.open_page(Page::Browser, cx);
@@ -265,7 +285,7 @@ impl Shell {
             }
             // Narrows what is listed, so the search stays.
             Go::Sub(sub) => self.shelve_sub(sub, cx),
-            Go::Own(_) => {}
+            Go::Own(_) | Go::CarDesigns => {}
         }
         self.browser.smooth.cancel();
         self.browser.scroll.set_offset(Point::default());
@@ -279,7 +299,7 @@ impl Shell {
 fn click_filters(facets: &mut BTreeSet<Facet>, go: Go, here: bool) {
     match go {
         Go::Storefront | Go::All => facets.clear(),
-        Go::Category(_) | Go::Sub(_) => {}
+        Go::Category(_) | Go::Sub(_) | Go::CarDesigns => {}
         Go::Own(want) => {
             let on = facets.contains(&Facet::State(want));
             for w in OWN {

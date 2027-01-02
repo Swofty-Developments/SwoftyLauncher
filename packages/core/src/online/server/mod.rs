@@ -5,7 +5,10 @@ pub mod api;
 pub mod design;
 pub mod http;
 pub mod integrity;
+pub mod listing;
 pub mod pool;
 pub mod sign_in;
 pub mod support;
+#[cfg(test)]
+pub mod test_server;
 pub mod usage;

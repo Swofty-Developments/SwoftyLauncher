@@ -25,7 +25,7 @@ function load(reply) {
     const quiet = define("lib/quiet.js", { "./log": log });
     const career = define("std/career.js", { "../lib/log": log, "../lib/quiet": quiet, "../lib/http": http, "../lib/game": { loadAll: () => Promise.resolve({}) }, "../lib/data": { get: () => undefined, getMany: () => ({}), children: () => [] } });
     career.setup({ bridge: { career: "http://127.0.0.1:1/career" }, careers: [{ id: "a/2022", addon: "a", key: "2022", name: "2022 season", year: 2022 }], records: { "car.look": [] } }, { emit() {} });
-    const progressive = define("std/progressive.js", { "../lib/log": log, "../lib/game": { loadAll: () => Promise.resolve({}) }, "./career": career });
+    const progressive = define("std/progressive.js", { "../lib/log": log, "../lib/game": { loadAll: () => Promise.resolve({}) }, "../lib/dialog": define("lib/dialog.js", {}), "./career": career });
     return { career, progressive };
 }
 
@@ -46,7 +46,7 @@ test("nothing is due past the career's end year", () => {
 
 test("the message is the plain notice", () => {
     const p = load({}).progressive;
-    assert.strictEqual(p.message(2023), "New season: your Progressive career moves to 2023. Save, close the game and press Play in Swofty Launcher to load the 2023 season.");
+    assert.strictEqual(p.message(2023), "New season: your Progressive career moves to 2023. Don't race yet: save, close the game and press Play in Swofty Launcher to load the 2023 season.");
 });
 
 test("a career/of reply with a progressive marker is read, a reply without it leaves the module inert", async () => {

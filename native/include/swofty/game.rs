@@ -27380,6 +27380,21 @@ pub mod bindings {
         kind: "site",
         status: Status::Experimental,
     };
+    pub const site_Voice_StrategyStints_CopyNext: Binding = Binding {
+        id: "site_Voice_StrategyStints_CopyNext",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Voice_StrategyStints_CopyNextPlanned: Binding = Binding {
+        id: "site_Voice_StrategyStints_CopyNextPlanned",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Wear_DriverOfDay_LookRecordReturn: Binding = Binding {
+        id: "site_Wear_DriverOfDay_LookRecordReturn",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const vt_Car_SystemsContainer: Binding = Binding {
         id: "vt_Car_SystemsContainer",
         kind: "vtable",

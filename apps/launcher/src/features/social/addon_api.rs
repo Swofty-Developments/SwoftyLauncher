@@ -12,7 +12,7 @@ use swofty_core::addon_social::{ApiError, ErrorCode};
 use swofty_core::game::GameId;
 use swofty_core::launcher::LauncherUser;
 use swofty_core::launcher_api::{
-    self, Api, FRIENDS_DEFAULT, Invited, Page as ApiPage, Reach, Snapshot, browser,
+    self, Api, FRIENDS_DEFAULT, Invited, Page as ApiPage, Published, Reach, Snapshot, browser,
 };
 use swofty_core::online::server::sign_in::Session;
 use swofty_core::social::client::{Client, SocialError};
@@ -33,8 +33,19 @@ const ENV: &str = "SWOFTY_ADDON_FRIENDS";
 
 enum Action {
     Asked(String),
-    Answer { id: String, accept: bool },
-    Open { page: ApiPage, id: Option<String> },
+    Answer {
+        id: String,
+        accept: bool,
+    },
+    Open {
+        page: ApiPage,
+        id: Option<String>,
+    },
+    Publish {
+        addon: String,
+        path: String,
+        reply: std::sync::mpsc::Sender<Result<Published, ApiError>>,
+    },
 }
 
 #[derive(Default)]
@@ -192,6 +203,21 @@ impl launcher_api::Social for Bridge {
     fn open(&self, page: ApiPage, id: Option<String>) {
         self.actions().push(Action::Open { page, id });
     }
+
+    fn publish_design(&self, addon: &str, path: &str) -> Result<Published, ApiError> {
+        let (reply, answer) = std::sync::mpsc::channel();
+        self.actions().push(Action::Publish {
+            addon: addon.to_owned(),
+            path: path.to_owned(),
+            reply,
+        });
+        answer.recv().unwrap_or_else(|_| {
+            Err(ApiError::new(
+                ErrorCode::Unavailable,
+                "the launcher closed before it answered",
+            ))
+        })
+    }
 }
 
 fn invited(n: &Notification, now: i64) -> Option<Invited> {
@@ -312,7 +338,13 @@ impl Shell {
                         (ApiPage::Profile, Some(id)) => self.social_view_profile(&id, cx),
                         (ApiPage::Profile, None) => self.open_profile(None, cx),
                         (ApiPage::Chat, None) => {}
+                        (ApiPage::CarDesigns, id) => self.open_car_designs(id.as_deref(), cx),
                     }
+                }
+                Action::Publish { addon, path, reply } => {
+                    self.social.on_shell(cx, move |s, window, cx| {
+                        s.publish_request(addon, path, reply, window, cx)
+                    });
                 }
             }
         }

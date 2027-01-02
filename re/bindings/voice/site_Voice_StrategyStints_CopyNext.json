@@ -1,0 +1,112 @@
+{
+ "schema": 1,
+ "name": "site_Voice_StrategyStints_CopyNext",
+ "table": "globals",
+ "author": "stratcap-guard",
+ "row": {
+  "addr": "0x142f7dada",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "voice",
+  "evidence": "decomp:re/decomp/142f7d5b0.c;decomp:re/decomp/142f77320.c;xref:0x142f7db45,0x142f7d741,0x142f77320",
+  "notes": "Top of the stint copy loop of Voice_Build_CommandList for a kind 1 (query_strategy) keyword whose name does not start with P. r12d = stints left to copy, each an entry of 0x18 bytes at rsp+0xa0 with the u64 count at rsp+0x118 = array+0x78: room for 5, no bounds check. Source: the strategy's 0x38-byte stints at +0xd0 after the current one. The callee Ui_PitStint_BuildTyreStintRows walks count entries. A 6th entry overwrites the count (report 11767, Steam 1.0.145, crash at +0x2f7fff2 in the other loop)."
+ },
+ "signature": {
+  "id": "voice.strategy_stints_copy_next",
+  "section": ".xtls",
+  "pattern": "48 6B C8 38 48 89 4C 24 58 48 8B 44 24 40",
+  "match": "0x142f7dad6",
+  "anchor": "0x4",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x142f7dada",
+  "kind": "mid",
+  "expect": "48 89 4C 24 58",
+  "names": [
+   "site_Voice_StrategyStints_CopyNext"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2027-01-03",
+    "by": "stratcap-guard",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/guards/session/strategy_stints_guard.cpp"
+  ]
+ },
+ "verify": [
+  {
+   "date": "2027-01-03",
+   "verifier": "stratcap-verify",
+   "kind": "global",
+   "item": "site_Voice_StrategyStints_CopyNext",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/142f7d5b0.c;decomp:re/decomp/142f77320.c;xref:0x142f7db45,0x142f7dacd",
+   "notes": "gh:stratcap-verify loop head, reached from 0x142f7dada fall-through and jne 0x142f7db45 only; r12d = iterations left incl. this one, rcx = stint byte offset, entries 0x18 at rsp+0xa0, count rsp+0x118 (room 5; 6th writes rsp+0x128 saved rbx and the count). r12 restored from rsp+0x38 after the loop; consumer 0x142f77320 walks only count entries. Same loop bytes on 145 Steam and both EA dumps"
+  }
+ ],
+ "proofs": [
+  {
+   "by": "stratcap-guard",
+   "date": "2027-01-03",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x142f7dad6",
+    "target": "0x142f7dada"
+   },
+   "sigcheck": "passed",
+   "digest": "5bff44a1bacfbb15441241df11c235b00f3af8a84ef68701dfc3b18422c23100"
+  },
+  {
+   "by": "stratcap-guard",
+   "date": "2027-01-03",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x142f80066",
+    "target": "0x142f8006a"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "92aa1518d239c6fe8dbe39937f2f518f1b2dfda11af52b0d9142993d1a05d75d"
+  },
+  {
+   "by": "stratcap-verify",
+   "date": "2027-01-03",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x142f7dad6",
+    "target": "0x142f7dada"
+   },
+   "sigcheck": "passed",
+   "digest": "5bff44a1bacfbb15441241df11c235b00f3af8a84ef68701dfc3b18422c23100"
+  }
+ ]
+}

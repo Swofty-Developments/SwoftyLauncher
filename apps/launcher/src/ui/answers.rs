@@ -4,9 +4,9 @@
 
 use std::rc::Rc;
 
-use gpui_kit::component::FocusableExt;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dialog::{Cancel, Confirm, DialogFooter};
+use gpui_kit::component::{FocusableExt, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_i18n::tr;
@@ -48,6 +48,16 @@ impl Answers {
             Some(Rc::new(Confirm { secondary: false })),
         ));
         answers
+    }
+
+    /// Taller buttons, for a dialog that is a page of its own.
+    pub(crate) fn large(mut self) -> Self {
+        let tall = |b: Button| b.large().h(px(46.)).px(px(26.));
+        self.keep = tall(self.keep);
+        for answer in &mut self.go {
+            answer.button = tall(std::mem::replace(&mut answer.button, Button::new("ok")));
+        }
+        self
     }
 
     /// Another word for "Cancel".

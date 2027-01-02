@@ -10,6 +10,8 @@ use serde_json::Value;
 use super::{Envelope, ZIP_LIMIT};
 use crate::online::server::api::ApiError;
 use crate::online::server::http::{self, Answer, Field};
+pub use crate::online::server::listing::Uploader;
+use crate::online::server::listing::percent;
 use crate::online::server::sign_in;
 
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -17,17 +19,6 @@ const UPLOAD_TIMEOUT: Duration = Duration::from_secs(90);
 const LIST_LIMIT: u64 = 16 * 1024 * 1024;
 const ANSWER_LIMIT: u64 = 1024 * 1024;
 const LISTER: &str = "the levels server";
-
-/// Who uploaded a level.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Uploader {
-    #[serde(default)]
-    pub id: String,
-    #[serde(default)]
-    pub name: String,
-    #[serde(default)]
-    pub avatar: Option<String>,
-}
 
 /// A level the server lists: its envelope and what the server keeps about it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,15 +102,6 @@ pub fn parse_list(text: &[u8]) -> Option<Vec<Level>> {
             .filter(|l| super::valid_id(l.id()) && (l.envelope.game.is_empty() || l.envelope.game == game))
             .collect(),
     )
-}
-
-fn percent(text: &str) -> String {
-    text.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
 }
 
 /// Why the server refused a call, in words for the player.

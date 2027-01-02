@@ -76,6 +76,7 @@ pub struct Shell {
     pub(crate) levels: crate::features::levels::Levels,
     pub(crate) save_editor: crate::features::save_editor::SaveEditor,
     pub(crate) modpacks: crate::features::modpacks::Modpacks,
+    pub(crate) designs: crate::features::designs::Designs,
     pub(crate) shaders: Entity<crate::features::shaders::ShadersView>,
     pub(crate) tools: crate::features::tools::ToolsPage,
     pub(crate) settings: crate::features::settings::Settings,

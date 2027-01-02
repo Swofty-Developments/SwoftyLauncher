@@ -1,7 +1,7 @@
 // std.unloaded: what a player reads when a career that a room or an addon put in did not get to its load. The native core says in
 // career.load_failed whether the career that was open is whole again; when it is not, the core keeps autosave off.
 // career.no_backup: an addon's career did not go in, because the running one could not be backed up.
-define(["require", "exports", "../lib/log", "../lib/game"], function (require, exports, log, game) {
+define(["require", "exports", "../lib/log", "../lib/game", "../lib/dialog"], function (require, exports, log, game, dialog) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
@@ -17,7 +17,7 @@ define(["require", "exports", "../lib/log", "../lib/game"], function (require, e
     const NO_BACKUP_TITLE = "Your career couldn't be backed up";
 
     let m = null;
-    let root = null;
+    let draw = null;
     let shown = null;
 
     function close() {
@@ -26,9 +26,9 @@ define(["require", "exports", "../lib/log", "../lib/game"], function (require, e
     }
 
     function render() {
-        if (!root || !m)
+        if (!draw)
             return;
-        m.preact.render(shown ? m.preact.h(m.Dialog.ModalHorizontalDialogBox, {
+        draw(shown ? m.preact.h(m.Dialog.ModalHorizontalDialogBox, {
             showDialog: true,
             status: m.DialogTypes.EDialogStatus.DialogNegative,
             icon: "img/icons/warningDiamondSimple.svg",
@@ -38,7 +38,7 @@ define(["require", "exports", "../lib/log", "../lib/game"], function (require, e
             onDefaultOK: close,
             layerPriority: m.LayerPriority.VoltaLayerPriority.ImportantDialogBox,
             focusModulePriority: m.Priority.VoltaModuleFocusPriority.ConfirmLoadSaveDialog,
-        }) : null, root);
+        }) : null);
     }
 
     function failed(data) {
@@ -71,9 +71,10 @@ define(["require", "exports", "../lib/log", "../lib/game"], function (require, e
                 return false;
             }
             m = found;
-            root = document.createElement("div");
+            const root = document.createElement("div");
             root.className = "swofty-unloaded-root";
             document.body.appendChild(root);
+            draw = dialog.mount(m.preact, root);
             render();
             return true;
         });

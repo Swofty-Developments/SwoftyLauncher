@@ -1,6 +1,7 @@
 #include "core/diagnostics/perf.hpp"
 #include "core/guards/guard.hpp"
 #include "core/hud/arm_policy.hpp"
+#include "core/render/d3d12/hook_switch.hpp"
 #include "core/render/d3d12/hooking.hpp"
 #include "core/render/d3d12/refused_resize.hpp"
 #include "core/render/d3d12/subscribers.hpp"
@@ -371,6 +372,8 @@ bool arm_swapchain()
 {
     if (!hooks.gate.offer())
         return hooks.live();
+    if (hooks_off())
+        return settle(hooks, false, "SWOFTY_D3D12_HOOKS=0");
     HMODULE dxgi = LoadLibraryA("dxgi.dll");
     auto create_factory = dxgi ? reinterpret_cast<CreateFactoryFn>(GetProcAddress(dxgi, "CreateDXGIFactory1")) : nullptr;
     if (!create_factory) {
