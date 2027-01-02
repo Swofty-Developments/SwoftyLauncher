@@ -14,7 +14,8 @@ SELECT_KEYS = {"ids", "where", "tag", "in", "when", "except", "scope", "patch"}
 
 def is_layers_name(path):
     stem = Path(path).name.split("@", 1)[0].removesuffix(".json")
-    return stem == "layers" or stem.endswith("layer") or stem.endswith("layers")
+    words = stem.replace("_", "-").replace(".", "-").split("-")
+    return "layer" in words or "layers" in words
 
 
 def file_pin(path):

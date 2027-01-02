@@ -336,6 +336,15 @@ class Examples(TempRegistries):
         self.assertIn("(1.0, 1.1)", out.getvalue())
 
 
+class LayerNames(unittest.TestCase):
+    def test_layer_is_a_whole_word_of_the_file_name(self):
+        for name in ("registry/layers.json", "whatif-layer.json", "select-layers.json",
+                     "team_names_layers.json", "layers@1.0.json"):
+            self.assertTrue(V.is_layers_name(name), name)
+        for name in ("registry/player.json", "registry/displayers.json", "registry/layerliness.json"):
+            self.assertFalse(V.is_layers_name(name), name)
+
+
 class Agreement(unittest.TestCase):
     def test_every_fixture_has_a_result_per_version(self):
         for e in V.run_examples(FIXTURES / "registries", "registries"):
