@@ -5635,6 +5635,8 @@ pub type Gdb_Get_ChampionshipStatId_ByLabel_t = unsafe extern "C" fn(label: *mut
 pub type Gdb_Get_CustomisationCarStatId_ByLabel_t = unsafe extern "C" fn(label: *mut c_void) -> u32;
 pub type Gdb_Get_DriverHeadKey_ByLabel_t =
     unsafe extern "C" fn(out_key: *mut c_void, label: *mut c_void) -> *mut c_void;
+pub type Gdb_HashMap_Insert_t =
+    unsafe extern "C" fn(db: *mut GdbDatabase, key: u64, tag: u8, text: *mut c_char);
 pub type Gdb_HashMap_Rehash_t = unsafe extern "C" fn(map: *mut GdbValueMap, num_buckets: u64);
 pub type Gdb_Load_GameDatabase_t =
     unsafe extern "C" fn(db: *mut GdbDatabase, cfg: *mut c_void) -> *mut GdbDatabase;
@@ -14909,6 +14911,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Game_SceneSpawnParams_CopyConstruct: Binding = Binding {
+        id: "Game_SceneSpawnParams_CopyConstruct",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Game_Scene_FindByName: Binding = Binding {
         id: "Game_Scene_FindByName",
         kind: "func",
@@ -15986,6 +15993,11 @@ pub mod bindings {
     };
     pub const Gdb_Get_DriverHeadKey_ByLabel: Binding = Binding {
         id: "Gdb_Get_DriverHeadKey_ByLabel",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Gdb_HashMap_Insert: Binding = Binding {
+        id: "Gdb_HashMap_Insert",
         kind: "func",
         status: Status::Experimental,
     };

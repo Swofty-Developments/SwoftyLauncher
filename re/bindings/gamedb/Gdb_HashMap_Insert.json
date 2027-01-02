@@ -9,7 +9,7 @@
   "subsystem": "gamedb",
   "proto": "void Gdb_HashMap_Insert(GdbDatabase *db, uint64_t key, uint8_t tag, char *text)",
   "evidence": "decomp:re/decomp/1445a12d0.c;xref:0x1445a0c3b,0x1445a0e17;kb:subsystems/gamedb.md#value-map;decomp:work/exe/decomp/1445a12d0_gdb_insert.c;xref:0x1445a0c3c,0x1445a0e18;pat:exe-agent-label",
-  "notes": "Inserts or updates one record in db->map (robin_hood insert_move inlined). Callers: only Gdb_Load_GameDatabase's two record loops, plus the core's gamedb.cpp edits. Probes as Gdb_Lookup_Key; a new key takes a slot (count++, value 0), then the tag switch (jump table 0x145bee930, tags 0..0x12) parses text into the existing record or allocates one from g_Gdb_RecordAllocator vt+0x18; returns the record. Growth (increase_size) before placing a new key: mask 0 -> 8 buckets; count >= max_num_elements_allowed, or an info overflow with info_inc < 3 -> Gdb_HashMap_Rehash at site_Gdb_InsertGrowCall (2*(mask+1), or the same size with mult += 0xc4ceb9fe1a85ec54 when count*2 < max); otherwise info_inc halves in place (try_increase_info, no rehash). 256 failed growth rounds -> overflow fatal 0x1445a66b0. Growth after records exist frees them all (Gdb_HashMap_Rehash), so an insert of a new key at count = max_num_elements_allowed (838,860 for 2^20 slots) leaves dangling records and the next reader crashes. Corrects the exe-agent note that the map grows safely | exe-agent label gdb_insert; ne_hash_map.h assert path B26 crash: ne_hash_map grows dynamically (lf 0.80, rehash FUN_1445a66c0), so DB record count cannot overflow the global game value DB table -> DB-too-big ruled out m1-verify: parses a typed text value (switch on type), inserts/updates it in the per-DB map; growth at load factor 0.8; failure path hits an int3 stub name kept because native/src/core/assets/gamedb.cpp and dbread.cpp bind it by this name (real role per m1-verify: set value from text)"
+  "notes": "Inserts or updates one record in db->map (robin_hood insert_move inlined). Callers: only Gdb_Load_GameDatabase's two record loops, plus the core's gamedb.cpp edits. Probes as Gdb_Lookup_Key; a new key takes a slot (count++, value 0), then the tag switch (jump table 0x145bee930, tags 0..0x12) parses text into the existing record or allocates one from g_Gdb_RecordAllocator vt+0x18 and stores its pointer in the slot's value; returns nothing (rax is not set). Growth (increase_size) before placing a new key: mask 0 -> 8 buckets; count >= max_num_elements_allowed, or an info overflow with info_inc < 3 -> Gdb_HashMap_Rehash at site_Gdb_InsertGrowCall (2*(mask+1), or the same size with mult += 0xc4ceb9fe1a85ec54 when count*2 < max); otherwise info_inc halves in place (try_increase_info, no rehash). 256 failed growth rounds -> overflow fatal 0x1445a66b0. Growth after records exist frees them all (Gdb_HashMap_Rehash), so an insert of a new key at count = max_num_elements_allowed (838,860 for 2^20 slots) leaves dangling records and the next reader crashes. Corrects the exe-agent note that the map grows safely | exe-agent label gdb_insert; ne_hash_map.h assert path B26 crash: ne_hash_map grows dynamically (lf 0.80, rehash FUN_1445a66c0), so DB record count cannot overflow the global game value DB table -> DB-too-big ruled out m1-verify: parses a typed text value (switch on type), inserts/updates it in the per-DB map; growth at load factor 0.8; failure path hits an int3 stub name kept because native/src/core/assets/gamedb.cpp and dbread.cpp bind it by this name (real role per m1-verify: set value from text)"
  },
  "signature": {
   "id": "gamedb.hash_map_insert",
@@ -65,7 +65,37 @@
    "verdict": "partial",
    "evidence": "decomp:re/decomp/1445a12d0.c;xref:0x1445a0350",
    "notes": "V2267 real role: set typed value from text (switch on type param_3: float, bool via 'true' compare, comma lists, string) then insert-or-update in db map (param_1) -> Gdb_SetValueFromText. Growth holds (lf 0x50/100, rehash 1445a66c0) but table is per-DB param_1 and alloc failure path breaks (swi3 at 1403139f0), so 'overflow ruled out' is only partly supported"
+  },
+  {
+   "date": "2027-01-02",
+   "verifier": "twilightysparkle",
+   "kind": "func",
+   "item": "Gdb_HashMap_Insert",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 0x1445a3b40-0x1445a48ed;xref:0x1445a34ab,0x1445a3687",
+   "notes": "gh:twilightysparkle re-read on Steam 1.0.145: robin-hood probe of the map (+0xb8 multiplier, +0xc0 slots, +0xc8 info, +0xd0 count, +0xd8 mask, +0xe0 max, +0xe8 info_inc, +0xec shift); an existing key keeps its slot, a new one gets count+1 and value 0; then a 0x13-way switch on the tag writes the text into the slot's record or allocates one. Two callers. Returns nothing: the exits store the record in the slot and never set rax, or tail-jump into a record's own text setter; this settles the partial V1346 (the prototype is void and the note no longer says it returns the record)"
   }
  ],
- "proofs": []
+ "proofs": [
+  {
+   "by": "twilightysparkle",
+   "date": "2027-01-02",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1445a3b40",
+    "target": "0x1445a3b40"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "5974ad74299f0b9065bac34ab68277b947078fdf6c4a0f67350df4a9be94c3ba"
+  }
+ ]
 }

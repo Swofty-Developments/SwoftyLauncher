@@ -39,6 +39,8 @@ using Gdb_Get_CustomisationCarStatId_ByLabel_t = uint32_t(void *label);
 inline constexpr fn<"Gdb_Get_CustomisationCarStatId_ByLabel", Gdb_Get_CustomisationCarStatId_ByLabel_t> Gdb_Get_CustomisationCarStatId_ByLabel{}; // L2 experimental
 using Gdb_Get_DriverHeadKey_ByLabel_t = void *(void *out_key, void *label);
 inline constexpr fn<"Gdb_Get_DriverHeadKey_ByLabel", Gdb_Get_DriverHeadKey_ByLabel_t> Gdb_Get_DriverHeadKey_ByLabel{}; // L2 experimental
+using Gdb_HashMap_Insert_t = void(GdbDatabase *db, uint64_t key, uint8_t tag, char *text);
+inline constexpr fn<"Gdb_HashMap_Insert", Gdb_HashMap_Insert_t> Gdb_HashMap_Insert{}; // L2 experimental
 using Gdb_HashMap_Rehash_t = void(GdbValueMap *map, uint64_t num_buckets);
 inline constexpr fn<"Gdb_HashMap_Rehash", Gdb_HashMap_Rehash_t> Gdb_HashMap_Rehash{}; // L2 experimental
 inline constexpr address<"Gdb_Index_TutorialStepTable"> Gdb_Index_TutorialStepTable{}; // L2 experimental
