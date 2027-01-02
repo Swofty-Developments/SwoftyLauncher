@@ -386,6 +386,7 @@ UNITS = [
     Unit('stock_lens', 'Camera-scoped stock lens suppression request unit test'),
     Unit('pause_edge', 'Pause edge unit test', 'zig'),
     Unit('view_eye', 'View eye read unit test'),
+    Unit('view_cameras', 'View camera lookup and camera description read and write unit test'),
     Unit('season_points', 'Finished season points rebuild unit test'),
     Unit('season_names', 'Finished season team names unit test'),
     Unit('telemetry_feed', 'Telemetry feed unit test', 'zig'),
