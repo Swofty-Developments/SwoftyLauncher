@@ -2,6 +2,8 @@
 
 #include "core/diagnostics/session_load_logic.hpp"
 
+#include <optional>
+
 // When the grid portrait timeout (grid_portrait_guard.cpp) acts. A session load queues one driver portrait per entrant
 // into the loader's +0x168 list and Sess_Loader_Update sets +0x118 only once every one reports 2. A portrait whose task
 // never leaves an early state holds the loading screen for good. When those portraits have been the only thing the load
@@ -29,6 +31,7 @@ constexpr uint64_t kEntrantStride = 0x88;
 constexpr uint64_t kEntrantDriver = 0x50;
 constexpr uint64_t kRowTask = 0x40;
 constexpr uint64_t kTaskStateByte = 0xa0;
+constexpr uint8_t kTaskBeginRendering = 7;
 constexpr uint8_t kTaskComplete = 9;
 
 inline const char *task_state_name(uint8_t s)
@@ -38,6 +41,22 @@ inline const char *task_state_name(uint8_t s)
                                       "Streaming", "BeginRendering",     "Rendering",
                                       "Complete",  "Cancelled"};
     return s < 11 ? N[s] : "unknown";
+}
+
+// A portrait released in such a state is never drawn. An unread state (0xff) does not say so.
+inline bool never_rendered(uint8_t state) { return state < kTaskBeginRendering; }
+
+// The packed driver id of the entrant at list position i, when the list has one portrait per entrant. A shorter list
+// skipped an entrant, so its positions do not tell which driver each portrait is.
+template <class Read> std::optional<uint32_t> sole_entrant(Read read, uint64_t loader, size_t i, size_t portraits)
+{
+    uint64_t begin = 0, end = 0;
+    uint32_t driver = 0;
+    if (i >= portraits || !sl::fetch(read, loader + kEntrantsBegin, begin) || !sl::fetch(read, loader + kEntrantsEnd, end) ||
+        end < begin || end - begin != uint64_t(portraits) * kEntrantStride ||
+        !sl::fetch(read, begin + i * kEntrantStride + kEntrantDriver, driver))
+        return {};
+    return driver;
 }
 
 // Every other thing Sess_Loader_Update waits for holds, every id's state was read, and at least one is not ready.

@@ -42,6 +42,9 @@ constinit Watch watch{};
 constinit sl::LoadWait wait{};
 constinit uint64_t polled = 0;
 constinit std::atomic<uint32_t> released_count{0};
+// One load's releases, written on the game thread and read by the portrait lookups.
+constinit std::atomic<uint32_t> unrendered[sl::kShownIds]{};
+constinit std::atomic<size_t> unrendered_count{0};
 
 bool read_game(uint64_t at, void *out, size_t n)
 {
@@ -114,6 +117,11 @@ void drop(uint64_t loader, const bool (&out_of_list)[sl::kShownIds], const char 
         uint8_t state = task_of(wait.grid.id[i]);
         char who[640];
         entrants_of(loader, i, wait.grid.total, who, sizeof who);
+        const auto driver = sole_entrant(read_game, loader, i, wait.grid.total);
+        if (const size_t n = unrendered_count.load(); driver && never_rendered(state) && n < sl::kShownIds) {
+            unrendered[n].store(*driver);
+            unrendered_count.store(n + 1);
+        }
         call(thumbnails, wait.grid.id[i].id);
         released_count++;
         swofty::log("[load] grid portrait %zu of %zu (id 0x%x, task state %u %s, entrant driver id %s) released after "
@@ -157,6 +165,14 @@ void release_early(uint64_t loader)
 
 uint32_t released() { return released_count.load(); }
 
+std::vector<uint32_t> unrendered_drivers()
+{
+    std::vector<uint32_t> out(unrendered_count.load());
+    for (size_t i = 0; i < out.size(); i++)
+        out[i] = unrendered[i].load();
+    return out;
+}
+
 void setup(const char *unavailable)
 {
     char v[16] = {};
@@ -191,6 +207,8 @@ void tick(uint64_t loader, uint64_t load)
 {
     if (!release.load())
         return;
+    if (watch.loader != loader || watch.load != load)
+        unrendered_count.store(0);
     follow(watch, loader, load);
     uint64_t now = GetTickCount64();
     if (test == Test::none && (watch.fired || now - polled < kPollMs))

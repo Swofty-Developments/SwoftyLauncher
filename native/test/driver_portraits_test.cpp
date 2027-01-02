@@ -109,6 +109,38 @@ void matches_the_one_portrait_no_car_names()
     CHECK(!data::by_elimination(0, quali, shots, 10000, why) && why.empty());
 }
 
+// A created driver in car 19, and two added drivers in cars 20 and 21 whose portraits the load released undrawn.
+void leaves_out_cars_whose_portrait_was_released()
+{
+    using data::Car;
+    using data::Shot;
+    const uint64_t s = 1000000;
+    const std::vector<Shot> shots{{"eaid://game_rtt_tex_0354", 600, 800, s}, {"eaid://game_rtt_tex_0355", 600, 800, s + 20}};
+    const std::vector<Car> cars{{0, "eaid://game_rtt_tex_0354", 0x00010000u},
+                                {19, std::nullopt, 0x00000001u},
+                                {20, std::nullopt, 0x00d30000u},
+                                {21, std::nullopt, 0x00d40000u}};
+    std::string why;
+    CHECK(!data::by_elimination(19, cars, shots, 10000, why) && why == "2 other car(s) have no portrait either");
+    auto found = data::by_elimination(19, cars, shots, 10000, why, {0x00d30000u, 0x00d40000u});
+    CHECK(found && *found == "eaid://game_rtt_tex_0355");
+
+    CHECK(!data::by_elimination(19, cars, shots, 10000, why, {0x00d30000u}) && why == "1 other car(s) have no portrait either");
+
+    CHECK(!data::by_elimination(20, cars, shots, 10000, why, {0x00d30000u, 0x00d40000u}) &&
+          why == "its own portrait was released before it was drawn");
+
+    auto unread = cars;
+    unread[1].driver.reset();
+    CHECK(!data::by_elimination(19, unread, shots, 10000, why, {0x00d30000u, 0x00d40000u}) &&
+          why == "2 other car(s) have no portrait either");
+
+    auto two = shots;
+    two.push_back({"eaid://game_rtt_tex_0356", 600, 800, s + 40});
+    CHECK(!data::by_elimination(19, cars, two, 10000, why, {0x00d30000u, 0x00d40000u}) &&
+          why == "2 rundown portrait(s) of the race load that no car names");
+}
+
 void accepts_the_game_shapes_and_formats()
 {
     CHECK(data::game_shape(600, 800) && data::game_shape(400, 400) && !data::game_shape(800, 600) && !data::game_shape(64, 64));
@@ -153,6 +185,7 @@ int main()
     builds_the_view_model_path();
     says_where_the_walk_stopped();
     matches_the_one_portrait_no_car_names();
+    leaves_out_cars_whose_portrait_was_released();
     accepts_the_game_shapes_and_formats();
     copies_and_scales_rows();
     if (failures)
