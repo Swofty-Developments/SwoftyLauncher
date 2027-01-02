@@ -12,7 +12,7 @@
 
 namespace career::content {
 
-constexpr size_t MAX_CONTENTS = 8;
+constexpr size_t MAX_CONTENTS = 32;
 constexpr size_t ID_MAX = 48;
 
 constexpr size_t SUFFIX_MAX = 8;
@@ -40,11 +40,65 @@ constexpr size_t LIST_ITEMS_BEGIN = 0x78;
 constexpr size_t LIST_ITEMS_END = 0x80;
 constexpr size_t VM_ROOT = 0x10;
 constexpr size_t VM_TILE_LIST = 0x2c8;
+// The id hash of the focused tile, which the stock focus_changed handling stores on the content select view model.
+constexpr size_t VM_FOCUSED_ID = 0x390;
 constexpr size_t STACK_SCAN = 0x1000;
 
 // ui.tile records of place career share the Addons row with the contents: the row holds MAX_CONTENTS tiles, the contents
 // first, and the records take what is left.
 inline size_t record_room(size_t content_tiles) { return content_tiles >= MAX_CONTENTS ? 0 : MAX_CONTENTS - content_tiles; }
+
+inline std::string full_why(size_t registered)
+{
+    return registered < MAX_CONTENTS ? std::string() : "the core holds at most " + std::to_string(MAX_CONTENTS) + " contents";
+}
+
+// The Addons row shows ROW_VISIBLE tiles at a time once it holds more than that: each tile's VM node carries the bool
+// ROW_SHOWN_KEY, which the UI build binds to the visible property of the row's tile templates, and the tiles outside
+// the window are hidden so the stacker closes up. The window moves with the focus and keeps one tile in view on each
+// side of the focused one, so Up and Down always land on a tile that is shown.
+constexpr size_t ROW_VISIBLE = 7;
+constexpr const char *ROW_SHOWN_KEY = "row_shown";
+
+inline size_t row_window_top(size_t tiles, size_t focus, size_t top, size_t visible = ROW_VISIBLE)
+{
+    if (tiles <= visible)
+        return 0;
+    if (focus >= tiles)
+        focus = tiles - 1;
+    size_t reach = focus + 2 < tiles ? focus + 2 : tiles;
+    size_t lowest = reach > visible ? reach - visible : 0;
+    size_t highest = focus > 0 ? focus - 1 : 0;
+    if (top < lowest)
+        top = lowest;
+    if (top > highest)
+        top = highest;
+    return top > tiles - visible ? tiles - visible : top;
+}
+
+inline bool row_shown(size_t tiles, size_t top, size_t index, size_t visible = ROW_VISIBLE)
+{
+    return tiles <= visible || (index >= top && index < top + visible);
+}
+
+// Every content tile is constructed with the model tile's id, so a tile in the Addons row takes an id of its own, by
+// which the focused one is told apart.
+inline std::string row_tile_id(size_t button) { return "swofty_row_tile_" + std::to_string(button); }
+
+// A ui.tile record's item has no career kind, so the router (FeTile_Route_CareerItem) answers with the item id as the
+// route. A row tile's id is not its record's route; a route something else has already rewritten is kept.
+inline const char *record_route_for(const char *routed, const char *item_id, const char *record_route)
+{
+    return routed && item_id && !std::strcmp(routed, item_id) ? record_route : routed;
+}
+
+template <class IdHash> size_t row_focus(size_t tiles, uint32_t focused, IdHash &&id_hash)
+{
+    for (size_t i = 0; i < tiles; i++)
+        if (id_hash(i) == focused)
+            return i;
+    return tiles;
+}
 
 constexpr uint32_t djb2(const char *s)
 {

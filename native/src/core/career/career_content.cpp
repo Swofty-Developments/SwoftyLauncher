@@ -196,8 +196,8 @@ int add_slot(const content::Desc &desc, const std::string &who, const std::strin
         }
         return false;
     });
-    if (why.empty() && at == n && n >= content::MAX_CONTENTS)
-        why = "the core holds at most 8 contents";
+    if (why.empty() && at == n)
+        why = content::full_why(n);
     if (!why.empty()) {
         if (record)
             swofty::log("[career] career.content record %s from %s makes no tile: %s", record->c_str(), who.c_str(), why.c_str());

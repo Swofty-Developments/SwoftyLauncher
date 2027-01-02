@@ -17,6 +17,7 @@ pub const ADDON_BUTTONS: &str = "addon_buttons";
 pub const ADDON_VISIBLE: &str = "addon_buttons_visible";
 pub const ADDON_PRESSED: &str = "addon_select_pressed";
 pub const ADDON_FOCUSED: &str = "addon_focus_changed";
+pub const ROW_SHOWN: &str = "row_shown";
 
 const SCREEN: &str = "fe_career_dlc_select";
 const TYPE_SCREEN: &str = "fe_career";
@@ -130,6 +131,31 @@ pub fn taken(ui: &[u8], scene: &[u8], templates: &[u8]) -> Result<bool> {
         || has_template(templates)?)
 }
 
+/// Shows or hides an Addons row tile template by the tile's `row_shown` leaf, which the core sets so a row of more
+/// than a screenful of tiles shows a window of them and scrolls it with the focus. A decision node sends the
+/// template's root its show or hide pin, registered and queried by the template's own commands as the stock
+/// `enabled` decision is: the game does not apply a data-bound `visible` to a spawned template's root.
+pub(super) fn show_by_row(tpl: &mut Node) -> Result<()> {
+    let root = tpl.name().to_owned();
+    tpl.slot_mut(CHILDREN)?.push(svcd_node(
+        ROW_SHOWN,
+        *b"bool",
+        "true",
+        ROW_SHOWN,
+        vec![
+            event("yes", vec![sig(&root, "show", "yes")]),
+            event("no", vec![sig(&root, "hide", "no")]),
+        ],
+    ));
+    let path = format!("{root}.{ROW_SHOWN}");
+    for command in ["parentShow", "trigger"] {
+        for pin in ["register", "query"] {
+            wire_command(tpl, command, &path, pin)?;
+        }
+    }
+    wire_command(tpl, "parentHide", &path, "unregister")
+}
+
 /// fe_home.ui's template list with addon_tile_button_default, the career tile button laid out in the
 /// Addons row: a spawned tile goes to the element its template's layout names, so the core types the
 /// Addons row's tiles with this template instead of fe_tile_button_default (spawner_stacker_items).
@@ -152,6 +178,7 @@ pub fn build_templates(data: &[u8]) -> Result<Vec<u8>> {
     rename_refs(&mut tpl, STOCK_TEMPLATE, ADDON_TEMPLATE);
     rename(&mut tpl, ADDON_TEMPLATE)?;
     set_layout(&mut tpl, ADDON_SLOT)?;
+    show_by_row(&mut tpl)?;
     fix_ids(&mut tpl, None);
     list.push(tpl);
     let out = doc.to_bytes()?;

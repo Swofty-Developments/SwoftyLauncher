@@ -71,6 +71,12 @@ static_assert(offsetof(DriverSecretMeetings, previous_end) == 0x30);
 static_assert(offsetof(DriverSecretMeetings, driver) == 0x40);
 static_assert(sizeof(DriverSecretMeetings) == 0x48);
 
+struct FECareerDLCSelectViewModel {
+    uint8_t _pad_0x0[0x390];
+    uint32_t focused_id_hash; // L2 experimental
+};
+static_assert(offsetof(FECareerDLCSelectViewModel, focused_id_hash) == 0x390);
+
 struct GameManager {
     uint8_t _pad_0x0[0xc0];
     GameModeContext *mode_context; // L2 experimental

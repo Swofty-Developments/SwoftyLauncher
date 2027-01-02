@@ -131,6 +131,60 @@ int main()
            "record tiles take the row slots the contents leave");
     expect(content::record_room(content::MAX_CONTENTS) == 0 && content::record_room(content::MAX_CONTENTS + 2) == 0,
            "a row full of contents leaves no room for record tiles");
+    expect(content::full_why(8).empty() && content::full_why(content::MAX_CONTENTS - 1).empty(),
+           "an add-on with eight career contents leaves room for other add-ons");
+    expect(content::full_why(content::MAX_CONTENTS) == "the core holds at most 32 contents", "a full core says its limit");
+    {
+        const size_t V = content::ROW_VISIBLE;
+        expect(content::row_window_top(V, V - 1, 0) == 0 && content::row_window_top(3, 2, 0) == 0,
+               "window: a row that fits scrolls nowhere");
+        size_t n = 24, top = 0;
+        for (size_t f = 0; f < n; f++) {
+            top = content::row_window_top(n, f, top);
+            expect(f >= top && f < top + V, "window: the focused tile is shown");
+            expect(f == 0 || f - 1 >= top, "window: the tile above the focus is shown");
+            expect(f + 1 >= n || f + 1 < top + V, "window: the tile below the focus is shown");
+            expect(top + V <= n, "window: it never runs past the last tile");
+        }
+        expect(top == n - V, "window: the last tile scrolls to the bottom of the row");
+        for (size_t f = n; f-- > 0;) {
+            top = content::row_window_top(n, f, top);
+            expect(f >= top && f < top + V && (f == 0 || f - 1 >= top) && (f + 1 >= n || f + 1 < top + V),
+                   "window: going back up keeps the focus and its neighbours shown");
+        }
+        expect(top == 0, "window: the first tile scrolls back to the top");
+        expect(content::row_window_top(n, 10, 10) == 9 && content::row_window_top(n, 10, 2) == 5,
+               "window: it moves only as far as the neighbours need");
+        size_t shown = 0;
+        for (size_t i = 0; i < n; i++)
+            shown += content::row_shown(n, 5, i);
+        expect(shown == V, "window: exactly the visible count of tiles is shown");
+        expect(content::row_shown(V, 0, V - 1) && content::row_shown(V + 5, 0, 0) && !content::row_shown(V + 5, 0, V),
+               "window: a row that fits shows every tile");
+    }
+    {
+        std::vector<uint32_t> ids;
+        for (size_t i = 0; i < content::MAX_CONTENTS; i++)
+            ids.push_back(content::djb2(content::row_tile_id(i + 3).c_str()));
+        auto at = [&](size_t i) { return ids[i]; };
+        bool each = true;
+        for (size_t i = 0; i < ids.size(); i++)
+            each = each && content::row_focus(ids.size(), ids[i], at) == i;
+        expect(each, "focus: every row tile's id hash names that tile alone");
+        expect(content::row_focus(ids.size(), content::djb2(content::ITEM_ID_2026), at) == ids.size(),
+               "focus: a stock tile's id names no row tile");
+        expect(content::row_focus(0, ids[0], at) == 0, "focus: an empty row names no tile");
+    }
+    {
+        auto pressed = [](const std::string &routed, const std::string &id) {
+            return std::string(content::record_route_for(routed.c_str(), id.c_str(), "career_wizard_record"));
+        };
+        std::string id = content::row_tile_id(3);
+        expect(pressed(id, id) == "career_wizard_record", "press: a record tile in the row opens its record's route, not its id");
+        expect(pressed("career_resume_list", id) == "career_resume_list", "press: a route rewritten on the way is kept");
+        expect(pressed("career_wizard_record", "career_wizard_record") == "career_wizard_record",
+               "press: a record tile outside the row keeps its route");
+    }
     auto none = [](const char *, const std::string &) { return false; };
     {
         content::Desc d = desc1990();

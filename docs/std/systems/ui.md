@@ -354,7 +354,7 @@ A `ui.tile` record adds a tile to one of five screens, after the stock tiles:
 |---|---|---|---|
 | `home` | the main menu | 255 minus the tiles already on it | yes |
 | `f1_world` | the F1 World menu | 255 minus the stock tiles | no |
-| `career` | the career content picker (the Addons row) | 8 minus the career content tiles | yes |
+| `career` | the career content picker (the Addons row) | 32 minus the career content tiles | yes |
 | `car_category` | the LAN Car Category tab | 4 minus the era boxes on it | yes |
 | `showroom` | the Showroom (`ui.tile` 1.1, launcher 1.10.109) | 255 minus the stock series tiles | no |
 
@@ -374,7 +374,7 @@ The four tile events and `ui.track_select.build` carried only an opaque `list` p
 | Event | The table's list | `get` | `remove`, `move` | `insert` |
 |---|---|---|---|---|
 | `ui.home.tiles` | the `ui.tile` records of place `home` about to be added (cap: 255 minus the tiles already on the screen) | yes | yes | yes |
-| `ui.career_content.tiles` | the records of place `career` (cap: 8 minus the content tiles) | yes | yes | yes |
+| `ui.career_content.tiles` | the records of place `career` (cap: 32 minus the content tiles) | yes | yes | yes |
 | `ui.car_category.tiles` | the records of place `car_category` (cap: 4 minus the era boxes) | yes | yes | yes |
 | `ui.era.tiles` | the addon boxes (`era.box` records) the picker is about to add, as shown on that picker | yes | yes | no: unavailable; add a box with an `era.box` record |
 | `ui.track_select.build` | `SwoftyTrackList`: the rows the Grand Prix and championship settings screens just filled | no | no | no |
@@ -502,7 +502,7 @@ A call returns `ok` once the write is queued. The write is applied on the game's
 - **Experimental:** the six registries `ui.texture_slice`, `ui.tile`, `ui.screen`, `ui.route`, `ui.option` and `hud.widget`.
 - **Bindings:** a point whose game binding does not resolve on a build logs `unavailable` and runs no handler. A binding exports only after an independent verify row (`re/tools/binding.py status` lists the ones that wait).
 - **Partial:** the HUD (`hud.element` records grow the three dial scenes, F1 26, F1 25 and F2, and their spectator dials; other HUD scenes are not composed), `.idf` layout write-back (shapes are baked meshes).
-- **Fixed counts in native screens:** era tiles (255 boxes), four R&D departments, six MFD pages (capacity 8, hide only), Team HQ tabs, the car category tab (4 addon slots), the career content row (8). Data-bound lists (R&D upgrade tiles, settings rows) take new rows with no UI patch.
+- **Fixed counts in native screens:** era tiles (255 boxes), four R&D departments, six MFD pages (capacity 8, hide only), Team HQ tabs, the car category tab (4 addon slots), the career content row (32 contents). Data-bound lists (R&D upgrade tiles, settings rows) take new rows with no UI patch.
 - **Not covered:** stock tiles in the tile lists, Time Trial's track carousel, the track id in `ui.track_select.build`, images on F1 World tiles, `extends` on screens and routes.
 - **A rejected node ends the whole screen build:** the screen comes up blank.
 - **Growing a texture array** changes the archive layout. The core grows every archive that carries the array, and only the eight arrays above.
