@@ -392,3 +392,68 @@ fn a_wait_for_the_graphics_card_with_frame_generation_on_is_not_hidden_by_nearly
     e.stall = Some(super::graphics::OVERLAY_STALL.to_owned());
     assert_eq!(diagnose(&e).unwrap().id, "windows_nearly_out_of_memory");
 }
+
+/// A driver's abort, which leaves no crash record: the last lines of the session's log.
+const ABORTED_LOW: &str = "\
+2027-01-02 11:31:29.101 [41144] [storage] api: swofty.career-editor (career_editor.dll) list inbox -> ok
+2027-01-02 11:31:43.895 [31536] [perf] low memory: a warning would have shown now (1 of 2): 292 MiB of commit free, below 2048 MiB for 10 s; nothing was shown to the player
+2027-01-02 11:31:43.900 [66200] [postfx] passes run on the game's 2560x1600 picture
+";
+
+fn aborted(log: &str) -> Evidence {
+    let mut e = ev(log, &[]);
+    e.code = Some(0xc000_0409);
+    e
+}
+
+#[test]
+fn a_driver_abort_with_no_memory_left_names_memory_and_the_page_file() {
+    let d = diagnose(&aborted(ABORTED_LOW)).unwrap();
+    assert_eq!(
+        (d.id, d.title.as_str()),
+        ("windows_out_of_memory_abort", "Windows ran out of memory")
+    );
+    assert!(d.windows_ran_out());
+    assert!(d.what.contains("only 292 MiB"), "{}", d.what);
+    assert!(d.what.contains("RAM and the page file"), "{}", d.what);
+    assert!(d.steps[0].contains("page file"), "{}", d.steps[0]);
+
+    let minute = "2027-01-02 11:31:40.000 [1] [perf] last 60 s: memory: RAM 30000/32042 MiB used, commit \
+                  39401/39701 MiB used; game working set 6461 MiB\n";
+    let d = diagnose(&aborted(minute)).unwrap();
+    assert!(d.what.contains("only 300 MiB"), "{}", d.what);
+
+    let crashed = crash_in("nvwgf2umx.dll").replace("2026-10-26 14:01:42", "2027-01-02 11:31:44");
+    let driver = format!("{ABORTED_LOW}{crashed}");
+    let d = diagnose(&ev(&driver, &[])).unwrap();
+    assert_eq!(d.id, "windows_out_of_memory_abort");
+    assert!(d.what.contains("nvwgf2umx.dll, part of the NVIDIA"), "{}", d.what);
+}
+
+#[test]
+fn an_abort_with_memory_left_or_another_cause_is_not_called_out_of_memory() {
+    assert_eq!(
+        diagnose(&aborted(&ABORTED_LOW.replace("292 MiB", "1500 MiB"))),
+        None
+    );
+    assert_eq!(diagnose(&aborted("")), None);
+    let mut other = aborted(ABORTED_LOW);
+    other.code = Some(0xc000_0005);
+    assert_eq!(diagnose(&other), None);
+    let recorded = format!(
+        "{ABORTED_LOW}2027-01-02 11:31:44.000 [1] [crash] writing a crash report: fast fail 0xc0000409\n"
+    );
+    assert_eq!(diagnose(&aborted(&recorded)), None);
+    let later = format!("{ABORTED_LOW}2027-01-02 11:40:00.000 [1] [saves] profile load finished\n");
+    assert_eq!(diagnose(&aborted(&later)), None);
+    let recovered = format!(
+        "{ABORTED_LOW}2027-01-02 11:32:40.000 [1] [perf] last 60 s: memory: RAM 20000/32042 MiB used, commit \
+         20000/39701 MiB used; game working set 6461 MiB\n"
+    );
+    assert_eq!(diagnose(&aborted(&recovered)), None);
+    let proton =
+        format!("{ABORTED_LOW}2027-01-02 11:31:44.000 [1] [offline] module: winex11.drv @ 0x6ffffde80000\n");
+    assert_eq!(diagnose(&aborted(&proton)), None);
+    let roomy = crash_in("nvwgf2umx.dll");
+    assert_eq!(diagnose(&ev(&roomy, &[])).unwrap().id, "graphics_driver");
+}
