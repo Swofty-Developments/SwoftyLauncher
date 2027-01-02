@@ -173,6 +173,15 @@ fn read_design(bytes: &[u8]) -> Result<Checked> {
     })
 }
 
+/// The thumbnail of the design zip `bytes`, when it has one.
+pub fn thumbnail_of(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
+    let mut entry = archive.by_name(THUMBNAIL_FILE).ok()?;
+    let mut data = Vec::new();
+    (&mut entry).take(UNPACKED_LIMIT).read_to_end(&mut data).ok()?;
+    Some(data)
+}
+
 /// The design zip `bytes` again, with its name and description replaced and every other file copied as it is.
 pub fn with_text(bytes: &[u8], name: &str, description: &str) -> Result<Vec<u8>> {
     let checked = check(bytes, None)?;
