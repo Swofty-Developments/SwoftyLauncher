@@ -31,6 +31,7 @@
 #include "core/diagnostics/crash/symbolizer.hpp"
 #include "core/diagnostics/asset_loader.hpp"
 #include "core/diagnostics/boot_route.hpp"
+#include "core/render/d3d12/fence_trace.hpp"
 #include "core/diagnostics/driver_freeze_logic.hpp"
 #include "core/diagnostics/graphics_heap.hpp"
 #include "core/diagnostics/loader_lock_watch.hpp"
@@ -809,6 +810,8 @@ bool stall_report(int index, int max, const char *why, const char *state)
         t.n += runtime::asset_loader_report(t.b + t.n, t.cap - t.n);
     if (t.n + 1 < t.cap)
         t.n += runtime::core_locks_report(t.b + t.n, t.cap - t.n);
+    if (t.n + 1 < t.cap)
+        t.n += render::d3d12::fences::fence_report(t.b + t.n, t.cap - t.n);
     if (n < 0)
         t.put("\n== Threads\n  the thread list is not available (error %lu)\n", GetLastError());
     else {
