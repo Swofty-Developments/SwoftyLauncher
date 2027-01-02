@@ -124,3 +124,27 @@ fn car_display_needs_the_launcher_that_reads_it() {
             .is_err()
     );
 }
+
+#[test]
+fn car_display_with_pictures_needs_the_launcher_that_reads_pages() {
+    let pages: AssetOp = serde_json::from_str(
+        r#"{"op":"car.display","layout":"display/layout.json","pictures":{"display-0.png":{"root":"addon","path":"display/display-0.png"}}}"#,
+    )
+    .unwrap();
+    let with = |launcher: &str| {
+        AddonManifest::parse(&format!(
+            r#"{{"schema_version":1,"id":"t.pages","name":"Pages","version":"1.0.0","author":"t","kind":["erp"],"compat":{{"game":"f1_25","launcher":"{launcher}"}}}}"#
+        ))
+        .unwrap()
+    };
+    assert!(
+        with(">=1.13.111")
+            .check_car_launcher(std::slice::from_ref(&pages))
+            .is_err()
+    );
+    assert!(
+        with(">=1.13.112")
+            .check_car_launcher(std::slice::from_ref(&pages))
+            .is_ok()
+    );
+}

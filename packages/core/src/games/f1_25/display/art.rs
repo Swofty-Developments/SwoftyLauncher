@@ -41,21 +41,21 @@ pub fn read_fragments(path: &Path, resource: &str) -> Result<Vec<Vec<u8>>> {
         .collect()
 }
 
-/// The picture as a surface and its view: the resource names are `<PICTURE>.tif.image` and `<PICTURE>.tif`.
-pub fn picture_textures(rgba: &[u8]) -> Result<TextureResources> {
+/// A picture as a surface and its view: the resource names are `<name>.tif.image` and `<name>.tif`.
+pub fn picture_textures(rgba: &[u8], name: &str) -> Result<TextureResources> {
     let surface =
         Surface::from_rgba(rgba, 1024, 576, true, false).map_err(|e| err(format!("picture: {e}")))?;
-    Ok(TextureResources::new(&format!("{TEXS}{PICTURE}"), &surface))
+    Ok(TextureResources::new(&format!("{TEXS}{name}"), &surface))
 }
 
-/// The picture's view name, as the material links it.
-pub fn picture_view() -> String {
-    format!("{TEXS}{PICTURE}.tif")
+/// A picture's view name, as its material links it.
+pub fn picture_view(name: &str) -> String {
+    format!("{TEXS}{name}.tif")
 }
 
-/// The picture's background material, the stock gradient with its diffuse texture set to the picture.
-pub fn picture_material(stock: &[u8]) -> Result<Vec<u8>> {
-    material_with(stock, &picture_view(), None).map_err(|e| err(format!("picture material: {e}")))
+/// A picture's background material, the stock gradient with its diffuse texture set to the picture.
+pub fn picture_material(stock: &[u8], name: &str) -> Result<Vec<u8>> {
+    material_with(stock, &picture_view(name), None).map_err(|e| err(format!("picture material: {e}")))
 }
 
 /// A bar's fill material: the stock bar material with its colour set to `rgb`, alpha 1.

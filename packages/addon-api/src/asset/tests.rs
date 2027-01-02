@@ -320,7 +320,7 @@ fn parses_car_display_without_a_car_and_writes_it_back() {
     )
     .unwrap();
     let file = OpFile::from_value(doc, FileKind::Assets).unwrap();
-    let AssetOp::Display(crate::ops::DisplayOp::Display { layout, picture }) = &file.ops[0] else {
+    let AssetOp::Display(crate::ops::DisplayOp::Display { layout, picture, .. }) = &file.ops[0] else {
         panic!("not a display op: {:?}", file.ops[0]);
     };
     assert_eq!(*layout, Source::addon("display/layout.json"));
@@ -338,6 +338,29 @@ fn parses_car_display_without_a_car_and_writes_it_back() {
     assert_eq!(serde_json::from_value::<AssetOp>(written).unwrap(), file.ops[0]);
     assert!(file.ops[0].refusal().is_none());
     assert!(file.ops[0].kind().is_none());
+}
+
+#[test]
+fn parses_car_display_with_pictures_for_a_version_two_layout() {
+    let doc: Value = serde_json::from_str(
+        r#"{"schema_version":1,"ops":[{"op":"car.display","layout":"display/layout.json","pictures":{"display-0.png":{"root":"addon","path":"display/display-0.png"},"display-1.png":{"root":"addon","path":"display/display-1.png"}}}]}"#,
+    )
+    .unwrap();
+    let file = OpFile::from_value(doc, FileKind::Assets).unwrap();
+    let AssetOp::Display(op) = &file.ops[0] else {
+        panic!("not a display op: {:?}", file.ops[0]);
+    };
+    assert!(op.takes_pictures());
+    assert_eq!(
+        file.ops[0].sources(),
+        [
+            &Source::addon("display/layout.json"),
+            &Source::addon("display/display-0.png"),
+            &Source::addon("display/display-1.png")
+        ]
+    );
+    let written = serde_json::to_value(&file.ops[0]).unwrap();
+    assert_eq!(serde_json::from_value::<AssetOp>(written).unwrap(), file.ops[0]);
 }
 
 #[test]

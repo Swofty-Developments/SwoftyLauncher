@@ -114,6 +114,8 @@ pub const CAR_OPS_LAUNCHER: Version = Version::new(1, 13, 110);
 pub const CAR_PAINT_LAUNCHER: Version = Version::new(1, 13, 111);
 /// The oldest launcher that reads `car.display`.
 pub const DISPLAY_LAUNCHER: Version = Version::new(1, 13, 111);
+/// The oldest launcher that reads `car.display` with `pictures`, the version 2 layout's screens.
+pub const DISPLAY_PAGES_LAUNCHER: Version = Version::new(1, 13, 112);
 
 impl AddonManifest {
     /// Refuses `car.*` ops and `replace-texture` ops without a `compat.launcher` that rejects the last launcher without
@@ -126,6 +128,9 @@ impl AddonManifest {
                 "car.paint, car.wing, car.wheel and replace-texture",
                 CAR_PAINT_LAUNCHER,
             )),
+            AssetOp::Display(op) if op.takes_pictures() => {
+                Some(("car.display with pictures", DISPLAY_PAGES_LAUNCHER))
+            }
             AssetOp::Display(_) => Some(("car.display", DISPLAY_LAUNCHER)),
             AssetOp::Car(_) => Some(("car.*", CAR_OPS_LAUNCHER)),
             _ => None,

@@ -199,6 +199,7 @@ fn the_lcd_op_writes_both_archives_and_leaves_the_rest_alone() {
         origin: origin.clone(),
         layout: layout_src,
         picture: Some(picture_src),
+        pictures: None,
     }];
     let (ops, warnings) = display::ops(&inputs, &load, &base, &cache).unwrap();
     assert!(warnings.iter().any(|w| w.contains("bias")), "{warnings:?}");
@@ -210,6 +211,7 @@ fn the_lcd_op_writes_both_archives_and_leaves_the_rest_alone() {
         },
         layout: Source::addon("second/layout.json"),
         picture: None,
+        pictures: None,
     };
     let (later, later_warnings) = display::ops(&[inputs[0].clone(), second], &load, &base, &cache).unwrap();
     assert!(
@@ -399,6 +401,7 @@ fn ops_of(game: &Path, tag: &str, layout: &[u8], picture: &[u8]) -> Result<usize
         },
         layout: Source::addon("layout"),
         picture: Some(Source::addon("picture")),
+        pictures: None,
     };
     let load = |_: &Origin, s: &Source| match s.path.as_str() {
         "layout" => Ok(layout.to_vec()),
@@ -434,4 +437,387 @@ fn an_exported_screen_is_built() {
     let read = |name: &str| std::fs::read(Path::new(&dir).join(name)).unwrap();
     let ops = ops_of(&game, "exported", &read("display.json"), &read("display.png"));
     assert!(ops.as_ref().is_ok_and(|n| *n > 8), "{ops:?}");
+}
+
+/// A 1024 x 576 PNG of one colour, the picture of a page in the version 2 tests.
+fn solid_png(rgba: [u8; 4]) -> Vec<u8> {
+    let data: Vec<u8> = (0..1024 * 576).flat_map(|_| rgba).collect();
+    let mut out = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut out, 1024, 576);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header().unwrap().write_image_data(&data).unwrap();
+    }
+    out
+}
+
+/// The archives of one version 2 build, read back from the written files.
+struct Written {
+    scene: Pkg,
+    template: Pkg,
+    warnings: Vec<String>,
+    out: PathBuf,
+}
+
+/// Builds a version 2 layout with its named pictures against the game's stock archives, writes the archives and
+/// reads the scene and template back from them. Or the build's refusal.
+fn build_v2(game: &Path, tag: &str, layout: &str, pictures: &[(&str, [u8; 4])]) -> Result<Written, String> {
+    let dir = std::env::temp_dir().join(format!("swofty-display-v2-{tag}-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::create_dir_all(&dir).unwrap();
+    let origin = Origin {
+        addon: "test.pages".into(),
+        item: None,
+    };
+    let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    files.insert("display/layout.json".into(), layout.as_bytes().to_vec());
+    let mut named = BTreeMap::new();
+    for (name, rgba) in pictures {
+        files.insert(format!("display/{name}"), solid_png(*rgba));
+        named.insert((*name).to_owned(), Source::addon(format!("display/{name}")));
+    }
+    let input = Input {
+        origin,
+        layout: Source::addon("display/layout.json"),
+        picture: None,
+        pictures: Some(named),
+    };
+    let load = |_: &Origin, s: &Source| -> swofty_core::Result<Vec<u8>> {
+        Ok(files.get(&s.path).cloned().expect("a test file"))
+    };
+    let base = |rel: &str| game.join(rel);
+    let cache_root = dir.join("cache");
+    let cache = |_: &str| cache_root.clone();
+    let (ops, warnings) = display::ops(&[input], &load, &base, &cache).map_err(|e| e.to_string())?;
+    let mut b = ErpBuild::new(&base);
+    for op in &ops {
+        let AssetOp::Erp(e) = &op.op else { continue };
+        b.apply(e, &|s: &Source| Ok(s.resolve(&cache_root)?))
+            .map_err(|e| e.to_string())?;
+    }
+    let out = dir.join("out");
+    b.write(&out).map_err(|e| e.to_string())?;
+    let erp = out.join(ERPS[0]);
+    Ok(Written {
+        scene: Pkg::parse(&read_fragment0(&erp, SCENE)).unwrap(),
+        template: Pkg::parse(&read_fragment0(&erp, TEMPLATE)).unwrap(),
+        warnings,
+        out: dir,
+    })
+}
+
+fn as_bool(v: &Val) -> Option<bool> {
+    match &v.value {
+        swofty_formats::pkg::Value::Raw(b) if v.ty == *b"bool" => Some(*b.first()? != 0),
+        _ => None,
+    }
+}
+
+/// The props object of a template node: a node is an array whose first item holds its props.
+fn props_of(n: &Node) -> Option<&swofty_formats::pkg::Obj> {
+    n.as_arr()?.items.first()?.as_obj()
+}
+
+fn widget_name(n: &Node) -> String {
+    props_of(n)
+        .and_then(|o| o.get("name"))
+        .and_then(Node::as_val)
+        .and_then(Val::as_str)
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// A template node's children: the second item of the node array.
+fn widget_children(n: &Node) -> Vec<&Node> {
+    n.as_arr()
+        .and_then(|a| a.items.get(1))
+        .and_then(Node::as_arr)
+        .map(|a| a.items.iter().filter(|c| c.as_arr().is_some()).collect())
+        .unwrap_or_default()
+}
+
+fn widget_walk<'a>(n: &'a Node, out: &mut Vec<&'a Node>) {
+    out.push(n);
+    for c in widget_children(n) {
+        widget_walk(c, out);
+    }
+}
+
+/// A widget's `visible` binding: its default and its leaf.
+fn visible_of(w: &Node) -> Option<(bool, Option<String>)> {
+    let o = props_of(w)?.get("visible")?.as_obj()?;
+    let default = as_bool(o.get("value")?.as_val()?)?;
+    let db = o
+        .get("dbentry")
+        .and_then(Node::as_val)
+        .and_then(Val::as_str)
+        .map(str::to_owned);
+    Some((default, db))
+}
+
+/// A widget's text leaf, when it has a text binding.
+fn text_leaf_of(w: &Node) -> Option<String> {
+    let o = props_of(w)?.get("text")?.as_obj()?;
+    o.get("dbentry")
+        .and_then(Node::as_val)
+        .and_then(Val::as_str)
+        .map(str::to_owned)
+}
+
+/// The scene names each widget attaches to with their node ids, from the layout groups of the node.
+fn attached_of(w: &Node) -> Vec<(String, u32)> {
+    let Some(groups) = w.as_arr().and_then(|a| a.items.get(4)).and_then(Node::as_arr) else {
+        return Vec::new();
+    };
+    groups
+        .items
+        .iter()
+        .filter_map(|g| g.as_arr())
+        .flat_map(|g| g.items.iter())
+        .filter_map(|b| {
+            let o = b.as_obj()?;
+            let name = o.get("debugName")?.as_val()?.as_str()?.to_owned();
+            let id = o.get("nodeId")?.as_val()?.as_u32()?;
+            Some((name, id))
+        })
+        .collect()
+}
+
+fn lcd_group(template: &Pkg) -> &Node {
+    template
+        .root
+        .as_obj()
+        .and_then(|o| o.get("Templates"))
+        .and_then(Node::as_arr)
+        .and_then(|a| a.items.first())
+        .expect("the LCD template")
+}
+
+fn find_widget<'a>(nodes: &[&'a Node], name: &str) -> &'a Node {
+    nodes
+        .iter()
+        .copied()
+        .find(|n| widget_name(n) == name)
+        .unwrap_or_else(|| panic!("no widget {name}"))
+}
+
+fn scene_children(scene: &Pkg) -> Vec<&Node> {
+    children_of(scene_of(scene))
+}
+
+fn scene_name_set(scene: &Pkg) -> Vec<String> {
+    let mut all = Vec::new();
+    walk(scene_of(scene), &mut all);
+    all.iter().map(|n| name_of(n)).collect()
+}
+
+/// The version 2 widgets (named `cd_*`) attach only to scene elements, with the djb2 of their names as node ids. The stock
+/// template's own widgets are left out: one of them attaches to `pit_light_2`, which the stock scene does not hold.
+fn check_bindings(w: &Written) {
+    let scene = scene_name_set(&w.scene);
+    let mut all = Vec::new();
+    for top in widget_children(lcd_group(&w.template)) {
+        if widget_name(top).starts_with("cd_") {
+            widget_walk(top, &mut all);
+        }
+    }
+    for widget in &all {
+        for (name, id) in attached_of(widget) {
+            assert!(scene.contains(&name), "{name} is attached but not in the scene");
+            assert_eq!(id, djb2(&name), "{name} has the wrong node id");
+        }
+    }
+    assert!(!all.is_empty(), "no version 2 widgets in the template");
+}
+
+fn page_layout(gear: &str, picture: &str) -> String {
+    format!(
+        r#"{{"picture":"{picture}","elements":[
+            {{"kind":"value","value":"{gear}","x":372,"y":126,"w":280,"h":280}},
+            {{"kind":"value","value":"bias","x":40,"y":200,"w":200,"h":40}},
+            {{"kind":"bar","value":"battery","x":40,"y":508,"w":944,"h":32}}]}}"#
+    )
+}
+
+#[test]
+fn version_two_with_one_screen_reads_back_with_its_page_bound() {
+    let Some(game) = game() else { return };
+    let layout = format!(
+        r#"{{"version":2,"screens":[{}]}}"#,
+        page_layout("gear", "page-0.png")
+    );
+    let w = build_v2(&game, "one", &layout, &[("page-0.png", [6, 7, 10, 255])]).unwrap();
+    assert!(w.warnings.is_empty(), "{:?}", w.warnings);
+    let lcd = widget_children(lcd_group(&w.template));
+    assert_eq!(lcd.len(), 16, "the 15 stock children and the page");
+    let page = find_widget(&lcd, "cd_p00");
+    assert_eq!(
+        visible_of(page),
+        Some((true, Some("#view_model_data.hud_cardes_p00".to_owned())))
+    );
+    let mut under = Vec::new();
+    widget_walk(page, &mut under);
+    let leaves: Vec<Option<String>> = under.iter().map(|n| text_leaf_of(n)).collect();
+    assert!(leaves.contains(&Some("#view_model_data.hud_cardes_v_bias".to_owned())));
+    assert!(leaves.contains(&Some("current_gear".to_owned())));
+    assert!(
+        lcd.iter()
+            .all(|n| widget_name(n) != "cd_alert" && widget_name(n) != "cd_setting")
+    );
+    let root = find_elem(&scene_children(&w.scene), "cd_root");
+    let pages: Vec<String> = children_of(root).iter().map(|n| name_of(n)).collect();
+    assert_eq!(pages, ["cd_p00"]);
+    check_bindings(&w);
+    let _ = std::fs::remove_dir_all(&w.out);
+}
+
+fn find_elem<'a>(nodes: &[&'a Node], name: &str) -> &'a Node {
+    nodes
+        .iter()
+        .copied()
+        .find(|n| name_of(n) == name)
+        .unwrap_or_else(|| panic!("no scene element {name}"))
+}
+
+#[test]
+fn version_two_with_five_screens_and_every_variant_reads_back() {
+    let Some(game) = game() else { return };
+    let screen = |n: usize| {
+        format!(
+            r##"{{"picture":"page-{n}.png","elements":[
+                {{"kind":"value","value":"gear","x":372,"y":126,"w":280,"h":280}},
+                {{"kind":"bar","value":"battery","x":40,"y":508,"w":944,"h":32}}],
+               "safety":{{"picture":"safety-{n}.png","elements":[{{"kind":"value","value":"speed","x":40,"y":60,"w":200,"h":40}}]}},
+               "red":{{"back":"#200000","elements":[{{"kind":"value","value":"laps","x":760,"y":60,"w":200,"h":40}}]}}}}"##
+        )
+    };
+    let list: Vec<String> = (0..5).map(screen).collect();
+    let layout = format!(
+        r#"{{"version":2,"screens":[{}],"alert":{{"x":300,"y":200,"w":424,"h":120}},"setting":{{"x":300,"y":340,"w":424,"h":90}}}}"#,
+        list.join(",")
+    );
+    let mut pics: Vec<(String, [u8; 4])> = Vec::new();
+    for n in 0..5 {
+        pics.push((format!("page-{n}.png"), [6, 7, 10, 255]));
+        pics.push((format!("safety-{n}.png"), [20, 20, 30, 255]));
+    }
+    let named: Vec<(&str, [u8; 4])> = pics.iter().map(|(n, c)| (n.as_str(), *c)).collect();
+    let w = build_v2(&game, "five", &layout, &named).unwrap();
+    let no_picture = w.warnings.iter().filter(|x| x.contains("no picture")).count();
+    assert_eq!(
+        no_picture, 5,
+        "the five red pages have no picture: {:?}",
+        w.warnings
+    );
+
+    let lcd = widget_children(lcd_group(&w.template));
+    assert_eq!(lcd.len(), 15 + 15 + 2);
+    for k in 0..15 {
+        let page = find_widget(&lcd, &format!("cd_p{k:02}"));
+        let leaf = format!("#view_model_data.hud_cardes_p{k:02}");
+        assert_eq!(visible_of(page), Some((k == 0, Some(leaf))), "page {k}");
+    }
+    let alert = find_widget(&lcd, "cd_alert");
+    assert_eq!(
+        visible_of(alert),
+        Some((false, Some("#view_model_data.hud_cardes_a_on".to_owned())))
+    );
+    let slots = widget_children(alert);
+    assert_eq!(slots.len(), 8);
+    for (k, slot) in slots.iter().enumerate() {
+        assert_eq!(widget_name(slot), format!("cd_ak{k}"));
+        let leaf = format!("#view_model_data.hud_cardes_a_k{k}");
+        assert_eq!(visible_of(slot), Some((false, Some(leaf))));
+    }
+    let mut alert_leaves = Vec::new();
+    widget_walk(alert, &mut alert_leaves);
+    let alert_leaves: Vec<Option<String>> = alert_leaves.iter().map(|n| text_leaf_of(n)).collect();
+    assert!(alert_leaves.contains(&Some("#view_model_data.hud_cardes_a_title".to_owned())));
+    assert!(alert_leaves.contains(&Some("#view_model_data.hud_cardes_a_text".to_owned())));
+
+    let setting = find_widget(&lcd, "cd_setting");
+    assert_eq!(
+        visible_of(setting),
+        Some((false, Some("#view_model_data.hud_cardes_s_on".to_owned())))
+    );
+    let mut setting_leaves = Vec::new();
+    widget_walk(setting, &mut setting_leaves);
+    let setting_leaves: Vec<Option<String>> = setting_leaves.iter().map(|n| text_leaf_of(n)).collect();
+    assert!(setting_leaves.contains(&Some("#view_model_data.hud_cardes_s_title".to_owned())));
+    assert!(setting_leaves.contains(&Some("#view_model_data.hud_cardes_s_text".to_owned())));
+
+    let root = find_elem(&scene_children(&w.scene), "cd_root");
+    let names: Vec<String> = children_of(root).iter().map(|n| name_of(n)).collect();
+    assert_eq!(names.len(), 17);
+    assert_eq!(names[15..], ["cd_alert", "cd_setting"]);
+    check_bindings(&w);
+    let _ = std::fs::remove_dir_all(&w.out);
+}
+
+#[test]
+fn a_version_two_layout_too_large_is_refused_in_words() {
+    let Some(game) = game() else { return };
+    let many: String = (0..64)
+        .map(|_| r#"{"kind":"value","value":"gear","x":0,"y":0,"w":40,"h":40}"#)
+        .collect::<Vec<_>>()
+        .join(",");
+    let layout = format!(
+        r#"{{"version":2,"screens":[{{"elements":[]}},{{"elements":[],"safety":{{"elements":[{many}]}}}}]}}"#
+    );
+    let err = build_v2(&game, "big", &layout, &[]).err().unwrap();
+    assert!(
+        err.contains("screen 1 (safety)") && err.contains("at most 63"),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_version_two_page_naming_a_missing_picture_is_refused() {
+    let Some(game) = game() else { return };
+    let layout = format!(
+        r#"{{"version":2,"screens":[{}]}}"#,
+        page_layout("gear", "page-0.png")
+    );
+    let err = build_v2(&game, "missing", &layout, &[]).err().unwrap();
+    assert!(err.contains("page-0.png") && err.contains("screen 0"), "{err}");
+}
+
+/// The editor's own export: `display.json` and its `display-N.png` pictures in the folder `SWOFTY_NIGHT_DIR`. It builds
+/// with no warning about an unknown key, and every warning it does give is printed.
+#[test]
+fn the_editors_version_two_export_builds_without_unknown_keys() {
+    let (Some(game), Some(dir)) = (game(), std::env::var_os("SWOFTY_NIGHT_DIR")) else {
+        return;
+    };
+    let dir = PathBuf::from(dir);
+    let mut named = BTreeMap::new();
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        if name.starts_with("display-") && name.ends_with(".png") {
+            named.insert(name.clone(), Source::addon(name));
+        }
+    }
+    let input = Input {
+        origin: Origin {
+            addon: "test.night".into(),
+            item: None,
+        },
+        layout: Source::addon("display.json"),
+        picture: None,
+        pictures: Some(named),
+    };
+    let load = |_: &Origin, s: &Source| -> swofty_core::Result<Vec<u8>> {
+        Ok(std::fs::read(dir.join(&s.path)).unwrap())
+    };
+    let base = |rel: &str| game.join(rel);
+    let cache_root = std::env::temp_dir().join(format!("swofty-night-{}", std::process::id()));
+    let cache = |_: &str| cache_root.clone();
+    let (ops, warnings) = display::ops(&[input], &load, &base, &cache).unwrap();
+    for w in &warnings {
+        println!("warning: {w}");
+    }
+    std::fs::remove_dir_all(&cache_root).ok();
+    assert!(!ops.is_empty());
+    assert!(!warnings.iter().any(|w| w.contains("unknown")), "{warnings:?}");
 }

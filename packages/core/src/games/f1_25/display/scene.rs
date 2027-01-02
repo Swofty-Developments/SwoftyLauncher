@@ -4,7 +4,7 @@
 use swofty_formats::pkg::{Node, Pkg, Val, Value};
 
 use super::art::{self, ACST, COMP, MATS, SCENE, err};
-use super::layout::{self, Align, Display, Element, Kind};
+use super::layout::{self, Align, Display, Element, Keys, Kind};
 use crate::Result;
 use crate::games::f1_25::hud::scene::guid;
 use crate::games::f1_25::hud::textures::{Art, decode_png};
@@ -12,22 +12,22 @@ use crate::ui::idf;
 use crate::ui::node::{self, NodeExt, ObjExt};
 
 pub(super) const TEMPLATE: &str = "eaid://ui_package/templates/race_assets_f1.ui";
-const LCD_NODE: &str = "lcd_modern";
-const BG_NODE: &str = "bg_1";
-const BAR_NODE: &str = "ers_bar";
-const TEXT_NODE: &str = "speedo_value";
-const HARV_NODE: &str = "harv_anim";
-const GROUP: &str = "cd_root";
-const CAP_RATIO: f64 = 0.672;
-const EM_OSD24: f64 = 0.2545;
+pub(super) const LCD_NODE: &str = "lcd_modern";
+pub(super) const BG_NODE: &str = "bg_1";
+pub(super) const BAR_NODE: &str = "ers_bar";
+pub(super) const TEXT_NODE: &str = "speedo_value";
+pub(super) const HARV_NODE: &str = "harv_anim";
+pub(super) const GROUP: &str = "cd_root";
+pub(super) const CAP_RATIO: f64 = 0.672;
+pub(super) const EM_OSD24: f64 = 0.2545;
 const HUD_ONLY: [&str; 4] = ["rpm", "last", "best", "ers"];
-const SCREEN_W: f64 = 1024.0;
-const SCREEN_H: f64 = 576.0;
-const SCENE_W: f64 = 6.0;
-const SCENE_H: f64 = 3.4;
-const SCENE_TOP: f64 = 1.7;
-const SCENE_LEFT: f64 = -3.0;
-const GROUP_LIMIT: usize = 64;
+pub(super) const SCREEN_W: f64 = 1024.0;
+pub(super) const SCREEN_H: f64 = 576.0;
+pub(super) const SCENE_W: f64 = 6.0;
+pub(super) const SCENE_H: f64 = 3.4;
+pub(super) const SCENE_TOP: f64 = 1.7;
+pub(super) const SCENE_LEFT: f64 = -3.0;
+pub(super) const GROUP_LIMIT: usize = 64;
 const MAX_PICTURE_BYTES: usize = 8 * 1024 * 1024;
 
 /// The files the op writes and the resources it replaces or adds. Each added resource names the files it takes its
@@ -39,39 +39,43 @@ pub struct Built {
     pub files: Vec<(String, Vec<u8>)>,
 }
 
-type Matrix = [[f64; 3]; 3];
+pub(super) type Matrix = [[f64; 3]; 3];
 
 /// A live text: its scene element name, the key it shows, its tag and its geometry in the scene.
-struct TextPlan {
-    name: String,
-    key: &'static str,
-    tag: [u8; 4],
-    colour: [u8; 3],
-    style: &'static str,
-    scale: f64,
-    box_width: f64,
-    x: f64,
-    y: f64,
-    halign: &'static str,
+pub(super) struct TextPlan {
+    pub(super) name: String,
+    pub(super) key: &'static str,
+    pub(super) tag: [u8; 4],
+    pub(super) colour: [u8; 3],
+    pub(super) style: &'static str,
+    pub(super) scale: f64,
+    pub(super) box_width: f64,
+    pub(super) x: f64,
+    pub(super) y: f64,
+    pub(super) halign: &'static str,
 }
 
 /// A live bar: its scene element name, its colour, and the node's origin and rotation and the clip's full scales.
-struct BarPlan {
-    name: String,
-    colour: [u8; 3],
-    origin: [f64; 3],
-    rotation: [f64; 4],
-    full: [f64; 3],
+pub(super) struct BarPlan {
+    pub(super) name: String,
+    pub(super) colour: [u8; 3],
+    pub(super) origin: [f64; 3],
+    pub(super) rotation: [f64; 4],
+    pub(super) full: [f64; 3],
 }
 
-fn first(frags: Vec<Vec<u8>>, name: &str) -> Result<Vec<u8>> {
+pub(super) fn first(frags: Vec<Vec<u8>>, name: &str) -> Result<Vec<u8>> {
     frags
         .into_iter()
         .next()
         .ok_or_else(|| err(format!("{name} has no fragment")))
 }
 
-fn picture_rgba(picture: Option<&[u8]>, back: [u8; 3], warnings: &mut Vec<String>) -> Result<Vec<u8>> {
+pub(super) fn picture_rgba(
+    picture: Option<&[u8]>,
+    back: [u8; 3],
+    warnings: &mut Vec<String>,
+) -> Result<Vec<u8>> {
     match picture {
         Some(bytes) => {
             if bytes.len() > MAX_PICTURE_BYTES {
@@ -96,11 +100,11 @@ fn picture_rgba(picture: Option<&[u8]>, back: [u8; 3], warnings: &mut Vec<String
     }
 }
 
-fn identity() -> Matrix {
+pub(super) fn identity() -> Matrix {
     [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
 }
 
-fn mat(q: [f64; 4]) -> Matrix {
+pub(super) fn mat(q: [f64; 4]) -> Matrix {
     let n = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
     if n == 0.0 {
         return identity();
@@ -125,7 +129,7 @@ fn mat(q: [f64; 4]) -> Matrix {
     ]
 }
 
-fn mul(a: Matrix, b: Matrix) -> Matrix {
+pub(super) fn mul(a: Matrix, b: Matrix) -> Matrix {
     let mut out = [[0.0; 3]; 3];
     for (i, row) in out.iter_mut().enumerate() {
         for (j, cell) in row.iter_mut().enumerate() {
@@ -135,11 +139,11 @@ fn mul(a: Matrix, b: Matrix) -> Matrix {
     out
 }
 
-fn apply(m: Matrix, v: [f64; 3]) -> [f64; 3] {
+pub(super) fn apply(m: Matrix, v: [f64; 3]) -> [f64; 3] {
     [0, 1, 2].map(|i| (0..3).map(|k| m[i][k] * v[k]).sum())
 }
 
-fn quat_of(m: Matrix) -> [f64; 4] {
+pub(super) fn quat_of(m: Matrix) -> [f64; 4] {
     let t = m[0][0] + m[1][1] + m[2][2];
     if t > 0.0 {
         let s = (t + 1.0).sqrt() * 2.0;
@@ -177,7 +181,7 @@ fn quat_of(m: Matrix) -> [f64; 4] {
 }
 
 /// The world rotation of the element `target`: the product of the rotations from the root down to it.
-fn world_rotation(n: &Node, target: &str, acc: Matrix) -> Option<Matrix> {
+pub(super) fn world_rotation(n: &Node, target: &str, acc: Matrix) -> Option<Matrix> {
     let here = mul(acc, mat(idf::rotation(n).unwrap_or([0.0, 0.0, 0.0, 1.0])));
     if idf::elem_name(n) == target {
         return Some(here);
@@ -191,7 +195,7 @@ fn world_rotation(n: &Node, target: &str, acc: Matrix) -> Option<Matrix> {
         .find_map(|c| world_rotation(c, target, here))
 }
 
-fn raw_vec3(n: Option<&Node>) -> Option<[f64; 3]> {
+pub(super) fn raw_vec3(n: Option<&Node>) -> Option<[f64; 3]> {
     match &n?.as_val()?.value {
         Value::Raw(b) if b.len() >= 12 => {
             let f =
@@ -202,7 +206,7 @@ fn raw_vec3(n: Option<&Node>) -> Option<[f64; 3]> {
     }
 }
 
-fn bar_extents(bar: &Node) -> Result<([f64; 3], [f64; 3])> {
+pub(super) fn bar_extents(bar: &Node) -> Result<([f64; 3], [f64; 3])> {
     let geom = bar
         .as_obj()
         .and_then(|o| o.get("geoms"))
@@ -217,7 +221,7 @@ fn bar_extents(bar: &Node) -> Result<([f64; 3], [f64; 3])> {
     }
 }
 
-fn each_mut(n: &mut Node, f: &mut dyn FnMut(&mut Node)) {
+pub(super) fn each_mut(n: &mut Node, f: &mut dyn FnMut(&mut Node)) {
     f(n);
     if let Some(Node::Arr(a)) = n.as_obj_mut().and_then(|o| o.get_mut("children")) {
         for c in a.items.iter_mut().filter(|c| c.as_obj().is_some()) {
@@ -226,7 +230,7 @@ fn each_mut(n: &mut Node, f: &mut dyn FnMut(&mut Node)) {
     }
 }
 
-fn each_widget_mut(n: &mut Node, f: &mut dyn FnMut(&mut Node)) {
+pub(super) fn each_widget_mut(n: &mut Node, f: &mut dyn FnMut(&mut Node)) {
     f(n);
     if let Some(Node::Arr(a)) = n.as_arr_mut().and_then(|a| a.items.get_mut(node::CHILDREN)) {
         for c in a.items.iter_mut().filter(|c| c.is_node()) {
@@ -235,7 +239,7 @@ fn each_widget_mut(n: &mut Node, f: &mut dyn FnMut(&mut Node)) {
     }
 }
 
-fn is_type(n: &Node, ty: &str) -> bool {
+pub(super) fn is_type(n: &Node, ty: &str) -> bool {
     n.as_obj()
         .and_then(|o| o.get("typeName"))
         .and_then(Node::as_val)
@@ -243,17 +247,17 @@ fn is_type(n: &Node, ty: &str) -> bool {
         == Some(ty)
 }
 
-fn name_of(n: &Node) -> &str {
+pub(super) fn name_of(n: &Node) -> &str {
     idf::elem_name(n)
 }
 
-fn clear_list(n: &mut Node, key: &str) {
+pub(super) fn clear_list(n: &mut Node, key: &str) {
     if let Some(Node::Arr(a)) = n.as_obj_mut().and_then(|o| o.get_mut(key)) {
         a.items.clear();
     }
 }
 
-fn drop_params(n: &mut Node, names: &[&str]) {
+pub(super) fn drop_params(n: &mut Node, names: &[&str]) {
     if let Some(Node::Arr(a)) = n.as_obj_mut().and_then(|o| o.get_mut("params")) {
         a.items.retain(|p| {
             p.as_obj()
@@ -265,7 +269,7 @@ fn drop_params(n: &mut Node, names: &[&str]) {
     }
 }
 
-fn set_material(n: &mut Node, material: &str) {
+pub(super) fn set_material(n: &mut Node, material: &str) {
     if let Some(Node::Arr(a)) = n.as_obj_mut().and_then(|o| o.get_mut("geoms"))
         && let Some(g) = a.items.first_mut().and_then(Node::as_obj_mut)
     {
@@ -274,7 +278,7 @@ fn set_material(n: &mut Node, material: &str) {
 }
 
 /// The names of the elements a widget attaches to.
-fn attached(n: &Node) -> Vec<String> {
+pub(super) fn attached(n: &Node) -> Vec<String> {
     let mut out = Vec::new();
     let Ok(groups) = n.slot(node::LAYOUT) else {
         return out;
@@ -295,19 +299,21 @@ fn attached(n: &Node) -> Vec<String> {
     out
 }
 
-fn text_geometry(
-    e: &Element,
-    align: Align,
-    x0: f64,
-    w: f64,
-) -> (&'static str, f64, f64, f64, f64, &'static str) {
-    let big = e.h >= 110.0;
+pub(super) type Geometry = (&'static str, f64, f64, f64, f64, &'static str);
+
+pub(super) fn text_geometry(e: &Element, align: Align, x0: f64, w: f64) -> Geometry {
+    text_box(e.y, e.h, x0, w, align)
+}
+
+/// A text box in pixels from `y0` down `h`, from `x0` across `w`: its style, scale, width and scene position.
+pub(super) fn text_box(y0: f64, h: f64, x0: f64, w: f64, align: Align) -> Geometry {
+    let big = h >= 110.0;
     let (style, n) = if big {
         ("OSD_80_bold", 80.0)
     } else {
         ("OSD_24_bold", 24.0)
     };
-    let em_scene = (e.h * SCENE_H / SCREEN_H) / CAP_RATIO;
+    let em_scene = (h * SCENE_H / SCREEN_H) / CAP_RATIO;
     let scale = em_scene / (EM_OSD24 * n / 24.0);
     let box_width = (w * SCENE_W / SCREEN_W) / scale;
     let sx = SCENE_W / SCREEN_W;
@@ -316,16 +322,13 @@ fn text_geometry(
         Align::Right => ("right", SCENE_LEFT + (x0 + w) * sx),
         Align::Center => ("centre", SCENE_LEFT + (x0 + w / 2.0) * sx),
     };
-    let y = SCENE_TOP - (e.y + e.h) * SCENE_H / SCREEN_H;
+    let y = SCENE_TOP - (y0 + h) * SCENE_H / SCREEN_H;
     (style, scale, box_width, x, y, halign)
 }
 
-fn text_plans(e: &Element) -> Vec<TextPlan> {
+pub(super) fn text_plans(e: &Element, keys: &Keys, stem: &str) -> Vec<TextPlan> {
     let value = e.value.as_deref().unwrap_or_default();
-    let key = layout::VALUE_KEYS
-        .iter()
-        .find(|(n, _)| *n == value)
-        .and_then(|(_, k)| *k);
+    let key = keys.iter().find(|(n, _)| *n == value).and_then(|(_, k)| *k);
     let Some((key, tag)) = key else {
         return Vec::new();
     };
@@ -336,27 +339,15 @@ fn text_plans(e: &Element) -> Vec<TextPlan> {
         let lhs = text_geometry(e, Align::Right, e.x, half);
         let rhs = text_geometry(e, Align::Left, e.x + e.w / 2.0 + gap, half);
         return vec![
-            plan(format!("cd_t{}a", e.index), key, tag, e.colour, lhs),
-            plan(
-                format!("cd_t{}b", e.index),
-                layout::LAP_TOTAL,
-                *b"si32",
-                e.colour,
-                rhs,
-            ),
+            plan(format!("{stem}a"), key, tag, e.colour, lhs),
+            plan(format!("{stem}b"), layout::LAP_TOTAL, *b"si32", e.colour, rhs),
         ];
     }
     let g = text_geometry(e, e.align, e.x, e.w);
-    vec![plan(format!("cd_t{}", e.index), key, tag, e.colour, g)]
+    vec![plan(stem.to_owned(), key, tag, e.colour, g)]
 }
 
-fn plan(
-    name: String,
-    key: &'static str,
-    tag: [u8; 4],
-    colour: [u8; 3],
-    g: (&'static str, f64, f64, f64, f64, &'static str),
-) -> TextPlan {
+pub(super) fn plan(name: String, key: &'static str, tag: [u8; 4], colour: [u8; 3], g: Geometry) -> TextPlan {
     TextPlan {
         name,
         key,
@@ -371,17 +362,22 @@ fn plan(
     }
 }
 
-fn tag_of(tag: &str) -> [u8; 4] {
+pub(super) fn tag_of(tag: &str) -> [u8; 4] {
     let b = tag.as_bytes();
     [b[0], b[1], b[2], b[3]]
 }
 
-fn bar_plan(e: &Element, world: Matrix, ext: ([f64; 3], [f64; 3])) -> BarPlan {
+/// A bar's box from its pixels: the origin, the rotation and the full fill's scales of the stock bar's mesh.
+pub(super) fn bar_rect(
+    (x, y, w, h): (f64, f64, f64, f64),
+    world: Matrix,
+    ext: ([f64; 3], [f64; 3]),
+) -> ([f64; 3], [f64; 4], [f64; 3]) {
     let sx = SCENE_W / SCREEN_W;
     let sy = SCENE_H / SCREEN_H;
-    let left = SCENE_LEFT + e.x * sx;
-    let bottom = SCENE_TOP - (e.y + e.h) * sy;
-    let (width, height) = (e.w * sx, e.h * sy);
+    let left = SCENE_LEFT + x * sx;
+    let bottom = SCENE_TOP - (y + h) * sy;
+    let (width, height) = (w * sx, h * sy);
     let (min, max) = ext;
     let mesh_w = max[0] - min[0];
     let sx_full = width / mesh_w;
@@ -396,34 +392,118 @@ fn bar_plan(e: &Element, world: Matrix, ext: ([f64; 3], [f64; 3])) -> BarPlan {
         .collect();
     let lo_x = corners.iter().map(|c| c[0]).fold(f64::INFINITY, f64::min);
     let lo_y = corners.iter().map(|c| c[1]).fold(f64::INFINITY, f64::min);
+    (
+        [left - lo_x, bottom - lo_y, 0.0],
+        quat_of(world),
+        [sx_full, 1.0, sz],
+    )
+}
+
+pub(super) fn bar_plan(name: String, e: &Element, world: Matrix, ext: ([f64; 3], [f64; 3])) -> BarPlan {
+    let (origin, rotation, full) = bar_rect((e.x, e.y, e.w, e.h), world, ext);
     BarPlan {
-        name: format!("tcd_b{}", e.index),
+        name,
         colour: e.colour,
-        origin: [left - lo_x, bottom - lo_y, 0.0],
-        rotation: quat_of(world),
-        full: [sx_full, 1.0, sz],
+        origin,
+        rotation,
+        full,
     }
 }
 
-fn hidden() -> Node {
+pub(super) fn hidden() -> Node {
     node::bool_prop(false, None, false)
 }
 
-fn colour_prop(colour: [u8; 3]) -> Node {
+pub(super) fn colour_prop(colour: [u8; 3]) -> Node {
     Node::Obj(swofty_formats::pkg::Obj::new(vec![(
         Val::str("value"),
         Node::Val(Val::raw(*b"rgba", [colour[0], colour[1], colour[2], 255])),
     )]))
 }
 
-fn text_widget(p: &TextPlan) -> Result<Node> {
+/// Adds a fill material and its binding for each colour not yet in `colours`, which the bars and the solid
+/// quads of the areas take.
+pub(super) fn push_colour(colours: &mut Vec<[u8; 3]>, colour: [u8; 3]) {
+    if !colours.contains(&colour) {
+        colours.push(colour);
+    }
+}
+
+pub(super) fn fill_emb(colour: [u8; 3]) -> String {
+    format!(
+        "{COMP}cd_fill_{:02x}{:02x}{:02x}.emb?context=default",
+        colour[0], colour[1], colour[2]
+    )
+}
+
+pub(super) fn add_fills(out: &mut Built, colours: &[[u8; 3]], bar_stock_mat: &[u8]) -> Result<()> {
+    for c in colours {
+        let hex = format!("{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
+        let mat = format!("{MATS}cd_fill_{hex}.material");
+        let emb = fill_emb(*c);
+        out.files.push((
+            format!("fill_{hex}.material.bin"),
+            art::fill_material(bar_stock_mat, *c)?,
+        ));
+        out.files
+            .push((format!("fill_{hex}.emb.bin"), art::binding(BAR_NODE, &mat)));
+        out.adds
+            .push((mat, "GfxMaterialRes", vec![format!("fill_{hex}.material.bin")]));
+        out.adds
+            .push((emb, "GfxMatBindRes", vec![format!("fill_{hex}.emb.bin")]));
+    }
+    Ok(())
+}
+
+/// A live text node: the stock text `src` moved to its box, with its style, width, alignment and guid.
+pub(super) fn text_node(src: &Node, p: &TextPlan) -> Result<Node> {
+    let mut nd = idf::detached(src);
+    idf::rename(&mut nd, &p.name)?;
+    clear_list(&mut nd, "anims");
+    idf::set_transform(
+        &mut nd,
+        [p.x, p.y, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+        [p.scale, p.scale, 1.0],
+    )?;
+    idf::set_param(&mut nd, "boxWidth", idf::fp32(p.box_width))?;
+    idf::set_param(&mut nd, "style", Val::str(p.style))?;
+    idf::set_param(&mut nd, "halign", Val::str(p.halign))?;
+    idf::set_param(&mut nd, "guid", Val::str(guid(SCENE, &p.name)))?;
+    Ok(nd)
+}
+
+/// A bar node: the stock bar `src` at `origin` and `rotation`, filled with its colour and driven by `harv`'s clip.
+pub(super) fn bar_node(src: &Node, b: &BarPlan, harv: &Node) -> Result<Node> {
+    let mut nd = idf::detached(src);
+    idf::rename(&mut nd, &b.name)?;
+    idf::set_transform(&mut nd, b.origin, b.rotation, [1.0; 3])?;
+    set_material(&mut nd, &fill_emb(b.colour));
+    idf::set_anim(
+        &mut nd,
+        harv,
+        &format!("{COMP}lcd_display.idf/{}?context=animation", b.name),
+    )?;
+    Ok(nd)
+}
+
+/// The string table index of the bar `name`, given the names the table was built from and their indices.
+pub(super) fn name_index(names: &[String], indices: &[i32], name: &str) -> Result<i32> {
+    names
+        .iter()
+        .position(|n| n == name)
+        .map(|i| indices[i])
+        .ok_or_else(|| err(format!("{name} is not in the string table")))
+}
+
+pub(super) fn text_widget(p: &TextPlan) -> Result<Node> {
     let mut w = node::label_node(&p.name, &p.name, p.tag, Some(p.key), "", None);
     w.props_mut()?.set("colourOverride", colour_prop(p.colour));
     node::fix_ids(&mut w, Some(LCD_NODE));
     Ok(w)
 }
 
-fn bar_widget(b: &BarPlan) -> Node {
+pub(super) fn bar_widget(b: &BarPlan) -> Node {
     let mut w = node::fraction_node(&b.name, &b.name, layout::BAR_KEY);
     node::fix_ids(&mut w, Some(LCD_NODE));
     w
@@ -449,7 +529,7 @@ pub fn build(
     }
 
     let rgba = picture_rgba(picture, display.back, warnings)?;
-    let tex = art::picture_textures(&rgba)?;
+    let tex = art::picture_textures(&rgba, art::PICTURE)?;
     let pic_material = format!("{MATS}{}.material", art::PICTURE);
     let pic_emb = format!("{COMP}{}.emb?context=default", art::PICTURE);
     let bg_stock = first(
@@ -461,8 +541,10 @@ pub fn build(
     out.files
         .push(("pic_pixels.bin".into(), tex.surface_fragments[1].clone()));
     out.files.push(("pic_view.bin".into(), tex.view_fragment.clone()));
-    out.files
-        .push(("pic_material.bin".into(), art::picture_material(&bg_stock)?));
+    out.files.push((
+        "pic_material.bin".into(),
+        art::picture_material(&bg_stock, art::PICTURE)?,
+    ));
     out.files
         .push(("pic_emb.bin".into(), art::binding(BG_NODE, &pic_material)));
     out.adds.push((
@@ -489,25 +571,9 @@ pub fn build(
     )?;
     let mut colours: Vec<[u8; 3]> = Vec::new();
     for e in display.elements.iter().filter(|e| e.kind == Kind::Bar) {
-        if !colours.contains(&e.colour) {
-            colours.push(e.colour);
-        }
+        push_colour(&mut colours, e.colour);
     }
-    for c in &colours {
-        let hex = format!("{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
-        let mat = format!("{MATS}cd_fill_{hex}.material");
-        let emb = format!("{COMP}cd_fill_{hex}.emb?context=default");
-        out.files.push((
-            format!("fill_{hex}.material.bin"),
-            art::fill_material(&bar_stock_mat, *c)?,
-        ));
-        out.files
-            .push((format!("fill_{hex}.emb.bin"), art::binding(BAR_NODE, &mat)));
-        out.adds
-            .push((mat, "GfxMaterialRes", vec![format!("fill_{hex}.material.bin")]));
-        out.adds
-            .push((emb, "GfxMatBindRes", vec![format!("fill_{hex}.emb.bin")]));
-    }
+    add_fills(&mut out, &colours, &bar_stock_mat)?;
 
     let mut scene = Pkg::parse(&first(stock(SCENE)?, SCENE)?)?;
     let stock_root = idf::scenes(&scene)?
@@ -530,13 +596,13 @@ pub fn build(
         .elements
         .iter()
         .filter(|e| e.kind == Kind::Bar)
-        .map(|e| bar_plan(e, world, ext))
+        .map(|e| bar_plan(format!("tcd_b{}", e.index), e, world, ext))
         .collect();
     let texts: Vec<TextPlan> = display
         .elements
         .iter()
         .filter(|e| e.kind == Kind::Value)
-        .flat_map(text_plans)
+        .flat_map(|e| text_plans(e, &layout::VALUE_KEYS, &format!("cd_t{}", e.index)))
         .collect();
     if texts.len() + bars.len() > GROUP_LIMIT {
         return Err(err(format!(
@@ -580,38 +646,18 @@ pub fn build(
     idf::set_transform(&mut group, [0.0; 3], [0.0, 0.0, 0.0, 1.0], [1.0; 3])?;
 
     for t in &texts {
-        let mut nd = idf::detached(&text_src);
-        idf::rename(&mut nd, &t.name)?;
-        clear_list(&mut nd, "anims");
-        idf::set_transform(
-            &mut nd,
-            [t.x, t.y, 0.0],
-            [0.0, 0.0, 0.0, 1.0],
-            [t.scale, t.scale, 1.0],
-        )?;
-        idf::set_param(&mut nd, "boxWidth", idf::fp32(t.box_width))?;
-        idf::set_param(&mut nd, "style", Val::str(t.style))?;
-        idf::set_param(&mut nd, "halign", Val::str(t.halign))?;
-        idf::set_param(&mut nd, "guid", Val::str(guid(SCENE, &t.name)))?;
-        group.o_mut()?.at_mut("children")?.a_mut()?.push(nd);
+        group
+            .o_mut()?
+            .at_mut("children")?
+            .a_mut()?
+            .push(text_node(&text_src, t)?);
     }
     for b in &bars {
-        let mut nd = idf::detached(&bar_src);
-        idf::rename(&mut nd, &b.name)?;
-        idf::set_transform(&mut nd, b.origin, b.rotation, [1.0; 3])?;
-        set_material(
-            &mut nd,
-            &format!(
-                "{COMP}cd_fill_{:02x}{:02x}{:02x}.emb?context=default",
-                b.colour[0], b.colour[1], b.colour[2]
-            ),
-        );
-        idf::set_anim(
-            &mut nd,
-            &harv,
-            &format!("{COMP}lcd_display.idf/{}?context=animation", b.name),
-        )?;
-        group.o_mut()?.at_mut("children")?.a_mut()?.push(nd);
+        group
+            .o_mut()?
+            .at_mut("children")?
+            .a_mut()?
+            .push(bar_node(&bar_src, b, &harv)?);
     }
     idf::recompute_ids(&mut group, GROUP)?;
     root.o_mut()?.at_mut("children")?.a_mut()?.push(group);
@@ -660,12 +706,13 @@ pub fn build(
     out.files.push(("template.bin".into(), tp.to_bytes()?));
     out.replaces.push((TEMPLATE.to_owned(), "template.bin".into()));
 
-    for (b, idx) in bars.iter().zip(indices.iter()) {
+    for b in &bars {
+        let idx = name_index(&bar_names, &indices, &b.name)?;
         let (temp, syst) = art::bar_clip(
             &clip_temp,
             &clip_syst,
             &b.name,
-            *idx,
+            idx,
             b.origin.map(|v| v as f32),
             b.full.map(|v| v as f32),
         )?;
