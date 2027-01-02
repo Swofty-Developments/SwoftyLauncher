@@ -8,13 +8,13 @@
   "level": "L2",
   "subsystem": "game",
   "proto": "void Game_DriverSelect_CollectListDrivers(void *ctx, void *list)",
-  "evidence": "decomp:own capstone disasm 0x141a60ab0-0x141a60d69;xref:0x141a5cd5e,0x141a5cd6e,0x141a5cd7e",
+  "evidence": "decomp:re/decomp/141a5f2d0.c;xref:0x141a5b57e,0x141a5b58e,0x141a5b59e;decomp:own capstone disasm 0x141a5f2d0-0x141a5f589 (read on Steam 1.0.145 at KB+0x17e0)",
   "notes": "(ctx {vm, out vec}, list) called three times from the Choose Driver populate 0x141a5adc0. For each 0x88-byte record in list+0x10..+0x18: available = no entry in vm+0x478 map (+0xe8..+0xf8 open hash) with key +0xca == record key +0x50, or that entry's vcall +0x40 == 1; also available when the key is in the list from 0x142a0aab0([vm+0x498]). Available keys (u32 +0x50) are appended to the out u32 vector (grows x1.5). (lane owner review requested)"
  },
  "signature": {
   "id": "game.driver_select_collect_list_drivers",
   "section": ".xtls",
-  "pattern": "41 57 41 56 41 55 41 54 56 57 55 53 48 83 EC 48 4C 8B 7A 10",
+  "pattern": "41 57 41 56 41 55 41 54 56 57 55 53 48 83 EC 48 4C 8B 7A 10 4C 8B 62 18",
   "match": "0x141a5f2d0",
   "anchor": "0x0",
   "resolve": {
@@ -58,7 +58,7 @@
     "target": "0x141a60ab0"
    },
    "sigcheck": "skipped (not the KB build)",
-   "digest": "6b92db282fb673538debd755537717677b3bc4c921150b492635819fbea40657"
+   "digest": "104db2135f70bb254052e07ab2b195bd1981af6d68dbcf98c6cca908404d3c75"
   }
  ]
 }

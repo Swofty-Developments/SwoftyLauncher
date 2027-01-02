@@ -8,7 +8,7 @@
   "level": "L2",
   "subsystem": "teams",
   "proto": "void Team_Build_RnDTeamEntry(void *self)",
-  "evidence": "decomp:own capstone disasm 0x141892cd0-0x1418968df;xref:0x14189262c",
+  "evidence": "decomp:re/decomp/1418914f0.c;xref:0x141890e4c;decomp:own capstone disasm 0x1418914f0-0x1418950ff (read on Steam 1.0.145 at KB+0x17e0)",
   "notes": "R&D team_dictionary entry: team_badge = '#overrides.teams.driver_select_team_logos.%s' (lea 0x1418929bd), goto_team_colour_%s anims, is_target_team, is_user_defined_team_or_icon_team, department performance fractions/pips. Tail-called (jmp 0x141890e4c) from 0x141890990."
  },
  "signature": {

@@ -8,7 +8,7 @@
   "type": "code",
   "level": "L2",
   "subsystem": "game",
-  "evidence": "decomp:own capstone disasm 0x142a9bb40-0x142a9be94;xref:0x142a9b753,0x142a9bd05",
+  "evidence": "decomp:own capstone disasm 0x142a99780-0x142a99ad4 (read on Steam 1.0.145 at KB+0x23c0);xref:0x142a99393,0x142a99945",
   "notes": "in Game_CustomLivery_SetColour (the livery of a car in a session): call Ent_Get_VehicleCustomisation_Thunk, rcx = entrants system [self+0x30], edx = the entrant's packed customisation key [rax+0x64]; rax = the session entrant (0x88 stride, matched on byte +0x82), edi = its dword +0x5c (vehicle id in the high half). A null row, or one with byte +0x38 clear, leaves the car without its livery; otherwise row+8 goes to Game_Vehicle_ApplyLivery. A wrapper can read the entrant in rax and give a car with key 0x3fff.... (none) a row of its own."
  },
  "signature": {

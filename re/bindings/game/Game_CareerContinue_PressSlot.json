@@ -8,7 +8,7 @@
   "level": "L2",
   "subsystem": "game",
   "proto": "void Game_CareerContinue_PressSlot(void *vm, uint8_t card)",
-  "evidence": "decomp:own capstone disasm 0x141a20360-0x141a212b6;xref:0x145728690,0x145728860;imm:0x540;imm:0x1380;imm:0x1368",
+  "evidence": "decomp:own capstone disasm 0x141a1eb80-0x141a1f4cd on KB 1.0.141 and Steam 1.0.145 0x141a20360 (KB+0x17e0, same prologue and imul);xref:0x145726560,0x145726730,0x141a1ecfe,0x141a1f34b,0x141a1f434,0x141a1f465;imm:0x540;imm:0x1380;imm:0x1368;decomp:own capstone disasm 0x141a1eb80-0x141a1fad6 (read on Steam 1.0.145 at KB+0x17e0)",
   "notes": "vt+0xc0 of both resume VMs, run by slot_pressed (Game_CareerContinue_HandleCommand). (vm, u8 card): card = vm+0x328+card*0x540; entry+0 == 0 (no save) -> pending vm+0x1368 = 3 (new career); else returns early while vm+0x1380 != 0; mode = vt+0x108(vm, entry+0x53c) (0x141a1fc40: DriverCareerSlotPredicate on the wizard state data group vm+0x1370 -> +0x128); its SaveSlotGameModeComponent (mode+0xf08) -> Game_SaveSlotManager_SelectSlot(manager, entry+8 slot id, false, 1) (loads the career blob); a content check on component 0x14605c138 can show Game_UiMessage_DisplayMessage and stop; then Game_Game_SetCurrentGameMode(vm+0x2a0, mode), pending vm+0x1368 = 2 and fires start_transition_out on the screen (FUN_144320fe0). No confirm popup on the load path. ts3b."
  },
  "signature": {

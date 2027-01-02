@@ -53,8 +53,8 @@
    "item": "Game_SceneSpawnParams_CopyConstruct",
    "claimed": "L2",
    "verdict": "agree",
-   "evidence": "decomp:own capstone disasm 0x142e0cac0-0x142e0d91c;xref:0x14187b57d,0x1407b1c7f,0x14196d377,0x141bfd35b,0x142a235f7",
-   "notes": "gh:twilightysparkle whole body re-read on Steam 1.0.145: copies the 2nd argument (u32, five 256-byte strings, 0x218 block, 0x30 entries counted at +0x880, 0x2b0 block); optional 5th argument (vehicle customisation row) copied to +0x11d0 by 0x14096e5d0 with its dword +0x4a40 to +0x5c10 and the flag +0x5c20, null leaves the flag 0; ten empty 256-byte strings from +0x5c48; 48 bytes of the 10th argument to +0x6750; ends in Game_SceneSpawnParams_ResolveAssets(this, 6th argument, 0) and returns this"
+   "evidence": "decomp:own capstone disasm 0x142e0a530-0x142e0b38c (read on Steam 1.0.145 at KB+0x2590);xref:0x141879d9d,0x1407b1c3f,0x14196bb97,0x141bfb75b,0x142a21237",
+   "notes": "gh:twilightysparkle whole body re-read on Steam 1.0.145: copies the 2nd argument (u32, five 256-byte strings, 0x218 block, 0x30 entries counted at +0x880, 0x2b0 block); optional 5th argument (vehicle customisation row) copied to +0x11d0 by 0x14096e580 with its dword +0x4a40 to +0x5c10 and the flag +0x5c20, null leaves the flag 0; ten empty 256-byte strings from +0x5c48; 48 bytes of the 10th argument to +0x6750; ends in Game_SceneSpawnParams_ResolveAssets(this, 6th argument, 0) and returns this"
   }
  ],
  "proofs": [

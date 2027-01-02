@@ -8,7 +8,7 @@
   "level": "L2",
   "subsystem": "game",
   "proto": "void Game_TeamSelect_Update_IsTargetTeamFlags(void *self)",
-  "evidence": "decomp:own capstone disasm 0x141896cd0-0x141896fde;xref:0x14187a77b,0x14187bd7d",
+  "evidence": "decomp:re/decomp/1418954f0.c;xref:0x141878f9b,0x14187a59d;decomp:own capstone disasm 0x1418954f0-0x1418957fe (read on Steam 1.0.145 at KB+0x17e0)",
   "notes": "Body read again in full in an audit by two readers with KB names of callers and callees; name and note corrected. Reader note: For each of self[7] records (0x14 bytes from self+0x40: byte kind, u16 index at +2): name from table [[(*self)+0x2c8+kind*0x10]+8]+8+index*0x10 -> +0x18, resolves that child of node self[4] by djb2 hash (empty node for a null name or one with # . [ ]) and, if u16 self+0x1d6 is not 0x3fff, sets bool is_target_team = record id equals self+0x1d4 / +0x1d6. Class: L2 caller Game_TeamSelect_FocusTeam."
  },
  "signature": {

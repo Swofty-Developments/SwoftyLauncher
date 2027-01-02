@@ -8,7 +8,7 @@
   "level": "L2",
   "subsystem": "game",
   "proto": "void Game_GrandPrixContinueVm_PressEntry(void *vm, uint8_t idx)",
-  "evidence": "decomp:own capstone disasm 0x141bcfd50-0x141bd0bf9;xref:0x14573c190;imm:0x540;imm:0x1368",
+  "evidence": "decomp:re/decomp/141bce150.c;xref:0x14573a060;decomp:own capstone disasm 0x141bce150-0x141bceff9 (read on Steam 1.0.145 at KB+0x1c00)",
   "notes": "(vm, u8 idx): entry flag at vm+0x328+idx*0x540. Empty slot: if slot0 set -> popup 'start_new_gp_warning_msg' (cb 0x141bcf300) else vm+0x1368=3 + Ne_UiEvent_DispatchByName 0x144320fe0('start_transition_out'). Filled: checks owner, popups 'f1w_car_offline' / 'continue_solo_gp_f1w_offline_warning' via Game_UiMessage_DisplayMessage 0x1442d9bf0; analytics 0x1424283d0(vm+0x1398,..,'grand_prix_continue_pressed'); else vm+0x1368=2 + 'start_transition_out'. (lane owner review requested)"
  },
  "signature": {
