@@ -770,6 +770,57 @@ fn swap_of_a_livery_carries_the_target_paint_coordinates() {
     }
 }
 
+/// `standard_lod` with the record names of a season car, whose first record has an atlas of its own.
+fn season_lod() -> SynthLod {
+    let mut lod = standard_lod(0.0);
+    for (record, name) in lod.records.iter_mut().zip([
+        "swofty_fv_paint_01",
+        "swofty_fv_paint_02",
+        "swofty_fv_part_01",
+        "swofty_fv_sw_carbon_tile_4",
+    ]) {
+        record.0 = name.into();
+    }
+    lod.records.swap(0, 2);
+    lod
+}
+
+#[test]
+fn a_season_car_wears_its_livery_on_the_largest_painted_record() {
+    let name = |lod| carry::paint_name(&CarModel::read(&build(&[lod])).unwrap()).unwrap();
+    assert_eq!(name(season_lod()).as_deref(), Some("swofty_fv_paint_01"));
+    assert_eq!(name(standard_lod(0.0)).as_deref(), Some("body"));
+}
+
+#[test]
+fn a_season_car_takes_a_part_in_its_paint_and_carbon() {
+    let mut target = build(&[season_lod()]);
+    let mut lod = standard_lod(0.0);
+    lod.records[1].0 = "body".into();
+    let donor = build(&[lod]);
+    swap(
+        &mut target,
+        &donor,
+        &[Part::new(Slot::FrontWing), Part::new(Slot::RearWing)],
+    )
+    .unwrap();
+    let after = CarModel::read(&target).unwrap();
+    let names: Vec<&str> = after.lods[0].records[4..]
+        .iter()
+        .map(|r| r.name.as_str())
+        .collect();
+    assert_eq!(names, ["swofty_fv_paint_01", "swofty_fv_sw_carbon_tile_4"]);
+}
+
+#[test]
+fn a_game_car_takes_a_season_cars_painted_part_in_its_paint() {
+    let mut target = build(&[standard_lod(0.0)]);
+    let donor = build(&[season_lod()]);
+    swap(&mut target, &donor, &[Part::new(Slot::FrontWing)]).unwrap();
+    let after = CarModel::read(&target).unwrap();
+    assert_eq!(after.lods[0].records[4].name, "body");
+}
+
 #[test]
 fn carried_triangle_spanning_two_islands_stays_on_one() {
     let corner = |pos: [f32; 3], uv: [f32; 2]| Vertex {

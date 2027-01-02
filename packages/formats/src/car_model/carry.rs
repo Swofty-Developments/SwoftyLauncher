@@ -1,12 +1,14 @@
 //! Texture coordinates for painted vertices: each one takes the coordinates of the nearest point on the target car's
 //! original body, so a livery lands where the target's own livery lands.
 
+use std::collections::BTreeMap;
+
 use super::CarModel;
 use super::geom::{self, V3};
 use crate::{Error, Result};
 
-/// The record name of a car's painted body, whose vertices take the target's coordinates.
-pub const PAINTED: &str = "body";
+/// The record name of a game car's painted body, whose vertices take the target's coordinates.
+const PAINTED: &str = "body";
 const CELL: f64 = 0.1;
 /// How far past the nearest triangle a facing triangle is still looked for, in metres.
 const FACING_REACH: f64 = 0.3;
@@ -14,6 +16,24 @@ const FACING_REACH: f64 = 0.3;
 const OWN_GAP: f64 = 0.02;
 /// How far a mapped corner may sit from the centroid's coordinate, in units of 3D distance times local density.
 const REACH: f64 = 3.0;
+
+/// Whether a record called `name` is painted bodywork: `body` on a game car, `swofty_<car>_paint_<nn>` on a season car.
+pub fn is_painted(name: &str) -> bool {
+    name == PAINTED || (name.starts_with("swofty_") && name.contains("_paint_"))
+}
+
+/// The record name that wears the livery: the painted one with the most triangles on level 0. A season car's other
+/// painted records are small pieces with coordinates of their own.
+pub fn paint_name(model: &CarModel) -> Result<Option<String>> {
+    let mut sizes: BTreeMap<&str, u64> = BTreeMap::new();
+    for r in model.lod(0)?.records.iter().filter(|r| is_painted(&r.name)) {
+        *sizes.entry(&r.name).or_default() += u64::from(r.count);
+    }
+    Ok(sizes
+        .into_iter()
+        .max_by_key(|&(_, count)| count)
+        .map(|(name, _)| name.to_owned()))
+}
 
 /// One triangle of the target's body, in world space, with its texture coordinates at each corner.
 #[derive(Debug, Clone, Copy)]
@@ -45,12 +65,13 @@ pub struct CarryRef {
 }
 
 impl CarryRef {
-    /// The body of `model`'s level 0, taken from its records named `body`.
+    /// The body of `model`'s level 0, taken from the records that wear its livery.
     pub fn new(model: &CarModel) -> Result<Self> {
         let lod = model.lod(0)?;
+        let paint = paint_name(model)?;
         let mut tris = Vec::new();
         for (record, r) in lod.records.iter().enumerate() {
-            if r.name != PAINTED {
+            if paint.as_ref() != Some(&r.name) {
                 continue;
             }
             let corners = model.triangles(0, record)?;

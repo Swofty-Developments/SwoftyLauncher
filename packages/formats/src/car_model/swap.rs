@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use super::carry::{CarryRef, PAINTED};
+use super::carry::{self, CarryRef};
 use super::geom::{self, Affine, M3, V3};
 use super::rays;
 use super::slots::{Found, Selection, Slot, chassis_rule, node_point, select, select_with};
@@ -648,13 +648,14 @@ fn add_part(
         return Ok((0, 0));
     }
     let donor_lod = donor.lod(source_level)?;
+    let paint = carry::paint_name(model)?;
     let carbon = match part.finish {
         Finish::Carbon => Some(
             model
                 .lod(level)?
                 .records
                 .iter()
-                .find(|r| r.name.starts_with("carbon_tile"))
+                .find(|r| is_carbon(&r.name))
                 .map(|r| r.name.clone())
                 .ok_or_else(|| {
                     Error::Format(format!(
@@ -683,7 +684,7 @@ fn add_part(
             }
             let dv = verts[v as usize];
             let bone = dv.bone as usize;
-            let carried = part.finish == Finish::Livery && rec.name == PAINTED;
+            let carried = part.finish == Finish::Livery && carry::is_painted(&rec.name);
             let p = placer.place(bone, &dv)?;
             placed.insert((t.record, v), (p, carried));
         }
@@ -705,7 +706,7 @@ fn add_part(
     for (dest, tris) in groups {
         let (record0, _) = tris[0];
         let want = layout_of(donor, source_level, record0)?;
-        let Some(target) = resolve_dest(model, level, &dest, &want)? else {
+        let Some(target) = resolve_dest(model, level, &dest, &want, paint.as_deref())? else {
             report.skipped.push(format!("level {level}: {dest}"));
             continue;
         };
@@ -823,27 +824,39 @@ fn layout_of(model: &CarModel, level: usize, record: usize) -> Result<Vec<(u32, 
         .collect()
 }
 
-/// The target record that takes a donor's records named `name`: the record of that name, else a carbon record for
-/// a carbon part, else the first record with the same stream layout. The target's own name then binds the material.
+/// Whether a record called `name` is the game's tiled carbon. A season car keeps it under its own prefix.
+fn is_carbon(name: &str) -> bool {
+    name.starts_with("carbon_tile") || (name.starts_with("swofty_") && name.contains("_carbon_tile"))
+}
+
+/// The target record that takes a donor's records named `name`: the record of that name, else the target's `paint` for
+/// painted bodywork, else a carbon record for a carbon part or where either car is a season car, whose other records
+/// have a texture layout of their own, else the first record with the same stream layout. The target's own name then
+/// binds the material.
 fn resolve_dest(
     model: &CarModel,
     level: usize,
     name: &str,
     want: &[(u32, u32, usize)],
+    paint: Option<&str>,
 ) -> Result<Option<usize>> {
-    let lod = model.lod(level)?;
-    if let Some(i) = lod.records.iter().position(|r| r.name == name) {
+    let records = &model.lod(level)?.records;
+    let find = |ok: &dyn Fn(&str) -> bool| records.iter().position(|r| ok(&r.name));
+    if let Some(i) = find(&|n| n == name) {
         return Ok(Some(i));
     }
-    let carbon = if name.starts_with("carbon_tile") {
-        lod.records.iter().position(|r| r.name.starts_with("carbon_tile"))
-    } else {
-        None
-    };
-    if let Some(i) = carbon {
+    if carry::is_painted(name)
+        && let Some(i) = find(&|n| Some(n) == paint).or_else(|| find(&carry::is_painted))
+    {
         return Ok(Some(i));
     }
-    for i in 0..lod.records.len() {
+    let season = name.starts_with("swofty_") || paint.is_some_and(|p| p.starts_with("swofty_"));
+    if (is_carbon(name) || season)
+        && let Some(i) = find(&is_carbon)
+    {
+        return Ok(Some(i));
+    }
+    for i in 0..records.len() {
         if layout_of(model, level, i)? == want {
             return Ok(Some(i));
         }
