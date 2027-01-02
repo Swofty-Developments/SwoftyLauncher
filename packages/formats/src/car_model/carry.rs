@@ -47,6 +47,19 @@ struct BodyTri {
     sliver: bool,
 }
 
+impl BodyTri {
+    fn new(p: [V3; 3], uv: [[f32; 4]; 3], uv1: [[f32; 4]; 3]) -> Self {
+        Self {
+            p,
+            uv,
+            uv1,
+            normal: geom::normalized(geom::cross(geom::sub(p[1], p[0]), geom::sub(p[2], p[0]))),
+            dens: tri_density(&p, &uv),
+            sliver: is_sliver(&p),
+        }
+    }
+}
+
 /// The texture coordinates a point of the car's surface has.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Surface {
@@ -89,17 +102,7 @@ impl CarryRef {
                     uv[k] = vert.uv;
                     uv1[k] = vert.uv1;
                 }
-                let normal = geom::normalized(geom::cross(geom::sub(p[1], p[0]), geom::sub(p[2], p[0])));
-                let dens = tri_density(&p, &uv);
-                let sliver = is_sliver(&p);
-                tris.push(BodyTri {
-                    p,
-                    uv,
-                    uv1,
-                    normal,
-                    dens,
-                    sliver,
-                });
+                tris.push(BodyTri::new(p, uv, uv1));
             }
         }
         if tris.is_empty() {
@@ -108,6 +111,25 @@ impl CarryRef {
                 model.stem
             )));
         }
+        Ok(Self::of(tris))
+    }
+
+    /// A paint layout: world triangles and where each corner lies on the sheet. `None` without a triangle.
+    pub fn from_layout(layout: &[super::repaint::Placed]) -> Option<Self> {
+        let tris: Vec<BodyTri> = layout
+            .iter()
+            .map(|(p, uv)| {
+                BodyTri::new(
+                    p.map(geom::to_f64),
+                    uv.map(|[u, v]| [u, v, 0.0, 0.0]),
+                    [[0.0; 4]; 3],
+                )
+            })
+            .collect();
+        (!tris.is_empty()).then(|| Self::of(tris))
+    }
+
+    fn of(tris: Vec<BodyTri>) -> Self {
         let density = density(&tris);
         let (lo, hi) = bounds(&tris);
         let dims: [usize; 3] = std::array::from_fn(|k| (((hi[k] - lo[k]) / CELL).floor() as usize) + 1);
@@ -124,13 +146,13 @@ impl CarryRef {
                 }
             }
         }
-        Ok(Self {
+        Self {
             tris,
             lo,
             dims,
             cells,
             density,
-        })
+        }
     }
 
     /// The texture coordinates of the body point nearest to `p`, preferring a triangle that faces the normal `n`.

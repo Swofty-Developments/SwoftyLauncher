@@ -1126,3 +1126,107 @@ fn a_special_whose_model_is_damaged_warns_and_is_not_cached() {
         "the damaged special is tried and warned about again"
     );
 }
+
+/// A layout file that puts every triangle of the car's painted body in a cell of its own, and a sheet to go with it.
+fn cell_layout(car: &CarResources) -> Vec<u8> {
+    let model = CarModel::read(car).unwrap();
+    let mut tris = Vec::new();
+    for (record, r) in model.lods[0].records.iter().enumerate() {
+        if r.name != "body" {
+            continue;
+        }
+        let verts = model.record_vertices(0, record).unwrap();
+        for t in model.triangles(0, record).unwrap() {
+            tris.push(t.map(|v| {
+                let v = &verts[v as usize];
+                model.world_point(v.bone as usize, v.pos).unwrap()
+            }));
+        }
+    }
+    let side = (tris.len() as f32).sqrt().ceil();
+    let mut out = b"SWPL".to_vec();
+    out.extend(1u32.to_le_bytes());
+    out.extend((tris.len() as u32).to_le_bytes());
+    for (i, p) in tris.iter().enumerate() {
+        let (x, y) = (i as f32 % side, (i as f32 / side).floor());
+        let uv = [[x, y], [x + 0.8, y], [x, y + 0.8]].map(|c| c.map(|v| v / side));
+        let numbers = p
+            .iter()
+            .flatten()
+            .map(|v| *v as f32)
+            .chain(uv.into_iter().flatten());
+        out.extend(numbers.flat_map(f32::to_le_bytes));
+    }
+    out
+}
+
+#[test]
+#[ignore = "reads the stock F1 25 folder in SWOFTY_REAL_GAME"]
+fn paint_gives_a_stock_cars_body_its_own_sheet() {
+    const CADILLAC: &str = "2025_asset_groups/f1_2026_vehicle_package/teams/gm_cadillac/wep/gm_cadillac.erp";
+    let tmp = Dir::new("real-paint");
+    let stock = CarResources::open(&real_game().join(CADILLAC)).unwrap();
+    std::fs::write(tmp.0.join("layout.bin"), cell_layout(&stock)).unwrap();
+    let mut png = Vec::new();
+    let mut enc = png::Encoder::new(&mut png, 64, 64);
+    enc.set_color(png::ColorType::Rgba);
+    enc.write_header()
+        .unwrap()
+        .write_image_data(&[200, 30, 90, 255].repeat(64 * 64))
+        .unwrap();
+    std::fs::write(tmp.0.join("colour.png"), png).unwrap();
+    let at = |name: &str| tmp.0.join(name).to_str().unwrap().to_owned();
+    let paint = op(
+        "a.b",
+        &format!(
+            r#"{{"op":"car.paint","car":"{CADILLAC}","layout":"{}","colour":"{}"}}"#,
+            at("layout.bin"),
+            at("colour.png")
+        ),
+    );
+    with_stock(&[paint], |erps, warnings| {
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(changed_cars(erps), [CADILLAC]);
+        let car = erps.edit_car(CADILLAC, "check", &mut |_| Ok(())).unwrap();
+        let named = |end: &str| {
+            let name = car.names().into_iter().find(|n| n.ends_with(end)).unwrap();
+            swofty_formats::texture::decode(car.resource(&name).unwrap()).unwrap()
+        };
+        for sheet in ["gm_cadillac_paint_d.tif.image", "gm_cadillac_paint_c.tif.image"] {
+            let image = named(sheet);
+            assert_eq!((image.width, image.height), (64, 64));
+            assert!((image.rgba[0] as i32 - 200).abs() < 4, "{:?}", &image.rgba[..4]);
+        }
+        let decal = named("gm_cadillac_decal_da.tif.image");
+        let model = CarModel::read(&car).unwrap();
+        let before = CarModel::read(&stock).unwrap();
+        for (level, lod) in model.lods.iter().enumerate() {
+            let count = |m: &CarModel| -> usize {
+                let of = |(i, r): (usize, &swofty_formats::car_model::Record)| match r.name.as_str() {
+                    "body" => m
+                        .triangles(level, i)
+                        .unwrap()
+                        .iter()
+                        .filter(|[a, b, c]| a != b && b != c && a != c)
+                        .count(),
+                    _ => 0,
+                };
+                m.lods[level].records.iter().enumerate().map(of).sum()
+            };
+            assert_eq!(count(&model), count(&before), "level {level}");
+            for (record, r) in lod.records.iter().enumerate().filter(|(_, r)| r.name == "body") {
+                let verts = model.record_vertices(level, record).unwrap();
+                let shown = model.triangles(level, record).unwrap();
+                let shown = shown.iter().filter(|[a, b, c]| a != b && b != c && a != c);
+                for v in shown.flatten().map(|&v| verts[v as usize]) {
+                    let (x, y) = (
+                        (v.uv[2] * decal.width as f32) as u32,
+                        (v.uv[3] * decal.height as f32) as u32,
+                    );
+                    let alpha = decal.rgba[((y * decal.width + x) * 4 + 3) as usize];
+                    assert_eq!(alpha, 0, "level {level} {} shows a sponsor", r.name);
+                }
+            }
+        }
+    });
+}

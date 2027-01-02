@@ -7,6 +7,7 @@ mod codec;
 mod geom;
 mod rays;
 mod read;
+mod repaint;
 mod slots;
 mod swap;
 mod write;
@@ -19,6 +20,7 @@ use std::collections::BTreeMap;
 use crate::erp::Erp;
 use crate::{Error, Result};
 
+pub use repaint::{Layout, repaint};
 pub use slots::{Found, Selection, Slot, Tri, select};
 pub use swap::{Finish, LodReport, Part, Report, remove, swap};
 

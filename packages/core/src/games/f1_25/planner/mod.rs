@@ -247,7 +247,7 @@ fn erp_target(op: &ErpOp) -> Option<(Target, bool)> {
     }
 }
 
-/// The target a `car.*` op writes: its slot, or its area's resource, of its car archive.
+/// The target a `car.*` op writes: its slot, its area's resource, its paint or its wing's opening, of its car archive.
 pub fn car_target(op: &CarOp) -> Target {
     let part = match op {
         CarOp::Part { slot, .. } | CarOp::Remove { slot, .. } => format!("slot {}", slot.name()),
@@ -259,6 +259,8 @@ pub fn car_target(op: &CarOp) -> Target {
             };
             format!("{area} texture {resource}")
         }
+        CarOp::Paint { .. } => "paint".to_owned(),
+        CarOp::Wing { .. } => "rear wing opening".to_owned(),
     };
     Target::Car {
         car: op.car().to_ascii_lowercase(),
