@@ -1,0 +1,112 @@
+{
+ "schema": 1,
+ "name": "site_Wear_DriverOfDay_LookRecordReturn",
+ "table": "globals",
+ "author": "dotd-0d14",
+ "row": {
+  "addr": "0x141cb8652",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "wearables",
+  "evidence": "decomp:own disasm 0x141cb863d-0x141cb8700 in the function at 0x141cb5b10;xref:0x141cb864d",
+  "notes": "return of the call to Wear_Get_DriverCustomisation_Thunk in the function at 0x141cb5b10 (0x141cb7710 on 26566308): rbx = entry (u32 driver id at +0x50, packed look at +0x54), rsi+0x290 = the entrants system, rax = the look record or null. The function reads rax+0xc540 unchecked and nothing else from the record before rax is overwritten (ACCESS_VIOLATION reading 0xc540 at F1_25.exe+0x1cba2e8 on 26566308 as the driver of the day screen opens)."
+ },
+ "signature": {
+  "id": "wearables.driver_of_day_look_record_return",
+  "section": ".xtls",
+  "pattern": "48 8B 8E 90 02 00 00 48 8B 5C 24 58 48 8D 53 54 E8 ?? ?? ?? ?? 48 89 DA C6 84 24 E0 01 00 00 00",
+  "match": "0x141cb863d",
+  "anchor": "0x15",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x141cb8652",
+  "kind": "mid",
+  "names": [
+   "site_Wear_DriverOfDay_LookRecordReturn"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2027-01-03",
+    "by": "dotd-0d14",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/guards/session/driver_look_guard.cpp"
+  ],
+  "expect": "48 89 DA C6 84 24 E0 01 00 00 00"
+ },
+ "verify": [
+  {
+   "date": "2027-01-03",
+   "verifier": "rev-a36c",
+   "kind": "global",
+   "item": "site_Wear_DriverOfDay_LookRecordReturn",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm of 0x141cb863d-0x141cb86f5 (KB) and 0x141cba23d-0x141cba2ee (26566308), call 0x14246d940 returns to 0x141cb8652 and rax+0xc540 is read at 0x141cb86e8 with no null test;decomp:own capstone disasm of 0x14caf39c0, the lookup returns 0 on a bad domain or list or index;xref:0x141cb864d",
+   "notes": "gh:rev-a36c Signature matches once on Steam 1.0.141 and 26566308. EA file is packed, so not checked there."
+  }
+ ],
+ "proofs": [
+  {
+   "by": "dotd-0d14",
+   "date": "2027-01-03",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x141cb863d",
+    "target": "0x141cb8652"
+   },
+   "sigcheck": "passed",
+   "digest": "3eb4707791ac9225794c9739e09044400ac14b4a58c56549df7ccbacd128a4d9"
+  },
+  {
+   "by": "dotd-0d14",
+   "date": "2027-01-03",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x141cba23d",
+    "target": "0x141cba252"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "36cc4afa4827edb98c2cda2d292f0e5c67e04acced9dd2fc2cebf55253b0783a"
+  },
+  {
+   "by": "rev-a36c",
+   "date": "2027-01-03",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x141cb863d",
+    "target": "0x141cb8652"
+   },
+   "sigcheck": "passed",
+   "digest": "3eb4707791ac9225794c9739e09044400ac14b4a58c56549df7ccbacd128a4d9"
+  }
+ ]
+}
