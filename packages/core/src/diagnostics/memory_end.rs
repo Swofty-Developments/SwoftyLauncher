@@ -12,7 +12,7 @@ const NO_MEMORY: &str = "0x8007000e";
 const REFUSED_SECS: f64 = 300.0;
 
 /// The longest from a memory reading, which the core logs once a minute, to the end of the log for it to count.
-const READING_SECS: f64 = 120.0;
+pub(crate) const READING_SECS: f64 = 120.0;
 
 /// From this much of its limit in use on, Windows is nearly out of memory.
 pub(crate) const NEARLY_FULL: u32 = 90;

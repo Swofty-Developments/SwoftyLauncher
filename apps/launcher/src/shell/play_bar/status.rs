@@ -260,7 +260,8 @@ impl Shell {
                         cx.notify();
                     }))
                 });
-                let memory = self.low_memory_line().filter(|_| self.last_start_ran_out());
+                let (memory, warning) =
+                    super::low_memory::with_crash(self.low_memory_line(), self.last_start_ran_out());
                 let whole = memory.is_some();
                 let summary = memory
                     .map(|m| format!("{} {}", m.headline, m.help))
@@ -304,6 +305,7 @@ impl Shell {
                                     .when(!whole, |d| d.truncate())
                                     .child(summary),
                             )
+                            .children(warning.map(|m| memory_lines(&m, p)))
                             .children(
                                 self.graphics_memory_notice()
                                     .map(|n| self.graphics_memory_lines(&n, p, cx)),

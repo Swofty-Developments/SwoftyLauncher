@@ -343,6 +343,7 @@ const RULES: &[Rule] = &[
     graphics::device_removed,
     graphics::out_of_graphics_memory,
     graphics::graphics_mod_crash,
+    memory::driver_abort,
     graphics::driver_crash,
     graphics::frame_generation_crash,
     memory::froze_nearly_full,
