@@ -1,5 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use swofty_formats::car_model::{CarFile, Part, Slot};
 use swofty_formats::erp::{Erp, Fragment, HEADER_LEN, MAGIC, Resource, ZSTD, compress, kind};
@@ -121,7 +122,9 @@ struct Dir(PathBuf);
 
 impl Dir {
     fn new(tag: &str) -> Self {
-        let p = std::env::temp_dir().join(format!("car-ops-{tag}-{}", std::process::id()));
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let p = std::env::temp_dir().join(format!("car-ops-{tag}-{}-{n}", std::process::id()));
         std::fs::remove_dir_all(&p).ok();
         std::fs::create_dir_all(&p).unwrap();
         Self(p)
@@ -664,7 +667,7 @@ fn a_car_op_spells_its_car_and_archive_as_the_game_folder_does() {
 
 const COMMON: &str = "2025_asset_groups/f1_2025_vehicle_package/teams/common.erp";
 const COMMON_FOM: &str = "2025_asset_groups/f1_2025_vehicle_package/teams/common_fom.erp";
-const FOM_MODEL: &str = "/teams/fom_car/idf/fom_car.idf?render";
+const FOM_MODEL: &str = "eaid://f1_2025_vehicle_package/teams/fom_car/idf/fom_car.idf?render";
 
 /// Runs `ops` over a game with `game`'s archives, then hands the built archives to `check`.
 fn with_built(game: &Dir, ops: &[Op], check: impl FnOnce(&mut ErpBuild, &[String])) {
@@ -702,7 +705,9 @@ fn fom_game(common_holds_model: bool) -> Dir {
         COMMON_FOM,
         &archive(&[
             ("body", "GfxMeshRes", b"fom"),
+            (FOM_MODEL, "GfxMeshRes", b"fom"),
             ("tex", "GfxSurfaceRes", b"fom tex"),
+            ("absent", "GfxSurfaceRes", b"only here"),
             ("handling", "VTF", b"handling"),
         ]),
     );
@@ -871,18 +876,23 @@ fn real_game() -> PathBuf {
     PathBuf::from(std::env::var_os("SWOFTY_REAL_GAME").expect("set SWOFTY_REAL_GAME to the F1 25 folder"))
 }
 
+fn changed_cars(erps: &ErpBuild) -> Vec<String> {
+    erps.changed().map(str::to_owned).collect()
+}
+
 /// Applies `ops` over the stock game with the car model library, and hands the changed archives and the warnings to
 /// `check`. Nothing is written to the game folder.
 fn with_stock(ops: &[Op], check: impl FnOnce(&mut ErpBuild, &[String])) {
     let game = real_game();
-    let cache = std::env::temp_dir().join(format!("car-real-cache-{}", std::process::id()));
+    let scratch = Dir::new("real-cache");
+    let cache = scratch.0.join("cache");
     let root = game.clone();
     let original = move |rel: &str| root.join(rel);
     let mut erps = ErpBuild::new(&original);
     let name = |o: &Origin| o.addon.clone();
     let archives = |rel: &str| game.join(rel);
     let source = |_: &Op, s: &crate::asset::Source| Ok(game.join(&s.path));
-    let specials = |_: &str| Vec::new();
+    let specials = |rel: &str| on_disk_specials(&game, rel);
     let job = Job {
         name: &name,
         archives: &archives,
@@ -894,12 +904,11 @@ fn with_stock(ops: &[Op], check: impl FnOnce(&mut ErpBuild, &[String])) {
     let mut warnings = Vec::new();
     apply(&mut erps, ops, &all, &job, &mut warnings).unwrap();
     check(&mut erps, &warnings);
-    std::fs::remove_dir_all(&cache).ok();
 }
 
 #[test]
 #[ignore = "reads the stock F1 25 folder in SWOFTY_REAL_GAME"]
-fn a_part_on_a_stock_2025_car_is_swapped_and_only_that_car_is_written() {
+fn a_part_on_a_stock_2025_car_is_swapped_and_only_that_car_and_its_specials_are_written() {
     let ops = vec![op(
         "addon.real",
         &part_from(REAL_MCLAREN, "rear-wing", REAL_FERRARI),
@@ -909,8 +918,14 @@ fn a_part_on_a_stock_2025_car_is_swapped_and_only_that_car_is_written() {
             !warnings.iter().any(|w| w.contains("stays stock")),
             "the rear wing was not taken: {warnings:?}"
         );
-        let changed: Vec<&str> = erps.changed().collect();
-        assert_eq!(changed, [REAL_MCLAREN], "only the car changed");
+        assert!(!changed_cars(erps).is_empty());
+        assert!(
+            changed_cars(erps)
+                .iter()
+                .all(|c| c.contains("/teams/mclaren/wep/mclaren")),
+            "only the car and its specials changed: {:?}",
+            changed_cars(erps)
+        );
     });
 }
 
@@ -934,12 +949,12 @@ fn a_part_on_the_2025_my_team_shared_model_changes_common_fom_and_the_copy_in_co
         assert!(
             !warnings
                 .iter()
-                .any(|w| w.contains("stays stock") && w.contains("common_fom.erp")),
+                .any(|w| w.contains("stays stock") && w.contains("common_fom.erp: ")),
             "the shared model part was not taken: {warnings:?}"
         );
         let changed: Vec<String> = erps.changed().map(str::to_owned).collect();
         assert!(changed.iter().any(|c| c == REAL_COMMON_FOM), "{changed:?}");
-        let copy_holds = erps.holds(REAL_COMMON, FOM_MODEL).unwrap();
+        let copy_holds = erps.holds(REAL_COMMON, FOM_MODEL);
         assert_eq!(
             changed.iter().any(|c| c == REAL_COMMON),
             copy_holds,

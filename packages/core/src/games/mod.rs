@@ -128,6 +128,16 @@ pub trait Build: Sync {
         Vec::new()
     }
 
+    /// The cars `profile` has in its last build, or `None` for a game that has no such list.
+    fn profile_cars(
+        &self,
+        _store: &crate::store::Store,
+        _game: &crate::install::Game,
+        _profile: &str,
+    ) -> crate::Result<Option<swofty_addon::launcher::ProfileCars>> {
+        Ok(None)
+    }
+
     /// The sound files of the copy in `game_dir` too damaged to load.
     fn damaged_sound_files(&self, _game_dir: &Path) -> Vec<String> {
         Vec::new()

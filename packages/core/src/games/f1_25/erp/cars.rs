@@ -130,16 +130,14 @@ impl CarFile for CarResources {
 }
 
 impl ErpBuild<'_> {
-    /// Whether the archive `rel` as it stands holds the resource `name`, read without writing the archive. An archive
-    /// the build does not have is a miss.
-    pub fn holds(&mut self, rel: &str, name: &str) -> Result<bool> {
-        if self.load(rel).is_err() {
-            return Ok(false);
-        }
-        let Some(archive) = self.erps.get(rel) else {
-            return Ok(false);
-        };
-        Ok(archive.position(name)?.is_some())
+    /// Whether the archive `rel` as it stands has a resource whose name ends in `ending`, read without writing the
+    /// archive. An archive the build does not have is a miss.
+    pub fn holds(&mut self, rel: &str, ending: &str) -> bool {
+        self.load(rel).is_ok()
+            && self
+                .erps
+                .get(rel)
+                .is_some_and(|a| a.slots.iter().any(|s| a.name(s).ends_with(ending)))
     }
 
     /// The content key of the archive `rel` as it stands, for a cache of what `car.*` ops make of it.

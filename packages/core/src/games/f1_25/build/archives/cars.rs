@@ -106,7 +106,8 @@ pub fn specials_of(car: &str, candidates: &[String]) -> Vec<String> {
     out
 }
 
-/// The resource of a team's `common.erp` that holds the shared car model the 2025 teams and the FOM car use.
+/// The shared car model of the My Team cars and the FOM car, in the `common_fom.erp` of a season's teams
+/// folder. Its full name starts with the season's own `eaid://` root.
 const FOM_MODEL: &str = "/teams/fom_car/idf/fom_car.idf?render";
 
 /// The `common_fom.erp` of the team folder `car` is in, when `car` is a team's `wep` archive.
@@ -206,9 +207,9 @@ pub fn apply(
             .copied()
             .filter(|op| !matches!(op.op, AssetOp::Car(CarOp::Texture { .. })))
             .collect();
-        let model_in = model_home_of(&rel).filter(|home| erps.holds(home, FOM_MODEL).unwrap_or(false));
+        let model_in = model_home_of(&rel).filter(|home| erps.holds(home, FOM_MODEL));
         let mut archives = vec![(rel.clone(), Role::Car { model_in })];
-        if let Some(copy) = fom_copy_of(&rel).filter(|copy| erps.holds(copy, FOM_MODEL).unwrap_or(false)) {
+        if let Some(copy) = fom_copy_of(&rel).filter(|copy| erps.holds(copy, FOM_MODEL)) {
             archives.push((copy, Role::Companion));
         }
         archives.extend((job.specials)(&rel).into_iter().map(|s| (s, Role::Special)));
@@ -358,7 +359,7 @@ fn compose(
         for op in ops {
             let before = car.clone();
             let who = (job.name)(&op.origin);
-            match apply_op(car, arch, op, role, job) {
+            match apply_op(car, op, role, job) {
                 Ok(lines) => notes
                     .noted
                     .extend(lines.into_iter().map(|l| format!("{who}: {arch}: {l}"))),
@@ -376,7 +377,6 @@ fn compose(
 
 fn apply_op(
     car: &mut CarResources,
-    arch: &str,
     op: &Op,
     role: &Role,
     job: &Job,
@@ -393,7 +393,7 @@ fn apply_op(
     if let (Role::Car { model_in: Some(home) }, CarOp::Part { .. } | CarOp::Remove { .. }) = (role, c)
         && !CarModel::is_in(&*car)
     {
-        return Err(format!("{arch} has no car model; the model is in {home}"));
+        return Err(format!("this archive has no car model; the model is in {home}"));
     }
     match c {
         CarOp::Remove { slot, .. } => {

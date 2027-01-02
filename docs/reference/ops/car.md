@@ -27,7 +27,7 @@ Car operations change the car archives of the teams, `2025_asset_groups/<x>_vehi
 
 ## The shared model
 
-The 2025 My Team cars and the FOM car have no car model in their own `wep` archive. The model is `fom_car.idf` in the team folder's `common_fom.erp`, so a `car.*` op on one of those cars reads and changes the model there; a part or a remove on such a car with no model gives a warning that names `common_fom.erp`. When a `common.erp` beside it holds a copy of the model, the copy is changed too, with the same parts and removes and with each texture the copy has, and without such a copy the build never writes `common.erp`.
+The 2025 My Team cars and the FOM car have no car model in their own `wep` archive. The model is `fom_car.idf` in the team folder's `common_fom.erp`, so name `common_fom.erp` as the `car` to change them. A part or a remove on the `wep` archive of one of those cars changes nothing and gives a warning that names `common_fom.erp`. When a `common.erp` beside it holds a copy of the model, the copy is changed too, with the same parts and removes and with each texture the copy has, and without such a copy the build never writes `common.erp`.
 
 ## What the build does
 

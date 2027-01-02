@@ -416,8 +416,11 @@ impl GameFiles for GameDir {
         &self,
         profile: &str,
     ) -> swofty_addon::Result<Option<swofty_addon::launcher::ProfileCars>> {
-        crate::game_db::cars::for_profile(&Store::new(self.data.clone()), &self.game, profile)
-            .map(Some)
+        let Some(build) = crate::games::def(swofty_addon::game::GameId::F1_25).build else {
+            return Ok(None);
+        };
+        build
+            .profile_cars(&Store::new(self.data.clone()), &self.game, profile)
             .map_err(other)
     }
 }
