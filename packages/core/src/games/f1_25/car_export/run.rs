@@ -1,9 +1,13 @@
 //! The stock export: every folder the editor reads from the game, made in order and stamped as each one is whole.
 
+use std::cell::OnceCell;
 use std::path::Path;
 
 use super::archive::Loaded;
+use super::driver;
 use super::fonts;
+use super::index::Index;
+use super::kits::{self, Team};
 use super::model;
 use super::sheets;
 use super::stamp::{self, Stamp};
@@ -22,12 +26,32 @@ pub enum Event {
     Finished { failed: usize },
 }
 
+/// What the export reads for the folders: the game, and the picture index of its kits, built the first time a kit needs it.
+struct Ctx<'a> {
+    game: &'a Path,
+    index: OnceCell<Index>,
+}
+
+impl Ctx<'_> {
+    fn index(&self) -> Result<&Index> {
+        if self.index.get().is_none() {
+            let built = Index::build(self.game)?;
+            let _ = self.index.set(built);
+        }
+        self.index
+            .get()
+            .ok_or_else(|| Error::Other("the picture index is not there".into()))
+    }
+}
+
 /// One folder of the export.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Job {
     Fonts,
     Tyres,
     Car(Car),
+    Driver(&'static str),
+    Kit(Team),
 }
 
 impl Job {
@@ -36,14 +60,18 @@ impl Job {
             Job::Fonts => "fonts".to_owned(),
             Job::Tyres => "tyres25".to_owned(),
             Job::Car(car) => car.id(),
+            Job::Driver(part) => format!("driver/{part}"),
+            Job::Kit(team) => format!("kits/{}", team.folder()),
         }
     }
 
-    fn make(&self, game: &Path, dir: &Path) -> Result<()> {
+    fn make(&self, ctx: &Ctx<'_>, dir: &Path) -> Result<()> {
         match self {
-            Job::Fonts => screen_font(game, dir),
-            Job::Tyres => tyres::write(game, dir),
-            Job::Car(car) => car_folder(car, game, dir),
+            Job::Fonts => screen_font(ctx.game, dir),
+            Job::Tyres => tyres::write(ctx.game, dir),
+            Job::Car(car) => car_folder(car, ctx.game, dir),
+            Job::Driver(part) => driver::write_part(ctx.game, part, dir),
+            Job::Kit(team) => kits::write(ctx.game, ctx.index()?, team, dir),
         }
     }
 }
@@ -62,10 +90,27 @@ pub fn stock(game: &Path, out: &Path, mut on: impl FnMut(Event)) -> Result<()> {
     let game_id = stamp::game_id(game)?;
     std::fs::create_dir_all(out).map_err(io_err(out))?;
     let mut stamp = Stamp::read(out, &game_id);
+    let ctx = Ctx {
+        game,
+        index: OnceCell::new(),
+    };
     let mut jobs = vec![Job::Fonts, Job::Tyres];
     jobs.extend(teams::stock_cars(game).into_iter().map(Job::Car));
-    let of = jobs.len();
+    jobs.extend(driver::PARTS.iter().map(|p| Job::Driver(*p)));
     let mut failed = 0;
+    let mut listed = Vec::new();
+    match kits::teams(game) {
+        Ok(found) => listed.extend(found.into_iter().map(Job::Kit)),
+        Err(e) => {
+            failed += 1;
+            on(Event::Failed {
+                id: "kits".to_owned(),
+                error: e.to_string(),
+            });
+        }
+    }
+    jobs.extend(listed);
+    let of = jobs.len();
     for (i, job) in jobs.iter().enumerate() {
         let id = job.id();
         let step = i + 1;
@@ -73,7 +118,7 @@ pub fn stock(game: &Path, out: &Path, mut on: impl FnMut(Event)) -> Result<()> {
             on(Event::Ready { step, of, id });
             continue;
         }
-        match folder(out, &id, |dir| job.make(game, dir)) {
+        match folder(out, &id, |dir| job.make(&ctx, dir)) {
             Ok(()) => {
                 stamp.done.push(id.clone());
                 stamp.write(out)?;
@@ -95,7 +140,14 @@ pub fn stock(game: &Path, out: &Path, mut on: impl FnMut(Event)) -> Result<()> {
 /// Makes the folder `out/id`: its contents are written under a temporary name, and the folder is renamed into place
 /// only when they are all there.
 fn folder(out: &Path, id: &str, build: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
-    let tmp = out.join(format!(".{id}.tmp"));
+    let dst = out.join(id);
+    let parent = dst.parent().unwrap_or(out).to_path_buf();
+    std::fs::create_dir_all(&parent).map_err(io_err(&parent))?;
+    let name = dst
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let tmp = parent.join(format!(".{name}.tmp"));
     if tmp.exists() {
         std::fs::remove_dir_all(&tmp).map_err(io_err(&tmp))?;
     }
@@ -104,7 +156,6 @@ fn folder(out: &Path, id: &str, build: impl FnOnce(&Path) -> Result<()>) -> Resu
         let _ = std::fs::remove_dir_all(&tmp);
         return Err(e);
     }
-    let dst = out.join(id);
     if dst.exists() {
         std::fs::remove_dir_all(&dst).map_err(io_err(&dst))?;
     }

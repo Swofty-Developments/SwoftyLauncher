@@ -237,6 +237,74 @@ fn a_font_is_the_table_directory_that_fits_its_data() {
     assert!(super::fonts::sfnt(&[0; 20]).is_none());
 }
 
+#[test]
+fn a_failed_folder_is_reported_and_the_rest_go_on() {
+    use super::run::{Event, stock};
+    let root = scratch("failed-folder");
+    let game = root.join("game");
+    std::fs::create_dir_all(&game).expect("a game folder");
+    std::fs::write(game.join("F1_25.exe"), b"not the game").expect("an exe");
+    let out = root.join("out");
+    let mut events = Vec::new();
+    stock(&game, &out, |e| events.push(e)).expect("the run itself does not fail");
+    let failed: Vec<String> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Failed { id, .. } => Some(id.clone()),
+            _ => None,
+        })
+        .collect();
+    for id in ["fonts", "tyres25", "driver/suit", "driver/crew"] {
+        assert!(
+            failed.iter().any(|f| f == id),
+            "{id} not reported as failed: {failed:?}"
+        );
+    }
+    assert!(
+        events.iter().all(|e| !matches!(e, Event::Ready { .. })),
+        "nothing should be ready from an empty game"
+    );
+    assert_eq!(
+        events.last(),
+        Some(&Event::Finished { failed: failed.len() }),
+        "the run ends with the count of failures"
+    );
+    assert!(!out.join("fonts").exists(), "a failed folder is not left behind");
+    assert!(!out.join("driver").join("suit").exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_team_folder_is_a_season_and_a_key_that_is_not_feeder_series() {
+    use super::kits::{Team, parse_team as parse_team_name};
+    assert_eq!(
+        parse_team_name("2026-ferrari"),
+        Some(Team {
+            dir: "2026-ferrari".into(),
+            key: "ferrari".into(),
+            season: 2026
+        })
+    );
+    assert_eq!(parse_team_name("2025-f2-prema"), None);
+    assert_eq!(parse_team_name("2024-ferrari"), None);
+    assert_eq!(parse_team_name("2025-Ferrari"), None);
+    assert_eq!(parse_team_name("2025-"), None);
+    assert_eq!(
+        parse_team_name("2025-ferrarimonza").map(|t| t.folder()),
+        Some("ferrarimonza25".to_owned())
+    );
+}
+
+#[test]
+fn a_resource_name_is_its_base_without_folder_query_or_suffix() {
+    use super::index::base;
+    assert_eq!(
+        base("eaid://character_package/team_livery/2026-ferrari/textures/2026-ferrari_boots_d.tif.image"),
+        "2026-ferrari_boots_d"
+    );
+    assert_eq!(base("x/y_visor_d.tif.image?lod=1"), "y_visor_d");
+}
+
 /// The whole stock export of the game at `SWOFTY_F1_GAME`, into `SWOFTY_CAR_OUT` or a scratch folder. Runs only when
 /// both are set, as the repo's other real-game tests do.
 #[test]

@@ -2,7 +2,10 @@
 //! from `/cars/...`. Nothing in the game folder is written.
 
 pub mod archive;
+pub mod driver;
 pub mod fonts;
+pub mod index;
+pub mod kits;
 pub mod model;
 pub mod run;
 pub mod sheets;

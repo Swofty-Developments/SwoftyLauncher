@@ -355,7 +355,7 @@ fn carbon(raw: &Image) -> Image {
 }
 
 /// Bicubic resize of one 8-bit channel, separable, as the imaging library does it: each pass rounds to 8 bits.
-fn resize_bicubic(src: &[u8], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec<u8> {
+pub(super) fn resize_bicubic(src: &[u8], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec<u8> {
     let horizontal = pass(src, sw, sh, dw, true);
     pass(&horizontal, dw, sh, dh, false)
 }
