@@ -8,8 +8,8 @@
   "level": "L2",
   "subsystem": "core",
   "proto": "void Phys_Index_IslandConstraints(void *island)",
-  "evidence": "decomp:own disasm 0x1440f4a80 and its body 0x15281a370-0x15281a444;xref:0x144103ff2,0x1440cae21",
-  "notes": "Jump to its body. Numbers the island bodies by count (head island+0x10, next +0x308, index at body+0x448, no null check), then walks the constraint list to a null (head island+0, next +0x18) writing the body indices at constraint+0x28/+0x2c and the solve byte +0x31; a cycle in that list spins for ever. The solve job calls it ahead of the solver."
+  "evidence": "decomp:re/decomp/1440f24b0.c;xref:0x144101a22,0x1440c8851",
+  "notes": "Jump to its body (0x15281a370 on Steam 26566308, where the stub is 0x1440f4a80). Numbers the island bodies by count (head island+0x10, next +0x308, index at body+0x448, no null check), then walks the constraint list to a null (head island+0, next +0x18), writes the body indices at constraint+0x28/+0x2c and the solve byte +0x31; a cycle in that list spins for ever. Called by Ne_Phys_Run_IslandSolveJob at 0x144101a22 ahead of the solver, and by Ne_Phys_StepSingleBody_1440c8430 at 0x1440c8851 (0x1440cae21 on Steam 26566308) with the root found by following +0x30 parents from a body."
  },
  "signature": {
   "id": "core.phys_index_island_constraints",
