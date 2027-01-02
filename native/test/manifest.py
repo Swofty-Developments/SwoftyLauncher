@@ -342,6 +342,7 @@ UNITS = [
     Unit('decal_body', 'Decal material guard unit test'),
     Unit('decal_set', 'Decal set guard unit test'),
     Unit('strategy_stints', 'Strategy row stint guard unit test'),
+    Unit('driver_look', 'Driver of the day look guard unit test'),
     Unit('career_steps', 'Career setup steps guard unit test'),
     Unit('track_limit', 'Track limit guard unit test'),
     Unit('mfd_pip', 'MFD page pip guard unit test'),

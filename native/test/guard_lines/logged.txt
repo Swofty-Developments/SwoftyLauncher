@@ -689,6 +689,9 @@
 [log session/strategy_stints_guard.cpp]
 [voice] strategy row guard: a strategy has %u stints left to show and its row on the voice panel holds %u, so the later ones are left off (further cuts are not logged)
 
+[log session/driver_look_guard.cpp]
+[session] driver look guard: driver %u has look id %u of domain %u, which the game has no look for, so the driver of the day screen %s (further ones are not logged)
+
 [log session/pit_stint_guard.cpp]
 [session] pit strategy guard: stint row %d of %d on the strategy screen has compound %d (%s), so its stint is left unchanged (further skips are not logged)
 
