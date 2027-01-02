@@ -158,6 +158,7 @@ pub struct Planner<'a> {
     db: Vec<(Origin, DbOps)>,
     erp: Vec<Op>,
     cars: Vec<Op>,
+    displays: Vec<Op>,
     files: Vec<Op>,
     tracks: Vec<Op>,
     items: Vec<Op>,
@@ -287,6 +288,7 @@ fn target(op: &AssetOp) -> Option<(Target, bool)> {
         | AssetOp::Lang(LangOp::Table { .. } | LangOp::Default { .. })
         | AssetOp::Track(_)
         | AssetOp::Item(_)
+        | AssetOp::Display(_)
         | AssetOp::Warn { .. } => None,
     }
 }

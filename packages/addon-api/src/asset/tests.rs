@@ -312,3 +312,38 @@ fn only_a_wep_archive_of_a_team_is_a_car_archive() {
     assert!(!is_car_archive(&format!("{base}/mclaren/wep/mclaren.erp/..")));
     assert!(!is_car_archive(&format!("{base}/mclaren/other/mclaren.erp")));
 }
+
+#[test]
+fn parses_car_display_without_a_car_and_writes_it_back() {
+    let doc: Value = serde_json::from_str(
+        r#"{"schema_version":1,"ops":[{"op":"car.display","layout":"display/layout.json","picture":{"root":"addon","path":"display/picture.png"}},{"op":"car.display","layout":"display/bare.json"}]}"#,
+    )
+    .unwrap();
+    let file = OpFile::from_value(doc, FileKind::Assets).unwrap();
+    let AssetOp::Display(crate::ops::DisplayOp::Display { layout, picture }) = &file.ops[0] else {
+        panic!("not a display op: {:?}", file.ops[0]);
+    };
+    assert_eq!(*layout, Source::addon("display/layout.json"));
+    assert_eq!(picture.as_ref(), Some(&Source::addon("display/picture.png")));
+    assert_eq!(
+        file.ops[0].sources(),
+        [
+            &Source::addon("display/layout.json"),
+            &Source::addon("display/picture.png")
+        ]
+    );
+    assert_eq!(file.ops[1].sources(), [&Source::addon("display/bare.json")]);
+    let written = serde_json::to_value(&file.ops[0]).unwrap();
+    assert_eq!(written["op"], "car.display");
+    assert_eq!(serde_json::from_value::<AssetOp>(written).unwrap(), file.ops[0]);
+    assert!(file.ops[0].refusal().is_none());
+    assert!(file.ops[0].kind().is_none());
+}
+
+#[test]
+fn car_display_refuses_unknown_keys() {
+    let bad = serde_json::from_str::<AssetOp>(
+        r#"{"op":"car.display","layout":"display/layout.json","car":"x.erp"}"#,
+    );
+    assert!(bad.is_err());
+}

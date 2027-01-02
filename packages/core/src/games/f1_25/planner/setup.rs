@@ -15,6 +15,7 @@ impl<'a> Planner<'a> {
             db: Vec::new(),
             erp: Vec::new(),
             cars: Vec::new(),
+            displays: Vec::new(),
             files: Vec::new(),
             tracks: Vec::new(),
             items: Vec::new(),

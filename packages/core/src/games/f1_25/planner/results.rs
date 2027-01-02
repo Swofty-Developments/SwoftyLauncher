@@ -122,6 +122,10 @@ impl<'a> Planner<'a> {
         std::mem::take(&mut self.cars)
     }
 
+    pub fn take_displays(&mut self) -> Vec<Op> {
+        std::mem::take(&mut self.displays)
+    }
+
     pub fn take_files(&mut self) -> Vec<Op> {
         std::mem::take(&mut self.files)
     }
