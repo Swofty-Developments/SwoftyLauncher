@@ -153,11 +153,6 @@ pub struct ExpectedGear {
 }
 
 #[repr(C)]
-pub struct FECareerDLCSelectViewModel {
-    _opaque: [u8; 0],
-}
-
-#[repr(C)]
 pub struct FEHomeViewModel {
     _opaque: [u8; 0],
 }
@@ -2270,6 +2265,13 @@ const _: () = assert!(core::mem::offset_of!(F1SeasonStandings, extra_points_begi
 const _: () = assert!(core::mem::offset_of!(F1SeasonStandings, extra_points_end) == 0xb0);
 const _: () = assert!(core::mem::offset_of!(F1SeasonStandings, results_begin) == 0xd0);
 const _: () = assert!(core::mem::offset_of!(F1SeasonStandings, results_end) == 0xd8);
+
+#[repr(C)]
+pub struct FECareerDLCSelectViewModel {
+    _pad_0x0: [u8; 0x390],
+    pub focused_id_hash: u32,
+}
+const _: () = assert!(core::mem::offset_of!(FECareerDLCSelectViewModel, focused_id_hash) == 0x390);
 
 #[repr(C)]
 pub struct FacilityNode {
