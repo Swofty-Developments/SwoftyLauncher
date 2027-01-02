@@ -12,7 +12,6 @@
 
 #include "core/career/bag_scan_logic.hpp"
 #include "core/career/calendar_hash_logic.hpp"
-#include "core/career/calendar_needs_logic.hpp"
 
 // The race weekends each career slot's data holds, read from the slot's own bytes, so a career that is not open is
 // counted too. A race weekend is a bag with the stat id of a race weekend row next to the hash of that row's label:
@@ -39,7 +38,7 @@ inline Keys keys_of(const career::calendar_hash::Rows &rows)
 }
 
 // The keys of the race weekend rows row-ids.json gives an id to that no live row has.
-inline Keys off_keys(const career::calendar_needs::Owners &rows, const Keys &live)
+template <class Owners> Keys off_keys(const Owners &rows, const Keys &live)
 {
     Keys off;
     for (const auto &[id, owners] : rows)
