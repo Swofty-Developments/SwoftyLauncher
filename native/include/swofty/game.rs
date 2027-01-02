@@ -18997,6 +18997,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Ne_Phys_Index_IslandConstraints: Binding = Binding {
+        id: "Ne_Phys_Index_IslandConstraints",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Ne_Phys_ObbOverlapTest: Binding = Binding {
         id: "Ne_Phys_ObbOverlapTest",
         kind: "func",

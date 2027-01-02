@@ -1,0 +1,96 @@
+{
+ "schema": 1,
+ "name": "Ne_Phys_Index_IslandConstraints",
+ "table": "functions",
+ "author": "Swofty-Developments",
+ "row": {
+  "addr": "0x1440f24b0",
+  "level": "L2",
+  "subsystem": "core",
+  "proto": "void Phys_Index_IslandConstraints(void *island)",
+  "evidence": "decomp:re/decomp/1440f24b0.c;xref:0x144101a22,0x1440c8851",
+  "notes": "Jump to its body (0x15281a370 on Steam 26566308, where the stub is 0x1440f4a80). Numbers the island bodies by count (head island+0x10, next +0x308, index at body+0x448, no null check), then walks the constraint list to a null (head island+0, next +0x18), writes the body indices at constraint+0x28/+0x2c and the solve byte +0x31; a cycle in that list spins for ever. Called by Ne_Phys_Run_IslandSolveJob at 0x144101a22 ahead of the solver, and by Ne_Phys_StepSingleBody_1440c8430 at 0x1440c8851 (0x1440cae21 on Steam 26566308) with the root found by following +0x30 parents from a body."
+ },
+ "signature": {
+  "id": "core.phys_index_island_constraints",
+  "section": ".xtls",
+  "pattern": "75 EF E8 ?? ?? ?? ?? 83 7F 08 00 74 09",
+  "match": "0x1440c884f",
+  "anchor": "0x3",
+  "resolve": {
+   "kind": "rel32",
+   "insn": "0x2"
+  },
+  "target": "0x1440f24b0",
+  "kind": "call",
+  "func_start": "0x153028060",
+  "names": [
+   "Ne_Phys_Index_IslandConstraints"
+  ],
+  "verified": [
+   {
+    "build": "46009bd31f49d93a",
+    "date": "2027-01-03",
+    "by": "Swofty-Developments",
+    "how": "static"
+   }
+  ],
+  "used_by": [],
+  "made_on": "46009bd31f49d93a",
+  "made_on_match": "0x1440cae1f",
+  "made_on_target": "0x1440f4a80",
+  "twin": "made on steam-26566308; the target 0x1440f4a80 is KB 0x1440f24b0: Ne_PhysCollision_FreeIntersectionUnits (0x40f42b0) and Ne_Phys_SolveRowsIterate (0x40f73b0) on either side both sit 0x25d0 above their KB addresses"
+ },
+ "verify": [
+  {
+   "date": "2027-01-03",
+   "verifier": "rev-a36c",
+   "kind": "func",
+   "item": "Ne_Phys_Index_IslandConstraints",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own objdump disasm of the stub 0x1440f24b0 and its body 0x153028060-0x153028144 (KB) and 0x15281a370-0x15281a444 (26566308), body count +0x40 numbered from +0x10 next +0x308 index +0x448 then the +0x0 list walked to null on +0x18, rcx is the island at both calls and no result is read;xref:0x144101a22,0x1440c8851",
+   "notes": "gh:rev-a36c Callers re-listed with xref.py on KB. The body is a leaf in .data1 with no .pdata entry, so the signature names it in func_start (PROTOCOL section 7). Stub checked on Steam 1.0.141 and 26566308. EA is packed, not checked."
+  }
+ ],
+ "proofs": [
+  {
+   "by": "Swofty-Developments",
+   "date": "2027-01-03",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1440cae1f",
+    "target": "0x1440f4a80"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "7a371514c62ecbc2ebd39f2588d5e691de9fc6fa1014a4492a2b7d5dfe036c08"
+  },
+  {
+   "by": "rev-a36c",
+   "date": "2027-01-03",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1440c884f",
+    "target": "0x1440f24b0"
+   },
+   "sigcheck": "passed",
+   "digest": "e31eb12d624771479f98a6ea4aa50076fb03d17ac374138f863d19634626f169"
+  }
+ ]
+}

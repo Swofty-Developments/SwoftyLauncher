@@ -103,6 +103,7 @@ static void each_list(const pi::List &l, const char *name)
         pi::store(n[5] + l.next, n[2]);
         const pi::Result r = pi::trim(f.island, l);
         expect(r.looped && !r.lowered && r.reached == 6, "a loop past the counted nodes is found");
+        expect(r.repeated == n[2], "the entry the loop repeats is named");
         expect(length(f, l) == 6 && f.count(l) == 6 && f.tail(l) == n[5], "it is cut where it closes, the count kept");
     }
     {
@@ -176,6 +177,42 @@ static void both_and_tally()
     expect(!t.total(constraints, bodies), "they are told once");
 }
 
+static void repeated_constraint()
+{
+    std::printf("repeated constraint\n");
+    Fake f;
+    const uintptr_t c = f.block(NODE_BYTES), a = f.block(NODE_BYTES), object = f.block(NODE_BYTES);
+    pi::store(c + pi::CONSTRAINT_BODY_A, a);
+    pi::store(c + pi::CONSTRAINT_OBJECT_A, object);
+    pi::store(a + pi::BODY_PARENT, f.island);
+    *reinterpret_cast<uint32_t *>(a + pi::BODY_STAMP) = 7;
+    *reinterpret_cast<uint8_t *>(c + pi::CONSTRAINT_SINGLE) = 1;
+    *reinterpret_cast<uint8_t *>(c + pi::CONSTRAINT_FLAGS) = 2;
+    *reinterpret_cast<uint8_t *>(object + pi::OBJECT_FLAGS) = 0x24;
+    auto read = [](uint64_t at, void *out, size_t n, void *) {
+        std::memcpy(out, reinterpret_cast<const void *>(at), n);
+        return true;
+    };
+    const pi::Constraint d = pi::describe_constraint(c, read);
+    expect(d.at == c && d.single == 1 && d.flags == 2, "the constraint's own flags are read");
+    expect(d.a.body == a && d.a.parent == f.island && d.a.stamp == 7 && d.a.object == object && d.a.flags == 0x24,
+           "its first body and object are read");
+    expect(!d.b.body && !d.b.object && !d.b.parent && !d.b.flags, "a missing second body reads as nothing");
+    auto refuse = [](uint64_t, void *, size_t, void *) { return false; };
+    const pi::Constraint bad = pi::describe_constraint(c, refuse);
+    expect(!bad.single && !bad.a.body && !bad.b.body, "memory that cannot be read reads as nothing");
+
+    pi::Island looped;
+    looped.constraints.looped = true;
+    pi::Island shortened;
+    shortened.constraints.lowered = true;
+    pi::Tally t;
+    expect(!t.hit(shortened, 1).repeat, "a short list names no repeated constraint");
+    const pi::Tally::Verdict first = t.hit(looped, 1);
+    expect(!first.log && first.repeat, "the first loop of a session is named after a short list was logged");
+    expect(!t.hit(looped, 1).repeat && t.hit(looped, 2).repeat, "and once per session");
+}
+
 static void cost(size_t bodies, size_t constraints)
 {
     Fake f;
@@ -198,6 +235,7 @@ int main()
     each_list(pi::CONSTRAINTS, "constraint list");
     each_list(pi::BODIES, "body list");
     both_and_tally();
+    repeated_constraint();
     cost(22, 64);
     cost(256, 1536);
     if (failed)

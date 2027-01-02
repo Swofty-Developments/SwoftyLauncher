@@ -1,3 +1,4 @@
+#include "core/guards/engine/loaded_addons.hpp"
 #include "core/guards/engine/phys_island_logic.hpp"
 #include "core/guards/engine/phys_list_logic.hpp"
 #include "core/guards/guard.hpp"
@@ -6,16 +7,12 @@
 
 #include <windows.h>
 
-#include <tlhelp32.h>
-
 #include <safetyhook.hpp>
 #include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
 
 #include <cstdint>
 #include <mutex>
-#include <string>
-#include <vector>
 
 // Physics body list guard (the island merge at F1_25.exe+0x4107580 and the world step's body walk at F1_25.exe+0x445d470
 // on Steam build 26566308).
@@ -74,20 +71,6 @@ uintptr_t load(uintptr_t at) { return *reinterpret_cast<const uintptr_t *>(at); 
 
 void store(uintptr_t at, uintptr_t v) { *reinterpret_cast<uintptr_t *>(at) = v; }
 
-std::string loaded_addons()
-{
-    std::vector<std::string> paths;
-    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, GetCurrentProcessId());
-    if (snap != INVALID_HANDLE_VALUE) {
-        MODULEENTRY32 m;
-        m.dwSize = sizeof m;
-        for (BOOL ok = Module32First(snap, &m); ok; ok = Module32Next(snap, &m))
-            paths.emplace_back(m.szExePath);
-        CloseHandle(snap);
-    }
-    return pl::addon_names(paths);
-}
-
 void report(pl::Case c, pl::Context x)
 {
     pl::Limiter::Verdict v;
@@ -99,7 +82,7 @@ void report(pl::Case c, pl::Context x)
         return;
     x.total = v.total;
     x.suppressed = v.suppressed;
-    swofty::log("[physics] %s", pl::describe(c, x, loaded_addons()).c_str());
+    swofty::log("[physics] %s", pl::describe(c, x, runtime::loaded_addons()).c_str());
 }
 
 void merge(safetyhook::Context &c)

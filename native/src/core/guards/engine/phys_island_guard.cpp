@@ -1,5 +1,7 @@
+#include "core/guards/engine/loaded_addons.hpp"
 #include "core/guards/engine/phys_island_logic.hpp"
 #include "core/guards/guard.hpp"
+#include "core/guards/memory.hpp"
 #include "core/runtime/loader/hook_install.hpp"
 #include "core/runtime/runtime.hpp"
 
@@ -10,20 +12,27 @@
 
 #include <cstdint>
 
-// Physics island count guard (the start of the two island solvers, F1_25.exe+0x40f78f0 and +0x40f7ed0 on Steam build
-// 26566308).
+// Physics island count guard (the start of the island index pass, F1_25.exe+0x40f4a80, and of the two island solvers,
+// +0x40f78f0 and +0x40f7ed0, on Steam build 26566308).
 //
 // An island keeps a singly linked list of its constraints (head +0x0, tail +0x8, entry +0x18 next) and of its bodies
 // (head +0x10, tail +0x18, body +0x308 next), with a count of each (+0x44, +0x40). Both solvers take the island in rdx
 // and walk the two lists by count with no null check, so a list that ends early is read through a null link (report
 // 11363: 16 constraints counted, 15 reachable).
 //
-// At each solver's start both lists are walked to their end. A count past what is reachable is lowered to it and the
+// The solve job (Ne_Phys_Run_IslandSolveJob) runs the index pass (Ne_Phys_Index_IslandConstraints) before a solver. It
+// numbers the bodies by count with no null check and walks the constraint list to a null, so a cycle there spins for
+// ever before a solver is reached (report 11805). The pass is a jump to its body; it is found through the job's call.
+//
+// At the start of the pass and of each solver both lists are walked to their end. A count past what is reachable is lowered to it and the
 // tail set to the last node reached. A list that does not end in 8192 nodes is searched for its cycle and the node that
 // closes it gets a null next, since the step's later walks stop only at a null. A count is never raised, and a healthy
-// island is only read.
+// island is only read. The first constraint cycle of a session is also named with the repeated constraint's bodies and
+// flags and the add-on modules loaded.
 //
-// Islands are solved on several threads at once: the hook takes no lock and allocates nothing.
+// Islands are solved on several threads at once: the walk of an island takes no lock and allocates nothing. A hit's
+// lines are written on the solving thread, once per session each, and the repeated constraint's line takes a snapshot of
+// the module list and allocates there.
 //
 // SWOFTY_PHYS_ISLAND_GUARD=0 turns it off.
 
@@ -48,35 +57,54 @@ constexpr char CONTACT_ROWS[] =
     "8B 02 4D 85 C0 0F 84 DC 00 00 00 45 31 C9 31 C9 EB 35 66 66 2E 0F 1F 84 00 00 00 00 00 4C 8B 96 D8 00 00 00 4C 63 9E "
     "F8 00 00 00 4B 89 0C DA FF 86 F8 00 00 00 B1 01 4D 8B 40 18";
 
+constexpr char INDEX_CALL[] = "48 89 F9 E8 ?? ?? ?? ?? 48 8B 06 48 89 F1 48 89 FA C5 F8 28 D6 FF 50 40 89 47 4C";
+
+const runtime::Sig S_INDEX{"phys_island_index_constraints", INDEX_CALL, 0x40f4a80, runtime::Sig::rel32, 3, 4, 5};
 const runtime::Sig S_STEP_BODIES{"phys_island_step_bodies", STEP_BODIES, 0x40f78f0};
 const runtime::Sig S_CONTACT_ROWS{"phys_island_contact_rows", CONTACT_ROWS, 0x40f7ed0};
 
 pi::Tally tally;
-safetyhook::MidHook h_step_bodies, h_contact_rows;
+safetyhook::MidHook h_index, h_step_bodies, h_contact_rows;
 
-void report(uintptr_t island, const pi::Island &i, char solver)
+void report_repeated(uint64_t at)
 {
-    const pi::Tally::Verdict v = tally.hit(i, runtime::session_serial());
-    if (!v.log)
-        return;
-    const bool constraints = i.constraints.hit();
-    const pi::Result &r = constraints ? i.constraints : i.bodies;
-    swofty::log("[physics] island count guard: %s list %s: counted %u, reachable %u (island 0x%llx, solver %c); hits since "
-                "load: %llu constraint, %llu body (logged once per session)",
-                constraints ? "constraint" : "body", r.looped ? "looped" : "short", r.counted, r.reached,
-                (unsigned long long)island, solver, (unsigned long long)v.constraints, (unsigned long long)v.bodies);
+    const pi::Constraint c = pi::describe_constraint(at, guards::read_catching_faults);
+    swofty::log("[physics] island count guard: the repeated constraint 0x%llx (single %u, flags 0x%02x): body A 0x%llx "
+                "(parent 0x%llx, stamp %u, object 0x%llx flags 0x%02x), body B 0x%llx (parent 0x%llx, stamp %u, object "
+                "0x%llx flags 0x%02x); add-ons loaded: %s",
+                (unsigned long long)c.at, c.single, c.flags, (unsigned long long)c.a.body, (unsigned long long)c.a.parent,
+                c.a.stamp, (unsigned long long)c.a.object, c.a.flags, (unsigned long long)c.b.body,
+                (unsigned long long)c.b.parent, c.b.stamp, (unsigned long long)c.b.object, c.b.flags,
+                runtime::loaded_addons().c_str());
 }
 
-void check(uintptr_t island, char solver)
+void report(uintptr_t island, const pi::Island &i, const char *where)
+{
+    const pi::Tally::Verdict v = tally.hit(i, runtime::session_serial());
+    if (v.log) {
+        const bool constraints = i.constraints.hit();
+        const pi::Result &r = constraints ? i.constraints : i.bodies;
+        swofty::log("[physics] island count guard: %s list %s: counted %u, reachable %u (island 0x%llx, at %s); hits since "
+                    "load: %llu constraint, %llu body (logged once per session)",
+                    constraints ? "constraint" : "body", r.looped ? "looped" : "short", r.counted, r.reached,
+                    (unsigned long long)island, where, (unsigned long long)v.constraints, (unsigned long long)v.bodies);
+    }
+    if (v.repeat)
+        report_repeated(i.constraints.repeated);
+}
+
+void check(uintptr_t island, const char *where)
 {
     const pi::Island i = pi::trim_island(island);
     if (i.hit())
-        report(island, i, solver);
+        report(island, i, where);
 }
 
-void step_bodies(safetyhook::Context &c) { check(c.rdx, 'A'); }
+void index_pass(safetyhook::Context &c) { check(c.rcx, "the index pass"); }
 
-void contact_rows(safetyhook::Context &c) { check(c.rdx, 'B'); }
+void step_bodies(safetyhook::Context &c) { check(c.rdx, "solver A"); }
+
+void contact_rows(safetyhook::Context &c) { check(c.rdx, "solver B"); }
 
 bool armed(const runtime::loader::Installed &r)
 {
@@ -107,6 +135,12 @@ void setup()
     }
     swofty::log("[physics] island count guard armed: a physics island's constraint and body counts are held to what its "
                 "lists reach before it is solved");
+    const uintptr_t index = runtime::find(S_INDEX, "physics", "physics");
+    if (!index)
+        swofty::log("[physics] island count guard: %s is not found on this build; the lists are checked at the solvers only",
+                    S_INDEX.what);
+    else if (armed(runtime::loader::install(h_index, index, S_INDEX.what, index_pass)))
+        swofty::log("[physics] island count guard: the lists are also checked ahead of the index pass");
 }
 
 }

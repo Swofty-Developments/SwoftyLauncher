@@ -232,6 +232,59 @@ int main()
         CHECK(!f.latest().session);
         CHECK(f.judge(silent, signal).verdict == wg::Verdict::Hold);
     }
+    {
+        auto raced = [](wg::Flows &f) {
+            f.flow(0x55, 2, 100000, "StateSession");
+            f.flow(wg::kStartLights, 1, 110000, "StartLights");
+            f.flow(wg::kStartLights, 2, 111000, "StartLights");
+            f.flow(wg::kStartLights, 3, 118000, "StartLights");
+            f.flow(wg::kStartLights, 0, 118000, "StartLights");
+        };
+        auto killed = [](const wg::Flows &f, uint64_t tick) {
+            return f.judge(wg::kRunningCapMs + 1, tick + wg::kRunningCapMs + 1).verdict == wg::Verdict::Running;
+        };
+        wg::Flows f;
+        raced(f);
+        CHECK(f.latest().raced && killed(f, 118500));
+        CHECK(!killed(f, 117999));
+        CHECK(f.judge(wg::kRunningCapMs, 118500 + wg::kRunningCapMs).verdict == wg::Verdict::Hold);
+        CHECK(wg::judge(wg::kRunningCapMs + 1, 118500 + wg::kRunningCapMs + 1, f.latest()).verdict == wg::Verdict::Running);
+        f.flow(0x77, 1, 119000, "#00000077");
+        CHECK(killed(f, 119001));
+        f.screen("pause", 130000);
+        CHECK(!killed(f, 120000) && killed(f, 131000));
+        f.flow(wg::kStartLights, 1, 200000, "StartLights");
+        CHECK(!f.latest().raced && !killed(f, 200500));
+
+        for (const char *over : {"PostRaceCameraControlInhibit", "WinnerSequence", "PostRace"}) {
+            wg::Flows done;
+            raced(done);
+            done.flow(frontend::name_hash::djb2(over), 1, 150000, over);
+            CHECK(!done.latest().raced && !killed(done, 151000));
+        }
+
+        wg::Flows lights_on;
+        lights_on.flow(0x55, 2, 100000, "StateSession");
+        lights_on.flow(wg::kStartLights, 2, 111000, "StartLights");
+        CHECK(!lights_on.latest().raced && !killed(lights_on, 112000));
+
+        wg::Flows loaded;
+        raced(loaded);
+        loaded.screen("loading_transitions", 150000);
+        loaded.screen("hud", 160000);
+        CHECK(!loaded.latest().raced && !killed(loaded, 161000));
+
+        wg::Flows left;
+        raced(left);
+        left.flow(0x55, 3, 150000, "StateSession");
+        left.flow(0x55, 2, 160000, "StateSession");
+        CHECK(!left.latest().raced && !killed(left, 161000));
+
+        wg::Flows career;
+        raced(career);
+        career.load(150000);
+        CHECK(!career.latest().raced);
+    }
     CHECK(wg::bucket(0) == 0 && wg::bucket(29999) == 0 && wg::bucket(30000) == 1 && wg::bucket(179999) == 5);
     if (g_fail) {
         std::printf("watchdog grace test: %d failure(s)\n", g_fail);
