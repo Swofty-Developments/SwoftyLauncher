@@ -132,8 +132,8 @@ fn people_the_next_season_lacks_keep_their_names_and_pictures_with_either_signin
         .unwrap();
 
         let (old, new) = (pack(&dir.0, 2008, "2008.db"), pack(&dir.0, 2009, "2009.db"));
-        let packs = |year| Some(if year == 2008 { old.clone() } else { new.clone() });
-        let said = |year| Some(words(year));
+        let packs = |year: i64| Some(if year == 2008 { old.clone() } else { new.clone() });
+        let said = |year: i64| Some(words(year));
         assert!(repair(&c, &packs, &said).unwrap() > 0);
 
         assert_eq!(
@@ -166,7 +166,7 @@ fn a_switched_career_waits_for_the_packs_it_needs() {
     )
     .unwrap();
     named(&c, 2000, TAKUMA, SATO, 28_000);
-    let packs = |_| None;
+    let packs = |_: i64| -> Option<PathBuf> { None };
     assert_eq!(repair(&c, &packs, &|_| None).unwrap(), 0);
     assert_eq!(
         repair(&c, &packs, &|year| (year == 2008).then(|| words(year))).unwrap(),
