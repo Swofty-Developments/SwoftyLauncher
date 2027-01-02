@@ -317,6 +317,7 @@ void on_flow(SwoftyContext *c)
     if (known && to == 1 && !std::strcmp(known, "StateUnloadSession")) {
         swofty_core::apply::moments::session_end("StateUnloadSession");
     }
+    runtime::track_conditions_flow(to, known);
     fire(SWOFTY_EVENT_FLOW_STATE, to, from, &f);
     settle_and_publish();
 }

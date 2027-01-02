@@ -70,6 +70,7 @@ Experimental, not yet available:
 
 - **[Contacts and impulses](./contacts)** `swofty/systems/contacts.hpp`: car-vs-world contacts, `contacts::on_world_contact` and `contacts::add_impulse`.
 - **[Physics materials and props](./physics)** `swofty/systems/physics.hpp`: physics material records by code, the loose barrier props' activation impulse, ropes and chain joints, and the collision effects' thresholds.
+- **[Track conditions](./track-conditions)** `swofty/systems/track_conditions.hpp`: the materials the rain is drawn with and the grip of each kind of surface, for the running session.
 
 Added in 1.10.25 (experimental, `SWOFTY_BOX_UI=1`):
 

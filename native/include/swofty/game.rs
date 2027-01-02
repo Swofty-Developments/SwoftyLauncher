@@ -73,6 +73,16 @@ pub struct CarSetupValues {
 }
 
 #[repr(C)]
+pub struct CarSurfaceMaterial {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+pub struct CarSurfaceSample {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
 pub struct CarSuspBrakeType {
     _opaque: [u8; 0],
 }
@@ -198,6 +208,11 @@ pub struct MfdPanel {
 }
 
 #[repr(C)]
+pub struct NeHashedName {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
 pub struct NeInlineStr128 {
     _opaque: [u8; 0],
 }
@@ -214,6 +229,11 @@ pub struct NeVecU32 {
 
 #[repr(C)]
 pub struct ParticipantsComponent {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+pub struct RainfallSystem {
     _opaque: [u8; 0],
 }
 

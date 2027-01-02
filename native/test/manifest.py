@@ -350,6 +350,7 @@ UNITS = [
     Unit('driver_portraits', 'Driver portrait names, view model paths and pixel rows unit test'),
     Unit('watchdog_grace', 'Boot watchdog grace unit test'),
     Unit('weather_chain', 'Weather setup chain order rules unit test'),
+    Unit('track_conditions', 'Track conditions unit test'),
     Unit('events_dispatch', 'Events dispatcher unit test', 'zig'),
     Unit('session_lifecycle', 'Session lifecycle kind unit test', 'zig'),
     Unit('career_state', 'Career and flow-state tracking unit test', 'zig'),
