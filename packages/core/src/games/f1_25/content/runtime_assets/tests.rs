@@ -25,6 +25,18 @@ fn op(addon: &str, json: &str) -> Op {
     }
 }
 
+fn res(name: &str, fragments: Vec<ErpFragment>) -> Resource {
+    let mut kind = [0; 16];
+    kind[..13].copy_from_slice(b"GfxSurfaceRes");
+    Resource {
+        name: name.into(),
+        kind,
+        unk: 1u32.to_le_bytes().to_vec(),
+        fragments,
+        hash: [0; 16],
+    }
+}
+
 fn fragment(name: &[u8; 4], flags: u32, data: &[u8]) -> ErpFragment {
     ErpFragment::new(*name, data.len() as u64, flags, STORED, data.to_vec())
 }
@@ -87,15 +99,6 @@ fn writes_assets_json_in_the_core_schema() {
     ] {
         rt.push(op(id, json), &resolve).unwrap();
     }
-    let mut kind = [0; 16];
-    kind[..13].copy_from_slice(b"GfxSurfaceRes");
-    let res = |name: &str, fragments: Vec<ErpFragment>| Resource {
-        name: name.into(),
-        kind,
-        unk: 1u32.to_le_bytes().to_vec(),
-        fragments,
-        hash: [0; 16],
-    };
     let x = "eaid://ui_package/x.tif.image";
     let y = "eaid://ui_package/y.tif.image";
     let z = "eaid://ui_package/z.tif.image";
@@ -121,6 +124,7 @@ fn writes_assets_json_in_the_core_schema() {
     let added = res(z, vec![fragment(b"temp", 16, b"NEW")]);
     let boot = "2025_asset_groups/ui_package/boot.erp";
     let other = "2025_asset_groups/ui_package/other.erp";
+    let pit = "2025_asset_groups/animation_package/scenes/pitstops/f1/pit.erp";
     let out = dir.join("overlay");
     let stale = out.join("swofty/assets/resources/0.0.bin");
     std::fs::create_dir_all(stale.parent().unwrap()).unwrap();
@@ -130,7 +134,7 @@ fn writes_assets_json_in_the_core_schema() {
             [
                 (boot, &replaced, &stock, ""),
                 (other, &replaced, &stock, ""),
-                (boot, &resized, &stock, ""),
+                (pit, &resized, &stock, ""),
                 (boot, &added, &stock, ""),
             ],
             &[],
@@ -141,7 +145,7 @@ fn writes_assets_json_in_the_core_schema() {
     assert_eq!(
         warnings,
         [format!(
-            "runtime: {y} in {boot} is left out: fragment 0 is 5 bytes, the stock one 4; stock archives that bind to the replacement read it with the stock layout"
+            "runtime: {y} in {pit} is left out: fragment 0 is 5 bytes, the stock one 4; a pit stop scene keeps its stock sizes in game"
         )]
     );
     let mut base = Gvdb::default();
@@ -607,4 +611,85 @@ fn database_edits_keep_empty_colours_and_refuse_text_the_core_ignores() {
         why.contains("swofty_core.dll would ignore record") && why.contains("\"1.5E+07\""),
         "{why}"
     );
+}
+
+#[test]
+fn resized_resources_are_built_in_only_when_the_switch_is_0() {
+    let env = |v: &str| BTreeMap::from([("SWOFTY_RUNTIME_RESIZED".to_owned(), v.to_owned())]);
+    let none = BTreeMap::new();
+    assert_eq!(Sizes::asked(&none, None), Sizes::Any);
+    assert_eq!(Sizes::asked(&none, Some("0")), Sizes::Stock);
+    assert_eq!(Sizes::asked(&env("0"), Some("1")), Sizes::Stock);
+    assert_eq!(Sizes::asked(&env("1"), Some("0")), Sizes::Any);
+}
+
+#[test]
+fn a_resized_resource_goes_into_the_overlay_unless_only_stock_sizes_may() {
+    let dir = std::env::temp_dir().join(format!("swofty-runtime-sizes-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    let mut header = [0; 0x30];
+    header[..4].copy_from_slice(b"ERPK");
+    header[4] = 3;
+    let name = "eaid://ui_package/y.tif.image";
+    let stock = Erp {
+        header,
+        version: 3,
+        resources: vec![res(name, vec![fragment(b"temp", 16, b"ABCD")])],
+    };
+    let resized = res(name, vec![fragment(b"temp", 16, b"ABCDE")]);
+    let boot = "2025_asset_groups/ui_package/boot.erp";
+    for (sizes, overlays) in [(Sizes::Any, 1), (Sizes::Stock, 0)] {
+        let mut rt = Runtime::new(Vec::new());
+        rt.sizes = sizes;
+        let left_out = rt
+            .resources([(boot, &resized, &stock, "")], &[], &[], &dir)
+            .unwrap();
+        assert_eq!(rt.assets.resource_erps.len(), overlays, "{sizes:?}");
+        assert_eq!(left_out.len(), 1 - overlays, "{left_out:?}");
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_resized_texture_with_loose_mips_stays_in_the_game_file() {
+    let path = b"ui_package/y.tif.2025.mipmaps";
+    let descriptor = |levels: u32| {
+        let mut d = vec![path.len() as u8];
+        d.extend_from_slice(path);
+        d.push(0);
+        d.extend_from_slice(&levels.to_le_bytes());
+        d.resize(d.len() + levels as usize * 26, 0);
+        d
+    };
+    let texture = |kind: &str, pixels: &[u8], levels: u32| {
+        let parts = [b"head".as_slice(), pixels, &descriptor(levels)];
+        let mut r = res(
+            "eaid://ui_package/y.tif.image",
+            parts.map(|p| fragment(b"temp", 16, p)).into(),
+        );
+        r.kind = swofty_formats::erp::kind(kind).unwrap();
+        r
+    };
+    let why = |kind: &str, pixels: &[u8], levels: u32| {
+        let mut header = [0; 0x30];
+        header[..4].copy_from_slice(b"ERPK");
+        header[4] = 3;
+        let stock = Erp {
+            header,
+            version: 3,
+            resources: vec![texture(kind, b"ABCD", levels)],
+        };
+        layout_change("ui/a.erp", &texture(kind, pixels, levels), &stock, Sizes::Any)
+    };
+    assert_eq!(
+        why("GfxSurfaceRes", b"ABCDE", 2).unwrap(),
+        "fragment 1 is 5 bytes, the stock one 4; a texture with a .mipmaps file keeps its stock sizes in game"
+    );
+    assert_eq!(why("GfxSurfaceRes", b"EFGH", 2), None, "the stock size");
+    assert_eq!(
+        why("GfxSurfaceRes", b"ABCDE", 0),
+        None,
+        "every level in the archive"
+    );
+    assert_eq!(why("WOInstances", b"ABCDE", 2), None, "no texture");
 }

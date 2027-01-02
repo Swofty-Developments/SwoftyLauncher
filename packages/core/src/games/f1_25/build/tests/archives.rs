@@ -55,6 +55,12 @@ fn warns_about_stock_archives_that_still_carry_a_resized_resource() {
             "erp: {scene} is resized, but {ui}/flow_team_hq.erp also carries it and keeps the stock copy; replace it there too, or the game may show either one"
         )]
     );
+    let twice = [resized("flow_career_hub.erp"), resized("flow_career_hub.erp")];
+    assert_eq!(
+        stock_holders(&dir, &twice),
+        stock_holders(&dir, &twice[..1]),
+        "an archive given twice"
+    );
     let both = |erp: &str| Resized {
         erp: format!("{ui}/{erp}"),
         resources: [scene, "eaid://ui_package/x.idf"]
@@ -365,6 +371,7 @@ fn an_overlay_whose_index_states_a_wrong_length_goes_in_resource_by_resource() {
             &base,
         )
         .unwrap()
+        .map(|fits| fits.resources)
     };
     assert_eq!(why(real), Ok(1));
     assert_eq!(why(real + 1), Ok(1));
@@ -375,6 +382,58 @@ fn an_overlay_whose_index_states_a_wrong_length_goes_in_resource_by_resource() {
             real + 3
         ))
     );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn an_overlay_with_a_resized_scene_or_texture_goes_in_resource_by_resource_to_be_checked() {
+    use swofty_formats::erp::{Erp, Fragment, HEADER_LEN, MAGIC, Resource, STORED};
+    let root = std::env::temp_dir().join(format!("swofty-build-resized-overlay-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let ui = "2025_asset_groups/ui_package/a.erp";
+    std::fs::create_dir_all(root.join(ui).parent().unwrap()).unwrap();
+    let uri = "eaid://ui_package/a.res";
+    let archive = |kind: &str, size: usize| {
+        let mut header = [0u8; HEADER_LEN];
+        header[..4].copy_from_slice(MAGIC);
+        header[4..8].copy_from_slice(&3u32.to_le_bytes());
+        let resource = Resource {
+            name: uri.into(),
+            kind: swofty_formats::erp::kind(kind).unwrap(),
+            unk: vec![0; 4],
+            fragments: vec![Fragment::new(*b"temp", size as u64, 0x10, STORED, vec![0; size])],
+            hash: [0; 16],
+        };
+        let resources = vec![resource];
+        Erp {
+            header,
+            version: 3,
+            resources,
+        }
+        .to_bytes()
+        .unwrap()
+    };
+    let base = |rel: &str| root.join(rel);
+    let path = root.join("ready.erp");
+    let loads = |kind: &str, size: usize| {
+        std::fs::write(root.join(ui), archive(kind, 64)).unwrap();
+        std::fs::write(&path, archive(kind, size)).unwrap();
+        let erps = crate::erp::ErpBuild::new(&base);
+        let targets = [ui.to_owned()];
+        overlay_loads_whole(&erps, &path, 0, &targets, &[], &BTreeSet::new(), &base)
+            .unwrap()
+            .map(|fits| fits.resized.len())
+    };
+    for kind in ["UILayout", "UIDF", "GfxSurfaceRes"] {
+        assert_eq!(loads(kind, 64), Ok(0), "{kind}");
+        assert_eq!(
+            loads(kind, 80),
+            Err(format!(
+                "{uri} has another size than in {ui}, so the build checks it"
+            ))
+        );
+    }
+    assert_eq!(loads("WOInstances", 80), Ok(1));
     std::fs::remove_dir_all(&root).ok();
 }
 
@@ -1304,5 +1363,35 @@ fn an_overlay_with_an_incomplete_texture_goes_in_resource_by_resource() {
     )
     .unwrap();
     assert_eq!(found, Err("it holds an incomplete texture".to_owned()));
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn turning_resized_resources_off_or_on_asks_for_a_new_build() {
+    let _pin = crate::addons::builtin::LoaderPin::none();
+    let (root, game, store, _, stock) = missing_resource_game("resized-switch");
+    let op = format!(
+        r#"{{"op":"erp.replace-resource","erp":"{stock}","resource":"eaid://s/texture.bin","source":"a.bin"}}"#
+    );
+    std::fs::write(
+        game.dir.join(&stock),
+        archive_of("Data", &["eaid://s/texture.bin"], 0),
+    )
+    .unwrap();
+    install_ops(&store, &root, "t.a", "A", &op, &[("a.bin", vec![4, 2])]);
+    let reused = |value: Option<&str>| {
+        let mut config = store.config();
+        config.launch.env = value
+            .map(|v| ("SWOFTY_RUNTIME_RESIZED".to_owned(), v.to_owned()))
+            .into_iter()
+            .collect();
+        store.save_config(&config).unwrap();
+        build(&store, "default", &game).unwrap().reused
+    };
+    assert!(!reused(None));
+    assert!(reused(None));
+    assert!(!reused(Some("0")), "turned off");
+    assert!(reused(Some("0")));
+    assert!(!reused(Some("1")), "turned on again");
     std::fs::remove_dir_all(&root).ok();
 }
