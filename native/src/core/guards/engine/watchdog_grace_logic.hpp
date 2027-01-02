@@ -28,11 +28,11 @@
 // StateUnloadSession in None, no loading screen up, the frame tick fed for kRunningFramesMs or more after the newest
 // flow change, loading screen or career load, and no screen opened since the tick stopped (a game that still opens
 // screens is slow, not dead). A race past lights out (the StartLights flow Exiting) needs no kRunningFramesMs, only a
-// frame tick since its newest flow change, until a session load or unload, a loading screen, a career load or the next
-// start. A deadlock in a race would otherwise lock the player out until a young enough flow ran out. kRunningCapMs
-// leaves the load-stall watchdog, asked at the first held kill, time to write its report. Every refusal has a Verdict
-// so the log can name it. bucket: which kBucketMs-wide slice of the stall the silence is in, so the log speaks once
-// per slice.
+// frame tick since its newest flow change, until its finish (race_over: the post-race flows), a session load or unload,
+// a loading screen, a career load or the next start. A deadlock in a race would otherwise lock the player out until a
+// young enough flow ran out. kRunningCapMs leaves the load-stall watchdog, asked at the first held kill, time to write
+// its report. Every refusal has a Verdict so the log can name it. bucket: which kBucketMs-wide slice of the stall the
+// silence is in, so the log speaks once per slice.
 
 namespace runtime::watchdog_grace {
 
@@ -48,6 +48,12 @@ constexpr uint32_t kBucketMs = 30000;
 constexpr size_t kSlots = 16;
 constexpr size_t kName = 48;
 constexpr uint32_t kStartLights = frontend::name_hash::djb2("StartLights");
+
+constexpr bool race_over(uint32_t hash)
+{
+    using frontend::name_hash::djb2;
+    return hash == djb2("PostRaceCameraControlInhibit") || hash == djb2("WinnerSequence") || hash == djb2("PostRace");
+}
 
 enum class Verdict { Hold, CapReached, NoFlow, TooOld, LockBusy, Shutdown, Running };
 
@@ -162,10 +168,12 @@ public:
             unloading_ = to != 0;
         else if (load_stall::session_load_flow(name))
             loading_ = to != 0;
-        if (hash == kStartLights)
-            raced_ = to == 3;
-        else if (!session_ || loading_ || unloading_)
+        if (hash == kStartLights) {
+            if (to)
+                raced_ = to == 3;
+        } else if (!session_ || loading_ || unloading_ || (to && race_over(hash))) {
             raced_ = false;
+        }
         for (auto &e : slots_)
             if (e.used && e.hash == hash) {
                 e.used = false;

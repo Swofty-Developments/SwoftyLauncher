@@ -238,6 +238,7 @@ int main()
             f.flow(wg::kStartLights, 1, 110000, "StartLights");
             f.flow(wg::kStartLights, 2, 111000, "StartLights");
             f.flow(wg::kStartLights, 3, 118000, "StartLights");
+            f.flow(wg::kStartLights, 0, 118000, "StartLights");
         };
         auto killed = [](const wg::Flows &f, uint64_t tick) {
             return f.judge(wg::kRunningCapMs + 1, tick + wg::kRunningCapMs + 1).verdict == wg::Verdict::Running;
@@ -254,6 +255,13 @@ int main()
         CHECK(!killed(f, 120000) && killed(f, 131000));
         f.flow(wg::kStartLights, 1, 200000, "StartLights");
         CHECK(!f.latest().raced && !killed(f, 200500));
+
+        for (const char *over : {"PostRaceCameraControlInhibit", "WinnerSequence", "PostRace"}) {
+            wg::Flows done;
+            raced(done);
+            done.flow(frontend::name_hash::djb2(over), 1, 150000, over);
+            CHECK(!done.latest().raced && !killed(done, 151000));
+        }
 
         wg::Flows lights_on;
         lights_on.flow(0x55, 2, 100000, "StateSession");
