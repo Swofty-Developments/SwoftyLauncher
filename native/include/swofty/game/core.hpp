@@ -880,6 +880,7 @@ inline constexpr address<"Ne_PhysWorld_UpdateBodyBroadphase"> Ne_PhysWorld_Updat
 inline constexpr address<"Ne_Phys_BuildConvexHullShapeBlob"> Ne_Phys_BuildConvexHullShapeBlob{}; // L2 experimental
 inline constexpr address<"Ne_Phys_EnsureReflectionRegistered"> Ne_Phys_EnsureReflectionRegistered{}; // L2 experimental
 inline constexpr address<"Ne_Phys_GridSegmentTraverse"> Ne_Phys_GridSegmentTraverse{}; // L2 experimental
+inline constexpr address<"Ne_Phys_Index_IslandConstraints"> Ne_Phys_Index_IslandConstraints{}; // L2 experimental
 inline constexpr address<"Ne_Phys_ObbOverlapTest"> Ne_Phys_ObbOverlapTest{}; // L2 experimental
 inline constexpr address<"Ne_Phys_ParseMaterials"> Ne_Phys_ParseMaterials{}; // L2 experimental
 inline constexpr address<"Ne_Phys_PrepareConstraintRowsBatch"> Ne_Phys_PrepareConstraintRowsBatch{}; // L2 experimental
