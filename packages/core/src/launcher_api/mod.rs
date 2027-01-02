@@ -73,6 +73,8 @@ pub enum Page {
     Friends,
     Profile,
     Chat,
+    /// Car Designs in Discover, or one design by its id.
+    CarDesigns,
 }
 
 /// The launcher's side of the API. Every call may come from any thread.
@@ -96,6 +98,18 @@ pub trait Social: Send + Sync {
     ) -> Result<String, ApiError>;
     fn answer_invite(&self, id: &str, accept: bool);
     fn open(&self, page: Page, id: Option<String>);
+    /// The player's dialog for the design zip at `path` in the add-on's data folder: published when they press
+    /// Publish, refused with [`ErrorCode::Cancelled`] otherwise.
+    fn publish_design(&self, addon: &str, path: &str) -> Result<Published, ApiError>;
+}
+
+/// A design the player published from an add-on, with the name and description they settled on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Published {
+    pub id: String,
+    pub version: u32,
+    pub name: String,
+    pub description: String,
 }
 
 /// Who is calling, as the launcher knows it rather than as the add-on says.
@@ -380,6 +394,14 @@ impl Api {
                 return answer(Value::Null);
             }
             "open" => return self.open(addon, params, &snapshot, now),
+            "publish_design" => {
+                let path: String = param(params, "path")?;
+                let path = path.trim();
+                if path.is_empty() {
+                    return Err(refused("say the path of the design zip"));
+                }
+                return answer(self.social.publish_design(addon, path)?);
+            }
             _ => {}
         }
         self.social.asked(addon);
@@ -525,8 +547,19 @@ impl Api {
             "friends" => Page::Friends,
             "profile" => Page::Profile,
             "chat" => Page::Chat,
-            _ => return Err(refused("page is friends, profile or chat")),
+            "car_designs" => Page::CarDesigns,
+            _ => return Err(refused("page is friends, profile, chat or car_designs")),
         };
+        if page == Page::CarDesigns {
+            if let Some(design) = &id
+                && !crate::games::f1_25::designs::valid_id(design)
+            {
+                return Err(refused("a design id is 12 hex digits"));
+            }
+            self.state().limits.open(addon, now).map_err(busy)?;
+            self.social.open(page, id);
+            return answer(Value::Null);
+        }
         let account = match id {
             Some(id) => Some(
                 self.account(addon, &id, snapshot)
