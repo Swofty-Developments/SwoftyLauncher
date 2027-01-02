@@ -374,6 +374,23 @@ fn the_lcd_op_writes_both_archives_and_leaves_the_rest_alone() {
             "the string table names the bar"
         );
 
+        // The game puts the clip's rotation on the bar, so it has to be the one that faces the camera.
+        let clip = read_all(
+            &out_path,
+            "eaid://ui_package/art/osd/components/steering_lcd_display/lcd_display.idf/tcd_b5?context=animation",
+        );
+        let turned: Vec<f32> = clip[1][64..80]
+            .chunks_exact(4)
+            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .collect();
+        let half = std::f32::consts::FRAC_1_SQRT_2;
+        assert!(
+            (turned[0].abs() - half).abs() < 1e-3
+                && (turned[3].abs() - half).abs() < 1e-3
+                && turned[0].signum() == turned[3].signum(),
+            "the bar is turned {turned:?}"
+        );
+
         let pic_head = read_all(
             &out_path,
             "eaid://ui_package/art/osd/textures/steering_lcd_display/cd_lcd_picture.tif.image",

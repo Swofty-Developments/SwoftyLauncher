@@ -462,6 +462,7 @@ pub fn build(
                 &b.name,
                 idx,
                 b.origin.map(|v| v as f32),
+                b.rotation.map(|v| v as f32),
                 b.full.map(|v| v as f32),
             )?;
             let (tf, sf) = (
