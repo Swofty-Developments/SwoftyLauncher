@@ -339,9 +339,9 @@ pub(super) fn text_box(y0: f64, h: f64, x0: f64, w: f64, align: Align) -> Geomet
     let sx = SCENE_W / SCREEN_W;
     let (halign, x) = match align {
         Align::Left => ("left", SCENE_LEFT + x0 * sx),
-        Align::Right => ("right", SCENE_LEFT + (x0 + w) * sx),
-        // The game puts a centred box half its width left of its place before it scales the text, so the scaled box
-        // ends up too far right by half of what the scale added.
+        // The game puts a box its width left of its place, or half of that when centred, before it scales the text, so
+        // the scaled box ends up too far right by what the scale added, or half of that.
+        Align::Right => ("right", SCENE_LEFT + (x0 + w) * sx - (w * sx - box_width)),
         Align::Center => (
             "centre",
             SCENE_LEFT + (x0 + w / 2.0) * sx - (w * sx - box_width) / 2.0,
@@ -796,6 +796,18 @@ mod tests {
             assert_eq!(halign, "centre");
             let middle = x - width / 2.0 + width * scale / 2.0;
             assert!(middle.abs() < 1e-9, "{h}: {middle}");
+        }
+    }
+
+    /// A right aligned box starts its whole unscaled width left of its place, and is scaled from there.
+    #[test]
+    fn a_right_aligned_text_ends_at_the_end_of_its_box() {
+        for h in [30.0, 50.0, 156.0] {
+            let (_, scale, width, x, _, halign) = text_box(0.0, h, 784.0, 200.0, Align::Right);
+            assert_eq!(halign, "right");
+            let end = x - width + width * scale;
+            let want = SCENE_LEFT + 984.0 * SCENE_W / SCREEN_W;
+            assert!((end - want).abs() < 1e-9, "{h}: {end}, not {want}");
         }
     }
 }
