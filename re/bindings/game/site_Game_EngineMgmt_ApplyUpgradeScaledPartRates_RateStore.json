@@ -38,10 +38,40 @@
    "native/src/core/guards/career/upgrade_rates_guard.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-02",
+   "verifier": "upr-blind",
+   "kind": "global",
+   "item": "site_Game_EngineMgmt_ApplyUpgradeScaledPartRates_RateStore",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/1411d3e40.c;decomp:re/decomp/1411cc850.c;xref:0x1411d1b7f,0x1411d4294",
+   "notes": "gh:upr-blind Blind, own disasm and decompile of the KB build before reading the record's notes. 0x1411d4155 mov rax,[rdi]; 0x1411d4158 is the 5-byte vmovss [rax+0x3c],xmm0 with no branch into it and no null test of rax on any path; +0xa is inc r14, where rax, xmm0, xmm1 and flags are all rewritten before use. rdi = record(r12)+0x18+slot(r14)*0x10, slot 0..6; InitPlayerPartRates puts entrant+0x50 (driver key) at record+0 and entrant+0x58 (team key) at +4, and allocates a holder only for slots the ruleset row flags."
+  }
+ ],
  "proofs": [
   {
    "by": "Swofty-Developments",
+   "date": "2027-01-02",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1411d4155",
+    "target": "0x1411d4158"
+   },
+   "sigcheck": "passed",
+   "digest": "96277b1f7232591788dd5560005e6ab72cfe70066860e56d04ff2743ae8a73a9"
+  },
+  {
+   "by": "upr-blind",
    "date": "2027-01-02",
    "tool": "binding.py verify",
    "exe": {
