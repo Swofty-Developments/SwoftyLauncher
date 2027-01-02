@@ -9,6 +9,7 @@ use swofty_formats::material::Material;
 use swofty_formats::pkg::{Node, Pkg, Val, Value};
 use swofty_formats::surface::{Surface, TextureResources};
 
+use super::scene::{SURFACE_H, SURFACE_W};
 use crate::games::f1_25::hud::textures::material_with;
 use crate::{Error, Result};
 
@@ -43,8 +44,8 @@ pub fn read_fragments(path: &Path, resource: &str) -> Result<Vec<Vec<u8>>> {
 
 /// A picture as a surface and its view: the resource names are `<name>.tif.image` and `<name>.tif`.
 pub fn picture_textures(rgba: &[u8], name: &str) -> Result<TextureResources> {
-    let surface =
-        Surface::from_rgba(rgba, 1024, 576, true, false).map_err(|e| err(format!("picture: {e}")))?;
+    let surface = Surface::from_rgba(rgba, SURFACE_W as u32, SURFACE_H as u32, true, false)
+        .map_err(|e| err(format!("picture: {e}")))?;
     Ok(TextureResources::new(&format!("{TEXS}{name}"), &surface))
 }
 

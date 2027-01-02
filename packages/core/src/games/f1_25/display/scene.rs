@@ -23,10 +23,15 @@ pub(super) const EM_OSD24: f64 = 0.2545;
 const HUD_ONLY: [&str; 4] = ["rpm", "last", "best", "ers"];
 pub(super) const SCREEN_W: f64 = 1024.0;
 pub(super) const SCREEN_H: f64 = 576.0;
-pub(super) const SCENE_W: f64 = 6.0;
-pub(super) const SCENE_H: f64 = 3.4;
-pub(super) const SCENE_TOP: f64 = 1.7;
-pub(super) const SCENE_LEFT: f64 = -3.0;
+/// The picture's surface. The scene's background is 6.0 by 3.4 and the surface covers all of it, but the game's camera
+/// shows only the middle 5.155 by 2.9 on the wheel (measured in game on three wheels). The layout's 1024 by 576 sits in
+/// that middle, one pixel to one pixel, and the back colour fills the edge nobody sees.
+pub(super) const SURFACE_W: usize = 1192;
+pub(super) const SURFACE_H: usize = 676;
+pub(super) const SCENE_W: f64 = 6.0 * SCREEN_W / SURFACE_W as f64;
+pub(super) const SCENE_H: f64 = 3.4 * SCREEN_H / SURFACE_H as f64;
+pub(super) const SCENE_TOP: f64 = SCENE_H / 2.0;
+pub(super) const SCENE_LEFT: f64 = -SCENE_W / 2.0;
 pub(super) const GROUP_LIMIT: usize = 64;
 const MAX_PICTURE_BYTES: usize = 8 * 1024 * 1024;
 
@@ -88,16 +93,31 @@ pub(super) fn picture_rgba(
                     art.width, art.height
                 )));
             }
-            Ok(art.rgba)
+            Ok(on_surface(&art.rgba, back))
         }
         None => {
             warnings.push(
                 "no picture: the screen is the back colour only; boxes, bar tracks and static text need a picture"
                     .to_owned(),
             );
-            Ok(Art::solid(1024, 576, [back[0], back[1], back[2], 255]).rgba)
+            Ok(on_surface(
+                &Art::solid(1024, 576, [back[0], back[1], back[2], 255]).rgba,
+                back,
+            ))
         }
     }
+}
+
+/// The 1024 by 576 picture in the middle of its surface, with the back colour round it.
+fn on_surface(rgba: &[u8], back: [u8; 3]) -> Vec<u8> {
+    let (w, h) = (SCREEN_W as usize, SCREEN_H as usize);
+    let (left, top) = ((SURFACE_W - w) / 2, (SURFACE_H - h) / 2);
+    let mut out = [back[0], back[1], back[2], 255].repeat(SURFACE_W * SURFACE_H);
+    for (y, row) in rgba.chunks_exact(w * 4).enumerate() {
+        let at = ((top + y) * SURFACE_W + left) * 4;
+        out[at..at + row.len()].copy_from_slice(row);
+    }
+    out
 }
 
 pub(super) fn identity() -> Matrix {
@@ -243,7 +263,7 @@ pub(super) fn is_type(n: &Node, ty: &str) -> bool {
     n.as_obj()
         .and_then(|o| o.get("typeName"))
         .and_then(Node::as_val)
-        .and_then(Val::as_str)
+        .and_then(Val::as_short_name)
         == Some(ty)
 }
 
@@ -320,7 +340,12 @@ pub(super) fn text_box(y0: f64, h: f64, x0: f64, w: f64, align: Align) -> Geomet
     let (halign, x) = match align {
         Align::Left => ("left", SCENE_LEFT + x0 * sx),
         Align::Right => ("right", SCENE_LEFT + (x0 + w) * sx),
-        Align::Center => ("centre", SCENE_LEFT + (x0 + w / 2.0) * sx),
+        // The game puts a centred box half its width left of its place before it scales the text, so the scaled box
+        // ends up too far right by half of what the scale added.
+        Align::Center => (
+            "centre",
+            SCENE_LEFT + (x0 + w / 2.0) * sx - (w * sx - box_width) / 2.0,
+        ),
     };
     let y = SCENE_TOP - (y0 + h) * SCENE_H / SCREEN_H;
     (style, scale, box_width, x, y, halign)
@@ -629,6 +654,9 @@ pub fn build(
             text_names.push(name_of(n).to_owned());
         }
     });
+    if text_names.is_empty() {
+        return Err(err("the stock LCD scene has no texts to hide"));
+    }
     each_mut(root, &mut |n| {
         if name_of(n) == BG_NODE {
             set_material(n, &pic_emb);
@@ -729,4 +757,44 @@ pub fn build(
         ));
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_node_type_is_read_from_its_short_name() {
+        let mut name = b"eNull".to_vec();
+        name.resize(16, 0);
+        let n = Node::Obj(swofty_formats::pkg::Obj::new(vec![(
+            Val::str("typeName"),
+            Node::Val(Val::raw(*b"shnm", name)),
+        )]));
+        assert!(is_type(&n, "eNull") && !is_type(&n, "eText"));
+    }
+
+    #[test]
+    fn the_layout_sits_in_what_the_wheel_shows() {
+        assert!((SCENE_W - 5.155).abs() < 0.002 && (SCENE_H - 2.9).abs() < 0.004);
+        let mut art = vec![9u8; 1024 * 576 * 4];
+        art[..4].copy_from_slice(&[1, 2, 3, 255]);
+        let out = on_surface(&art, [7, 7, 7]);
+        assert_eq!(out.len(), SURFACE_W * SURFACE_H * 4);
+        let first = (50 * SURFACE_W + 84) * 4;
+        assert_eq!(out[first..first + 4], [1, 2, 3, 255]);
+        assert_eq!(out[first - 4..first], [7, 7, 7, 255]);
+        assert_eq!(out[out.len() - 4..], [7, 7, 7, 255]);
+    }
+
+    /// In game a centred box starts half its unscaled width left of its place and is then scaled from there.
+    #[test]
+    fn a_centred_text_ends_up_in_the_middle_of_its_box() {
+        for h in [30.0, 66.0, 240.0] {
+            let (_, scale, width, x, _, halign) = text_box(0.0, h, 372.0, 280.0, Align::Center);
+            assert_eq!(halign, "centre");
+            let middle = x - width / 2.0 + width * scale / 2.0;
+            assert!(middle.abs() < 1e-9, "{h}: {middle}");
+        }
+    }
 }

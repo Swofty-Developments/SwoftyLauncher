@@ -270,6 +270,9 @@ pub fn build(
             text_names.push(idf::elem_name(n).to_owned());
         }
     });
+    if text_names.is_empty() {
+        return Err(err("the stock LCD scene has no texts to hide"));
+    }
     each_mut(root, &mut |n| {
         if is_type(n, "eNull") {
             clear_list(n, "geoms");

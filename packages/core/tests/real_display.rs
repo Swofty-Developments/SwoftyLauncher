@@ -163,7 +163,7 @@ fn type_of(n: &Node) -> String {
     n.as_obj()
         .and_then(|o| o.get("typeName"))
         .and_then(Node::as_val)
-        .and_then(Val::as_str)
+        .and_then(Val::as_short_name)
         .unwrap_or_default()
         .to_owned()
 }
@@ -292,8 +292,10 @@ fn the_lcd_op_writes_both_archives_and_leaves_the_rest_alone() {
         for nm in &new_names {
             assert!(ids.contains(&djb2(nm)), "nodeidlookup misses {nm}");
         }
+        let nulls = all.iter().filter(|n| type_of(n) == "eNull").count();
+        assert!(nulls >= 99, "{nulls} boxes found, the stock screen has 99");
         for n in &all {
-            if type_of(n) == "eNull" && name_of(n) != "bg_1" {
+            if type_of(n) == "eNull" && name_of(n) != "bg_1" && !name_of(n).starts_with("tcd_") {
                 let geoms = n.as_obj().and_then(|o| o.get("geoms")).and_then(Node::as_arr);
                 assert!(
                     geoms.is_none_or(|g| g.items.is_empty()),
@@ -342,7 +344,19 @@ fn the_lcd_op_writes_both_archives_and_leaves_the_rest_alone() {
             kids.items.len()
         );
         let hidden = hidden_texts(lcd);
-        assert!(hidden >= 10, "{hidden} stock texts hidden");
+        let stock_template = Pkg::parse(&read_fragment0(&stock_path, TEMPLATE)).unwrap();
+        let stock_lcd = stock_template
+            .root
+            .as_obj()
+            .and_then(|o| o.get("Templates"))
+            .and_then(Node::as_arr)
+            .and_then(|a| a.items.first())
+            .expect("the stock LCD group");
+        let before = hidden_texts(stock_lcd);
+        assert!(
+            hidden >= before + 10,
+            "{hidden} texts hidden, {before} of them by the game"
+        );
 
         let acst = Pkg::parse(&read_fragment0(&out_path, ACST)).unwrap();
         let strings: Vec<String> = acst
@@ -365,7 +379,7 @@ fn the_lcd_op_writes_both_archives_and_leaves_the_rest_alone() {
             "eaid://ui_package/art/osd/textures/steering_lcd_display/cd_lcd_picture.tif.image",
         );
         let header = Surface::parse_header(&pic_head[0]).unwrap();
-        assert_eq!((header.1, header.2), (1024, 576));
+        assert_eq!((header.1, header.2), (1192, 676));
         assert_eq!(header.0, 70, "BC7 sRGB");
 
         let stock_file = ErpFile::open(&stock_path).unwrap();

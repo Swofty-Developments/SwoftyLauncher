@@ -5,7 +5,7 @@ description: Set the steering wheel's LCD for every car with car.display, from t
 
 # Display operation
 
-`car.display` sets the steering wheel's LCD. It takes a `layout` file (the editor's display object as `display.ts` defines it) and an optional `picture`, a 1024 x 576 PNG with the static art: the background, the boxes, the bar tracks and the static words. The editor draws that picture itself, so the build draws nothing.
+`car.display` sets the steering wheel's LCD. It takes a `layout` file (the editor's display object as `display.ts` defines it) and an optional `picture`, a 1024 x 576 PNG with the static art: the background, the boxes, the bar tracks and the static words. The editor draws that picture itself, so the build draws nothing. All 1024 x 576 pixels show on the wheel: the game's camera leaves out the edge of its own screen scene, so the build puts the picture and the live values inside what it shows.
 
 ```jsonc
 { "op": "car.display", "layout": "display/layout.json", "picture": "display/picture.png" }

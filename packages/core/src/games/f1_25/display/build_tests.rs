@@ -13,7 +13,7 @@ const LAYOUT_V1: &str = r##"{"back":"#06070a","elements":[
     {"kind":"bar","value":"battery","x":40,"y":508,"w":944,"h":32,"colour":"#f4c542"}
 ]}"##;
 
-const GOLDEN_V1: &str = "5c1326e39442963fcc7fecf5bf7e04cf167eff0474af4813607829bb4b039fa5";
+const GOLDEN_V1: &str = "e5125fefd7a60b20dc82dc853bd6b97ef8ac8b2191aad36a93c0eacdef5ae6c2";
 
 fn png(rgba: [u8; 4]) -> Vec<u8> {
     let mut out = Vec::new();
