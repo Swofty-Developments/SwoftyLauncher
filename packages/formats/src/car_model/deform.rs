@@ -7,9 +7,10 @@ use std::f64::consts::PI;
 use super::geom::{self, V3};
 use super::slots::Slot;
 
-/// The nudge of the finite differences that give normals and tangents, in metres.
+/// The nudge of the one-sided differences that give normals and tangents, in metres. The editor uses the same.
 const H: f64 = 0.0005;
-/// Below this mean |x| of its dabs a step's mirrored half is skipped, since the dabs sit on the centre line.
+/// Below this |mean x| of its dabs a step's mirrored half is skipped: the stroke sits on the centre line, or crosses
+/// it evenly, and is its own mirror image.
 const CENTRE: f64 = 1e-4;
 const ZERO: V3 = [0.0; 3];
 
@@ -115,7 +116,7 @@ pub fn prepare(step: &Step) -> Prepared<'_> {
     }
     let mean_x = match step.dabs.len() {
         0 => 0.0,
-        n => step.dabs.iter().map(|d| d.p[0].abs()).sum::<f64>() / n as f64,
+        n => (step.dabs.iter().map(|d| d.p[0]).sum::<f64>() / n as f64).abs(),
     };
     Prepared {
         step,
@@ -147,26 +148,27 @@ pub fn perpendicular(n: V3) -> V3 {
     geom::normalized(geom::sub(base, geom::scale(n, geom::dot(base, n))))
 }
 
-/// The dab nearest `r` on the polyline of the dabs, with that dab's normal.
+/// The point of the polyline of the dabs nearest `r`, with the normal the editor takes there: the normal of the dab
+/// that ends the segment the point lies on, and the first dab's own where the first dab is nearest. The first dab
+/// stands until a segment is strictly nearer.
 fn nearest(dabs: &[Dab], r: V3) -> (V3, V3) {
-    if dabs.len() == 1 {
-        return (dabs[0].p, dabs[0].n);
-    }
-    let mut best = (f64::INFINITY, dabs[0].p, dabs[0].n);
+    let first = dabs[0];
+    let d0 = geom::sub(r, first.p);
+    let mut best = (geom::dot(d0, d0), first.p, first.n);
     for w in dabs.windows(2) {
         let (a, b) = (w[0], w[1]);
         let ab = geom::sub(b.p, a.p);
         let l2 = geom::dot(ab, ab);
-        let u = if l2 > 0.0 {
+        let u = if l2 > 1e-12 {
             (geom::dot(geom::sub(r, a.p), ab) / l2).clamp(0.0, 1.0)
         } else {
-            0.0
+            1.0
         };
         let c = geom::add(a.p, geom::scale(ab, u));
-        let d = geom::len(geom::sub(r, c));
-        if d < best.0 {
-            let near = if u < 0.5 { a.n } else { b.n };
-            best = (d, c, near);
+        let d = geom::sub(r, c);
+        let far = geom::dot(d, d);
+        if far < best.0 {
+            best = (far, c, b.n);
         }
     }
     (best.1, best.2)
@@ -254,6 +256,7 @@ fn whole(st: &Step, p: V3) -> V3 {
 }
 
 /// The new place of the vertex whose unchanged place is `r`, after `steps` (already those that reach it, in order).
+/// Within one step both halves of a stroke read the place from before the step, as the editor's do.
 pub fn map(steps: &[&Prepared], r: V3) -> V3 {
     let mut p = r;
     for pr in steps {
@@ -264,50 +267,60 @@ pub fn map(steps: &[&Prepared], r: V3) -> V3 {
                 false => whole(st, p),
             };
         } else {
-            p = geom::add(p, dab(pr, r, p));
+            let mut moved = dab(pr, r, p);
             if pr.mirror_dab {
-                let (mr, mp) = (mirror(r), mirror(p));
-                p = geom::add(p, mirror(dab(pr, mr, mp)));
+                moved = geom::add(moved, mirror(dab(pr, mirror(r), mirror(p))));
             }
+            p = geom::add(p, moved);
         }
     }
     p
 }
 
-/// The new place, normal and tangent of a vertex at `r` with unit normal `normal` and tangent direction `tangent`.
-/// A step whose `side` excludes `r` is left out first. The normal is the cross product of the map's differences along
-/// two tangents, on the side the old normal faced; the tangent is the map's difference along the old tangent.
-pub fn frame(steps: &[&Prepared], r: V3, normal: V3, tangent: V3) -> (V3, V3, V3) {
+/// The two tangents the editor works a normal out from: `a` is the cross of `n` with an axis that `n` is not near, and
+/// `b` is `n` crossed with `a`.
+fn tangents(n: V3) -> (V3, V3) {
+    let axis = if n[1].abs() > 0.9 {
+        [1.0, 0.0, 0.0]
+    } else {
+        [0.0, 1.0, 0.0]
+    };
+    let a = geom::normalized(geom::cross(axis, n));
+    (a, geom::cross(n, a))
+}
+
+/// Where the steps take the unchanged place `q`. A step whose `side` leaves `q` out does not apply to it, so each
+/// probe of a normal is judged by its own place, as the editor judges it.
+fn moved(steps: &[&Prepared], q: V3) -> V3 {
     let live: Vec<&Prepared> = steps
         .iter()
         .copied()
-        .filter(|pr| pr.step.side.is_none_or(|s| r[0] * s >= 0.0))
+        .filter(|pr| pr.step.side.is_none_or(|s| q[0] * s >= 0.0))
         .collect();
-    let p = map(&live, r);
+    map(&live, q)
+}
+
+/// The new place, normal and tangent of a vertex at `r` with unit normal `normal` and tangent direction `tangent`.
+/// The normal is the cross product of the one-sided differences of the map over `H` along the two tangents of the
+/// unchanged normal, with the sign that product gives: the editor's sign, not the old side. The tangent is the
+/// one-sided difference along the old tangent.
+pub fn frame(steps: &[&Prepared], r: V3, normal: V3, tangent: V3) -> (V3, V3, V3) {
+    let p = moved(steps, r);
     let n_old = match geom::len(normal) > 1e-9 {
         true => geom::normalized(normal),
         false => [0.0, 1.0, 0.0],
     };
-    let a = perpendicular(n_old);
-    let b = geom::cross(n_old, a);
-    let diff = |d: V3| {
-        let plus = map(&live, geom::add(r, geom::scale(d, H)));
-        let minus = map(&live, geom::sub(r, geom::scale(d, H)));
-        geom::sub(plus, minus)
-    };
-    let cross = geom::cross(diff(a), diff(b));
+    let (a, b) = tangents(n_old);
+    let probe = |d: V3| geom::add(r, geom::scale(d, H));
+    let da = geom::sub(moved(steps, probe(a)), p);
+    let db = geom::sub(moved(steps, probe(b)), p);
+    let cross = geom::cross(da, db);
     let n_new = match geom::len(cross) > 1e-12 {
-        true => {
-            let n = geom::normalized(cross);
-            match geom::dot(n, n_old) < 0.0 {
-                true => geom::scale(n, -1.0),
-                false => n,
-            }
-        }
+        true => geom::normalized(cross),
         false => n_old,
     };
     let t_old = geom::normalized(tangent);
-    let along = diff(t_old);
+    let along = geom::sub(moved(steps, probe(t_old)), p);
     let t_new = match geom::len(along) > 1e-12 {
         true => geom::normalized(along),
         false => t_old,
@@ -582,12 +595,15 @@ mod tests {
     }
 
     #[test]
-    fn a_push_tilts_the_normal_on_the_slope_of_the_bulge_and_keeps_its_side() {
+    fn a_push_tilts_the_normal_on_the_slope_of_the_bulge() {
         let st = one(Tool::Push, |s| s.strength = 1.0);
         let pre = [prepare(&st)];
         let pre: Vec<&Prepared> = pre.iter().collect();
         let (_, centre, _) = frame(&pre, [0.0; 3], Y, X);
-        assert!(near(centre, Y), "the top of the bulge is flat: {centre:?}");
+        assert!(
+            geom::len(geom::sub(centre, Y)) < 0.01,
+            "the top of the bulge is flat: {centre:?}"
+        );
         let (_, slope, _) = frame(&pre, [0.25, 0.0, 0.0], Y, X);
         assert!(slope[0].abs() > 0.01 && slope[1] > 0.5, "{slope:?}");
         assert!(geom::len(slope) > 0.999, "{slope:?}");
