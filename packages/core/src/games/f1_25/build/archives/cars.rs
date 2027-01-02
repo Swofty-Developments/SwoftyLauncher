@@ -224,8 +224,9 @@ pub fn apply(
         group.sort_by_key(|op| match &op.op {
             AssetOp::Car(CarOp::Remove { .. }) => 0,
             AssetOp::Car(CarOp::Part { .. }) => 1,
-            AssetOp::Car(CarOp::Texture { .. }) => 2,
-            _ => 3,
+            AssetOp::Car(CarOp::Wheel { .. }) => 2,
+            AssetOp::Car(CarOp::Texture { .. }) => 3,
+            _ => 4,
         });
         let structural: Vec<&Op> = group
             .iter()
@@ -506,6 +507,7 @@ fn apply_op(
         }
         // The handling step sets it, before the archives are composed.
         CarOp::Wing { .. } => Ok(Vec::new()),
+        CarOp::Wheel { .. } => Err("car.wheel is not built yet".to_owned()),
         CarOp::Paint {
             layout,
             colour,

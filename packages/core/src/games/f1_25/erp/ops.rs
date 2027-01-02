@@ -20,7 +20,8 @@ pub fn reads(op: &ErpOp) -> Vec<&str> {
         | ErpOp::RemoveResource { erp, .. }
         | ErpOp::MergeSlices { erp, .. }
         | ErpOp::AppendSlices { erp, .. }
-        | ErpOp::SetMaterial { erp, .. } => vec![erp.as_str()],
+        | ErpOp::SetMaterial { erp, .. }
+        | ErpOp::ReplaceTexture { erp, .. } => vec![erp.as_str()],
         ErpOp::Overlay { erps, .. } => erps.iter().map(String::as_str).collect(),
         ErpOp::AddMipmaps { .. } => Vec::new(),
     }
@@ -37,7 +38,8 @@ pub fn writes(op: &ErpOp) -> Vec<&str> {
         | ErpOp::PatchPkg { erp, .. }
         | ErpOp::MergeSlices { erp, .. }
         | ErpOp::AppendSlices { erp, .. }
-        | ErpOp::SetMaterial { erp, .. } => vec![erp.as_str()],
+        | ErpOp::SetMaterial { erp, .. }
+        | ErpOp::ReplaceTexture { erp, .. } => vec![erp.as_str()],
         ErpOp::Overlay { erps, .. } => erps.iter().map(String::as_str).collect(),
         ErpOp::AddMipmaps { .. } => Vec::new(),
     }

@@ -136,7 +136,8 @@ fn finish_default() -> CarFinish {
     CarFinish::Livery
 }
 
-/// A `car.*` op: a part of a car swapped in, a texture of a car replaced, its body painted, its rear wing's opening set, or a slot of a car removed.
+/// A `car.*` op: a part of a car swapped in, a texture of a car replaced, its body painted, its rear wing's opening set,
+/// its steering wheel replaced, or a slot of a car removed.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "op", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum CarOp {
@@ -177,10 +178,25 @@ pub enum CarOp {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         actuator: Option<f32>,
     },
+    /// Puts a steering wheel made in the editor on the car in place of its own: `model` is its `wheel.bin`,
+    /// `colour` and `surface` are its pictures, and `lights` are the 15 rev light colours, as `#rrggbb`.
+    Wheel {
+        car: String,
+        model: Source,
+        colour: Source,
+        surface: Source,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lights: Option<Box<[String; 15]>>,
+    },
     Remove {
         car: String,
         slot: CarSlot,
     },
+}
+
+/// Whether `text` is a colour as `#rrggbb`.
+pub fn hex_colour(text: &str) -> bool {
+    text.len() == 7 && text.starts_with('#') && text[1..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 impl CarOp {
@@ -196,6 +212,7 @@ impl CarOp {
             CarOp::Texture { car, .. }
             | CarOp::Paint { car, .. }
             | CarOp::Wing { car, .. }
+            | CarOp::Wheel { car, .. }
             | CarOp::Remove { car, .. } => {
                 *car = f(car.as_str());
             }
@@ -209,6 +226,7 @@ impl CarOp {
             | CarOp::Texture { car, .. }
             | CarOp::Paint { car, .. }
             | CarOp::Wing { car, .. }
+            | CarOp::Wheel { car, .. }
             | CarOp::Remove { car, .. } => car,
         }
     }
@@ -247,6 +265,11 @@ impl CarOp {
             CarOp::Texture { resource, .. } if resource.is_empty() => {
                 Some(format!("{}: a texture needs a resource name", self.car()))
             }
+            CarOp::Wheel {
+                lights: Some(lights), ..
+            } if !lights.iter().all(|c| hex_colour(c)) => {
+                Some(format!("{}: each rev light is a colour as #rrggbb", self.car()))
+            }
             _ => None,
         }
     }
@@ -262,6 +285,12 @@ impl CarOp {
                 surface,
                 ..
             } => [layout, colour].into_iter().chain(surface).collect(),
+            CarOp::Wheel {
+                model,
+                colour,
+                surface,
+                ..
+            } => vec![model, colour, surface],
             CarOp::Wing { .. } | CarOp::Remove { .. } => Vec::new(),
         }
     }
