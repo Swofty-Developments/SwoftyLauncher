@@ -150,12 +150,13 @@ private:
     std::map<std::string, State> last_;
 };
 
-// My Team without its team calendar switched on (SWOFTY_MY_TEAM_CALENDAR) is told about a wiped calendar only.
-inline bool told_here(bool team, bool team_calendar_on, const Warning &w) { return !team || team_calendar_on || w.wiped; }
+// My Team is counted from a team calendar. A shortage is told only when exactly one of them has the player's team key,
+// a wiped calendar either way.
+inline bool told_here(bool team, size_t team_matches, const Warning &w) { return !team || team_matches == 1 || w.wiped; }
 
 // Whether the popup is shown. env is SWOFTY_RACE_DATES_POPUP: 0 turns it off everywhere, 1 on everywhere. Without it only
-// the clear case is told: one player outside a room, not My Team, the calendar and the championship in the same season,
-// and the same shortage on an earlier visit (Sightings).
+// the clear case is told: one player outside a room, the calendar and the championship in the same season, and the same
+// shortage on an earlier visit (Sightings).
 inline bool popup_on(std::string_view env, bool clear) { return env == "1" || (env != "0" && clear); }
 
 // A wiped calendar needs no second visit and no clear case.

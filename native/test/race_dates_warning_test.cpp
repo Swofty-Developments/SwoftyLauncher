@@ -209,6 +209,10 @@ static void my_team()
     expect(w.kind == Kind::ask && w.last == 11, "the editor can't cut a My Team season, so it isn't advised: " + show(w));
     expect(rw::judge(dates(24, 4, 20), weekend(4, 24, hc::WEEKEND_COMPLETE), 0, 0, false).kind == Kind::none,
            "a normal My Team career says nothing");
+    w = rw::judge(dates(23, 20, 3), weekend(20, 24, hc::WEEKEND_COMPLETE), 0, 0, false);
+    expect(w.kind == Kind::ask && w.last == 23 && rw::told_here(true, 1, w), "a My Team final without a date: " + show(w));
+    w = rw::judge(dates(23, 23, 0), weekend(24, 24, hc::WEEKEND_NOT_STARTED), 0, 0, false);
+    expect(w.kind == Kind::gone && w.last == 23 && rw::told_here(true, 1, w), "and once only the final is left: " + show(w));
 }
 
 static void popup()
@@ -223,10 +227,12 @@ static void told_at_once()
 {
     const rw::Warning wiped = rw::judge(dates(0, 0, 0), weekend(1, 24, hc::WEEKEND_IN_PROGRESS), 1, 0, false);
     const rw::Warning short_of = rw::judge(dates(13, 11, 1, 1), weekend(10, 13, hc::WEEKEND_COMPLETE), 3, 3, false);
-    expect(wiped.wiped && rw::told_here(true, false, wiped) && rw::shows("", false, wiped),
+    expect(wiped.wiped && rw::told_here(true, 0, wiped) && rw::shows("", false, wiped),
            "a My Team career with an empty calendar is told on the first visit");
-    expect(!rw::told_here(true, false, short_of) && rw::told_here(true, true, short_of) && rw::told_here(false, false, short_of),
-           "My Team is told of a shortage only with its team calendar on");
+    expect(rw::told_here(true, 1, short_of) && rw::told_here(false, 0, short_of),
+           "My Team is told of a shortage as Driver Career is");
+    expect(!rw::told_here(true, 0, short_of) && !rw::told_here(true, 2, short_of),
+           "but not without exactly one calendar of the player's team");
     expect(!rw::shows("", false, short_of) && rw::shows("", true, short_of), "a shortage waits for a second visit");
     expect(!rw::shows("0", false, wiped), "0 turns it off");
 }
@@ -235,7 +241,7 @@ static void clear_cases()
 {
     hc::RaceDates d = dates(17, 15, 1);
     expect(rw::clear_case(d, 0, 0, true), "one season, one player, a weekend a day");
-    expect(!rw::clear_case(d, 0, 0, false), "not two players or My Team");
+    expect(!rw::clear_case(d, 0, 0, false), "not two players");
     expect(!rw::clear_case(d, 0, 1, true) && !rw::clear_case(d, 0, -1, true), "not across two seasons");
     d.same_day = d.later_shared = 3;
     expect(rw::clear_case(d, 0, 0, true), "two race weekends on one day are told too");

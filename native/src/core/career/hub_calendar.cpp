@@ -55,13 +55,13 @@
 // the season the calendar and the championship are each in (hc::race_dates). When rounds are left without a date, the
 // core looks again a few seconds later in the same visit (hub_calendar_tick) and, when that says the same, writes one
 // "[career] race dates warning" line per state (race_dates_warning_logic.hpp). The game's own popup tells the player too,
-// in the clear case only: one player, not My Team, not in a room, one season, no two weekends on a day, and the same
+// in the clear case only: one player, not in a room, one season, no two weekends on a day, and the same
 // shortage on an earlier visit of another day or game start, which race-dates-seen.txt keeps. A calendar with no race
 // weekend left is told at once, whoever plays it. SWOFTY_RACE_DATES_POPUP=0 turns it off, =1 shows it for every warning (in a room to the host only). With two human drivers both their calendars are looked up by
 // driver key. When every figure on them is the same, that is what is counted; otherwise the driver calendar with the most
 // race weekends is, the line says why, and no warning is given. My Team has no driver calendars: there the line is counted
-// from the team calendars and says so. SWOFTY_MY_TEAM_CALENDAR=1 lets the warning and the fixes above use the team
-// calendar too; without it My Team gets the line only. All of it only reads the career;
+// from the team calendars and says so, and the warning and popup use that count. SWOFTY_MY_TEAM_CALENDAR=1 lets the fixes
+// above use the team calendar too. The count and the warning only read the career;
 // SWOFTY_RACE_DATES_CHECK=0 leaves it out.
 
 namespace swofty::game {
@@ -568,6 +568,7 @@ struct Count {
     uint16_t day = 0;
     int championship = -1;
     bool two_players = false, humans_agree = false, team = false;
+    size_t team_matches = 0;
     std::string source;
 };
 
@@ -581,6 +582,7 @@ Count count_race_dates(Snapshot s)
     if (!s.team)
         take_team_calendar(s);
     c.team = s.team;
+    c.team_matches = s.team ? s.pick.matches : 0;
     c.source = s.source;
     c.stop = s.stop;
     c.season = s.season;
@@ -610,11 +612,11 @@ race_dates_warning::Seen look_at(const Count &c, const hc::Weekend &w)
         return seen;
     const race_dates_warning::Warning warning =
         race_dates_warning::judge(c.dates, w, c.season, c.championship, !c.two_players && !c.team);
-    if (!race_dates_warning::told_here(c.team, my_team_calendar_on(), warning))
+    if (!race_dates_warning::told_here(c.team, c.team_matches, warning))
         return seen;
     seen.career = career.key;
     seen.season = c.championship;
-    seen.clear = race_dates_warning::clear_case(c.dates, c.season, c.championship, !c.two_players && !c.team);
+    seen.clear = race_dates_warning::clear_case(c.dates, c.season, c.championship, !c.two_players);
     seen.weekends = c.dates.weekends;
     seen.day = c.day;
     seen.warning = warning;
@@ -671,7 +673,7 @@ void warn_race_dates(const race_dates_warning::Seen &seen)
     } else if (env == "0")
         result = "the popup is off (SWOFTY_RACE_DATES_POPUP=0)";
     else if (!rw::popup_on(env, clear))
-        result = "no popup: two players, a room, My Team or two seasons";
+        result = "no popup: two players, a room or two seasons";
     else if (!rw::popup_on(env, confirmed))
         result = "no popup until a visit on another day or after a restart finds the same";
     swofty::log("[career] race dates warning: %s; %s", rw::describe(seen.warning).c_str(), result);

@@ -543,7 +543,7 @@ struct CalendarList {
 // A season's calendars belong to its drivers in Driver Career and to its teams in My Team: ScheduleComponent builds the
 // drivers' (ScheduleSeason +0x40, 0xc8 each) or the teams' (+0x60, 0xd8 each) by two flags. Both hold the same activity
 // list at the same place, and the owner's key at +0xc0, a team's in the form of EntrantRecord.team_stat_id. Read from
-// the code only (KB: ScheduleSeason, 0x14126c120, 0x140c9cab0), not yet seen in a running game.
+// the code (KB: ScheduleSeason, 0x14126c120, 0x140c9cab0); a player's My Team log reads all 12 of them.
 constexpr uint64_t TEAM_CALENDARS_BEGIN = 0x60, TEAM_CALENDARS_END = 0x68, TEAM_CALENDAR_SIZE = 0xd8, CALENDAR_OWNER = 0xc0;
 constexpr size_t MAX_OWNER_CALENDARS = 256;
 
