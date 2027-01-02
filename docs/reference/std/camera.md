@@ -54,7 +54,7 @@ Either one changes where the callee is called from: a site runs the call from th
 
 ## Camera descriptions
 
-`swofty/camera.hpp` reads and writes the game's cameras for you, so an add-on needs no registers and no offsets. It needs launcher 1.13.106 or later.
+`swofty/camera.hpp` reads and writes the game's cameras for you, so an add-on needs no registers and no offsets. It needs launcher 1.13.107 or later.
 
 A view has three cameras that matter at the per-view call: `camera%u_pr`, which the call is about to fill, and `camera%u` and `camera%u_nj`, which the updater filled before it. What `_nj` and `_pr` stand for is not known. `view_cameras` finds them from the site's context:
 
