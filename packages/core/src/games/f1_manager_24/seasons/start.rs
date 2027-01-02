@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 
-use super::{advance, dates, history, juniors, shift};
+use super::{advance, dates, departed, history, juniors, shift};
 use crate::games::f1_manager_24::build::careers::TABLE as MARKER;
 use crate::games::f1_manager_24::career::db::Db;
 use crate::games::f1_manager_24::career::describe;
@@ -531,6 +531,7 @@ fn repair_feeder_noted(
     let mut changed = false;
     let mut ran: Vec<&'static str> = Vec::new();
     let packs = advance::built_packs(root);
+    let words = departed::installed(root);
     let mut fixed = |bytes: &mut Vec<u8>, facts: &mut Vec<String>| -> Result<()> {
         if bytes.is_empty() {
             return Ok(());
@@ -546,6 +547,14 @@ fn repair_feeder_noted(
                 facts.extend(history::summary(&db.conn)?);
             }
             Err(e) => skipped.push(format!("{}: {e}", history::PREVIOUS_STANDINGS)),
+        }
+        match departed::repair(&db.conn, &packs, &words) {
+            Ok(0) => {}
+            Ok(n) => {
+                ran.push(departed::NAME);
+                mended += n;
+            }
+            Err(e) => skipped.push(format!("{}: {e}", departed::NAME)),
         }
         if mended > 0 {
             if sound == "ok" && quick_check(&db)? != "ok" {
@@ -762,6 +771,9 @@ pub(super) fn repair_notice(by_repair: &[(&'static str, Vec<String>)], skipped: 
         }
         history::PREVIOUS_STANDINGS => {
             "put the real championship results of the season before your career back, in place of a table with no points and the wrong champion"
+        }
+        departed::NAME => {
+            "gave the drivers your current season doesn't include their names and pictures back"
         }
         shift::FEEDER => {
             "gave last season's Formula 2 and 3 standings their positions, so the scouting email on 21 April and 13 September no longer hangs the game"

@@ -15,7 +15,7 @@ function define(file, lookup) {
     return exports;
 }
 
-function load(reply) {
+function load(reply, images = []) {
     const log = { core: { info() {}, warn() {}, error() {}, debug() {} }, flush: () => Promise.resolve() };
     const http = {
         stats: () => ({ waiting: 0, active: 0 }),
@@ -24,7 +24,7 @@ function load(reply) {
     };
     const quiet = define("lib/quiet.js", { "./log": log });
     const career = define("std/career.js", { "../lib/log": log, "../lib/quiet": quiet, "../lib/http": http, "../lib/game": { loadAll: () => Promise.resolve({}) }, "../lib/data": { get: () => undefined, getMany: () => ({}), children: () => [] } });
-    career.setup({ bridge: { career: "http://127.0.0.1:1/career" }, careers: [{ id: "a/2022", addon: "a", key: "2022", name: "2022 season", year: 2022 }], records: { "car.look": [] } }, { emit() {} });
+    career.setup({ bridge: { career: "http://127.0.0.1:1/career" }, careers: [{ id: "a/2022", addon: "a", key: "2022", name: "2022 season", year: 2022 }], records: { "car.look": [], image: images } }, { emit() {} });
     const progressive = define("std/progressive.js", { "../lib/log": log, "../lib/game": { loadAll: () => Promise.resolve({}) }, "../lib/dialog": define("lib/dialog.js", {}), "./career": career });
     return { career, progressive };
 }
@@ -78,4 +78,15 @@ test("a progressive career in the game's own 2024, which no type lists, keeps it
     assert.strictEqual(t.progressive.target(t.career.progressive(), 2025), 2025);
     assert.deepStrictEqual(JSON.parse(JSON.stringify(t.career.movedStaff())), [[5, 30001]]);
     assert.strictEqual(t.career.current().stock, true);
+});
+
+test("a departed person's picture is the record of the season and id the launcher names", async () => {
+    const record = (year, id) => ({ addon: "swofty.f1m-seasons-" + year, key: "staff." + id + ".face", data: { file: year + "/" + id + ".png", when: { career: String(year) } } });
+    const t = load({ career: "a/2022", year: 2022, photos: [[30001, 2008, 2000], [7, 2007, 7]], progressive: { start: 2008 } }, [record(2009, 2000), record(2008, 2000)]);
+    assert.strictEqual(t.career.keptPhoto(30001, "face"), undefined);
+    await t.career.resolveLoaded(null);
+    assert.strictEqual(t.career.keptPhoto(30001, "face").data.file, "2008/2000.png");
+    assert.strictEqual(t.career.keptPhoto(30001, "body"), null);
+    assert.strictEqual(t.career.keptPhoto(7, "face"), null);
+    assert.strictEqual(t.career.keptPhoto(2000, "face"), undefined);
 });

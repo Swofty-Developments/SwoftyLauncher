@@ -157,3 +157,21 @@ test("a season driver keeps their face when the game's suit table can't be read"
     images.set("staff.9.face", "coui://s/9.png", "season", false, true);
     assert.strictEqual(new module.CharacterImage().render({ staffId: 9 }, { faceImage: "game", bodyImage: "MissingBody" }), "'coui://s/9.png' MissingBody");
 });
+
+test("a departed person keeps their old picture over whoever the season has under their id", () => {
+    const images = load();
+    const module = characters();
+    images.installStaff(module);
+    const face = (staffId) => new module.CharacterImage().render({ staffId }, { faceImage: "game" });
+    const pictures = { 2000: { url: "coui://old/sato.png", game: false }, 2001: null };
+    images.setKept((id) => pictures[id]);
+    assert.strictEqual(face(2000), "'coui://old/sato.png'");
+    images.set("staff.2000.face", "coui://new/other.png", "season", false, true);
+    images.set("staff.2001.face", "coui://new/other.png", "season", false, true);
+    images.set("staff.2002.face", "coui://new/2002.png", "season", false, true);
+    assert.strictEqual(face(2000), "'coui://old/sato.png'");
+    assert.strictEqual(face(2001), "game");
+    assert.strictEqual(face(2002), "'coui://new/2002.png'");
+    images.set("staff.2000.face", "coui://mine/2000.png", "faces");
+    assert.strictEqual(face(2000), "'coui://mine/2000.png'");
+});

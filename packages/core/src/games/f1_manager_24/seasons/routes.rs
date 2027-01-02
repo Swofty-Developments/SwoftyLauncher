@@ -377,16 +377,20 @@ impl Career {
                 super::advance::marker_of(&s),
                 has,
                 super::staff_ids::moved_in(&s.db),
+                super::departed::photos_in(&s.db),
             ))
         });
         match of {
-            Ok((Of { career, year }, meta, progressive, has, moved)) => {
+            Ok((Of { career, year }, meta, progressive, has, moved, photos)) => {
                 let mut out = json!({ "career": career, "year": year });
                 if !has.is_empty() {
                     out["has"] = json!(has);
                 }
                 if !moved.is_empty() {
                     out["moved"] = json!(moved);
+                }
+                if !photos.is_empty() {
+                    out["photos"] = json!(photos);
                 }
                 if let Some(p) = progressive {
                     out["progressive"] = p;

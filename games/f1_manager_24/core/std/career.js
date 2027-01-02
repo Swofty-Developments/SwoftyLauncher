@@ -76,6 +76,17 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         return null;
     }
 
+    // Someone from an earlier season of a Progressive career that the current one lacks keeps that season's picture:
+    // the launcher lists them as `[the career's id, the year, that pack's id]`. Null where its record isn't there.
+    function keptPhoto(id, part) {
+        const entry = loadedMarker && loadedMarker.photos.find((p) => p[0] === Number(id));
+        if (!entry)
+            return undefined;
+        const addon = "swofty.f1m-seasons-" + entry[1];
+        const key = "staff." + entry[2] + "." + part;
+        return imageRecs.find((r) => r.addon === addon && r.key === key && usesCareer(r.when || (r.data && r.data.when))) || null;
+    }
+
     function list() {
         return [STOCK].concat(types);
     }
@@ -192,7 +203,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
             const had = String(loadedMarker && loadedMarker.has);
             // A Progressive career keeps its marker even where its type is none of the list's, as in the game's own 2024.
             const marked = (find(id) && !find(id).stock) || (id !== "stock" && progressiveOf(answer));
-            loadedMarker = answer && marked ? { year: Number(answer.year) || 0, progressive: progressiveOf(answer), has: Array.isArray(answer.has) ? answer.has : [], moved: Array.isArray(answer.moved) ? answer.moved : [] } : null;
+            loadedMarker = answer && marked ? { year: Number(answer.year) || 0, progressive: progressiveOf(answer), has: Array.isArray(answer.has) ? answer.has : [], moved: Array.isArray(answer.moved) ? answer.moved : [], photos: Array.isArray(answer.photos) ? answer.photos : [] } : null;
             set(find(id) ? id : "stock", false, had !== String(loadedMarker && loadedMarker.has), !!loadedMarker);
             typeUnknown = !answer;
         });
@@ -1784,6 +1795,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     exports.STUCK_TITLE = STUCK_TITLE;
     exports.STUCK_MESSAGE = STUCK_MESSAGE;
     exports.lookup = lookup;
+    exports.keptPhoto = keptPhoto;
     exports.movedStaff = () => (loadedMarker ? loadedMarker.moved : null);
     exports.progressive = () => (loadedMarker && loadedMarker.progressive ? Object.assign({ year: loadedMarker.year }, loadedMarker.progressive) : null);
     exports.cached = cached;

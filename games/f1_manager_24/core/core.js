@@ -906,6 +906,12 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
         tracks.installTrackUtil(modules.TrackUtil);
         const stockTeamIcon = images.installTeams(modules.TeamLogoConfig);
         images.setMovedStaff(() => career.movedStaff());
+        images.setKept((id, part) => {
+            const rec = career.keptPhoto(id, part);
+            if (!rec)
+                return rec;
+            return rec.data.game ? { url: rec.data.game, game: true } : { url: fileUrl(rec.addon, rec.data.file), game: false };
+        });
         images.installStaff(modules.CharacterImage, modules.DataStore);
         for (const rec of r.image) {
             const seasonal = career.usesCareer(rec.data.when);
