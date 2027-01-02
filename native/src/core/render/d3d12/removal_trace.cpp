@@ -29,7 +29,7 @@ namespace ft = fence_trace;
 
 constexpr size_t TILES_SLOT = 8, SIGNAL_SLOT = 14, WAIT_SLOT = 15;
 constexpr size_t CLOSE_SLOT = 9;
-constexpr size_t EVENT_SLOT = 9, CPU_SIGNAL_SLOT = 10;
+constexpr size_t EVENT_SLOT = 9, CPU_SIGNAL_SLOT = 10, CREATE_FENCE_SLOT = 36;
 constexpr size_t GRAPHICS_PSO_SLOT = 10, COMPUTE_PSO_SLOT = 11, COMMITTED_SLOT = 27, HEAP_SLOT = 28, PLACED_SLOT = 29,
                  STREAM_PSO_SLOT = 47;
 constexpr int DEVICES = 4;
@@ -40,7 +40,7 @@ constexpr GUID NARROW_NAME{0x429b8c22, 0x9188, 0x4b0c, {0x87, 0x42, 0xac, 0xb0, 
 
 struct TraceHooks : runtime::loader::HookSet<> {
     safetyhook::InlineHook close, tiles, signal, wait, committed, heap, placed, graphics, compute, stream, fence_event,
-        fence_signal;
+        fence_signal, create_fence;
 };
 
 TraceHooks hooks;
@@ -169,7 +169,7 @@ HRESULT STDMETHODCALLTYPE signal_hook(ID3D12CommandQueue *q, ID3D12Fence *fence,
     if (FAILED(hr))
         log_queue_failure("Signal", q, hr);
     else
-        fences::queue_signalled(q, fence, value);
+        fences::queue_signalled(q, fence, value, __builtin_return_address(0));
     return hr;
 }
 
@@ -181,7 +181,7 @@ HRESULT STDMETHODCALLTYPE wait_hook(ID3D12CommandQueue *q, ID3D12Fence *fence, U
     if (FAILED(hr))
         log_queue_failure("Wait", q, hr);
     else
-        fences::queue_waiting(q, fence, value);
+        fences::queue_waiting(q, fence, value, __builtin_return_address(0));
     return hr;
 }
 
@@ -197,7 +197,15 @@ HRESULT STDMETHODCALLTYPE fence_signal_hook(ID3D12Fence *fence, UINT64 value)
 {
     HRESULT hr = hooks.fence_signal.unsafe_call<HRESULT>(fence, value);
     if (SUCCEEDED(hr))
-        fences::cpu_signalled(fence, value);
+        fences::cpu_signalled(fence, value, __builtin_return_address(0));
+    return hr;
+}
+
+HRESULT STDMETHODCALLTYPE create_fence_hook(ID3D12Device *dev, UINT64 initial, D3D12_FENCE_FLAGS flags, REFIID riid, void **out)
+{
+    HRESULT hr = hooks.create_fence.unsafe_call<HRESULT>(dev, initial, flags, riid, out);
+    if (SUCCEEDED(hr) && out && (IsEqualGUID(riid, __uuidof(ID3D12Fence)) || IsEqualGUID(riid, __uuidof(ID3D12Fence1))))
+        fences::created(static_cast<ID3D12Fence *>(*out), initial, __builtin_return_address(0));
     return hr;
 }
 
@@ -405,7 +413,9 @@ bool hook_fence(ID3D12Device *dev)
     bool signal =
         install(hooks.fence_signal, vt[CPU_SIGNAL_SLOT], reinterpret_cast<void *>(&fence_signal_hook), "ID3D12Fence::Signal");
     release(fence);
-    return event && signal;
+    bool create = install(hooks.create_fence, (*reinterpret_cast<void ***>(dev))[CREATE_FENCE_SLOT],
+                          reinterpret_cast<void *>(&create_fence_hook), "ID3D12Device::CreateFence");
+    return event && signal && create;
 }
 
 bool fences_wanted()
@@ -489,7 +499,7 @@ void arm_removal_trace()
     if (fencing) {
         if (sync || fenced)
             fences::start();
-        swofty::log("%sarmed: queue Signal and Wait %s, fence SetEventOnCompletion and Signal %s", ft::TAG,
+        swofty::log("%sarmed: queue Signal and Wait %s, CreateFence, fence SetEventOnCompletion and Signal %s", ft::TAG,
                     sync ? "hooked" : "NOT hooked", fenced ? "hooked" : "NOT hooked");
     }
     bool any = queue || list || device;
