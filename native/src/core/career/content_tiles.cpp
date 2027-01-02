@@ -73,7 +73,7 @@ std::atomic<TileList *> last_list{nullptr};
 std::mutex row_lock;
 Row row;
 constinit swofty_core::guards::LogFirst<LOG_FIRST> row_lines, rowless_lines, refused_lines, other_lines, record_lines,
-    image_lines, image_miss_lines, scroll_lines, focus_miss_lines;
+    image_lines, image_miss_lines, scroll_lines, focus_miss_lines, hidden_lines;
 
 struct RecordTile {
     std::string id, title, route;
@@ -106,6 +106,9 @@ void set_shown(const HomeItem *item, bool on)
         return;
     uint8_t value = on;
     reinterpret_cast<swofty::game::Vm_Set_Bool_t *>(b.set_bool)(registry(), vm + 8, content::ROW_SHOWN_KEY, &value, 1);
+    if (!on && hidden_lines.note())
+        swofty::log("[career] Addons row: a tile outside the window of %zu is marked hidden (%s = false)", content::ROW_VISIBLE,
+                    content::ROW_SHOWN_KEY);
 }
 
 bool shown_in_row(const HomeItem *item)

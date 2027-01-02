@@ -2615,6 +2615,88 @@ fn only_home_and_career_images_call_for_the_templates() {
     assert!(tile_image::wanted(&places(&["career"])));
 }
 
+fn signals_of(owner: &Node, slot: usize, key: &str, name: &str) -> Vec<(String, String)> {
+    owner.slot(slot).map_or_else(
+        |_| Vec::new(),
+        |list| {
+            list.iter()
+                .filter_map(|e| e.o().ok())
+                .filter(|e| e.str_at(key).is_ok_and(|n| n == name))
+                .flat_map(|e| e.at("signals").unwrap().a().unwrap())
+                .map(|sig| {
+                    let sig = sig.o().unwrap();
+                    let text = |k: &str| sig.str_at(k).unwrap().to_owned();
+                    (text("to_object_name"), text("to_pin_name"))
+                })
+                .collect()
+        },
+    )
+}
+
+/// A data-bound `visible` on a spawned template's root left every tile of the row showing in game, so the row's
+/// tiles are hidden the way the stock template disables one: a decision node signalling the root.
+fn assert_hidden_by_row(tpl: &Node) {
+    let root = tpl.name();
+    let bound = tpl
+        .props()
+        .unwrap()
+        .get("visible")
+        .and_then(|n| n.o().ok())
+        .and_then(|o| o.str_at("dbentry").ok());
+    assert_eq!(bound, None, "{root}");
+    let decision = tpl.child(career_select::ROW_SHOWN).unwrap();
+    let read = decision.props().unwrap().get("dbEntry").unwrap().o().unwrap();
+    assert_eq!(read.str_at("value").unwrap(), career_select::ROW_SHOWN);
+    for (event, pin) in [("yes", "show"), ("no", "hide")] {
+        assert_eq!(
+            signals_of(decision, node::EVENTS, "eventName", event),
+            [(root.to_owned(), pin.to_owned())]
+        );
+    }
+    let path = format!("{root}.{}", career_select::ROW_SHOWN);
+    for (command, pins) in [
+        ("parentShow", &["register", "query"][..]),
+        ("trigger", &["register", "query"][..]),
+        ("parentHide", &["unregister"][..]),
+    ] {
+        let sent: Vec<String> = signals_of(tpl, node::COMMANDS, "commandName", command)
+            .into_iter()
+            .filter(|(to, _)| *to == path)
+            .map(|(_, pin)| pin)
+            .collect();
+        assert_eq!(sent, pins, "{root} {command}");
+    }
+}
+
+#[test]
+fn the_addons_row_tile_template_is_hidden_by_a_signal_to_its_root() {
+    let mut stock = node(
+        "fe_tile_button_default",
+        "TILE",
+        vec![],
+        vec![],
+        &["spawner_stacker_items"],
+        &[],
+    );
+    *stock.slot_mut(node::COMMANDS).unwrap() = ["parentHide", "trigger", "parentShow"]
+        .map(|c| node::command(c, vec![]))
+        .to_vec();
+    let library = pkg(obj(vec![("Templates", arr(vec![stock]))]));
+    let mut doc = Pkg::parse(&career_select::build_templates(&library).unwrap()).unwrap();
+    let list = doc
+        .root
+        .o_mut()
+        .unwrap()
+        .at_mut("Templates")
+        .unwrap()
+        .a_mut()
+        .unwrap();
+    let addon = list.last().unwrap();
+    assert_eq!(addon.name(), career_select::ADDON_TEMPLATE);
+    assert_hidden_by_row(addon);
+    assert!(list[0].child(career_select::ROW_SHOWN).is_err());
+}
+
 #[test]
 #[ignore = "needs SWOFTY_STOCK_GAME, a folder with the stock 2025_asset_groups/ui_package archives"]
 fn a_tile_with_an_image_gets_the_era_tile_templates_and_their_component() {
@@ -2635,13 +2717,7 @@ fn a_tile_with_an_image_gets_the_era_tile_templates_and_their_component() {
         .iter()
         .find(|n| n.is_node() && n.name() == career_select::ADDON_TEMPLATE)
         .unwrap();
-    let addon_shown = addon
-        .props()
-        .unwrap()
-        .get("visible")
-        .and_then(|n| n.o().ok())
-        .and_then(|o| o.str_at("dbentry").ok());
-    assert_eq!(addon_shown, Some(career_select::ROW_SHOWN));
+    assert_hidden_by_row(addon);
     for (t, slot) in [
         (tile_image::HOME_TEMPLATE, "spawner_stacker_items"),
         (tile_image::ROW_TEMPLATE, career_select::ADDON_SLOT),
@@ -2658,16 +2734,11 @@ fn a_tile_with_an_image_gets_the_era_tile_templates_and_their_component() {
         for kid in ["title", "enabled"] {
             tpl.child(kid).unwrap();
         }
-        let shown = tpl
-            .props()
-            .unwrap()
-            .get("visible")
-            .and_then(|n| n.o().ok())
-            .and_then(|o| o.str_at("dbentry").ok());
-        assert_eq!(
-            shown,
-            (t == tile_image::ROW_TEMPLATE).then_some(career_select::ROW_SHOWN)
-        );
+        if t == tile_image::ROW_TEMPLATE {
+            assert_hidden_by_row(tpl);
+        } else {
+            assert!(tpl.child(career_select::ROW_SHOWN).is_err());
+        }
         let title = tpl.child("title").unwrap().props().unwrap();
         let localised = title
             .get("localise")

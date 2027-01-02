@@ -137,6 +137,7 @@ pub fn build_templates(data: &[u8], era_ui: &[u8]) -> Result<Vec<u8>> {
         let mut tpl = image_template(&era, &stock, name, slot)?;
         if name == ROW_TEMPLATE {
             show_by_row(&mut tpl)?;
+            fix_ids(&mut tpl, None);
         }
         list.push(tpl);
     }
