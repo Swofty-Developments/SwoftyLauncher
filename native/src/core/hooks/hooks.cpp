@@ -4,6 +4,7 @@
 #include <swofty/mixin.hpp>
 
 #include "core/diagnostics/crash/blackbox.hpp"
+#include "core/hooks/pit_manual.hpp"
 #include "core/diagnostics/perf.hpp"
 #include "core/hooks/career_gp_year.hpp"
 #include "core/hooks/core_events.hpp"
@@ -130,6 +131,7 @@ Table &the_table()
         p.log = [](const std::string &s) { swofty::log("%s", s.c_str()); };
         p.call = guarded;
         p.faulted = [](const std::string &point, const char *phase, const std::string &addon, const std::string &what) {
+            pit_manual::addon_faulted(addon);
             blackbox::note("hooks", (addon + " " + phase + " handler faulted on " + point).c_str(), what.c_str());
             std::lock_guard<std::mutex> g(faults_lock);
             fault_list.push_back({point, phase, addon, what});

@@ -18,6 +18,9 @@ bool applied(const Plan &p);
 // another hook of its finish; the finish then takes its hook out and returns false, which undoes the plan.
 bool claim_hook(const Plan &p, const char *site, uint64_t at, uint64_t length);
 
+// Whether an applied plan patched or hooked any of the length bytes at `at`.
+bool patched_by_plan(uint64_t at, uint32_t length);
+
 // Where the owner byte at old_offset lives: its new offset when the plan was applied and moved it, else old_offset.
 uint32_t offset_of(const Plan &p, uint32_t old_offset);
 

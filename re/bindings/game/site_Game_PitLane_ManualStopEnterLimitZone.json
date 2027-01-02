@@ -1,0 +1,112 @@
+{
+ "schema": 1,
+ "name": "site_Game_PitLane_ManualStopEnterLimitZone",
+ "table": "globals",
+ "author": "pit-manual",
+ "row": {
+  "addr": "0x1434d0592",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:own disasm 0x1434d0592-0x1434d05c2;xref:0x1434d0340",
+  "notes": "Game_PitLane EnterLimitZone: the feature mask value (rax) ahead of the manual_pit_stops test, past the car count compare."
+ },
+ "signature": {
+  "id": "game.pit_lane_manual_stop_enter_limit_zone",
+  "section": ".xtls",
+  "pattern": "77 73 48 B9 00 00 00 00 04 00 00 00",
+  "match": "0x1434d0590",
+  "anchor": "0x2",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1434d0592",
+  "kind": "mid",
+  "expect": "48 B9 00 00 00 00 04 00 00 00",
+  "names": [
+   "site_Game_PitLane_ManualStopEnterLimitZone"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2027-01-01",
+    "by": "pit-manual",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/hooks/pit_manual.cpp"
+  ]
+ },
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "ae88ee684a77230b6",
+   "kind": "global",
+   "item": "site_Game_PitLane_ManualStopEnterLimitZone",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm of the site and its branches at 0x1434d0592 on KB steam145 and EA;xref:0x1434d0592",
+   "notes": "gh:ae88ee684a77230b6 rax holds the mask value ahead of the bit 34 test, car in esi, one movabs of 10 bytes with no branch into it, one match in its section per build"
+  }
+ ],
+ "proofs": [
+  {
+   "by": "pit-manual",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434d0590",
+    "target": "0x1434d0592"
+   },
+   "sigcheck": "passed",
+   "digest": "39a22f0bbbaca705e846b2b54ee6c3de2adb5d21b904675cb38b5ac2a5e0015a"
+  },
+  {
+   "by": "pit-manual",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434d2b20",
+    "target": "0x1434d2b22"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "265032515e3c0b0889f50f48be47cc5855c121f1426ae06fccb1e523b4ae9d4e"
+  },
+  {
+   "by": "ae88ee684a77230b6",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434d0590",
+    "target": "0x1434d0592"
+   },
+   "sigcheck": "passed",
+   "digest": "39a22f0bbbaca705e846b2b54ee6c3de2adb5d21b904675cb38b5ac2a5e0015a"
+  }
+ ]
+}

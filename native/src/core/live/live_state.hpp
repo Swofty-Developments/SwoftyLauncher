@@ -346,6 +346,52 @@ public:
         return true;
     }
 
+    bool read_human_cars(uint32_t &humans, uint32_t &local)
+    {
+        namespace D = L::driver;
+        humans = local = 0;
+        if (!active() || !g_[G_DRIVER_NAMES] || !g_[G_CONTROL] || !s_.key_session_component)
+            return false;
+        uintptr_t vh = find(c_s1_, s_.key_session_component), pv[2], parts[D::max_participants];
+        size_t pn = 0;
+        if (!vh || !m_.read(vh + D::participants, pv, sizeof pv) || !vec_ok(pv[0], pv[1], 8, D::max_participants, pn) || !pn ||
+            !m_.read(pv[0], parts, pn * 8))
+            return false;
+        for (size_t i = 0; i < pn; i++) {
+            uintptr_t phys = 0, car = 0;
+            uint8_t vid = 0xff, flags = 0;
+            if (!parts[i])
+                continue;
+            if (!m_.get(parts[i] + D::participant_flags, flags))
+                return false;
+            if (!(flags & D::human_flag))
+                continue;
+            if (!m_.get(parts[i] + D::participant_physics, phys) || !phys || !m_.get(phys + D::physics_car, car) || !car ||
+                !m_.get(car + L::car::vehicle_id, vid) || vid >= 32)
+                return false;
+            humans |= 1u << vid;
+        }
+        uintptr_t sys = 0, vt = 0, cv = 0, sets = 0, set[MAX_CARS];
+        uint8_t built = 0;
+        uint32_t c[3];
+        if (!s_.controllers || !s_.vt_controllers || !s_.vt_human || !m_.get(s_.controllers, sys) || !sys || (sys & 7) ||
+            !m_.get(sys, vt) || vt != s_.vt_controllers || !m_.get(sys + L::controllers::built, built) || !built ||
+            !m_.get(sys + L::controllers::count_vec, cv) || !cv || (cv & 7) ||
+            !m_.read(cv + L::controllers::count_lo, c, sizeof c) || !m_.get(sys + L::controllers::sets, sets) || !sets ||
+            (sets & 7))
+            return false;
+        size_t n = uint8_t((c[2] - c[0]) >> 3);
+        if (!n || n > MAX_CARS || !m_.read(sets, set, n * sizeof(uintptr_t)))
+            return false;
+        for (size_t i = 0; i < n && i < 32; i++) {
+            uintptr_t hc = 0, hvt = 0;
+            if (set[i] && !(set[i] & 7) && m_.get(set[i] + L::controllers::set_human, hc) && hc && !(hc & 7) && m_.get(hc, hvt) &&
+                hvt == s_.vt_human)
+                local |= 1u << i;
+        }
+        return true;
+    }
+
     // The 3-letter code of the driver record the car's session entrant points at (the record's initials string, the one
     // the stock view-model key driver.name_code is filled from). Only for a car the game fills from a driver record: a
     // human-driven car answers false. UTF-8, at most max_code bytes; false when it does not fit cap or looks unread.

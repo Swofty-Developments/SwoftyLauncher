@@ -12,6 +12,7 @@
 #include <cstring>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -31,6 +32,7 @@
 #include "core/hooks/core_events.hpp"
 #include "core/hooks/hooks.hpp"
 #include "core/hooks/pit_hold.hpp"
+#include "core/hooks/pit_manual.hpp"
 #include "core/hooks/player_facts.hpp"
 #include "core/hooks/setup_layout_hooks.hpp"
 #include "core/hooks/setup_wire_hooks.hpp"
@@ -352,10 +354,13 @@ void d_pit_status(void *lane, uint8_t vehicle, uint32_t status)
                mem::read(entry + PITLANE_STOPS, stops);
     };
     bool known = vehicle < MAX_PIT_CARS && read_entry(before, stops_before);
+    pit_manual::status_change_begins(vehicle, known ? std::optional<uint32_t>(before) : std::nullopt);
     g_pit->original<void>(lane, vehicle, status);
+    pit_manual::status_change_ends();
     if (!known || !read_entry(after, stops_after) || after == before)
         return;
     pit_hold::on_status(vehicle, before, after);
+    pit_manual::on_status(vehicle, after, reinterpret_cast<uintptr_t>(lane) + PITLANE_STATUS_TABLE + uintptr_t(vehicle) * 16);
     events::session_pit(vehicle, before, after);
     if (stops_after != stops_before)
         events::session_pit_stop(vehicle, stops_after);
@@ -1097,6 +1102,17 @@ bool keep_front_wing_hits(WingAround around)
     g_wing_around.store(around, std::memory_order_release);
     g_hit->keep(true);
     return g_hit->install(false, "the core");
+}
+
+bool pit_status_hooked() { return g_pit && g_pit->installed(); }
+
+bool read_pit_slot(uintptr_t slot, uint32_t &status)
+{
+    uintptr_t entry = 0;
+    if (!mem::read(slot, entry))
+        return false;
+    status = 0;
+    return !entry || mem::read(entry + PITLANE_STATUS, status);
 }
 
 void arm_car_points()
