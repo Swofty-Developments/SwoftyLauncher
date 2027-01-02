@@ -339,6 +339,7 @@ UNITS = [
     Unit('race_event_car', 'Race control car guard unit test'),
     Unit('contract_talks', 'Contract talks guard unit test'),
     Unit('decal_body', 'Decal material guard unit test'),
+    Unit('decal_set', 'Decal set guard unit test'),
     Unit('career_steps', 'Career setup steps guard unit test'),
     Unit('track_limit', 'Track limit guard unit test'),
     Unit('mfd_pip', 'MFD page pip guard unit test'),
