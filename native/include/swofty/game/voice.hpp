@@ -88,5 +88,7 @@ using Voice_Build_CommandList_t = void(void *commands);
 inline constexpr fn<"Voice_Build_CommandList", Voice_Build_CommandList_t> Voice_Build_CommandList{}; // L2 experimental
 using Voice_Create_Recogniser_Thunk_t = void *(int *config, void *node);
 inline constexpr fn<"Voice_Create_Recogniser_Thunk", Voice_Create_Recogniser_Thunk_t> Voice_Create_Recogniser_Thunk{}; // L2 experimental
+inline constexpr site<"site_Voice_StrategyStints_CopyNext"> site_Voice_StrategyStints_CopyNext{}; // L2 experimental
+inline constexpr site<"site_Voice_StrategyStints_CopyNextPlanned"> site_Voice_StrategyStints_CopyNextPlanned{}; // L2 experimental
 
 }

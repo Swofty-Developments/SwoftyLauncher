@@ -2,6 +2,7 @@
 
 #include "core/diagnostics/steps.hpp"
 #include "core/hud/arm_policy.hpp"
+#include "core/render/d3d12/hook_switch.hpp"
 #include "core/render/d3d12_hooks.hpp"
 #include "core/render/probe_logic.hpp"
 #include "core/runtime/loader/hook_install.hpp"
@@ -21,6 +22,8 @@ constinit ProbeHold<ID3D12Device> probe;
 
 bool install(safetyhook::InlineHook &h, void *target, void *detour, const char *what)
 {
+    if (hooks_off())
+        return false;
     if (!target || !detour) {
         swofty::log("[d3d12] hooking %s skipped: no target", what);
         return false;
@@ -44,6 +47,8 @@ bool install(safetyhook::InlineHook &h, void *target, void *detour, const char *
 
 ID3D12Device *probe_device()
 {
+    if (hooks_off())
+        return nullptr;
     std::lock_guard<std::mutex> g(probe_lock);
     return probe.get([]() -> ID3D12Device * {
         perf::Stopwatch made;

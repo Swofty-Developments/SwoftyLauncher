@@ -1,7 +1,7 @@
 // std.progressive: the notice a Progressive career shows when the game rolls into a new season while it is open. The
 // launcher's career/of reply carries the career's `progressive` marker ({start, settings, applied}); the dialog
 // appears once per session when the game's season is past the marker's year, and is inert for any other career.
-define(["require", "exports", "../lib/log", "../lib/game", "./career"], function (require, exports, log, game, career) {
+define(["require", "exports", "../lib/log", "../lib/game", "../lib/dialog", "./career"], function (require, exports, log, game, dialog, career) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
@@ -13,7 +13,7 @@ define(["require", "exports", "../lib/log", "../lib/game", "./career"], function
     const POLL_MS = 5000;
 
     let m = null;
-    let root = null;
+    let draw = null;
     let shown = null;
     let announced = false;
     let timer = null;
@@ -31,7 +31,7 @@ define(["require", "exports", "../lib/log", "../lib/game", "./career"], function
     }
 
     function message(year) {
-        return "New season: your Progressive career moves to " + year + ". Save, close the game and press Play in Swofty Launcher to load the " + year + " season.";
+        return "New season: your Progressive career moves to " + year + ". Don't race yet: save, close the game and press Play in Swofty Launcher to load the " + year + " season.";
     }
 
     function season() {
@@ -53,14 +53,14 @@ define(["require", "exports", "../lib/log", "../lib/game", "./career"], function
     }
 
     function render() {
-        if (!root || !m.preact)
+        if (!draw)
             return;
         const h = m.preact.h;
         if (!shown) {
-            m.preact.render(null, root);
+            draw(null);
             return;
         }
-        m.preact.render(h(m.Dialog.ModalHorizontalDialogBox, {
+        draw(h(m.Dialog.ModalHorizontalDialogBox, {
             showDialog: true,
             status: m.DialogTypes.EDialogStatus.DialogNegative,
             icon: "img/icons/crossOutline.svg",
@@ -70,7 +70,7 @@ define(["require", "exports", "../lib/log", "../lib/game", "./career"], function
             onDefaultOK: close,
             layerPriority: m.LayerPriority.VoltaLayerPriority.ImportantDialogBox,
             focusModulePriority: m.Priority.VoltaModuleFocusPriority.ConfirmLoadSaveDialog,
-        }), root);
+        }));
     }
 
     function check() {
@@ -96,9 +96,10 @@ define(["require", "exports", "../lib/log", "../lib/game", "./career"], function
                 log.core.warn("the progressive notice is off: a game module it needs is not available");
                 return false;
             }
-            root = document.createElement("div");
+            const root = document.createElement("div");
             root.className = "swofty-progressive-root";
             document.body.appendChild(root);
+            draw = dialog.mount(m.preact, root);
             timer = setInterval(check, POLL_MS);
             return true;
         });

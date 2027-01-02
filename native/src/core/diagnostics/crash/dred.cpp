@@ -8,6 +8,7 @@
 #include "core/diagnostics/crash/dred_state.hpp"
 #include "core/render/d3d12_hooks.hpp"
 #include "core/runtime/pages.hpp"
+#include "core/render/d3d12/hook_switch.hpp"
 #include "safetyhook.hpp"
 
 namespace runtime::dred {
@@ -222,7 +223,7 @@ void arm(const std::wstring &swofty_dir, void (*log)(const char *, ...), HMODULE
         return;
     auto create = reinterpret_cast<void *>(GetProcAddress(d3d12, "D3D12CreateDevice"));
     bool hooked = false;
-    if (create) {
+    if (create && !render::d3d12::hooks_off()) {
         auto h = safetyhook::InlineHook::create(create, reinterpret_cast<void *>(&hooked_create_device));
         if (h) {
             create_hook = std::move(*h);

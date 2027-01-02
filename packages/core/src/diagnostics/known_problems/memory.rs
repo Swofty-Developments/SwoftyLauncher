@@ -321,7 +321,7 @@ fn commit_free(line: &str) -> Option<u64> {
 }
 
 /// What Windows had left to give in MiB at the newest reading, when that was under 1 GB shortly before the log ends.
-fn used_up_at_end(loader: &str) -> Option<u64> {
+pub(super) fn used_up_at_end(loader: &str) -> Option<u64> {
     let (free, at) = loader
         .lines()
         .rev()
