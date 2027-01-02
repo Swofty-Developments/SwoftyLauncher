@@ -30,7 +30,9 @@
 // island is only read. The first constraint cycle of a session is also named with the repeated constraint's bodies and
 // flags and the add-on modules loaded.
 //
-// Islands are solved on several threads at once: the hook takes no lock and allocates nothing.
+// Islands are solved on several threads at once: the walk of an island takes no lock and allocates nothing. A hit's
+// lines are written on the solving thread, once per session each, and the repeated constraint's line takes a snapshot of
+// the module list and allocates there.
 //
 // SWOFTY_PHYS_ISLAND_GUARD=0 turns it off.
 
