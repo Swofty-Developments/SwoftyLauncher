@@ -6,6 +6,7 @@ pub mod driver;
 pub mod fonts;
 pub mod index;
 pub mod kits;
+pub mod modding;
 pub mod model;
 pub mod myteam;
 pub mod run;

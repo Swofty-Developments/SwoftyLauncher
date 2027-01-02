@@ -331,3 +331,98 @@ fn stock_export_of_the_real_game() {
         assert!(out.join(id).is_dir(), "{id} is not in {}", out.display());
     }
 }
+
+fn write_zip(path: &PathBuf, entries: &[(&str, &[u8])]) {
+    use std::io::Write;
+    let file = std::fs::File::create(path).expect("a zip file");
+    let mut zip = zip::ZipWriter::new(file);
+    for (name, data) in entries {
+        zip.start_file(*name, zip::write::SimpleFileOptions::default())
+            .expect("an entry");
+        zip.write_all(data).expect("the entry's bytes");
+    }
+    zip.finish().expect("the zip is finished");
+}
+
+#[test]
+fn a_mod_entry_that_leaves_its_folder_fails_the_mod_in_plain_words() {
+    use super::modding::import;
+    for bad in ["../escape.erp", "cars/../../escape.erp", "/abs/escape.erp"] {
+        let root = scratch(&format!("mod-escape-{}", bad.len()));
+        let out = root.join("out");
+        let mod_file = root.join("mod.swoftyaddon");
+        write_zip(&mod_file, &[(bad, b"ERPK not a car")]);
+        let err = import(&mod_file, &out, "mod", "Mod").expect_err("a mod that leaves its folder is refused");
+        assert_eq!(err.to_string(), "This mod holds a path that leaves its folder.");
+        assert!(
+            !root.join("escape.erp").exists(),
+            "nothing is written outside the output"
+        );
+        assert!(!out.join("mod-0").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[test]
+fn a_truncated_mod_fails_in_plain_words() {
+    use super::modding::import;
+    let root = scratch("mod-truncated");
+    let out = root.join("out");
+    let mod_file = root.join("mod.swoftyaddon");
+    write_zip(&mod_file, &[("a/b.erp", &[7u8; 4096])]);
+    let len = std::fs::metadata(&mod_file).expect("the zip").len();
+    let bytes = std::fs::read(&mod_file).expect("the zip's bytes");
+    std::fs::write(&mod_file, &bytes[..(len / 2) as usize]).expect("the cut zip");
+    let err = import(&mod_file, &out, "mod", "Mod").expect_err("a cut zip is refused");
+    assert_eq!(err.to_string(), "This archive is cut short or damaged.");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn an_unrelated_file_fails_in_plain_words() {
+    use super::modding::import;
+    let root = scratch("mod-unrelated");
+    let out = root.join("out");
+    let file = root.join("notes.txt");
+    std::fs::write(&file, b"these are my notes, not a car").expect("a text file");
+    let err = import(&file, &out, "mod", "Mod").expect_err("a text file is refused");
+    assert_eq!(
+        err.to_string(),
+        "This file is not an F1 25 archive or a zip of them."
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_mod_id_is_a_short_plain_name() {
+    use super::modding::import;
+    let root = scratch("mod-id");
+    let file = root.join("notes.txt");
+    std::fs::write(&file, b"x").expect("a file");
+    for id in ["", "../x", "Big Name", "-lead"] {
+        let err = import(&file, &root.join("out"), id, "Mod").expect_err("a bad id is refused");
+        assert!(err.to_string().starts_with("The id must be"), "{id:?}: {err}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_broken_car_in_a_mod_is_listed_as_unread_and_the_rest_go_on() {
+    use super::modding::import;
+    let root = scratch("mod-broken-car");
+    let out = root.join("out");
+    let mod_file = root.join("mod.swoftyaddon");
+    write_zip(
+        &mod_file,
+        &[("cars/broken.erp", b"ERPK this is not a whole archive")],
+    );
+    let value = import(&mod_file, &out, "mod", "Mod").expect("the mod itself is read");
+    assert_eq!(value["cars"].as_array().map(Vec::len), Some(0));
+    assert_eq!(value["unread"][0], "broken.erp: unreadable");
+    assert!(
+        !out.join("mod-0").exists(),
+        "the folder of a car that did not read is removed"
+    );
+    assert!(!out.join(".mod-import").exists(), "the scratch folder is removed");
+    let _ = std::fs::remove_dir_all(&root);
+}
