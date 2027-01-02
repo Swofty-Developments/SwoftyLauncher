@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
-use gpui_kit::component::v_flex;
+use gpui_kit::component::{Sizable, h_flex, v_flex};
 use gpui_kit::*;
 use swofty_core::addon_social::{ApiError, ErrorCode};
 use swofty_core::games::f1_25::designs::checks;
@@ -16,8 +16,13 @@ use swofty_i18n::{tr, trf};
 
 use crate::shell::Shell;
 use crate::shell::notices::{Notification, Notify};
+use crate::ui::kit::DisplayText;
 use crate::ui::scale::{font_px, px};
 use crate::ui::theme::palette;
+
+/// The width of the publish dialog and of the picture in it.
+const PUBLISH_W: f32 = 1040.;
+const PICTURE_W: f32 = 560.;
 
 pub(crate) type Reply = Sender<Result<Published, ApiError>>;
 
@@ -25,6 +30,8 @@ pub(crate) type Reply = Sender<Result<Published, ApiError>>;
 pub(crate) struct PublishForm {
     name: Entity<InputState>,
     description: Entity<TextareaState>,
+    /// The car it replaces, in the design's words.
+    car: String,
     image: Option<Arc<Image>>,
     zip: Vec<u8>,
     reply: Arc<Mutex<Option<Reply>>>,
@@ -34,8 +41,7 @@ pub(crate) struct PublishForm {
 impl PublishForm {
     fn new(
         zip: Vec<u8>,
-        name: String,
-        description: String,
+        design: &checks::Checked,
         reply: Reply,
         open: Arc<std::sync::atomic::AtomicBool>,
         window: &mut Window,
@@ -43,8 +49,12 @@ impl PublishForm {
     ) -> Self {
         let image =
             checks::thumbnail_of(&zip).map(|bytes| Arc::new(Image::from_bytes(ImageFormat::Png, bytes)));
-        let name = cx.new(|cx| InputState::new(window, cx).default_value(name));
-        let description = cx.new(|cx| TextareaState::new(window, cx).rows(3).default_value(description));
+        let name = cx.new(|cx| InputState::new(window, cx).default_value(design.name.clone()));
+        let description = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .rows(7)
+                .default_value(design.description.clone())
+        });
         cx.subscribe(&name, |_, _, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {
                 cx.notify();
@@ -54,6 +64,10 @@ impl PublishForm {
         Self {
             name,
             description,
+            car: design.design["car"]["name"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
             image,
             zip,
             reply: Arc::new(Mutex::new(Some(reply))),
@@ -108,37 +122,61 @@ impl Render for PublishForm {
                 .bg(p.elevated)
                 .into_any_element(),
         };
-        v_flex()
+        let field = |title: &'static str, input: AnyElement| {
+            v_flex()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .text_size(font_px(15.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(title),
+                )
+                .child(input)
+        };
+        h_flex()
             .w_full()
-            .gap(px(12.))
-            .child(picture)
+            .items_start()
+            .gap(px(28.))
             .child(
                 v_flex()
-                    .gap(px(4.))
+                    .w(px(PICTURE_W))
+                    .flex_shrink_0()
+                    .gap(px(14.))
+                    .child(picture)
                     .child(
                         div()
-                            .text_size(font_px(13.))
-                            .text_color(p.text_muted)
-                            .child(tr("Name")),
+                            .display_bold(30.)
+                            .truncate()
+                            .child(shown),
                     )
-                    .child(Input::new(&self.name)),
+                    .child(
+                        div()
+                            .text_size(font_px(15.))
+                            .text_color(p.text_muted)
+                            .child(self.car.clone()),
+                    ),
             )
             .child(
                 v_flex()
-                    .gap(px(4.))
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(22.))
+                    .child(field(
+                        tr("Name"),
+                        Input::new(&self.name).large().into_any_element(),
+                    ))
+                    .child(field(
+                        tr("Description"),
+                        Textarea::new(&self.description).into_any_element(),
+                    ))
                     .child(
                         div()
-                            .text_size(font_px(13.))
+                            .text_size(font_px(14.))
                             .text_color(p.text_muted)
-                            .child(tr("Description")),
-                    )
-                    .child(Textarea::new(&self.description)),
-            )
-            .child(
-                div()
-                    .text_size(font_px(13.))
-                    .text_color(p.text_muted)
-                    .child(trf!("Anyone can download it. Published as {name}.", name = shown)),
+                            .child(tr(
+                                "Everyone can find it under Car designs, star it, comment on it and use it. You can delete it at any time.",
+                            )),
+                    ),
             )
     }
 }
@@ -226,26 +264,16 @@ impl Shell {
             return;
         }
         open.store(true, Ordering::SeqCst);
-        let form = cx.new(|cx| {
-            PublishForm::new(
-                bytes.clone(),
-                checked.name.clone(),
-                checked.description.clone(),
-                reply,
-                open.clone(),
-                window,
-                cx,
-            )
-        });
+        let form = cx.new(|cx| PublishForm::new(bytes.clone(), &checked, reply, open.clone(), window, cx));
         let shell = cx.entity().downgrade();
         let opened = form.clone();
         window.open_alert_dialog(cx, move |alert, _, _| {
             let (shell, form) = (shell.clone(), opened.clone());
             alert
-                .width(px(560.))
+                .width(px(PUBLISH_W))
                 .title(tr("Publish a car design"))
                 .child(form.clone())
-                .footer(crate::ui::Answers::new(tr("Publish")))
+                .footer(crate::ui::Answers::new(tr("Publish")).large())
                 .on_ok(move |_, window, cx| {
                     let (name, description, zip, reply) = {
                         let f = form.read(cx);

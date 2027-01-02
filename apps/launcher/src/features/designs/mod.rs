@@ -7,6 +7,7 @@ mod jobs;
 mod mock;
 mod page;
 mod similar;
+mod tab;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -107,6 +108,8 @@ pub(crate) struct Designs {
     pub(crate) reached: bool,
     pub(crate) trouble: Option<String>,
     pub(crate) working: HashSet<String>,
+    /// The folders of the player's own designs that are closed.
+    pub(super) folded: HashSet<tab::Group>,
     /// A publish dialog is open, so no other add-on may open one.
     pub(crate) publishing: Arc<AtomicBool>,
     pub(crate) scroll: ScrollHandle,
@@ -145,6 +148,7 @@ impl Designs {
             reached: false,
             trouble: None,
             working: HashSet::new(),
+            folded: HashSet::new(),
             publishing: Arc::new(AtomicBool::new(false)),
             scroll: ScrollHandle::new(),
             smooth: Default::default(),

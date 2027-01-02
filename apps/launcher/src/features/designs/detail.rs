@@ -1,5 +1,5 @@
-//! A car design's own page: its picture beside its name and actions, its facts, the comments, and other designs
-//! like it.
+//! A car design's own page: its picture, figures and comments, and beside them its name, its actions and other
+//! designs like it.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
@@ -10,6 +10,7 @@ use swofty_core::games::f1_25::designs::Design;
 use swofty_i18n::{tr, trf};
 
 use super::similar::{by_same, similar};
+use super::tab::opening_bar;
 use super::{Hand, kind_label};
 use crate::features::comments::About;
 use crate::shell::Shell;
@@ -21,10 +22,9 @@ use crate::ui::tokens::space::GUTTER;
 use crate::ui::{Callout, back_button, back_row};
 
 const GAP: f32 = 14.;
-/// The page's width from which the picture and the actions, and the comments and the other designs, stand side by side.
+/// The page's width from which the actions and the other designs stand beside the picture and the comments.
 const TWO_COLUMNS: f32 = 1000.;
 const SIDE_W: f32 = 400.;
-const PAD: f32 = 26.;
 const ACTION_H: f32 = 44.;
 const ROW_PICTURE_W: f32 = 148.;
 const MORE_SHOWN: usize = 3;
@@ -72,35 +72,45 @@ impl Shell {
                 .text_color(p.text.opacity(0.84))
                 .child(d.description.clone())
         });
-        let reading = v_flex()
-            .flex_1()
-            .min_w_0()
-            .gap(px(GAP))
-            .children(description)
-            .child(comments);
         let others = self.design_others(&d, p, cx);
-        let columns = match (wide, others) {
-            (_, None) => reading.into_any_element(),
-            (true, Some(others)) => h_flex()
+        let missing = self.design_missing(&d);
+        let intro = self.design_intro(&d, p, cx);
+        let columns = match wide {
+            true => h_flex()
                 .items_start()
                 .gap(px(GAP))
-                .child(reading)
-                .child(others.w(px(SIDE_W)).flex_shrink_0())
-                .into_any_element(),
-            (false, Some(others)) => v_flex()
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(GAP))
+                        .child(self.design_show(&d, p))
+                        .children(description)
+                        .child(comments),
+                )
+                .child(
+                    v_flex()
+                        .w(px(SIDE_W))
+                        .flex_shrink_0()
+                        .gap(px(GAP))
+                        .child(intro)
+                        .children(missing)
+                        .children(others),
+                ),
+            false => v_flex()
                 .gap(px(GAP))
-                .child(others.w_full())
-                .child(reading.w_full())
-                .into_any_element(),
+                .child(self.design_show(&d, p))
+                .child(intro)
+                .children(missing)
+                .children(description)
+                .children(others)
+                .child(comments),
         };
         let body = v_flex()
             .id("design-page")
             .px(px(GUTTER))
             .pt(px(4.))
             .pb(px(28.))
-            .gap(px(GAP))
-            .child(self.design_hero(&d, width, wide, p, cx))
-            .children(self.design_missing(&d))
             .child(columns);
         v_flex()
             .size_full()
@@ -114,54 +124,8 @@ impl Shell {
             .into_any_element()
     }
 
-    fn design_hero(&self, d: &Design, width: f32, wide: bool, p: Palette, cx: &mut Context<Self>) -> Div {
-        let picture_w = match wide {
-            true => width - 2. * PAD - 30. - SIDE_W + PAD,
-            false => width - 2. * PAD,
-        };
-        let changes: Vec<&str> = d.known_kinds().into_iter().map(kind_label).collect();
-        let by = d.by().to_owned();
-        let title = v_flex()
-            .gap(px(12.))
-            .child(div().display(52.).line_height(line_px(52.)).child(d.name.clone()))
-            .child(
-                h_flex()
-                    .gap(px(10.))
-                    .items_center()
-                    .min_w_0()
-                    .child(crate::ui::face(None, &d.uploader.id, &by, 28., p))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(font_px(15.))
-                            .text_color(p.text_muted)
-                            .child(trf!("by {name}", name = by)),
-                    ),
-            )
-            .child(
-                v_flex()
-                    .gap(px(3.))
-                    .text_size(font_px(15.))
-                    .child(div().font_weight(FontWeight::MEDIUM).child(d.car.name.clone()))
-                    .child(div().text_color(p.text_muted).child(changes.join(", "))),
-            );
-        let info = v_flex()
-            .justify_between()
-            .gap(px(24.))
-            .child(title)
-            .child(self.design_actions(d, p, cx));
-        let top = match wide {
-            true => h_flex()
-                .items_stretch()
-                .gap(px(30.))
-                .child(self.design_picture(d, picture_w, p))
-                .child(info.flex_1().min_w_0().py(px(4.))),
-            false => v_flex()
-                .gap(px(22.))
-                .child(self.design_picture(d, picture_w, p))
-                .child(info),
-        };
+    /// The picture, edge to edge, with the design's figures under it.
+    fn design_show(&self, d: &Design, p: Palette) -> Div {
         let fact = |title: &'static str, value: String| {
             v_flex()
                 .gap(px(2.))
@@ -175,25 +139,16 @@ impl Shell {
         };
         surface(p)
             .overflow_hidden()
-            .child(div().p(px(PAD)).child(top))
+            .child(self.design_art(d, div().w_full().aspect_ratio(16. / 9.), p))
             .child(
                 h_flex()
                     .flex_wrap()
                     .justify_between()
                     .gap_x(px(28.))
                     .gap_y(px(14.))
-                    .px(px(PAD))
+                    .px(px(24.))
                     .py(px(18.))
-                    .bg(p.chrome.opacity(0.55))
-                    .child(fact(
-                        tr("Stars"),
-                        format::compact(self.browser.stars.count(&d.id, d.stars)),
-                    ))
                     .child(fact(tr("Downloads"), format::compact(d.downloads)))
-                    .child(fact(
-                        tr("Comments"),
-                        format::compact(u64::from(self.browser.comments.count_of(&d.id, d.comments))),
-                    ))
                     .children(d.car.season.clone().map(|season| fact(tr("Season"), season)))
                     .child(fact(tr("Size"), format::size(d.size)))
                     .child(fact(tr("Uploaded"), when(&d.uploaded)))
@@ -201,8 +156,48 @@ impl Shell {
             )
     }
 
+    /// What the design is, who made it and what to do with it.
+    fn design_intro(&self, d: &Design, p: Palette, cx: &mut Context<Self>) -> Div {
+        let changes: Vec<&str> = d.known_kinds().into_iter().map(kind_label).collect();
+        let by = d.by().to_owned();
+        surface(p)
+            .flex()
+            .flex_col()
+            .p(px(24.))
+            .gap(px(22.))
+            .child(
+                v_flex()
+                    .gap(px(12.))
+                    .child(div().display(46.).line_height(line_px(46.)).child(d.name.clone()))
+                    .child(
+                        h_flex()
+                            .gap(px(10.))
+                            .items_center()
+                            .min_w_0()
+                            .child(crate::ui::face(None, &d.uploader.id, &by, 28., p))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(font_px(15.))
+                                    .text_color(p.text_muted)
+                                    .child(trf!("by {name}", name = by)),
+                            ),
+                    )
+                    .child(
+                        v_flex()
+                            .gap(px(3.))
+                            .text_size(font_px(15.))
+                            .child(div().font_weight(FontWeight::MEDIUM).child(d.car.name.clone()))
+                            .child(div().text_color(p.text_muted).child(changes.join(", "))),
+                    ),
+            )
+            .child(self.design_actions(d, p, cx))
+    }
+
     fn design_actions(&self, d: &Design, p: Palette, cx: &mut Context<Self>) -> Div {
-        let working = self.designs.working.contains(&d.id);
+        let opening = self.designer_opening();
+        let working = opening || self.designs.working.contains(&d.id);
         let (used, edited) = (d.id.clone(), d.id.clone());
         let comments = Btn::new(
             "design-comments",
@@ -222,10 +217,10 @@ impl Shell {
             .child(
                 Btn::new(
                     "design-use",
-                    if working {
-                        tr("Getting the design…")
-                    } else {
-                        tr("Use in the game")
+                    match (opening, working) {
+                        (true, _) => tr("Opening Car Designer…"),
+                        (_, true) => tr("Getting the design…"),
+                        _ => tr("Use in the game"),
                     },
                     p,
                 )
@@ -248,6 +243,7 @@ impl Shell {
                         this.hand_over(&edited, Hand::Edit, window, cx)
                     })),
             )
+            .children(working.then(|| opening_bar("design-opening", p.accent, cx)))
             .child(
                 h_flex()
                     .gap(px(8.))

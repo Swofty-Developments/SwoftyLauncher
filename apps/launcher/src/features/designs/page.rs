@@ -2,10 +2,10 @@
 //! a design's own page with what it holds, its description and its actions.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
-use gpui_kit::component::{Disableable, Icon, Sizable, h_flex, v_flex};
+use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
 use std::sync::Arc;
 
 use gpui_kit::*;
@@ -17,7 +17,7 @@ use super::{Hand, kind_counts, kind_label, seasons_of, sort_label};
 use crate::shell::notices::Notify;
 use crate::shell::{Page, Shell};
 use crate::ui::facet::{FILTERS_W, facet_row};
-use crate::ui::kit::DisplayText;
+use crate::ui::kit::{Btn, DisplayText};
 use crate::ui::label;
 use crate::ui::scale::{Hit, font_px, px};
 use crate::ui::theme::Palette;
@@ -45,11 +45,11 @@ impl Shell {
         }
         let side = self.discover_side_shown().then(|| self.discover_side(p, cx));
         let body = self.design_browse(p, cx);
-        let make = Button::new("designs-make")
-            .primary()
-            .large()
+        let make = Btn::new("designs-make", tr("Make your own"), p)
+            .go()
+            .height(52.)
+            .full_width()
             .icon(IconName::PencilRuler)
-            .label(tr("Make your own"))
             .on_click(cx.listener(|this, _, window, cx| this.make_own_design(window, cx)));
         let heading = h_flex()
             .flex_shrink_0()
@@ -70,7 +70,7 @@ impl Shell {
                             .child(tr("Liveries, parts and setups players made in Car Designer")),
                     ),
             )
-            .child(make);
+            .child(div().w(px(220.)).flex_shrink_0().child(make));
         h_flex()
             .size_full()
             .items_stretch()
@@ -376,9 +376,12 @@ impl Shell {
 
     /// The 16:9 picture of a design: the thumbnail once loaded, else a tinted frame with the icon.
     pub(super) fn design_picture(&self, d: &Design, w: f32, p: Palette) -> Div {
-        let frame = div()
-            .w(px(w))
-            .h(px((w * 9. / 16.).floor()))
+        self.design_art(d, div().w(px(w)).h(px((w * 9. / 16.).floor())), p)
+    }
+
+    /// The design's picture filling `frame`, or a tinted icon until there is one.
+    pub(super) fn design_art(&self, d: &Design, frame: Div, p: Palette) -> Div {
+        let frame = frame
             .flex_shrink_0()
             .overflow_hidden()
             .rounded(px(8.))
@@ -394,7 +397,7 @@ impl Shell {
                     .bg(c.opacity(0.14))
                     .child(
                         Icon::new(IconName::PencilRuler)
-                            .size(px(w / 7.))
+                            .size(px(34.))
                             .text_color(c.opacity(0.75)),
                     )
             }

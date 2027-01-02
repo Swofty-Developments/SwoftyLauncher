@@ -323,7 +323,7 @@ impl Shell {
                     .flex_1()
                     .text_size(font_px(13.))
                     .text_color(p.text_muted)
-                    .child(tr("Join the conversation about this addon")),
+                    .child(tr("Join the conversation")),
             )
             .child(
                 Btn::new("comments-log-in", tr("Log in to comment"), p)
