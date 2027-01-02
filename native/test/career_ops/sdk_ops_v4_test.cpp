@@ -56,6 +56,8 @@ static int set_car_number(uint32_t driver, int32_t number, uint32_t flags)
 static int set_track_fuel(SwoftyText request, char *out, size_t cap, size_t *len)
 {
     g_fuel.assign(request.data, request.size);
+    if (g_fuel.find("\"keep_edited\":true") != std::string::npos)
+        return report("{\"result\":\"ok\",\"kept\":3}", out, cap, len);
     return report(std::string(3000, ' '), out, cap, len);
 }
 
@@ -109,6 +111,10 @@ int main()
     CHECK(g_fuel.find("\"burn_per_lap\":1.74") != std::string::npos);
     CHECK(tracks::copy_track_fuel("*", "sprint_f1_2026", "sprint_f1_2025", "season 2017") == career::Result::ok);
     CHECK(g_fuel == "{\"track\":\"*\",\"set\":\"sprint_f1_2026\",\"from\":\"sprint_f1_2025\",\"why\":\"season 2017\"}");
+    int kept = -1;
+    CHECK(tracks::copy_track_fuel("*", "f1_2026", "f1_2025", "season 2017", true, &kept) == career::Result::ok && kept == 3);
+    CHECK(g_fuel == "{\"track\":\"*\",\"set\":\"f1_2026\",\"from\":\"f1_2025\",\"why\":\"season 2017\",\"keep_edited\":true}");
+    CHECK(tracks::copy_track_fuel("*", "f1_2026", "f1_2025", "", false, &kept) == career::Result::ok && kept == 0);
     CHECK(tracks::restore_track_fuel("2026") == career::Result::ok);
     CHECK(g_fuel == "{\"restore\":true,\"why\":\"2026\"}");
 

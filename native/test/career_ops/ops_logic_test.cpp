@@ -391,6 +391,112 @@ static void test_fuel_sets()
     CHECK(fuel::plan_track(dst, src, "monaco", skipped).empty());
 }
 
+// Made-up stock rows, so the rules are shown apart from the game's numbers.
+static constexpr fuel::StockFuel kMadeUp[] = {
+    {"alpha", 1.0f, 1, {{50.f, 1, 2, 3, 12.f, 5, 6, 50.f, 7, 8, 9, 10, 11}}, 2.f, 3.f, 4.f},
+    {"beta",
+     1.5f,
+     2,
+     {{60.f, 1, 2, 3, 15.f, 5, 6, 60.f, 7, 8, 9, 10, 11}, {20.f, 1, 2, 3, 5.f, 5, 6, 20.f, 7, 8, 9, 10, 11}},
+     2.5f,
+     3.5f,
+     4.5f},
+};
+static constexpr fuel::Table kMadeUpTable{"made up", 0, 0, 0, {{"alpha", 1.0f, 12.f, 50.f}, {"beta", 1.5f, 15.f, 60.f}}, kMadeUp};
+
+static fuel::Fuel fuel_of(const fuel::StockFuel &s)
+{
+    fuel::Fuel f;
+    f.burn = s.burn;
+    f.count = s.count;
+    std::memcpy(f.rows, s.rows, s.count * fuel::kRowSize);
+    f.one_shot = s.one_shot;
+    f.short_quali = s.short_quali;
+    f.full_quali = s.full_quali;
+    return f;
+}
+
+static void set_field(fuel::Fuel &f, size_t row, size_t field, float v)
+{
+    std::memcpy(f.rows + row * fuel::kRowSize + field * sizeof v, &v, sizeof v);
+}
+
+static void test_every_fuel_field_counts()
+{
+    for (auto &s : kMadeUp) {
+        CHECK(fuel::is_stock(fuel_of(s), s));
+        fuel::Fuel f = fuel_of(s);
+        f.burn += 0.01f;
+        CHECK(!fuel::is_stock(f, s));
+        for (float fuel::Fuel::*q : {&fuel::Fuel::one_shot, &fuel::Fuel::short_quali, &fuel::Fuel::full_quali}) {
+            f = fuel_of(s);
+            f.*q += 0.1f;
+            CHECK(!fuel::is_stock(f, s));
+        }
+        for (size_t r = 0; r < s.count; ++r)
+            for (size_t i = 0; i < fuel::kRowFields; ++i) {
+                f = fuel_of(s);
+                set_field(f, r, i, s.rows[r][i] + 0.1f);
+                CHECK(!fuel::is_stock(f, s));
+            }
+        f = fuel_of(s);
+        f.count = s.count + 1;
+        CHECK(!fuel::is_stock(f, s));
+    }
+}
+
+static void test_keep_edited_rows()
+{
+    fuel::Set set;
+    set.tracks = {track(0, 0x100, 0x10, "alpha", 0, 0), track(1, 0x200, 0x20, "beta", 0, 0),
+                  track(2, 0x300, 0x30, "clone_of_beta", 0, 0), track(3, 0x400, 0x40, "own_numbers", 0, 0)};
+    set.tracks[0].fuel = fuel_of(kMadeUp[0]);
+    set.tracks[1].fuel = set.tracks[2].fuel = set.tracks[3].fuel = fuel_of(kMadeUp[1]);
+    set.tracks[3].fuel.full_quali = 9.f;
+    std::vector<fuel::Saved> saved;
+    auto edited = [&](size_t i) {
+        return fuel::edited(set.tracks[i], kMadeUpTable, saved, fuel::stock_edited(set, kMadeUpTable, saved));
+    };
+
+    CHECK(!fuel::stock_edited(set, kMadeUpTable, saved));
+    CHECK(!edited(0) && !edited(1) && !edited(2) && !edited(3));
+
+    set.tracks[0].fuel.short_quali = 7.f;
+    CHECK(fuel::stock_edited(set, kMadeUpTable, saved));
+    CHECK(edited(0) && !edited(1) && !edited(2) && edited(3));
+    CHECK(fuel::edited(set.tracks[1], kMadeUpTable, saved, true) == false);
+
+    set.tracks[0].fuel = fuel_of(kMadeUp[0]);
+    for (size_t i : {1u, 2u}) {
+        fuel::Fuel before = set.tracks[i].fuel, after = before;
+        after.burn = 2.0f;
+        saved.push_back({set.tracks[i].object, set.tracks[i].name, before, after});
+        set.tracks[i].fuel = after;
+    }
+    CHECK(!fuel::stock_edited(set, kMadeUpTable, saved));
+    CHECK(!edited(1) && !edited(2));
+    CHECK(fuel::same(fuel::original(set.tracks[1], saved), fuel_of(kMadeUp[1])));
+
+    set.tracks[1].fuel.burn = 2.2f;
+    CHECK(fuel::stock_edited(set, kMadeUpTable, saved));
+    CHECK(edited(1) && !edited(2));
+}
+
+static void test_the_stock_tables()
+{
+    CHECK(fuel::kSource.stock.empty() && fuel::kSprintSource.stock.empty());
+    for (const fuel::Table *t : {&fuel::kTarget, &fuel::kSprintTarget}) {
+        CHECK(t->stock.size() > 30 && !fuel::stock_row(*t, "made_up_ring"));
+        for (auto &e : t->checks) {
+            const fuel::StockFuel *s = fuel::stock_row(*t, e.track);
+            CHECK(s && fuel::close_to(s->burn, e.burn) && fuel::close_to(s->rows[0][4], e.percent25) &&
+                  fuel::close_to(s->rows[0][0], e.percent100) && fuel::close_to(s->rows[0][7], e.percent100));
+        }
+        for (auto &s : t->stock)
+            CHECK(s.count >= 1 && s.count <= fuel::kMaxStockRows && s.burn > 0 && fuel::stock_row(*t, s.track) == &s);
+    }
+}
+
 static void test_driver_rows()
 {
     using rows::Row;
@@ -422,11 +528,14 @@ int main()
     test_numbers();
     test_driver_ids();
     test_fuel_sets();
+    test_every_fuel_field_counts();
+    test_keep_edited_rows();
+    test_the_stock_tables();
     if (failures) {
         std::printf("ops_logic_test: %d failure(s)\n", failures);
         return 1;
     }
     std::printf("ops_logic_test: set_seat plans (swap, release, empty seat, refusals), set_car_number rules, track fuel "
-                "data sets, burn and track filter: ok\n");
+                "data sets, burn, track filter and rows another addon changed: ok\n");
     return 0;
 }

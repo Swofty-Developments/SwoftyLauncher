@@ -134,7 +134,8 @@ inline Registry<TrackData> data{"track.data", { .applies = Applies::session }};
 inline Registry<PackageTrack> per_package{"track.per_package", { .applies = Applies::content }};
 
 Result set_track_fuel(Ref<Track> track, const Fuel &fuel, std::string_view data_set = "f1_2026");   // core ops table v4
-Result copy_track_fuel(std::string_view track, std::string_view data_set, std::string_view from, std::string_view why = {});   // "*" is every track
+Result copy_track_fuel(std::string_view track, std::string_view data_set, std::string_view from, std::string_view why = {},
+                       bool keep_edited = false, int *kept = nullptr);   // "*" is every track
 Result restore_track_fuel(std::string_view why = {});             // also done when the career unloads
 
 }
@@ -166,6 +167,15 @@ The records and their ids:
 - **`track.venue`:** `venue/<key>` ids, seeded by the core. A track lists the venues it provides in `provides`; the venue's `track` is the last enabled provider in load order. A stock track provides its real circuit (`game/melbourne` provides `venue/albert_park`). Reverse layouts and dormant rows provide nothing.
 - **`track.data`:** `<track id>/<data set>`. The core seeds `game/<code>/<data set>` for every stock block. An added track's blocks are variants of its base's, so a layer on `game/austria/f1_2026` reaches `mod.hockenheim/hockenheim/f1_2026` until it sets that field itself.
 - **`track.per_package`:** `<package id>/<key>`, applied while that box is picked and put back when it's left. The core applies `fuel`, `pit.speed_limit`, `laps` and `tyres`; the other fields are stored.
+
+### Keeping another addon's fuel
+
+`copy_track_fuel` writes nothing when Melbourne or Silverstone of the destination set no longer holds its stock fuel. With `keep_edited` (launcher 1.13.113, a copy into `f1_2026` or `sprint_f1_2026`) it copies around the changed rows instead and reports how many it left in `kept`. Stock values are still proven on the set copied from.
+
+- A stock track's row is changed when any fuel field (burn per lap, every race fuel row field, qualifying) is off the stock value of its format.
+- An added track has no known stock value. While no stock row of the sets written is changed, added tracks are written. Once one is, an added track is written only while its row equals some stock track's row of the same format (an untouched clone of its base), and left otherwise, so an added track that ships its own 2026 fuel keeps it then.
+
+An older launcher ignores `keep_edited`.
 
 `track.data` applies at boot in 1.6.5: the core writes each block's registered values into the database before it loads. At session load it writes fuel again into the data set the session reads, only for a record whose `fuel.burn_per_lap` an addon set; a seeded value no addon changed leaves the live value alone, so another writer's fuel for the track stays. A layer added after boot on another field is logged as taking effect at the next start.
 

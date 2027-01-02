@@ -8,6 +8,15 @@
 // rows (0x34 bytes, count at +0x1a0) from +0x100 and the qualifying fuel at +0x1b4/+0x1bc/+0x1c0. A data set
 // is used only when Melbourne and Silverstone show its stock values, which proves the layout before anything
 // is written. Pure logic over a memory reader, so native/test builds it on the host.
+//
+// A copy that asks to keep edited rows (keep_edited) proves the layout on its source sets only and leaves every
+// 2026 row another addon changed. A stock track's row is changed when any fuel field (burn, row count, every
+// field of every race row, qualifying) is off its stock value for that format (fuel_stock.inc). An added track
+// has no stock value here, and what its addon shipped is not known at run time: while every stock row of the
+// sets written holds its stock fuel, nothing else is changing fuel and the added rows are written; once one
+// does not, an added row is written only when it still equals some stock track's row of its format (the
+// untouched clone of its base), and left otherwise. A row that holds what the core wrote counts as the row it
+// was before.
 
 #pragma once
 
@@ -16,6 +25,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -116,10 +126,24 @@ struct Expect {
     float burn, percent25, percent100;
 };
 
+constexpr size_t kRowFields = kRowSize / sizeof(float);
+constexpr size_t kMaxStockRows = 2;
+
+struct StockFuel {
+    const char *track;
+    float burn;
+    uint64_t count;
+    float rows[kMaxStockRows][kRowFields];
+    float one_shot, short_quali, full_quali;
+};
+
+#include "fuel_stock.inc"
+
 struct Table {
     const char *label;
     uint32_t mode, season, format;
     Expect checks[2];
+    std::span<const StockFuel> stock{};
 };
 
 inline constexpr Table kSource{"f1 (season 2025)",
@@ -131,7 +155,8 @@ inline constexpr Table kTarget{"f1_2026",
                                kModeF1_26,
                                kSeason2026,
                                kFormatDefault,
-                               {{"melbourne", 1.30f, 23.1f, 81.4f}, {"silverstone", 1.31f, 20.7f, 74.0f}}};
+                               {{"melbourne", 1.30f, 23.1f, 81.4f}, {"silverstone", 1.31f, 20.7f, 74.0f}},
+                               kStock2026};
 inline constexpr Table kSprintSource{"sprint_f1_2025",
                                      kModeF1,
                                      kSeason2025,
@@ -141,7 +166,8 @@ inline constexpr Table kSprintTarget{"sprint_f1_2026",
                                      kModeF1_26,
                                      kSeason2026,
                                      kFormatSprint,
-                                     {{"melbourne", 1.30f, 10.1f, 28.3f}, {"silverstone", 1.31f, 8.9f, 25.9f}}};
+                                     {{"melbourne", 1.30f, 10.1f, 28.3f}, {"silverstone", 1.31f, 8.9f, 25.9f}},
+                                     kStockSprint2026};
 
 inline bool close_to(float a, float b) { return std::fabs(a - b) < 0.005f; }
 
@@ -260,6 +286,59 @@ inline Undo undo_action(const Saved &s, bool readable, const Fuel &now)
     if (!readable)
         return Undo::unreadable;
     return same(now, s.after) ? Undo::restore : Undo::changed;
+}
+
+// Every fuel field of the row reads as the stock row's.
+inline bool is_stock(const Fuel &f, const StockFuel &s)
+{
+    if (f.count != s.count || !close_to(f.burn, s.burn) || !close_to(f.one_shot, s.one_shot) ||
+        !close_to(f.short_quali, s.short_quali) || !close_to(f.full_quali, s.full_quali))
+        return false;
+    for (size_t r = 0; r < s.count; ++r)
+        for (size_t i = 0; i < kRowFields; ++i)
+            if (!close_to(f.row_float(r, i * sizeof(float)), s.rows[r][i]))
+                return false;
+    return true;
+}
+
+inline const StockFuel *stock_row(const Table &t, std::string_view track)
+{
+    for (auto &s : t.stock)
+        if (track == s.track)
+            return &s;
+    return nullptr;
+}
+
+// The fuel the track had before the core wrote it.
+inline const Fuel &original(const Track &t, const std::vector<Saved> &saved)
+{
+    for (auto &s : saved)
+        if (s.object == t.object && same(t.fuel, s.after))
+            return s.before;
+    return t.fuel;
+}
+
+// Some stock track of the set no longer holds its stock fuel.
+inline bool stock_edited(const Set &s, const Table &t, const std::vector<Saved> &saved)
+{
+    for (auto &tr : s.tracks)
+        if (const StockFuel *row = stock_row(t, tr.name); row && !is_stock(original(tr, saved), *row))
+            return true;
+    return false;
+}
+
+// A row keep_edited leaves alone (see the top of the file); others_edited is stock_edited of any set written.
+inline bool edited(const Track &tr, const Table &t, const std::vector<Saved> &saved, bool others_edited)
+{
+    const Fuel &f = original(tr, saved);
+    if (const StockFuel *row = stock_row(t, tr.name))
+        return !is_stock(f, *row);
+    if (!others_edited)
+        return false;
+    for (auto &s : t.stock)
+        if (is_stock(f, s))
+            return false;
+    return true;
 }
 
 // Reads the game layout through a memory reader M with bool M::read(uintptr_t, void *, size_t) and

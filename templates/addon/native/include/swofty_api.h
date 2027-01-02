@@ -1483,7 +1483,9 @@ typedef struct SwoftyServices {
    qualifying fuel), {"track", "set", "burn_per_lap": <kg>}, or {"copy": [{"set", "from"}, ...], "track"}
    (every pair checked before anything is written), or {"restore": true}; "why" names the reason in the
    log. The data sets are f1_2025, sprint_f1_2025, f1_2026 and sprint_f1_2026. The core puts the bytes
-   back on career.unloaded and on restore. Table version 5 adds set_logo(team_id, logo_id): the team.identity
+   back on career.unloaded and on restore. A copy into f1_2026 or sprint_f1_2026 may add "keep_edited": true
+   (launcher 1.13.113): the layout is proven on the "from" sets alone, the rows another addon changed are left
+   and the report counts them in "kept" (swofty/systems/tracks.hpp says which rows those are). Table version 5 adds set_logo(team_id, logo_id): the team.identity
    record's logo for the rest of the session is the team.logo record (both ids as the registry spells them);
    SWOFTY_REFUSED when either record does not exist.
    Table version 6 adds set_look: the driver (a driver reference: "game/<label>", "person/<key>" or an addon's
