@@ -4,7 +4,7 @@ title: Car designs
 
 # Car designs
 
-Car designs are liveries, parts, wings, wheels, displays and driver kits that players made in Car Designer and published. They are in Discover under **Car designs**, in the section **Made by players**. They are not add-ons: they never show in the add-on grid, counts or creator pages.
+Car designs are liveries, parts, wings, wheels, displays and driver kits that players made in Car Designer and published. They are in Discover under **Car designs**, in the section **Made by players**. The section shows once you have a designer, such as Car Designer, installed. They are not add-ons: they never show in the add-on grid, counts or creator pages.
 
 ## Find one
 

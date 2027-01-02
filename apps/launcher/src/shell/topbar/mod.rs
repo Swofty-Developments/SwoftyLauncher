@@ -178,12 +178,13 @@ impl Shell {
                     Some(self.addon_page_links().len()).filter(|n| *n > 0),
                 ),
             ],
-            Tab::Discover => vec![
-                Link::new(Page::Browser, None),
-                Link::new(Page::Modpacks, None),
-                Link::new(Page::CarDesigns, None),
-                Link::new(Page::Setups, None),
-            ],
+            Tab::Discover => {
+                let mut pages = vec![Page::Browser, Page::Modpacks, Page::CarDesigns, Page::Setups];
+                if !crate::shell::games::lists_car_designs(game, self.lib().design().len()) {
+                    pages.retain(|p| *p != Page::CarDesigns);
+                }
+                pages.into_iter().map(|p| Link::new(p, None)).collect()
+            }
             Tab::Design => {
                 let design = self.lib().design();
                 if design.len() < 2 {

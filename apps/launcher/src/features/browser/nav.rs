@@ -198,7 +198,7 @@ impl Shell {
                 cx,
             ));
         }
-        if crate::shell::games::has_page(self.games.active, Page::CarDesigns) {
+        if crate::shell::games::lists_car_designs(self.games.active, self.lib().design().len()) {
             rows.push(side_heading(tr("Made by players"), p));
             rows.push(side_row(
                 Go::CarDesigns,
