@@ -1536,7 +1536,7 @@ fn car_ops_of_an_add_on_whose_launcher_floor_is_too_low_are_dropped_with_a_warni
     let mut warnings = Vec::new();
     let mut ops = vec![car.clone(), file.clone()];
     refuse_car_launcher(
-        &manifest(">=1.13.108"),
+        &manifest(">=1.13.109"),
         "ops.json",
         &mut ops,
         |o| o,
@@ -1636,7 +1636,7 @@ impl Addon for CarPutter {
 }
 
 #[test]
-#[ignore = "needs a launcher that accepts compat.launcher >=1.13.108; this crate is 1.13.107"]
+#[ignore = "needs a launcher that accepts compat.launcher >=1.13.109; this crate is 1.13.108"]
 fn a_car_build_is_reused_until_its_source_its_game_archive_or_a_special_changes() {
     use swofty_formats::gvdb::Record;
     if loader_dir().is_some() {
@@ -1662,7 +1662,7 @@ fn a_car_build_is_reused_until_its_source_its_game_archive_or_a_special_changes(
     };
     let manifest = AddonManifest::parse(
         r#"{ "schema_version": 1, "id": "t.cars", "name": "Cars", "version": "1.0.0", "author": "t",
-             "compat": { "game": "f1_25", "launcher": ">=1.13.108" } }"#,
+             "compat": { "game": "f1_25", "launcher": ">=1.13.109" } }"#,
     )
     .unwrap();
     let store = Store::new(root.join("data")).with_builtins(vec![Builtin {

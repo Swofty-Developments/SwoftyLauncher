@@ -5,7 +5,7 @@ description: Swap parts into a car archive, replace its textures and remove its 
 
 # Car operations
 
-Car operations change the car archives of the teams, `2025_asset_groups/<x>_vehicle_package/teams/<team>/wep/<car>.erp`, by part slot or texture. They are written in an op file like the other ops, and need `compat.launcher` of `>=1.13.108`: without it the build refuses the add-on's car ops with a warning.
+Car operations change the car archives of the teams, `2025_asset_groups/<x>_vehicle_package/teams/<team>/wep/<car>.erp`, by part slot or texture. They are written in an op file like the other ops, and need `compat.launcher` of `>=1.13.109`: without it the build refuses the add-on's car ops with a warning.
 
 ```jsonc
 { "op": "car.part", "car": "2025_asset_groups/f1_2025_vehicle_package/teams/ferrari/wep/ferrari.erp", "slot": "rear-wing",

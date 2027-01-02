@@ -70,7 +70,7 @@ save_dir          1.9.29                  the folder the game reads the profile'
 game_status       1.0.10                  { running, pid, since, session }                      Game status
 profile_tracks    1.0.12                  the tracks in the profile's last build, or null       Profile tracks
 profile_heads     1.5.12                  the driver heads the profile's addons put, or null    Profile heads
-profile_cars      1.13.108                the cars the profile has, from its last build, or null  Profile cars
+profile_cars      1.13.109                the cars the profile has, from its last build, or null  Profile cars
 user              1.10.134                the signed-in launcher user's public profile, or null Signed-in user
 addons                                    the installed addons                                  Managing addons
 install_addon            { path }         the addon it installed
@@ -280,7 +280,7 @@ fn profile_heads(&self, host: &mut Host) -> Vec<Choice> {
 
 ## Profile cars {#profile-cars}
 
-*Launcher 1.13.108.* Send it only when `hello.params.host_calls` lists `profile_cars`:
+*Launcher 1.13.109.* Send it only when `hello.params.host_calls` lists `profile_cars`:
 
 ```rust
 const PROFILE_CARS: &str = "profile_cars";

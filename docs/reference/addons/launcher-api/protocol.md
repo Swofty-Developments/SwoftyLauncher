@@ -83,7 +83,7 @@ Every session starts with `hello`. Reply `{"api":1}`: a plugin that answers with
   - A launcher that answers the [addon host calls](./host-calls#managing-addons) lists `"addons"`, `"install_addon"`, `"set_addon_enabled"`, `"remove_addon"`; from 1.3.0 `"move_addon"` follows them.
   - From 1.3.0 the list always has `"tasks"` ([Task lists](./task-lists)), with or without the addon calls.
   - From 1.5.12 `"profile_heads"` follows `"tasks"` when the launcher has found a game ([Profile heads](./host-calls#profile-heads)).
-  - From 1.13.108 `"profile_cars"` follows `"profile_heads"` when the launcher has found a game ([Profile cars](./host-calls#profile-cars)).
+  - From 1.13.109 `"profile_cars"` follows `"profile_heads"` when the launcher has found a game ([Profile cars](./host-calls#profile-cars)).
   - From 1.9.29 the list includes `"save_dir"` ([Folders](./host-calls#folders)).
   - From 1.10.134 the list always ends with `"user"` ([Signed-in user](./host-calls#user)).
   - An older launcher that answers none of these leaves `host_calls` out.
