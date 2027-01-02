@@ -114,6 +114,14 @@ pub fn culture_of(steam_language: &str) -> Option<&'static str> {
     })
 }
 
+const NOT_IN_CONTAINERS: &str = "is in none of the game's containers";
+const NOT_IN_PAKS: &str = "is in none of the game's paks";
+
+/// Whether `text` reports a file the game's own paks and containers should hold and don't.
+pub fn missing_from_game(text: &str) -> bool {
+    text.contains(NOT_IN_CONTAINERS) || text.contains(NOT_IN_PAKS)
+}
+
 pub fn paks_dir(game_dir: &Path) -> PathBuf {
     PAKS_DIR
         .split('/')
@@ -244,7 +252,7 @@ impl Paks {
             }
         }
         Err(Error::Other(format!(
-            "{rel} is in none of the game's containers in {}",
+            "{rel} {NOT_IN_CONTAINERS} in {}",
             self.dir.display()
         )))
     }
@@ -260,7 +268,7 @@ impl Paks {
             }
         }
         Err(Error::Other(format!(
-            "{rel} is in none of the game's paks in {}",
+            "{rel} {NOT_IN_PAKS} in {}",
             self.dir.display()
         )))
     }

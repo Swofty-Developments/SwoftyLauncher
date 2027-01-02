@@ -1142,3 +1142,140 @@ fn a_damaged_paint_layout_is_refused() {
     endless[12..16].copy_from_slice(&f32::NAN.to_le_bytes());
     assert!(Layout::parse(&endless).is_err());
 }
+
+#[test]
+fn compacting_takes_out_what_swaps_left_and_draws_the_same_car() {
+    let lods = [standard_lod(0.0), standard_lod(0.0)];
+    let mut car = ray_car(&lods);
+    let donor = ray_car(&[standard_lod(0.5), standard_lod(0.5)]);
+    let stock = index_counts(&car).unwrap();
+    let old = car.fragment(&ib_name(), 1).unwrap();
+    for _ in 0..4 {
+        swap(&mut car, &donor, &[Part::new(Slot::FrontWing)]).unwrap();
+    }
+    let drawn = |car: &MemCar| {
+        let m = CarModel::read(car).unwrap();
+        m.check_rays().unwrap();
+        (0..m.lods.len())
+            .flat_map(|l| (0..m.lods[l].records.len()).map(move |r| (l, r)))
+            .map(|(l, r)| m.triangles(l, r).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let (before, count) = (drawn(&car), index_counts(&car).unwrap()[&ib_name()]);
+    let freed = compact(&mut car, &stock).unwrap();
+    assert!(freed > 0);
+    assert_eq!(drawn(&car), before);
+    assert_eq!(
+        index_counts(&car).unwrap()[&ib_name()] as usize,
+        count as usize - freed
+    );
+    assert_eq!(car.fragment(&ib_name(), 1).unwrap()[..old.len()], old[..]);
+    assert_eq!(compact(&mut car, &stock).unwrap(), 0);
+}
+
+#[test]
+fn a_draw_past_what_the_game_can_read_is_refused() {
+    let mut car = build(&[standard_lod(0.0)]);
+    let stock = index_counts(&car).unwrap();
+    let mut model = CarModel::read(&car).unwrap();
+    let tri = [[0, 1, 2]];
+    let pad = vec![[0, 0, 0]; (INDEX_LIMIT / 3) as usize + 1];
+    let held = model.append_indices(0, &pad).unwrap();
+    model.lods[0].records[0].first = model.append_indices(0, &tri).unwrap();
+    model.lods[0].records[0].count = 3;
+    model.lods[0].records[1].first = held;
+    model.lods[0].records[1].count = 3 * pad.len() as u32;
+    model.lods[0].dirty = true;
+    model.write(&mut car).unwrap();
+    let before = car.fragment(&mesh_name(0), 0).unwrap();
+    assert!(compact(&mut car, &stock).is_err());
+    assert_eq!(car.fragment(&mesh_name(0), 0).unwrap(), before);
+}
+
+fn part_mesh(level: usize, part: &str) -> String {
+    format!("{STEM}?lod={level}&{part}&mesh")
+}
+
+/// A mesh of its own for the car's front wing, as the game's cars have it: a slice of the whole car's "wing" record.
+fn with_wing_part(car: &mut MemCar) {
+    let whole = CarModel::read(car).unwrap();
+    let wing = whole.lods[0].records.iter().find(|r| r.name == "wing").unwrap();
+    let bytes = mesh_bytes(
+        0,
+        &[("wing".into(), wing.first, wing.count, wing.base)],
+        &decl_for(UNORM16X2 as u32),
+    );
+    car.res
+        .push((part_mesh(0, "frontwing_fl_0"), "GfxMeshRes".into(), vec![bytes]));
+}
+
+/// The world corners a part's own mesh draws, by material.
+fn part_shape(car: &MemCar, name: &str) -> Vec<(String, Vec<[f32; 3]>)> {
+    let mut model = CarModel::read(car).unwrap();
+    model.lods[0] = read::read_lod(car, 0, name).unwrap();
+    (0..model.lods[0].records.len())
+        .map(|r| {
+            let verts = model.record_vertices(0, r).unwrap();
+            let tris = model.triangles(0, r).unwrap();
+            let real = tris.iter().filter(|t| t[0] != t[1]);
+            (
+                model.lods[0].records[r].name.clone(),
+                real.flatten().map(|&v| verts[v as usize].pos).collect(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_parts_own_mesh_follows_a_swap_and_a_remove_and_is_left_alone_otherwise() {
+    let name = part_mesh(0, "frontwing_fl_0");
+    let mut car = ray_car(&[standard_lod(0.0)]);
+    with_wing_part(&mut car);
+    let stock = index_counts(&car).unwrap();
+    let before = car.fragment(&name, 0).unwrap();
+    assert_eq!(refresh_parts(&mut car).unwrap(), 0);
+    assert_eq!(car.fragment(&name, 0).unwrap(), before);
+
+    swap(
+        &mut car,
+        &build(&[standard_lod(0.5)]),
+        &[Part::new(Slot::FrontWing)],
+    )
+    .unwrap();
+    compact(&mut car, &stock).unwrap();
+    assert!(
+        part_shape(&car, &name)[0].1.iter().all(|p| p[2] < 0.3),
+        "the swap alone leaves the old wing"
+    );
+    assert_eq!(refresh_parts(&mut car).unwrap(), 1);
+    let shape = part_shape(&car, &name);
+    assert_eq!(shape.len(), 1);
+    assert_eq!(shape[0].1.len(), 3);
+    assert!(shape[0].1.iter().any(|p| (p[2] - 0.7).abs() < 1e-3), "{shape:?}");
+    assert_eq!(refresh_parts(&mut car).unwrap(), 0);
+
+    remove(&mut car, &[Slot::FrontWing]).unwrap();
+    compact(&mut car, &stock).unwrap();
+    refresh_parts(&mut car).unwrap();
+    assert!(
+        part_shape(&car, &name)
+            .iter()
+            .all(|(_, corners)| corners.is_empty())
+    );
+}
+
+#[test]
+fn a_part_with_an_empty_mesh_is_left_alone_until_the_car_draws_it() {
+    let name = part_mesh(0, "frontwing_fl_0");
+    let mut car = build(&[standard_lod(0.0)]);
+    let shell: Vec<u8> = [0u32; 19].iter().flat_map(|w| w.to_le_bytes()).collect();
+    car.res.push((name.clone(), "GfxMeshRes".into(), vec![shell]));
+    assert_eq!(refresh_parts(&mut car).unwrap(), 1);
+    assert_eq!(part_shape(&car, &name)[0].1.len(), 3);
+
+    remove(&mut car, &[Slot::FrontWing]).unwrap();
+    let shell: Vec<u8> = [0u32; 19].iter().flat_map(|w| w.to_le_bytes()).collect();
+    car.set_fragment(&name, 0, shell.clone()).unwrap();
+    assert_eq!(refresh_parts(&mut car).unwrap(), 0);
+    assert_eq!(car.fragment(&name, 0).unwrap(), shell);
+}

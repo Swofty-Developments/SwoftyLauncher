@@ -8,7 +8,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
-use swofty_formats::car_model::{CarFile, CarModel, Finish, Found, Part, Report, Slot, remove, select, swap};
+use swofty_formats::car_model::{
+    CarFile, CarModel, Finish, Found, INDEX_LIMIT, Part, Report, Slot, WheelModel, compact, fit_wheel,
+    index_counts, refresh_parts, remove, select, swap,
+};
 use swofty_formats::erp::Erp;
 
 const BUILT: &str = "/mnt/work/F1/clean-room";
@@ -806,4 +809,163 @@ fn every_stock_car_has_valid_ray_tables() {
     }
     println!("checked {checked} stock cars");
     assert!(checked > 0);
+}
+
+/// Every slot of a car from a car of its own, one after the other, as a design of many parts does it.
+#[test]
+#[ignore]
+fn a_car_of_many_parts_stays_below_the_index_limit() {
+    let Some(root) = assets() else { return };
+    let teams = [
+        "mclaren", "mercedes", "redbull", "williams", "haas", "sauber", "lotus",
+    ];
+    let wep = |t: &str| root.join(format!("f1_2026_vehicle_package/teams/{t}/wep/{t}.erp"));
+    let slots = [
+        Slot::Nose,
+        Slot::FrontWing,
+        Slot::Sidepods,
+        Slot::EngineCover,
+        Slot::Floor,
+        Slot::Diffuser,
+        Slot::RearWing,
+        Slot::Halo,
+        Slot::Mirrors,
+        Slot::Wheels,
+        Slot::Suspension,
+        Slot::SteeringWheel,
+    ];
+    let highest = |e: &Erp| {
+        let m = CarModel::read(e).unwrap();
+        m.lods
+            .iter()
+            .flat_map(|l| &l.records)
+            .map(|r| r.first)
+            .max()
+            .unwrap()
+    };
+    let fill = &|name: &str| {
+        let (mut loose, mut tight) = (load(&wep(name)), load(&wep(name)));
+        let stock = index_counts(&tight).unwrap();
+        for (i, slot) in slots.into_iter().enumerate() {
+            let source = load(&wep(teams[i % teams.len()]));
+            for car in [&mut loose, &mut tight] {
+                if let Err(e) = swap(car, &source, &[Part::new(slot)]) {
+                    println!("{name} {slot:?}: {e}");
+                }
+            }
+            compact(&mut tight, &stock).unwrap();
+            println!(
+                "{name} {slot:?}: highest draw {} as before, {} now, limit {INDEX_LIMIT}",
+                highest(&loose),
+                highest(&tight)
+            );
+        }
+        let (a, b) = (CarModel::read(&loose).unwrap(), CarModel::read(&tight).unwrap());
+        for l in 0..a.lods.len() {
+            for r in 0..a.lods[l].records.len() {
+                assert_eq!(
+                    a.triangles(l, r).unwrap(),
+                    b.triangles(l, r).unwrap(),
+                    "level {l} record {r}"
+                );
+            }
+        }
+        assert!(highest(&tight) < INDEX_LIMIT);
+        let cut = refresh_parts(&mut tight).unwrap();
+        println!("{name}: {cut} part meshes cut again");
+        assert!(cut > 0);
+        assert_eq!(refresh_parts(&mut tight).unwrap(), 0, "{name}");
+    };
+    std::thread::scope(|s| {
+        for name in ["ferrari", "myteam_ferrari"] {
+            s.spawn(move || fill(name));
+        }
+    });
+}
+
+/// The parts' own meshes of the game's cars are slices of the whole car, which is what `refresh_parts` takes them for.
+#[test]
+#[ignore]
+fn the_game_s_own_part_meshes_are_left_as_they_are() {
+    let Some(root) = assets() else { return };
+    let only = std::env::var("SWOFTY_CARS").unwrap_or_default();
+    for year in ["2025", "2026"] {
+        let teams = root.join(format!("f1_{year}_vehicle_package/teams"));
+        let mut names: Vec<String> = std::fs::read_dir(&teams)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|t| only.is_empty() || only.split(',').any(|o| o == t))
+            .collect();
+        names.sort();
+        let checks: Vec<_> = names
+            .into_iter()
+            .map(|t| (teams.join(format!("{t}/wep/{t}.erp")), format!("{t}{year}")))
+            .filter(|(path, _)| path.is_file())
+            .collect();
+        for some in checks.chunks(6) {
+            std::thread::scope(|s| {
+                for (path, name) in some {
+                    s.spawn(move || {
+                        let mut car = load(path);
+                        if CarModel::is_in(&car) {
+                            let written = refresh_parts(&mut car);
+                            println!("{name}: {written:?} part meshes differ");
+                            assert_eq!(written.unwrap(), 0, "{name}");
+                        }
+                    });
+                }
+            });
+        }
+    }
+}
+
+/// A wheel from the editor (`SWOFTY_WHEEL`, a `wheel.bin`) goes on every car of the game, in the place of its own.
+#[test]
+#[ignore]
+fn an_editors_wheel_goes_on_every_car() {
+    let (Some(root), Some(file)) = (assets(), std::env::var_os("SWOFTY_WHEEL")) else {
+        return;
+    };
+    let wheel = &WheelModel::parse(&std::fs::read(file).unwrap()).unwrap();
+    let mut cars = Vec::new();
+    for year in ["2025", "2026"] {
+        let teams = root.join(format!("f1_{year}_vehicle_package/teams"));
+        for team in std::fs::read_dir(&teams).unwrap() {
+            let team = team.unwrap().file_name().into_string().unwrap();
+            cars.push((
+                teams.join(format!("{team}/wep/{team}.erp")),
+                format!("{team}{year}"),
+            ));
+        }
+        cars.push((teams.join("common_fom.erp"), format!("common_fom{year}")));
+    }
+    cars.sort();
+    for some in cars.chunks(6) {
+        std::thread::scope(|s| {
+            for (path, name) in some.iter().filter(|(path, _)| path.is_file()) {
+                s.spawn(move || {
+                    let mut car = load(path);
+                    if !CarModel::is_in(&car) {
+                        return;
+                    }
+                    let tris = |car: &Erp| -> Vec<usize> {
+                        let m = CarModel::read(car).unwrap();
+                        (0..m.lods.len())
+                            .map(|l| select(&m, l, Slot::SteeringWheel).unwrap().tris.len())
+                            .collect()
+                    };
+                    let (before, stock) = (tris(&car), index_counts(&car).unwrap());
+                    let added = fit_wheel(&mut car, wheel).unwrap_or_else(|e| panic!("{name}: {e}"));
+                    compact(&mut car, &stock).unwrap();
+                    let cut = refresh_parts(&mut car).unwrap();
+                    let after = tris(&car);
+                    println!("{name}: wheel {before:?} now {after:?}, {cut} part meshes");
+                    CarModel::read(&car).unwrap().check_rays().unwrap();
+                    assert_eq!(after[0], added, "{name}");
+                    let drawn = |t: &[usize]| t.iter().map(|&n| n > 0).collect::<Vec<_>>();
+                    assert_eq!(drawn(&after), drawn(&before), "{name}");
+                });
+            }
+        });
+    }
 }

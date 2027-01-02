@@ -1,6 +1,9 @@
+use crate::diagnostics::fast_fail::STACK_BUFFER_OVERRUN;
 use crate::diagnostics::memory_end::{self, MemoryEnd};
 
+use super::crash_record::{FATAL_LINE, stamp};
 use super::evidence::Evidence;
+use super::graphics::DRIVERS;
 use super::wording::{SEND_LOGS, list, name};
 use super::{Crash, Diagnosis};
 
@@ -304,6 +307,61 @@ pub(super) fn froze_nearly_full(c: &Crash) -> Option<Diagnosis> {
          be why F1 25 froze, but its log doesn't show the cause."
     );
     d.steps.push(SEND_LOGS.to_owned());
+    Some(d)
+}
+
+/// Windows' memory commit left to give in MiB, from a `[perf]` line that reports it: a minute line, or the line the
+/// core logs once less than 2 GB has been left for some seconds.
+fn commit_free(line: &str) -> Option<u64> {
+    if line.contains("[perf] low memory: ") {
+        let (before, _) = line.split_once(" MiB of commit free")?;
+        return before.rsplit(' ').next()?.parse().ok();
+    }
+    memory_end::commit(line).map(|(used, limit)| limit.saturating_sub(used))
+}
+
+/// What Windows had left to give in MiB at the newest reading, when that was under 1 GB shortly before the log ends.
+fn used_up_at_end(loader: &str) -> Option<u64> {
+    let (free, at) = loader
+        .lines()
+        .rev()
+        .find_map(|l| Some((commit_free(l)?, stamp(l)?)))?;
+    let end = loader.lines().rev().find_map(stamp)?;
+    (free < 1024 && (0.0..=memory_end::READING_SECS).contains(&(end - at))).then_some(free)
+}
+
+/// A crash in a graphics driver, or an abort that got past the core's crash record as a driver's own does, with
+/// Windows' memory used up.
+pub(super) fn driver_abort(c: &Crash) -> Option<Diagnosis> {
+    let e = c.evidence;
+    let driver = c.fatal.module.as_deref().and_then(|module| {
+        let (_, vendor) = DRIVERS.iter().find(|(p, _)| module.starts_with(p))?;
+        Some((module, *vendor))
+    });
+    let unrecorded = e.code == Some(STACK_BUFFER_OVERRUN)
+        && c.fatal.module.is_none()
+        && e.report.is_none()
+        && !e
+            .loader
+            .lines()
+            .any(|l| l.contains("[crash] writing a crash report") || l.contains(FATAL_LINE));
+    if !c.on_windows || (driver.is_none() && !unrecorded) {
+        return None;
+    }
+    let free = used_up_at_end(&e.loader)?;
+    let happened = match driver {
+        Some((module, vendor)) => format!(
+            "Windows had only {free} MiB of memory left to give when F1 25 crashed in {module}, part of the \
+             {vendor} graphics driver. That is very likely why it closed."
+        ),
+        None => format!(
+            "F1 25 stopped itself while Windows had only {free} MiB of memory left to give. A graphics driver \
+             closes the game like this when it can't get memory, so that is very likely why."
+        ),
+    };
+    let mut d = windows_memory(e);
+    d.id = "windows_out_of_memory_abort";
+    d.what = format!("{happened} This is your PC's memory (RAM and the page file), not the graphics card's.");
     Some(d)
 }
 
