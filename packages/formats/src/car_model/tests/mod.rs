@@ -1536,3 +1536,30 @@ fn model_needing_carbon_the_car_lacks_is_refused_and_nothing_is_written() {
     assert!(err.contains("has no carbon record"), "{err}");
     assert_eq!(snapshot(&car), before);
 }
+
+#[test]
+fn a_model_outside_the_box_grows_the_stored_box_to_hold_it() {
+    let mut car = build(&[carbon_lod()]);
+    let tri = flat_tri([2.0, 0.5, 0.0]);
+    let part = ModelPart::parse(&swmd(&[(tri, false)])).unwrap();
+    fit_model(&mut car, Slot::FrontWing, &part).unwrap();
+    let model = car.fragment(&format!("{STEM}?model"), 0).unwrap();
+    let f = |at: usize| f32::from_le_bytes(model[at..at + 4].try_into().unwrap());
+    let (lo, hi) = ([f(0x24), f(0x28), f(0x2c)], [f(0x30), f(0x34), f(0x38)]);
+    assert!(hi[0] >= 2.0 && lo[0] <= 2.0, "box x {lo:?} {hi:?}");
+    let read = CarModel::read(&car).unwrap();
+    let mut checked = 0;
+    for r in 0..read.lods[0].records.len() {
+        for v in read.record_vertices(0, r).unwrap() {
+            checked += 1;
+            for k in 0..3 {
+                assert!(
+                    v.pos[k] >= lo[k] - 1e-5 && v.pos[k] <= hi[k] + 1e-5,
+                    "{:?} outside {lo:?}..{hi:?}",
+                    v.pos
+                );
+            }
+        }
+    }
+    assert!(checked > 0);
+}
