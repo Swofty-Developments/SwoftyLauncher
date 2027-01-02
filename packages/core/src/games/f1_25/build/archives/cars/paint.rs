@@ -8,11 +8,11 @@ use crate::games::f1_25::erp::CarResources;
 use crate::games::f1_25::hud::textures::{Art, decode_png};
 use crate::{Error, Result};
 
-const IMAGE: &str = ".tif.image";
+pub(super) const IMAGE: &str = ".tif.image";
 /// The square sizes a clear place on the sponsor sheet is looked for in, in texels of a sheet of 1024, largest first.
 const CLEAR_SIZES: [u32; 4] = [64, 32, 16, 8];
 
-fn fail(why: impl Into<String>) -> Error {
+pub(super) fn fail(why: impl Into<String>) -> Error {
     Error::Other(why.into())
 }
 
@@ -34,8 +34,9 @@ fn ends(name: &str, end: &str) -> bool {
     name.strip_suffix(IMAGE).is_some_and(|n| n.ends_with(end))
 }
 
-fn sheet(png: &[u8], srgb: bool) -> Result<Surface> {
-    let Art { width, height, rgba } = decode_png(png)?;
+/// A sheet with all of its levels.
+pub(super) fn sheet(art: Art, srgb: bool) -> Result<Surface> {
+    let Art { width, height, rgba } = art;
     let whole = |n: u32| n.is_power_of_two() && (64..=4096).contains(&n);
     if !whole(width) || !whole(height) {
         return Err(fail(format!(
@@ -46,7 +47,7 @@ fn sheet(png: &[u8], srgb: bool) -> Result<Surface> {
 }
 
 /// Puts `surface` in place of the texture `image`, and its format and levels in the view the materials name.
-fn put(car: &mut CarResources, image: &str, surface: &Surface) -> Result<()> {
+pub(super) fn put(car: &mut CarResources, image: &str, surface: &Surface) -> Result<()> {
     let found = |name: &str, car: &CarResources| {
         car.resource(name)
             .cloned()
@@ -103,8 +104,8 @@ pub(super) fn apply(
 ) -> Result<()> {
     use swofty_formats::car_model::CarFile;
     let layout = Layout::parse(layout)?;
-    let colour = sheet(colour, true)?;
-    let surface = surface.map(|s| sheet(s, false)).transpose()?;
+    let colour = sheet(decode_png(colour)?, true)?;
+    let surface = surface.map(|s| sheet(decode_png(s)?, false)).transpose()?;
     let names = car.names();
     let sheets: Vec<&String> = names.iter().filter(|n| is_colour(n)).collect();
     if sheets.is_empty() {

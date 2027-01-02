@@ -357,6 +357,14 @@ fn cache_key(
             for rel in c.archives() {
                 h.update(digest(&(job.archives)(rel)));
             }
+            if let CarOp::Wheel {
+                car, lights: Some(_), ..
+            } = c
+            {
+                for common in commons_of(car, job) {
+                    h.update(digest(&common));
+                }
+            }
         }
     }
     Ok(h.finalize())
@@ -418,6 +426,34 @@ fn compose(
         }
         Ok(())
     })
+}
+
+/// What an op that changes the car's shape leaves on an archive without a car model.
+fn no_model(role: &Role) -> std::result::Result<Vec<String>, String> {
+    match role {
+        Role::Car { model_in: Some(home) } => {
+            Err(format!("this archive has no car model; the model is in {home}"))
+        }
+        Role::Car { model_in: None } => Err("this archive has no car model".to_owned()),
+        _ => Ok(Vec::new()),
+    }
+}
+
+fn read_source(op: &Op, source: &Source, job: &Job) -> std::result::Result<Vec<u8>, String> {
+    let path = (job.source)(op, source).map_err(|e| e.to_string())?;
+    std::fs::read(&path).map_err(|e| format!("{}: {e}", source.path))
+}
+
+/// The shared archives that may hold the rev lights of the car `rel`: its own teams folder's, then the game's.
+fn commons_of(rel: &str, job: &Job) -> Vec<PathBuf> {
+    let own = rel
+        .split_once("/teams/")
+        .map(|(package, _)| format!("{package}/teams/common.erp"));
+    let game = ["2026", "2025"].map(|y| format!("2025_asset_groups/f1_{y}_vehicle_package/teams/common.erp"));
+    own.into_iter()
+        .chain(game)
+        .map(|rel| (job.archives)(&rel))
+        .collect()
 }
 
 fn apply_op(
@@ -507,7 +543,29 @@ fn apply_op(
         }
         // The handling step sets it, before the archives are composed.
         CarOp::Wing { .. } => Ok(Vec::new()),
-        CarOp::Wheel { .. } => Err("car.wheel is not built yet".to_owned()),
+        CarOp::Wheel {
+            car: rel,
+            model,
+            colour,
+            surface,
+            lights,
+        } => {
+            if !CarModel::is_in(&*car) {
+                return no_model(role);
+            }
+            let read = |s: &Source| read_source(op, s, job);
+            let (model, colour, surface) = (read(model)?, read(colour)?, read(surface)?);
+            let made = wheel::Made {
+                car: rel,
+                model: &model,
+                colour: &colour,
+                surface: &surface,
+                lights: lights.as_deref(),
+            };
+            wheel::apply(car, &made, &commons_of(rel, job))
+                .map(|()| Vec::new())
+                .map_err(|e| format!("the steering wheel can't be used: {e}"))
+        }
         CarOp::Paint {
             layout,
             colour,
@@ -515,18 +573,9 @@ fn apply_op(
             ..
         } => {
             if !CarModel::is_in(&*car) {
-                return match role {
-                    Role::Car { model_in: Some(home) } => {
-                        Err(format!("this archive has no car model; the model is in {home}"))
-                    }
-                    Role::Car { model_in: None } => Err("this archive has no car model".to_owned()),
-                    _ => Ok(Vec::new()),
-                };
+                return no_model(role);
             }
-            let read = |s: &Source| {
-                let path = (job.source)(op, s).map_err(|e| e.to_string())?;
-                std::fs::read(&path).map_err(|e| format!("{}: {e}", s.path))
-            };
+            let read = |s: &Source| read_source(op, s, job);
             let surface = surface.as_ref().map(read).transpose()?;
             paint::apply(car, &read(layout)?, &read(colour)?, surface.as_deref())
                 .map(|()| Vec::new())
@@ -645,3 +694,4 @@ pub(in crate::games::f1_25::build) fn spelled_cars(game_dir: &Path, cars: &[Op])
 mod paint;
 #[cfg(test)]
 mod tests;
+mod wheel;

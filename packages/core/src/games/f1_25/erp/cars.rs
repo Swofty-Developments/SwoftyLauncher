@@ -76,6 +76,17 @@ impl CarResources {
         Ok(())
     }
 
+    /// Adds `resource`, whose name the archive must not have, of a writable kind.
+    pub fn add_resource(&mut self, resource: Resource) -> Result<()> {
+        if self.resource(&resource.name).is_some() {
+            return Err(fail(format!("{} is already in the car archive", resource.name)));
+        }
+        guard(&resource.name, &resource.kind()).map_err(crate::Error::Formats)?;
+        self.changed.insert(self.resources.len());
+        self.resources.push(resource);
+        Ok(())
+    }
+
     /// The car archive with its changed resources, as an archive of those alone, for the build's cache.
     pub fn changed_archive(&self) -> Result<Vec<u8>> {
         let resources = self.changed.iter().map(|&i| self.resources[i].clone()).collect();
@@ -86,11 +97,14 @@ impl CarResources {
         erp.to_bytes().map_err(crate::Error::Formats)
     }
 
-    /// Puts the resources of a [`CarResources::changed_archive`] in place, each by its name.
+    /// Puts the resources of a [`CarResources::changed_archive`] in place, each by its name, and adds its new ones.
     pub fn put_changed(&mut self, bytes: &[u8]) -> Result<()> {
         let erp = Erp::parse(bytes).map_err(crate::Error::Formats)?;
         for r in erp.resources {
-            self.put_resource(r)?;
+            match self.resource(&r.name) {
+                Some(_) => self.put_resource(r)?,
+                None => self.add_resource(r)?,
+            }
         }
         Ok(())
     }
@@ -182,7 +196,12 @@ impl ErpBuild<'_> {
         let changed: Vec<usize> = car.changed.iter().copied().collect();
         let archive = self.erps.get_mut(rel).expect("loaded above");
         for &i in &changed {
-            archive.slots[i] = Slot::Owned(car.resources[i].clone());
+            let owned = Slot::Owned(car.resources[i].clone());
+            // A resource the edit added comes after the archive's own, in the order it was added.
+            match archive.slots.get_mut(i) {
+                Some(slot) => *slot = owned,
+                None => archive.slots.push(owned),
+            }
             self.writers
                 .insert((rel.to_owned(), car.resources[i].name.clone()), origin.to_owned());
         }

@@ -1230,3 +1230,156 @@ fn paint_gives_a_stock_cars_body_its_own_sheet() {
         }
     });
 }
+
+/// The sample wheel of `SWOFTY_WHEEL_DIR`, a folder with the editor's `wheel.bin`, `wheel-colour.png` and
+/// `wheel-surface.png`.
+fn sample_wheel() -> PathBuf {
+    std::env::var_os("SWOFTY_WHEEL_DIR")
+        .map(PathBuf::from)
+        .expect("SWOFTY_WHEEL_DIR")
+}
+
+fn lamps() -> [String; 15] {
+    std::array::from_fn(|i| ["#00ff00", "#ff0000", "#0000ff"][i / 5].to_owned())
+}
+
+#[test]
+#[ignore = "needs a game copy and an exported wheel"]
+fn a_wheel_from_the_editor_goes_on_every_stock_car_with_its_own_lights() {
+    let (game, dir) = (real_game(), sample_wheel());
+    let read = |name: &str| std::fs::read(dir.join(name)).unwrap();
+    let (model, colour, surface) = (
+        read("wheel.bin"),
+        read("wheel-colour.png"),
+        read("wheel-surface.png"),
+    );
+    let lights = lamps();
+    let mut cars = Vec::new();
+    for year in ["2025", "2026"] {
+        let teams = game.join(format!("2025_asset_groups/f1_{year}_vehicle_package/teams"));
+        for team in std::fs::read_dir(&teams).unwrap() {
+            let team = team.unwrap().file_name().into_string().unwrap();
+            let car = teams.join(format!("{team}/wep/{team}.erp"));
+            if car.is_file() {
+                cars.push((car, format!("{team}{year}"), teams.join("common.erp")));
+            }
+        }
+    }
+    let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let materials = std::sync::Mutex::new(std::collections::BTreeSet::new());
+    std::thread::scope(|s| {
+        for _ in 0..6 {
+            s.spawn(|| {
+                while let Some((path, name, common)) = cars.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let stock = CarResources::open(path).unwrap();
+                    if !CarModel::is_in(&stock) {
+                        continue;
+                    }
+                    let mut car = stock.clone();
+                    let made = wheel::Made {
+                        car: name,
+                        model: &model,
+                        colour: &colour,
+                        surface: &surface,
+                        lights: Some(&lights),
+                    };
+                    wheel::apply(&mut car, &made, std::slice::from_ref(common))
+                        .unwrap_or_else(|e| panic!("{name}: {e}"));
+                    let added: Vec<String> = car
+                        .names()
+                        .into_iter()
+                        .filter(|n| stock.kind(n).is_none())
+                        .collect();
+                    assert_eq!(added.len(), 3, "{name}: {added:?}");
+                    let material = added.iter().find(|n| n.ends_with(".material")).unwrap();
+                    let holds = |car: &CarResources, name: &str, text: &str| {
+                        let bytes = car.fragment(name, 0).unwrap();
+                        bytes.windows(text.len()).any(|w| w == text.as_bytes())
+                    };
+                    let bound = |car: &CarResources, text: &str| {
+                        let binds = car.names().into_iter();
+                        binds
+                            .filter(|n| car.kind(n).as_deref() == Some("GfxMatBindRes"))
+                            .filter(|n| holds(car, n, text))
+                            .count()
+                    };
+                    assert!(bound(&car, material) > 0, "{name}: nothing wears {material}");
+                    assert_eq!(bound(&car, "/vehicle_revs_type"), 0, "{name}");
+                    let image = added.iter().find(|n| n.ends_with(".image")).unwrap();
+                    assert!(
+                        holds(&car, material, image.strip_suffix(".image").unwrap()),
+                        "{name}"
+                    );
+                    let lit = swofty_formats::texture::decode(car.resource(image).unwrap()).unwrap();
+                    let most = |lamp: u32| -> Vec<u8> {
+                        let w = lit.width / 15;
+                        let row = lit.height / 2 * lit.width + lamp * w + w / 2;
+                        lit.rgba[row as usize * 4..][..3].to_vec()
+                    };
+                    for (lamp, main) in [(1, 1), (7, 0), (13, 2)] {
+                        let px = most(lamp);
+                        assert!(
+                            (0..3).all(|k| k == main || px[main] > px[k]),
+                            "{name}: lamp {lamp} {px:?}"
+                        );
+                    }
+                    let mut again = stock.clone();
+                    again.put_changed(&car.changed_archive().unwrap()).unwrap();
+                    assert_eq!(again.names(), car.names(), "{name}");
+                    println!("{name}: {} bindings, {material}", bound(&car, material));
+                    assert!(
+                        materials.lock().unwrap().insert(material.clone()),
+                        "{name}: {material} is taken"
+                    );
+                    done.fetch_add(1, Ordering::Relaxed);
+                }
+            });
+        }
+    });
+    assert!(done.into_inner() >= 25);
+}
+
+#[test]
+#[ignore = "needs a game copy and an exported wheel"]
+fn the_build_puts_a_wheel_from_the_editor_on_a_car() {
+    const HAAS: &str = "2025_asset_groups/f1_2026_vehicle_package/teams/haas/wep/haas.erp";
+    let at = |name: &str| sample_wheel().join(name).to_str().unwrap().to_owned();
+    let wheel = op(
+        "a.b",
+        &serde_json::json!({
+            "op": "car.wheel", "car": HAAS, "model": at("wheel.bin"), "colour": at("wheel-colour.png"),
+            "surface": at("wheel-surface.png"), "lights": lamps()
+        })
+        .to_string(),
+    );
+    with_stock(&[wheel], |erps, warnings| {
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let changed = changed_cars(erps);
+        assert!(changed.contains(&HAAS.to_owned()), "{changed:?}");
+        assert!(
+            changed.iter().all(|c| c.contains("/teams/haas/wep/")),
+            "{changed:?}"
+        );
+        let car = erps.edit_car(HAAS, "check", &mut |_| Ok(())).unwrap();
+        let material = car
+            .names()
+            .into_iter()
+            .filter(|n| n.contains("_revs_type") && n.ends_with(".material"));
+        assert_eq!(material.count(), 2);
+        let model = CarModel::read(&car).unwrap();
+        model.check_rays().unwrap();
+        let on = car_model::select(&model, 0, Slot::SteeringWheel).unwrap();
+        assert!(on.tris.len() > 15_000, "{}", on.tris.len());
+        if let Some(out) = std::env::var_os("SWOFTY_CAR_OUT") {
+            let whole: Vec<_> = car
+                .names()
+                .iter()
+                .map(|n| car.resource(n).unwrap().clone())
+                .collect();
+            let path = real_game().join(HAAS);
+            let mut erp = Erp::parse(&std::fs::read(path).unwrap()).unwrap();
+            erp.resources = whole;
+            std::fs::write(out, erp.to_bytes().unwrap()).unwrap();
+        }
+    });
+}
