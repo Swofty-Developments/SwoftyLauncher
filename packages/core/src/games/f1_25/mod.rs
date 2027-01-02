@@ -5,6 +5,7 @@ pub mod build;
 pub mod build_support;
 pub mod content;
 pub mod dbedit;
+pub mod designs;
 pub mod display;
 pub mod erp;
 pub mod game_db;

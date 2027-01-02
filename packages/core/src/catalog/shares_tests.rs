@@ -401,3 +401,40 @@ fn a_shared_profile_reads_with_fields_left_out() {
     );
     assert!(s.addons[0].on && !s.addons[1].gone());
 }
+
+#[test]
+fn car_design_links_open_the_section_a_design_or_the_editor_and_refuse_bad_ids() {
+    let design = "swofty://design/0123456789ab";
+    assert_eq!(page_of_link(design).as_deref(), Some("design:0123456789ab"));
+    assert_eq!(page_of_link("swofty://design/0123456789AB"), None);
+    assert_eq!(page_of_link("swofty://design/0123456789a"), None);
+    assert_eq!(page_of_link("swofty://design/0123456789ag"), None);
+    assert_eq!(page_of_link("swofty://design/").as_deref(), None);
+    assert_eq!(
+        page_of_link("swofty://car-designs").as_deref(),
+        Some("car-designs")
+    );
+    assert_eq!(
+        page_of_link("SWOFTY://car-designs/").as_deref(),
+        Some("car-designs")
+    );
+    assert_eq!(
+        page_of_link("swofty://car-designer").as_deref(),
+        Some("car-designer")
+    );
+    assert_eq!(
+        page_of_link("swofty://car-designer/publish/my-Car-1").as_deref(),
+        Some("car-designer-publish:my-Car-1")
+    );
+    let long = "a".repeat(64);
+    assert!(page_of_link(&format!("swofty://car-designer/publish/{long}")).is_some());
+    let too_long = "a".repeat(65);
+    assert_eq!(
+        page_of_link(&format!("swofty://car-designer/publish/{too_long}")),
+        None
+    );
+    assert_eq!(page_of_link("swofty://car-designer/publish/").as_deref(), None);
+    assert_eq!(page_of_link("swofty://car-designer/publish/a..b"), None);
+    assert_eq!(page_of_link("swofty://car-designer/publish/a%2Fb"), None);
+    assert_eq!(page_of_link("swofty://car-designer/publish/a_b"), None);
+}

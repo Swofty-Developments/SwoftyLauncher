@@ -78,6 +78,9 @@ pub enum HostCall {
         id: String,
         delta: isize,
     },
+    PublishDesign {
+        path: String,
+    },
     Invalidate(#[serde(default)] Invalidate),
 }
 

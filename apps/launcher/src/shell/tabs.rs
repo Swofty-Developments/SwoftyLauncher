@@ -159,7 +159,7 @@ impl Page {
     pub fn tab(self) -> Option<Tab> {
         match self {
             Self::News => Some(Tab::Home),
-            Self::Browser | Self::Modpacks | Self::Setups => Some(Tab::Discover),
+            Self::Browser | Self::Modpacks | Self::Setups | Self::CarDesigns => Some(Tab::Discover),
             Self::Design(_) => Some(Tab::Design),
             Self::Levels => Some(Tab::Levels),
             Self::SaveEditor => Some(Tab::SaveEditor),

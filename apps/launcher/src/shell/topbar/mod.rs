@@ -181,6 +181,7 @@ impl Shell {
             Tab::Discover => vec![
                 Link::new(Page::Browser, None),
                 Link::new(Page::Modpacks, None),
+                Link::new(Page::CarDesigns, None),
                 Link::new(Page::Setups, None),
             ],
             Tab::Design => {

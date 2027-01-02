@@ -444,7 +444,7 @@ impl Browser {
         self.feed.synced()
     }
 
-    pub(super) fn toggle_star<H: Host<Self>>(host: &mut H, id: &str, cx: &mut Context<H>) {
+    pub(crate) fn toggle_star<H: Host<Self>>(host: &mut H, id: &str, cx: &mut Context<H>) {
         let (b, needs) = host.split();
         let ticket = b.star(&needs.store.root, id);
         let visit = b.feed.visit();
@@ -614,7 +614,7 @@ impl Shell {
         !self.store.is_builtin(&m.id) && self.browser.withdrawn.is_withdrawn(&m.id, &m.version)
     }
 
-    pub(super) fn installed_version(&self, id: &str) -> Option<semver::Version> {
+    pub(crate) fn installed_version(&self, id: &str) -> Option<semver::Version> {
         installed_version(self.browser_library(), id)
     }
 

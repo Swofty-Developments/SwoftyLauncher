@@ -24,5 +24,7 @@ pub const PROFILE_CARS: &str = "profile_cars";
 pub const SAVE_DIR: &str = "save_dir";
 // Listed when the host answers the `user` call (signed-in launcher account).
 pub const USER: &str = "user";
+// Listed from launcher 1.13.111 with launcher_api: a publish_design call, answered after the player's dialog.
+pub const PUBLISH_DESIGN: &str = "publish_design";
 // Listed when the host answers the launcher API calls (`social::METHODS`).
 pub const LAUNCHER_API: &str = "launcher_api";

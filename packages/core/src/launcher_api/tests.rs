@@ -37,6 +37,9 @@ impl Social for Fake {
     }
     fn answer_invite(&self, _: &str, _: bool) {}
     fn open(&self, _: Page, _: Option<String>) {}
+    fn publish_design(&self, _: &str, _: &str) -> Result<Published, ApiError> {
+        Err(ApiError::new(ErrorCode::Unavailable, "no dialog in tests"))
+    }
 }
 
 fn card(id: &str, name: &str) -> UserCard {

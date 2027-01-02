@@ -33,6 +33,8 @@ pub use reads::HookRun;
 
 type Result<T> = swofty_addon::Result<T>;
 
+/// Names the running launcher to the program an addon ships.
+const LAUNCHER_ENV: &str = "SWOFTY_LAUNCHER";
 pub const LOG_FILE: &str = "helper.log";
 
 #[derive(Debug, Clone, Copy)]
@@ -485,6 +487,10 @@ impl HelperAddon {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(log.stderr());
+        // So that a program's own window can open the launcher's pages without the system's handler for its links.
+        if let Ok(launcher) = std::env::current_exe() {
+            command.env(LAUNCHER_ENV, launcher);
+        }
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;

@@ -138,6 +138,11 @@ pub fn valid_code(code: &str) -> bool {
     code.len() == CODE_LEN && code.chars().all(|c| ALPHABET.contains(c))
 }
 
+/// Whether `id` is a local id of a design an add-on made: 1 to 64 letters, digits or dashes.
+pub fn valid_local_id(id: &str) -> bool {
+    (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
 fn valid_addon_id(id: &str) -> bool {
     let mut bytes = id.bytes();
     (2..=64).contains(&id.len())
@@ -369,6 +374,16 @@ pub fn page_of_link(link: &str) -> Option<String> {
     let rest = rest.trim_start_matches('/');
     let (rest, query) = rest.split_once('?').unwrap_or((rest, ""));
     let rest = rest.split('#').next().unwrap_or_default().trim_end_matches('/');
+    let lower = rest.to_ascii_lowercase();
+    match lower.as_str() {
+        "car-designs" => return Some("car-designs".into()),
+        "car-designer" => return Some("car-designer".into()),
+        _ => {}
+    }
+    if lower.starts_with("car-designer/publish/") {
+        let local = &rest["car-designer/publish/".len()..];
+        return valid_local_id(local).then(|| format!("car-designer-publish:{local}"));
+    }
     let game = query
         .split('#')
         .next()
@@ -379,6 +394,7 @@ pub fn page_of_link(link: &str) -> Option<String> {
     let (kind, value) = rest.split_once('/')?;
     match kind.to_ascii_lowercase().as_str() {
         "profile" | "p" if valid_code(value) => Some(format!("share:{value}")),
+        "design" if crate::games::f1_25::designs::valid_id(value) => Some(format!("design:{value}")),
         "addon" if valid_addon_id(value) => Some(match game {
             Some(game) => format!("game-addon:{}:{value}", game.id()),
             None => format!("addon:{value}"),

@@ -77,6 +77,7 @@ install_addon            { path }         the addon it installed
 set_addon_enabled        { id, on }       null, or an error on the vanilla profile
 remove_addon             { id }           null
 move_addon        1.3.0  { id, delta }    null, or an error on the vanilla profile
+publish_design          1.13.111 { path }       { id, version, name, description } or an error        Launcher API
 friends, invite, …                        friends, presence and invites                         Launcher API
 ```
 
@@ -351,7 +352,7 @@ Reply when signed out:
 
 ## Launcher API {#launcher-api}
 
-`friends`, `player`, `set_activity`, `clear_activity`, `invite`, `invites`, `answer_invite`, `open` and `launcher`. Send them only when `hello.params.host_calls` lists `"launcher_api"`. See [Friends and invites](./friends).
+`friends`, `player`, `set_activity`, `clear_activity`, `invite`, `invites`, `answer_invite`, `open`, `launcher` and, from 1.13.111, `publish_design`. Send them only when `hello.params.host_calls` lists `"launcher_api"`. See [Friends and invites](./friends) and [Publish a design](./friends#publish-design).
 
 ## Managing addons {#managing-addons}
 
