@@ -1371,8 +1371,19 @@ inline constexpr call<"test:call_Site"> test_call_site{};
 // A site mixin goes on a call binding too, as the loader allows.
 SWOFTY_SITE(test_call_site, swofty::Context &) {}
 
+static void camera_without_a_core()
+{
+    SwoftyContext site{};
+    swofty::camera::ViewCameras cameras{};
+    swofty::camera::Camera camera{};
+    CHECK(!swofty::camera::view_cameras(site, cameras));
+    CHECK(!swofty::camera::read(&camera, camera));
+    CHECK(!swofty::camera::write(&camera, camera));
+}
+
 int main()
 {
+    camera_without_a_core();
     render_jobs();
     mfd_rows();
     addons_queries();

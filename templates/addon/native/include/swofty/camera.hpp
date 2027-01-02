@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: MIT
 #pragma once
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
+#endif
 
 #include <swofty_api.h>
 
@@ -42,8 +50,13 @@ namespace detail {
 
 template <class Fn> Fn core_fn(const char *name)
 {
+#ifdef _WIN32
     HMODULE core = GetModuleHandleW(L"swofty_core.dll");
     return core ? reinterpret_cast<Fn>(GetProcAddress(core, name)) : nullptr;
+#else
+    (void)name;
+    return nullptr;
+#endif
 }
 
 }
