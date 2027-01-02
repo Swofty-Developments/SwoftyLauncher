@@ -34,6 +34,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use self::ahead::Ahead;
+pub(in crate::games::f1_25) use self::archives::game_spelling;
 use self::hooks::Hooks;
 use self::inputs::Inputs;
 use self::originals::check_originals;

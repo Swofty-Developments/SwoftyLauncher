@@ -537,7 +537,7 @@ pub(in crate::games::f1_25::build) fn car_edits(game_dir: &Path, cars: &[Op], fi
 
 /// The game folder's spelling of `rel`, each folder and the file as the game has them, matched without regard to case;
 /// a name the folder does not have stays as written.
-pub(in crate::games::f1_25::build) fn game_spelling(game_dir: &Path, rel: &str) -> String {
+pub(in crate::games::f1_25) fn game_spelling(game_dir: &Path, rel: &str) -> String {
     let mut here = game_dir.to_path_buf();
     let mut parts = Vec::new();
     for comp in rel.split('/') {

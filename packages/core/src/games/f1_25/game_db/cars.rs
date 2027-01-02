@@ -116,15 +116,9 @@ impl Ctx<'_> {
         self.enabled.iter().position(|e| e == addon).unwrap_or(usize::MAX)
     }
 
-    /// The game path `rel` spelled as the game folder has it, which Linux matches exactly; `rel` when the folder has none.
+    /// The game path `rel` spelled as the game folder has it, which Linux matches exactly.
     fn spelled(&self, rel: &str) -> String {
-        real_case(&self.game.join(rel))
-            .and_then(|p| {
-                p.strip_prefix(self.game)
-                    .ok()
-                    .map(|r| r.to_string_lossy().into_owned())
-            })
-            .unwrap_or_else(|| rel.to_owned())
+        crate::build::game_spelling(self.game, rel)
     }
 
     /// Where the game path `rel` can be read now: the add-on's file when it owns `rel`, else the stock file.

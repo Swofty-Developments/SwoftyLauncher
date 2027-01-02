@@ -7,6 +7,7 @@ mod puts;
 mod shaders;
 mod warnings;
 
+pub(in crate::games::f1_25) use self::cars::game_spelling;
 pub(super) use self::cars::{car_edits, shared_model_homes, spelled_cars};
 #[cfg(test)]
 pub(super) use self::merges::kept_menus_line;
