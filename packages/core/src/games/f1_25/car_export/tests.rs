@@ -140,13 +140,13 @@ fn a_bc1_surface_decodes_to_a_png_of_its_header_size() {
 
 #[test]
 fn the_wing_needs_all_three_values() {
-    let text = b"junk\0DRSRotationAngleRadians\0value\03.857\0DRSRotationJointAngleRatio\0value\01.57\0DRSOpenCloseSpeed\0value\05.0\0";
+    let text = b"junk\x00DRSRotationAngleRadians\x00value\x003.857\x00DRSRotationJointAngleRatio\x00value\x001.57\x00DRSOpenCloseSpeed\x00value\x005.0\x00";
     let archive = Loaded {
         resources: vec![resource("car.vtf", "VTF", vec![text.to_vec()])],
     };
     let w = wing::of(&archive).expect("all three");
     assert_eq!((w.angle, w.ratio, w.speed), (3.857, 1.57, 5.0));
-    let short = b"DRSRotationAngleRadians\0value\01.0\0";
+    let short = b"DRSRotationAngleRadians\x00value\x001.0\x00";
     let archive = Loaded {
         resources: vec![resource("car.vtf", "VTF", vec![short.to_vec()])],
     };

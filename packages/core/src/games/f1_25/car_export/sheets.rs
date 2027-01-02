@@ -147,10 +147,10 @@ pub fn find_level(side: &SideFile, root: &Path, codec: Codec, w: u32, h: u32) ->
         if big_w.max(big_h) > MOST || level.size as usize > MAX_LEVEL_BYTES {
             continue;
         }
-        if let Ok(raw) = side.read(root, i) {
-            if raw.len() == codec.level_bytes(big_w, big_h) {
-                return Some((big_w, big_h, raw));
-            }
+        if let Ok(raw) = side.read(root, i)
+            && raw.len() == codec.level_bytes(big_w, big_h)
+        {
+            return Some((big_w, big_h, raw));
         }
     }
     None

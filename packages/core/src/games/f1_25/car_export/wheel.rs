@@ -242,13 +242,13 @@ fn look(
             set_role(&mut look, role, file);
             look.uv.insert(role.to_owned(), uv_set(&shader, role).to_owned());
         }
-        if shader.starts_with("vehicle_carbon") {
-            if let Some(raw) = look.diffuse.clone().filter(|d| pictures.written.contains_key(d)) {
-                let source = pictures.written.remove(&raw).expect("checked above");
-                look.diffuse_source = Some(raw.replace(".png", ".tif"));
-                look.diffuse = Some("carbon.png".to_owned());
-                pictures.written.insert("carbon.png".to_owned(), carbon(&source));
-            }
+        if shader.starts_with("vehicle_carbon")
+            && let Some(raw) = look.diffuse.clone()
+            && let Some(source) = pictures.written.remove(&raw)
+        {
+            look.diffuse_source = Some(raw.replace(".png", ".tif"));
+            look.diffuse = Some("carbon.png".to_owned());
+            pictures.written.insert("carbon.png".to_owned(), carbon(&source));
         }
         let values = constants(&bytes).map_err(|e| Error::Other(format!("wheel constants: {e}")))?;
         for c in values {
@@ -283,8 +283,11 @@ fn set_role(look: &mut Look, role: &str, file: Option<String>) {
     }
 }
 
+/// A rectangle of a texture: min u, min v, max u, max v.
+type Extent = [f64; 4];
+
 /// The smallest and largest of each uv set over the pieces, as [min u, min v, max u, max v].
-fn extents(pieces: &[&Piece], blob: &[u8]) -> Result<(Option<[f64; 4]>, Option<[f64; 4]>)> {
+fn extents(pieces: &[&Piece], blob: &[u8]) -> Result<(Option<Extent>, Option<Extent>)> {
     let mut a = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
     let mut b = a;
     let mut any = false;
@@ -392,7 +395,7 @@ fn pass(src: &[u8], sw: usize, sh: usize, out: usize, across: bool) -> Vec<u8> {
             (lo, w)
         })
         .collect();
-    let mut dst = vec![0u8; if across { out * lines } else { lines * out }];
+    let mut dst = vec![0u8; out * lines];
     for line in 0..lines {
         for (o, (lo, w)) in taps.iter().enumerate() {
             let sum: f64 = w

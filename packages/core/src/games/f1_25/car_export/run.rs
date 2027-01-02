@@ -100,7 +100,7 @@ pub fn stock(game: &Path, out: &Path, mut on: impl FnMut(Event)) -> Result<()> {
     };
     let mut jobs = vec![Job::Fonts, Job::Tyres];
     jobs.extend(teams::stock_cars(game).into_iter().map(Job::Car));
-    jobs.extend(driver::PARTS.iter().map(|p| Job::Driver(*p)));
+    jobs.extend(driver::PARTS.iter().map(|p| Job::Driver(p)));
     let mut failed = 0;
     let mut listed = Vec::new();
     match kits::teams(game) {

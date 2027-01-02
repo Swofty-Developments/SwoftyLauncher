@@ -302,10 +302,10 @@ fn extract_mip(zip: &mut ZipArchive<File>, index: usize, dest: &Path, left: &mut
     }
     drop(entry);
     *left -= size;
-    if let Some(parent) = dest.parent() {
-        if std::fs::create_dir_all(parent).is_err() {
-            return false;
-        }
+    if let Some(parent) = dest.parent()
+        && std::fs::create_dir_all(parent).is_err()
+    {
+        return false;
     }
     extract(zip, index, dest).is_ok()
 }
