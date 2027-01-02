@@ -463,6 +463,10 @@ void ui_root_children_flow(uint32_t to, const char *name);
 void physics_ops_flow(uint32_t to, const char *name);
 // Logs the barrier components woken since the last tick, the first few of a session (hooks/physics_ops.cpp).
 void physics_ops_tick();
+// Opens the track conditions' requests as a session loads and drops them as it unloads, and applies the changed ones
+// (weather/track_conditions.cpp).
+void track_conditions_flow(uint32_t to, const char *name);
+void track_conditions_tick();
 // Finds the route record behind the load-stall report's front end boot route section (boot_route.cpp).
 void boot_route_setup();
 // The load-stall report's Team HQ scene section and the career states' long Entering lines (team_hq.cpp).

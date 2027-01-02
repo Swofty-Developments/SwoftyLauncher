@@ -75,6 +75,7 @@ init
   src/core/loading/game_settings.cpp
   src/core/live/live_state.cpp
   src/core/hud/room_cover.cpp
+  src/core/weather/track_conditions.cpp
   src/core/weather/setup.cpp
   src/core/guards/ai/ai_line_set_guard.cpp
   src/core/diagnostics/graphics_heap.cpp

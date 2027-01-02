@@ -2943,6 +2943,58 @@ typedef struct SwoftyPhysicsOps {
     int (*template_reset_all)(void);
 } SwoftyPhysicsOps;
 
+/* Track conditions (standard library, experimental), from the core export SwoftyCoreTrackOps; not a SwoftyApi field.
+   Table version 1. What the rain is drawn with and how much grip each kind of surface gives,
+   for the running session (docs/std/systems/track-conditions.md). Every call is safe from any thread; a request is
+   applied on the game's next frame. owner is the addon's id: each owner has one request per value, and a new one
+   replaces it. Requests are dropped as a session loads and as it unloads, and refused (SWOFTY_ASSET_LATE) outside a
+   session and in a shared one (online or in a room). surface_grip is also refused in Time Trial and F1 World events.
+   use: the parts (1u << SWOFTY_TRACK_PART_*) the addon will use. Call it in SWOFTY_ON_LOAD: the core hooks the game for
+   a part only when an addon asked for it while loading, and a later ask may come too late for this game start.
+   state: for a part, SWOFTY_ASSET_OK when requests are taken now, SWOFTY_ASSET_LATE when it is on but no session it may
+   change is running, SWOFTY_ASSET_UNAVAILABLE when nobody asked for it or its layout is not proven on this build.
+   rain_material: the material the rain is drawn with, for a layer (SWOFTY_RAIN_LAYER_*) and a kind of rain
+   (SWOFTY_RAIN_KIND_*): the full name of a .material resource that is loaded, up to 200 characters. NULL or "" withdraws
+   it. The newest request counts.
+   surface_grip: multiplies the grip every car's tyres get from a kind of surface (SWOFTY_SURFACE_*), 0.1 to 2; 1 is the
+   game's. The scales of all owners multiply, and the product is held to the same range.
+   reset: withdraws everything the owner asked for. */
+#define SWOFTY_TRACK_OPS_VERSION 1
+#define SWOFTY_TRACK_PART_RAIN_MATERIALS 0u
+#define SWOFTY_TRACK_PART_SURFACE_GRIP 1u
+#define SWOFTY_TRACK_PART_COUNT 2u
+#define SWOFTY_RAIN_LAYER_NEAR 0u
+#define SWOFTY_RAIN_LAYER_MID 1u
+#define SWOFTY_RAIN_LAYER_COUNT 2u
+#define SWOFTY_RAIN_KIND_DRY 0u
+#define SWOFTY_RAIN_KIND_INTERMEDIATE_WET 1u
+#define SWOFTY_RAIN_KIND_HEAVY_RAIN 2u
+#define SWOFTY_RAIN_KIND_STORM 3u
+#define SWOFTY_RAIN_KIND_COUNT 4u
+#define SWOFTY_SURFACE_TARMAC 0u
+#define SWOFTY_SURFACE_RUMBLE_STRIP 1u
+#define SWOFTY_SURFACE_CONCRETE 2u
+#define SWOFTY_SURFACE_ROCK 3u
+#define SWOFTY_SURFACE_GRAVEL 4u
+#define SWOFTY_SURFACE_MUD 5u
+#define SWOFTY_SURFACE_SAND 6u
+#define SWOFTY_SURFACE_GRASS 7u
+#define SWOFTY_SURFACE_WATER 8u
+#define SWOFTY_SURFACE_COBBLESTONE 9u
+#define SWOFTY_SURFACE_METAL 10u
+#define SWOFTY_SURFACE_RIDGED 11u
+#define SWOFTY_SURFACE_COUNT 12u
+
+typedef struct SwoftyTrackOps {
+    uint32_t version;
+    int (*available)(void);
+    int (*state)(uint32_t part);
+    int (*use)(const char *owner, uint32_t parts);
+    int (*rain_material)(const char *owner, uint32_t layer, uint32_t kind, const char *name);
+    int (*surface_grip)(const char *owner, uint32_t surface, float scale);
+    int (*reset)(const char *owner);
+} SwoftyTrackOps;
+
 /* Memory checks (standard library, swofty/mem.hpp), from the core export SwoftyCoreMem; not a SwoftyApi field, so
    SWOFTY_API_VERSION is unchanged and the table carries its own version. The core keeps one page table shared by
    every thread of every module, filled from the process working set (K32QueryWorkingSetEx, constant time per page)
@@ -3407,6 +3459,7 @@ typedef const SwoftySessionOps *(*SwoftyCoreSessionOpsFn)(void);
 typedef const SwoftyCarOps *(*SwoftyCoreCarOpsFn)(void);
 typedef const SwoftyContactOps *(*SwoftyCoreContactOpsFn)(void);
 typedef const SwoftyPhysicsOps *(*SwoftyCorePhysicsOpsFn)(void);
+typedef const SwoftyTrackOps *(*SwoftyCoreTrackOpsFn)(void);
 typedef const SwoftyContentOps *(*SwoftyCoreContentOpsFn)(void);
 typedef const SwoftyLive *(*SwoftyCoreLiveFn)(void);
 typedef const SwoftyMem *(*SwoftyCoreMemFn)(void);
@@ -3450,6 +3503,7 @@ SWOFTY_EXPORT const SwoftySessionOps *SwoftyCoreSessionOps(void);
 SWOFTY_EXPORT const SwoftyCarOps *SwoftyCoreCarOps(void);
 SWOFTY_EXPORT const SwoftyContactOps *SwoftyCoreContactOps(void);
 SWOFTY_EXPORT const SwoftyPhysicsOps *SwoftyCorePhysicsOps(void);
+SWOFTY_EXPORT const SwoftyTrackOps *SwoftyCoreTrackOps(void);
 SWOFTY_EXPORT const SwoftyContentOps *SwoftyCoreContentOps(void);
 SWOFTY_EXPORT const SwoftyLive *SwoftyCoreLive(void);
 SWOFTY_EXPORT const SwoftyMem *SwoftyCoreMem(void);

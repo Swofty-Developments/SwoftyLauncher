@@ -1,0 +1,9 @@
+// struct: RainfallSystem
+// subsystem: render
+// size: ?
+// notes: The object Game_RainfallSystem_Initialise starts (vt cell 0x1459b4290). It hands self+0x10 to the render side: the 0x38 byte listener it makes keeps that pointer at +0x10 (0x143d7967e, 0x143d79697), and the rain passes keep it at +0x80, so the offsets in their code are 0x10 lower (table +0x0 and +0x80, counts +0x75c88 and +0x75c8c). Render_RainFile_ParseMaterialEntry's own row describes the same two tables and counts. Read on Steam 1.0.145; the addresses are the KB build's, mapped function by function (each one and the function after it start at the same distance in both builds).
+struct RainfallSystem {
+    /* 0x0010 */ NeHashedName near_materials[8];                // L2 decomp:own disasm 0x143d71cc0 and 0x143d72e20;xref:0x143d71cc0,0x143d72e20 close range rain materials by kind, from dry to storm. Written by Render_RainFile_ParseMaterialEntry 0x143d6d320 (store 0x143d6d4e5): it hashes each name with Ne_HashedName_FromString and copies 16 byte entries. Read every frame with index * 0x10 (0x143d71eb9..0x143d71ecb, 0x143d7308b..0x143d7309c) and looked up by name, so an entry written later shows on the next frame
+    /* 0x0090 */ NeHashedName mid_materials[8];                 // L2 decomp:own disasm 0x143d71cc0 and 0x143d72e20;xref:0x143d71cc0,0x143d72e20 the same for the mid range layer, +0x80 further on; written by Render_RainFile_ParseMaterialEntry 0x143d6d320 (store 0x143d6d4b5), read by the same two functions when their mid range flag is set
+    /* 0x75c98 */ uint32_t material_counts[2];                  // L2 decomp:own disasm 0x143d71cc0 and 0x143d72e20;xref:0x143d71cc0,0x143d72e20 filled entries of the two tables, near then mid; written by the loader after each name (0x143d6d4f8, 0x143d6d4c8); the readers scale the rain intensity by count - 1 to pick an entry
+};
