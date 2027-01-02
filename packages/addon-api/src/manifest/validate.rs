@@ -112,6 +112,8 @@ fn validate_mfd_page(page: Option<&HudMfdPage>, rows: &[HudMfdRow]) -> std::resu
 pub const CAR_OPS_LAUNCHER: Version = Version::new(1, 13, 110);
 /// The oldest launcher that reads `car.paint`, `car.wing`, `car.wheel` and `replace-texture`.
 pub const CAR_PAINT_LAUNCHER: Version = Version::new(1, 13, 111);
+/// The oldest launcher that reads `car.shape`.
+pub const CAR_SHAPE_LAUNCHER: Version = Version::new(1, 13, 112);
 /// The oldest launcher that reads `car.display`.
 pub const DISPLAY_LAUNCHER: Version = Version::new(1, 13, 111);
 /// The oldest launcher that reads `car.display` with `pictures`, the version 2 layout's screens.
@@ -128,6 +130,9 @@ impl AddonManifest {
                 "car.paint, car.wing, car.wheel and replace-texture",
                 CAR_PAINT_LAUNCHER,
             )),
+            AssetOp::Car(CarOp::Shape { .. } | CarOp::Model { .. }) => {
+                Some(("car.shape and car.model", CAR_SHAPE_LAUNCHER))
+            }
             AssetOp::Display(op) if op.takes_pictures() => {
                 Some(("car.display with pictures", DISPLAY_PAGES_LAUNCHER))
             }

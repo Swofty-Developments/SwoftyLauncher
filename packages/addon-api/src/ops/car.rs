@@ -137,7 +137,7 @@ fn finish_default() -> CarFinish {
 }
 
 /// A `car.*` op: a part of a car swapped in, a texture of a car replaced, its body painted, its rear wing's opening set,
-/// its steering wheel replaced, or a slot of a car removed.
+/// its steering wheel replaced, a slot of a car removed, or its parts reshaped by a recipe.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "op", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum CarOp {
@@ -192,6 +192,18 @@ pub enum CarOp {
         car: String,
         slot: CarSlot,
     },
+    /// Reshapes the car's parts by `recipe`, a JSON list of closed-form deformations of the body. Names no mesh.
+    Shape {
+        car: String,
+        recipe: Source,
+    },
+    /// Puts a model made in the editor in a slot of the car in place of the slot's own pieces: `model` is its
+    /// `model.bin`, whose first triangles wear the car's paint and the rest bare carbon.
+    Model {
+        car: String,
+        slot: CarSlot,
+        model: Source,
+    },
 }
 
 /// Whether `text` is a colour as `#rrggbb`.
@@ -213,6 +225,8 @@ impl CarOp {
             | CarOp::Paint { car, .. }
             | CarOp::Wing { car, .. }
             | CarOp::Wheel { car, .. }
+            | CarOp::Shape { car, .. }
+            | CarOp::Model { car, .. }
             | CarOp::Remove { car, .. } => {
                 *car = f(car.as_str());
             }
@@ -227,6 +241,8 @@ impl CarOp {
             | CarOp::Paint { car, .. }
             | CarOp::Wing { car, .. }
             | CarOp::Wheel { car, .. }
+            | CarOp::Shape { car, .. }
+            | CarOp::Model { car, .. }
             | CarOp::Remove { car, .. } => car,
         }
     }
@@ -262,6 +278,13 @@ impl CarOp {
                     self.car()
                 ))
             }
+            CarOp::Model {
+                slot: CarSlot::SteeringWheel,
+                ..
+            } => Some(format!(
+                "{}: the steering wheel is not modelled; use car.wheel for it",
+                self.car()
+            )),
             CarOp::Texture { resource, .. } if resource.is_empty() => {
                 Some(format!("{}: a texture needs a resource name", self.car()))
             }
@@ -279,6 +302,8 @@ impl CarOp {
         match self {
             CarOp::Part { from, .. } => from.source.iter().collect(),
             CarOp::Texture { source, .. } => vec![source],
+            CarOp::Shape { recipe, .. } => vec![recipe],
+            CarOp::Model { model, .. } => vec![model],
             CarOp::Paint {
                 layout,
                 colour,

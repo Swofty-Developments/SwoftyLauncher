@@ -252,7 +252,9 @@ fn erp_target(op: &ErpOp) -> Option<(Target, bool)> {
 /// steering wheel is the slot `steering-wheel`, so a wheel and a part of that slot conflict.
 pub fn car_target(op: &CarOp) -> Target {
     let part = match op {
-        CarOp::Part { slot, .. } | CarOp::Remove { slot, .. } => format!("slot {}", slot.name()),
+        CarOp::Part { slot, .. } | CarOp::Model { slot, .. } | CarOp::Remove { slot, .. } => {
+            format!("slot {}", slot.name())
+        }
         CarOp::Texture { area, resource, .. } => {
             let area = match area {
                 Area::Livery => "livery",
@@ -263,6 +265,7 @@ pub fn car_target(op: &CarOp) -> Target {
         }
         CarOp::Wheel { .. } => "slot steering-wheel".to_owned(),
         CarOp::Paint { .. } => "paint".to_owned(),
+        CarOp::Shape { .. } => "shape".to_owned(),
         CarOp::Wing { .. } => "rear wing opening".to_owned(),
     };
     Target::Car {

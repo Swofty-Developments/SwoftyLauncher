@@ -1,11 +1,11 @@
 ---
 title: Car operations
-description: Swap parts into a car archive, paint it, replace its textures and remove its parts with car.part, car.paint, car.wheel, car.texture, car.wing and car.remove, and what the build does with them.
+description: Swap parts into a car archive, paint it, reshape it, replace its textures and remove its parts with car.part, car.paint, car.shape, car.wheel, car.texture, car.wing and car.remove, and what the build does with them.
 ---
 
 # Car operations
 
-Car operations change the car archives of the teams, `2025_asset_groups/<x>_vehicle_package/teams/<team>/wep/<car>.erp`, by part slot, paint or texture. They are written in an op file like the other ops, and need `compat.launcher` of `>=1.13.110`, or `>=1.13.111` with `car.paint`, `car.wheel` or `car.wing`: without it the build refuses the add-on's car ops with a warning.
+Car operations change the car archives of the teams, `2025_asset_groups/<x>_vehicle_package/teams/<team>/wep/<car>.erp`, by part slot, paint or texture. They are written in an op file like the other ops, and need `compat.launcher` of `>=1.13.110`, `>=1.13.111` with `car.paint`, `car.wheel` or `car.wing`, or `>=1.13.112` with `car.shape` or `car.model`: without it the build refuses the add-on's car ops with a warning.
 
 ```jsonc
 { "op": "car.part", "car": "2025_asset_groups/f1_2025_vehicle_package/teams/ferrari/wep/ferrari.erp", "slot": "rear-wing",
@@ -22,7 +22,7 @@ Car operations change the car archives of the teams, `2025_asset_groups/<x>_vehi
 ## Fields
 
 - `car` is the car archive to change. It must be exactly `2025_asset_groups/<x>_vehicle_package/teams/<folder>/wep/<file>.erp`, or the team folder's `common_fom.erp`. `common.erp` and `tyrecompounds` are refused. Case does not matter, and the build gives the path the game's spelling.
-- `slot` is one of `nose`, `front-wing`, `sidepods`, `engine-cover`, `floor`, `diffuser`, `rear-wing`, `halo`, `mirrors`, `camera-wing`, `wheels`, `brakes`, `suspension`, `steering-wheel`, `chassis`.
+- `slot` is one of `nose`, `front-wing`, `sidepods`, `engine-cover`, `floor`, `diffuser`, `rear-wing`, `halo`, `mirrors`, `camera-wing`, `wheels`, `brakes`, `suspension`, `steering-wheel`, `chassis`. Each is its own slot: `floor` is the floor alone, and `diffuser` and `chassis` are not part of it. `car.model` takes every one of them but `steering-wheel`.
 - `from` takes the part from exactly one of two places. `archive` is a car archive the game or another add-on puts, as the game has it. `source` is a car archive of the add-on's own, relative to its folder.
 - `offset`, `scale` (default `[1, 1, 1]`) and `rotate` (degrees, default `[0, 0, 0]`) place the part. `finish` is `livery` (default), `carbon`, or `own`.
 - `area` of a texture is `livery`, `wheel` or `dash`. `resource` is the name of the car's resource to replace.
@@ -60,6 +60,30 @@ The game's paint sheets put both sides of a car, and often several panels, on th
 - `lights` is optional: the colour of each of the 15 rev lights when lit, from left to right. Without it the car keeps the game's colours.
 - The wheel takes the slot `steering-wheel`, so the last add-on in load order that changes that slot wins it.
 - A detail level that draws the car's wheel as part of its bodywork, far from the camera, keeps the car's own.
+
+## Reshaping a car
+
+`car.shape` changes the shape of a car's parts by a recipe of closed-form deformations. The recipe is a JSON file of the add-on, so no mesh is named in the op and a shared design carries no game files.
+
+```jsonc
+{ "op": "car.shape", "car": "2025_asset_groups/f1_2025_vehicle_package/teams/ferrari/wep/ferrari.erp", "recipe": "shape/nose.json" }
+```
+
+The recipe is `{ "version": 1, "steps": [...] }`, at most 2000 steps and 200000 dabs in all. Each step has a `tool`, a `slot` (any slot of `car.part` except `steering-wheel`, by its own name, or `null` for every piece of the car but the steering wheel), and the dabs the tool reads, as places `p` and unit normals `n` in metres on the unchanged car. Tools are `grab`, `push`, `suck`, `flatten`, `pinch`, `twist`, `crease`, `ripple`, `restore` and `place`, which read dabs, and `taper`, `bend`, `spin` and `wave`, which move the whole slot by its `axis`, `toward`, `pivot` and `length`. `strength` is from -2 to 2, `radius` from 0.005 to 3, and `side` of 1 or -1 moves only the vertices on that side, judged on each point's own x. A step that is not a whole-slot tool moves a point by its dab and, when the slot is centred on x = 0, by the mirror of that dab, and both halves read the point's place from before the step. Each point's normal is taken from its neighbours on the surface over a 0.5 mm step along two directions, and keeps the sign that result gives, even where the surface folds. The steering wheel is shaped by `car.wheel`, not here. Collision meshes and crash damage shapes are not changed.
+
+The last `car.shape` of a car in load order is the one taken, and it runs after `car.part`, `car.wheel` and `car.paint`.
+
+## Putting a model in a slot
+
+`car.model` puts a model made in the editor in a slot of a car in place of the slot's own pieces. It needs `compat.launcher` of `>=1.13.112`.
+
+```jsonc
+{ "op": "car.model", "car": "2025_asset_groups/f1_2026_vehicle_package/teams/mercedes/wep/mercedes.erp", "slot": "camera-wing", "model": "model/model-camera-wing.bin" }
+```
+
+The slot is any slot of `car.part` except `steering-wheel`, by its own name: use `car.wheel` for the steering wheel. The model is a `model.bin` file, little endian: `SWMD`, then the version 1, the triangle count (1 to 60000) and how many of the triangles wear paint, all as u32s. Then per triangle three corners of six f32s: the place in metres on the car, then the unit normal. The first triangles wear the car's paint, and the rest are bare carbon. A file with other numbers, a place beyond 10 m from the car, a normal that is not of unit length, or a length that does not match its count is refused with a warning, and the slot stays stock.
+
+The model is put on every level of detail, split into several pieces where a level would pass its vertex or index limit. The build runs the op in this order: `car.remove`, then `car.part` and `car.model`, then `car.wheel`, `car.paint` and `car.shape`. The last of `car.part`, `car.model` and `car.remove` for a slot of a car is the one taken.
 
 ## The shared model
 
