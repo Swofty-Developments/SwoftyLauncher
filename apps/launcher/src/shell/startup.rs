@@ -87,6 +87,8 @@ impl Shell {
             "time-trial" | "timetrial" => self.open_page(Page::Online, cx),
             "browser" => self.open_page(Page::Browser, cx),
             "modpacks" => self.open_page(Page::Modpacks, cx),
+            "car-designs" => self.open_car_designs(None, cx),
+            "car-designer" => self.car_designer_tab(window, cx),
             "setups" => self.open_page(Page::Setups, cx),
             "levels" => self.open_page(Page::Levels, cx),
             "design" => self.open_page(Page::Design(0), cx),
@@ -111,6 +113,10 @@ impl Shell {
                 self.open_profile_outside(Some(page.trim_start_matches("profile:").to_owned()), cx);
             }
             page if page.starts_with("addon:") => self.open_addon_link(&page["addon:".len()..], cx),
+            page if page.starts_with("design:") => self.open_car_designs(Some(&page["design:".len()..]), cx),
+            page if page.starts_with("car-designer-publish:") => {
+                self.car_designer_publish(&page["car-designer-publish:".len()..], window, cx);
+            }
             page if page.starts_with("share:") => self.open_share(&page["share:".len()..], window, cx),
             page if page.starts_with("game-addon:") => {
                 let rest = &page["game-addon:".len()..];
@@ -227,6 +233,7 @@ impl Shell {
             levels: crate::features::levels::Levels::new(window, cx),
             save_editor: crate::features::save_editor::SaveEditor::new(window, cx),
             modpacks: crate::features::modpacks::Modpacks::started(&root),
+            designs: crate::features::designs::Designs::new(window, cx),
             shaders,
             tools: crate::features::tools::ToolsPage::new(&root),
             settings: crate::features::settings::Settings::new(window, cx),

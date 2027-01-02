@@ -60,6 +60,18 @@ impl Shell {
             .iter()
             .map(|b| self.button(&addon, &id, b, false, cx))
             .collect();
+        if addon == crate::features::designs::ADDON {
+            actions.insert(
+                0,
+                gpui_kit::component::button::Button::new("designs-browse")
+                    .outline()
+                    .tap_sm()
+                    .icon(IconName::PencilRuler)
+                    .label(tr("Browse car designs"))
+                    .on_click(cx.listener(|this, _, _, cx| this.open_car_designs(None, cx)))
+                    .into_any_element(),
+            );
+        }
         // Tracks is in the Addons group, whose pages all have Install addon.
         if id == crate::services::library::TRACKS_SECTION {
             actions.push(self.install_addon_button(cx).into_any_element());

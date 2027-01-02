@@ -122,6 +122,18 @@ pub(super) fn drop_choice(
         )
 }
 
+/// Imports `paths` as a drop on the window would: to the add-ons that take them, the rest installed as add-ons.
+pub(crate) fn import_paths(
+    store: &Store,
+    registry: &Registry,
+    profile: &Profile,
+    install: Option<&Install>,
+    paths: &[PathBuf],
+    progress: &Reporter,
+) -> (Vec<String>, Vec<String>, Vec<PathBuf>) {
+    import_all(store, registry, profile, install, paths, progress)
+}
+
 pub(super) fn import_all(
     store: &Store,
     registry: &Registry,

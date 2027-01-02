@@ -21,6 +21,7 @@ fn view_icon(page: Page) -> IconName {
         Page::Careers => IconName::Save,
         Page::LibraryTools | Page::Tools => IconName::Wrench,
         Page::Modpacks => IconName::Package,
+        Page::CarDesigns => IconName::PencilRuler,
         Page::Setups => IconName::SlidersHorizontal,
         Page::Multiplayer => IconName::Flag,
         Page::Moderation => IconName::ShieldCheck,

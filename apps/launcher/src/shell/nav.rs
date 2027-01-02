@@ -147,6 +147,9 @@ impl Shell {
         if page == Page::Modpacks {
             self.enter_modpacks(cx);
         }
+        if page == Page::CarDesigns {
+            self.enter_designs(cx);
+        }
         if page == Page::Setups {
             crate::features::online::Online::enter_setups(self, cx);
         }

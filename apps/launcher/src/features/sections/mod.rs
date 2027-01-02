@@ -27,6 +27,8 @@ use crate::ui::theme::Palette;
 use crate::ui::{badge, monogram};
 
 mod intake;
+
+pub(crate) use intake::import_paths;
 mod page;
 #[cfg(all(test, unix))]
 mod rest_tests;

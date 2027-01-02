@@ -70,7 +70,7 @@ pub(crate) struct Browser {
     /// The version of each addon the play bar doesn't offer ([`catalog::source::skipped`]).
     pub(crate) skipped: BTreeMap<String, semver::Version>,
     pub(super) ticking: bool,
-    pub(super) stars: Stars,
+    pub(crate) stars: Stars,
     pub(super) sort: Sort,
     pub(super) search_sort: Option<Sort>,
     pub(super) landing: bool,

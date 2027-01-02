@@ -642,6 +642,9 @@ pub(crate) fn has_page(game: GameId, page: Page) -> bool {
     if page == Page::Levels {
         return def.caps().levels;
     }
+    if page == Page::CarDesigns {
+        return game == GameId::F1_25;
+    }
     if page == Page::SaveEditor {
         return game == GameId::F1Manager24;
     }
