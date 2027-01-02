@@ -238,7 +238,7 @@ impl Shell {
                 reply
                     .send(Err(ApiError::new(
                         ErrorCode::Refused,
-                        format!("couldn't read the design: {e}"),
+                        "couldn't read the design: ".to_owned() + &e,
                     )))
                     .ok();
                 return;
